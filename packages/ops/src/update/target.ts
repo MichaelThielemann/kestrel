@@ -46,7 +46,11 @@ export interface RevisionInfo {
  * `unverifiable` probe whose request to the readiness URL was made and ended without an HTTP answer; it is absent for
  * an HTTP answer and when no instance runs.
  */
-export type ReadyProbe = { outcome: "ready"; status: number; note?: string } | { outcome: "starting"; status: number } | { outcome: "not-ready"; status: number } | { outcome: "unverifiable"; status: number | null; reason: string; unanswered?: true };
+export type ReadyProbe =
+  | { outcome: "ready"; status: number; note?: string }
+  | { outcome: "starting"; status: number }
+  | { outcome: "not-ready"; status: number }
+  | { outcome: "unverifiable"; status: number | null; reason: string; unanswered?: true };
 
 /** A crash or failed start the platform recorded for the app. */
 export interface CrashEvent {
@@ -75,7 +79,12 @@ export interface RecordedConfiguration {
   /** Random hex mixed into every fingerprint of this record. */
   salt: string;
   env: Record<string, RecordedValue>;
-  healthCheck: { type: string; endpoint: string | null; timeoutSeconds: number | null; invocationTimeoutSeconds: number | null };
+  healthCheck: {
+    type: string;
+    endpoint: string | null;
+    timeoutSeconds: number | null;
+    invocationTimeoutSeconds: number | null;
+  };
   memoryMb: number | null;
   diskMb: number | null;
   /** The start command, or null for the one the platform detects. */
@@ -151,7 +160,10 @@ export interface UpdateTarget extends Target {
    * the environment variables that configuration sets, true for one that then has a value and false for one that is
    * then empty or gone; a target that leaves it out does not tell, and the gate then only warns about a missing variable.
    */
-  checkReleaseConfiguration?(release: ReleaseSource, options: { resolveSources: boolean }): Promise<{ fingerprint: string | null; env?: Readonly<Record<string, boolean>> }>;
+  checkReleaseConfiguration?(
+    release: ReleaseSource,
+    options: { resolveSources: boolean },
+  ): Promise<{ fingerprint: string | null; env?: Readonly<Record<string, boolean>> }>;
   /**
    * Compares the app's current variables with `fingerprints`, each a hex sha256 of `salt` followed by the value of the
    * variable of that name, without changing the app. A target without it leaves a restore unable to check the secret
@@ -174,9 +186,24 @@ export interface UpdateTarget extends Target {
   restoreDroplet?(file: string): Promise<string>;
 }
 
-const UPDATE_METHODS = ["preflight", "stage", "currentDroplet", "setDroplet", "readConfiguration", "applyReleaseConfiguration", "restoreConfiguration", "probeReady", "crashEvents", "listDroplets", "listRevisions", "deleteDroplet"] as const;
+const UPDATE_METHODS = [
+  "preflight",
+  "stage",
+  "currentDroplet",
+  "setDroplet",
+  "readConfiguration",
+  "applyReleaseConfiguration",
+  "restoreConfiguration",
+  "probeReady",
+  "crashEvents",
+  "listDroplets",
+  "listRevisions",
+  "deleteDroplet",
+] as const;
 
 /** True for a target that implements every required method of {@link UpdateTarget}. */
 export function isUpdateTarget(target: Target): target is UpdateTarget {
-  return target.transport === "promote" && UPDATE_METHODS.every((name) => typeof Reflect.get(target, name) === "function");
+  return (
+    target.transport === "promote" && UPDATE_METHODS.every((name) => typeof Reflect.get(target, name) === "function")
+  );
 }

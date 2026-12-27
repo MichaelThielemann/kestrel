@@ -67,7 +67,10 @@ describe("kestrel-upgrade never touches the network", () => {
       throw new Error("network access attempted");
     };
     try {
-      const code = await runUpgradeCli(["check", "--root", FIXTURE, "--json"], { stdout: () => undefined, stderr: () => undefined });
+      const code = await runUpgradeCli(["check", "--root", FIXTURE, "--json"], {
+        stdout: () => undefined,
+        stderr: () => undefined,
+      });
       expect(typeof code).toBe("number");
     } finally {
       globalThis.fetch = originalFetch;

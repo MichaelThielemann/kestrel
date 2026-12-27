@@ -14,7 +14,11 @@ export function contentTables(file: string): Set<string> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     if (!tables(db).includes(MODEL_TABLE)) return new Set();
-    return new Set(boundaryCast<Array<{ type: unknown }>>(db.prepare(`SELECT "type" FROM "${MODEL_TABLE}"`).all(), "host").map((row) => String(row.type)));
+    return new Set(
+      boundaryCast<Array<{ type: unknown }>>(db.prepare(`SELECT "type" FROM "${MODEL_TABLE}"`).all(), "host").map(
+        (row) => String(row.type),
+      ),
+    );
   } finally {
     db.close();
   }
@@ -50,7 +54,11 @@ export const STORED_CONTENT: Readonly<Record<string, string>> = {
 };
 
 function storedContent(ctx: Pick<UpdateContext, "env">, database: string): Map<string, string> {
-  return new Map([...[...contentTables(database)].map((table): [string, string] => [table, "documents of a content type"]), [ctx.env.app.media.collection, "the media library"], ...Object.entries(STORED_CONTENT)]);
+  return new Map([
+    ...[...contentTables(database)].map((table): [string, string] => [table, "documents of a content type"]),
+    [ctx.env.app.media.collection, "the media library"],
+    ...Object.entries(STORED_CONTENT),
+  ]);
 }
 
 /**
@@ -66,7 +74,12 @@ export function refuseNamedContent(ctx: Pick<UpdateContext, "host" | "env">, dat
   const refused = named.filter((table) => known.has(table));
   if (refused.length === 0) return;
   const listed = refused.map((table) => `${table} (${known.get(table) ?? ""})`).join(", ");
-  throw new OpsError(fixedText`instanceStateTables of the ops hook names ${listed}: a rollback of the update would discard what is saved there without a question`, 2, "instanceStateTables", { hint: fixedText`take ${refused.join(", ")} out of instanceStateTables of the ops hook in the host plugin` });
+  throw new OpsError(
+    fixedText`instanceStateTables of the ops hook names ${listed}: a rollback of the update would discard what is saved there without a question`,
+    2,
+    "instanceStateTables",
+    { hint: fixedText`take ${refused.join(", ")} out of instanceStateTables of the ops hook in the host plugin` },
+  );
 }
 
 /**
@@ -74,13 +87,24 @@ export function refuseNamedContent(ctx: Pick<UpdateContext, "host" | "env">, dat
  * (`named`). A table {@link refuseNamedContent} would refuse stays stored content though a module names it, with a warning
  * that says which module.
  */
-export function instanceStateOf(ctx: Pick<UpdateContext, "host" | "env" | "out">, database: string, named: readonly NamedTables[]): string[] {
+export function instanceStateOf(
+  ctx: Pick<UpdateContext, "host" | "env" | "out">,
+  database: string,
+  named: readonly NamedTables[],
+): string[] {
   const known = storedContent(ctx, database);
   for (const { module, instanceState } of named) {
     const refused = instanceState.filter((table) => known.has(table));
     if (refused.length === 0) continue;
     const listed = refused.map((table) => `${table} (${known.get(table) ?? ""})`).join(", ");
-    ctx.out.warn(fixedText`${literal(module)} names ${literal(listed)} as instance state, but a row there comes from no other stored data, so it counts as stored content and no rollback discards it without a question`, { hint: fixedText`take ${literal(refused.join(", "))} out of instanceState of the module ${literal(module)}, which may name only tables it creates itself` });
+    ctx.out.warn(
+      fixedText`${literal(module)} names ${literal(listed)} as instance state, but a row there comes from no other stored data, so it counts as stored content and no rollback discards it without a question`,
+      {
+        hint: fixedText`take ${literal(refused.join(", "))} out of instanceState of the module ${literal(module)}, which may name only tables it creates itself`,
+      },
+    );
   }
-  return [...new Set([...(ctx.host.instanceStateTables ?? []), ...named.flatMap(({ instanceState }) => instanceState)])].filter((table) => !known.has(table));
+  return [
+    ...new Set([...(ctx.host.instanceStateTables ?? []), ...named.flatMap(({ instanceState }) => instanceState)]),
+  ].filter((table) => !known.has(table));
 }

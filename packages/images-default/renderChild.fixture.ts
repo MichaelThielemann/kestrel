@@ -37,7 +37,18 @@ function misbehave(how: string, id: number): void {
     setInterval(() => {}, 1000);
   }
   if (how === "greedy-answers") {
-    process.send?.({ kind: "answer", id, value: { data: new Uint8Array(8 * 1024 * 1024), width: 1, height: 1, format: "webp", ext: "webp", contentType: "image/webp" } });
+    process.send?.({
+      kind: "answer",
+      id,
+      value: {
+        data: new Uint8Array(8 * 1024 * 1024),
+        width: 1,
+        height: 1,
+        format: "webp",
+        ext: "webp",
+        contentType: "image/webp",
+      },
+    });
     grow();
   }
   if (how === "greedy-unknown-signal") {
@@ -72,7 +83,11 @@ const WRONG: Record<string, (id: number) => unknown> = {
   "answers-null": () => null,
   "answers-text": () => "done",
   "answers-unknown-kind": (id) => ({ kind: "progress", id }),
-  "answers-without-data": (id) => ({ kind: "answer", id, value: { width: 1, height: 1, format: "webp", ext: "webp", contentType: "image/webp" } }),
+  "answers-without-data": (id) => ({
+    kind: "answer",
+    id,
+    value: { width: 1, height: 1, format: "webp", ext: "webp", contentType: "image/webp" },
+  }),
   "answers-nothing": (id) => ({ kind: "answer", id }),
   "answers-another-request": (id) => ({ kind: "answer", id: id + 1, value: true }),
   "fails-without-text": (id) => ({ kind: "failure", id }),

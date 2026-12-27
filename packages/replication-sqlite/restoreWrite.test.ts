@@ -25,9 +25,17 @@ vi.mock("node:fs", async (importOriginal) => {
     },
     writeFileSync(...args: Parameters<typeof actual.writeFileSync>) {
       const [path, data] = args;
-      if (typeof path === "string" && [...diskFull.paths].some((full) => path.startsWith(full)) && data instanceof Uint8Array) {
+      if (
+        typeof path === "string" &&
+        [...diskFull.paths].some((full) => path.startsWith(full)) &&
+        data instanceof Uint8Array
+      ) {
         actual.writeFileSync(path, data.subarray(0, Math.floor(data.byteLength / 2)));
-        throw diskFull.code === "EDQUOT" ? quotaError() : Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), { code: diskFull.code });
+        throw diskFull.code === "EDQUOT"
+          ? quotaError()
+          : Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), {
+              code: diskFull.code,
+            });
       }
       actual.writeFileSync(...args);
     },
@@ -46,7 +54,8 @@ function memoryBlobs(): Blobstore {
       blobs.delete(from);
       return ok();
     },
-    list: async (prefix) => ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, size: value.byteLength }))),
+    list: async (prefix) =>
+      ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, size: value.byteLength }))),
   };
 }
 
@@ -70,7 +79,18 @@ function setup() {
     for (let i = 0; i < n; i++) app.prepare("INSERT INTO t (v) VALUES (?)").run("x".repeat(500));
   };
   const blobs = memoryBlobs();
-  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs);
+  const repl = createReplicationSqlite(
+    {
+      file,
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: true,
+    },
+    blobs,
+  );
   open.push(repl, app);
   return { dir, file, app, blobs, repl, insert };
 }
@@ -132,8 +152,12 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     insert(5);
     expectOk(await repl.sync());
     fs.writeFileSync(join(dir, "taken"), "");
-    await expect(restoreFromBlobs(blobs, "replica/", {}, join(dir, "taken", "data", "app.db"))).rejects.toThrow(/^ENOTDIR: not a directory, mkdir /);
-    await expect(restoreFromBlobs(blobs, "replica/", {}, join(dir, "taken", "app.db"))).rejects.toThrow(/^EEXIST: file already exists, mkdir /);
+    await expect(restoreFromBlobs(blobs, "replica/", {}, join(dir, "taken", "data", "app.db"))).rejects.toThrow(
+      /^ENOTDIR: not a directory, mkdir /,
+    );
+    await expect(restoreFromBlobs(blobs, "replica/", {}, join(dir, "taken", "app.db"))).rejects.toThrow(
+      /^EEXIST: file already exists, mkdir /,
+    );
   });
 
   it("can prepare the restore again once the disk has room", async () => {

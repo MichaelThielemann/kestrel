@@ -4,8 +4,13 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { WAITS, type JobState, type JobStep } from "./jobs.steps.ts";
 
 /** Writes the line `message` for a failure, answered or thrown, with the ids of `run` when the line is about one. */
-export function failureLine(logger: Logger | undefined, message: string, run?: { runId: string; requestId?: string | undefined }): (cause: unknown) => void {
-  const ids = run === undefined ? {} : { runId: run.runId, ...(run.requestId === undefined ? {} : { requestId: run.requestId }) };
+export function failureLine(
+  logger: Logger | undefined,
+  message: string,
+  run?: { runId: string; requestId?: string | undefined },
+): (cause: unknown) => void {
+  const ids =
+    run === undefined ? {} : { runId: run.runId, ...(run.requestId === undefined ? {} : { requestId: run.requestId }) };
   return (cause) => logger?.error(message, { ...ids, ...errorData(cause) });
 }
 
@@ -46,7 +51,11 @@ export interface Advancing {
  * one. A job that failed or rests is left out of the passes `nudge` starts while it is in the same phase and generation,
  * since the end of every entry's run starts one; the next `advance` takes it again, and so does a `nudge` that names it.
  */
-export function createAdvancing(logger: Logger | undefined, lines: AdvancingLines, pass: () => Promise<Result<{ jobs: number; cut: boolean }, KestrelError>>): Advancing {
+export function createAdvancing(
+  logger: Logger | undefined,
+  lines: AdvancingLines,
+  pass: () => Promise<Result<{ jobs: number; cut: boolean }, KestrelError>>,
+): Advancing {
   let stopped = false;
   let running: Promise<void> | null = null;
   let again = false;
@@ -57,7 +66,8 @@ export function createAdvancing(logger: Logger | undefined, lines: AdvancingLine
   const resting = new Map<string, string>();
   const seen = new Set<string>();
 
-  const log = (cause: unknown): void => failureLine(logger, `${lines.failed}; ${isObject(cause) && held.has(cause) ? lines.held : lines.next}`)(cause);
+  const log = (cause: unknown): void =>
+    failureLine(logger, `${lines.failed}; ${isObject(cause) && held.has(cause) ? lines.held : lines.next}`)(cause);
 
   const onePass = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
     if (afresh) resting.clear();
@@ -148,7 +158,8 @@ export function createAdvancing(logger: Logger | undefined, lines: AdvancingLine
     },
     stopped: () => stopped,
     idle: async () => {
-      while (pending.size > 0 || running !== null) await Promise.allSettled([...pending, ...(running === null ? [] : [running])]);
+      while (pending.size > 0 || running !== null)
+        await Promise.allSettled([...pending, ...(running === null ? [] : [running])]);
     },
   };
 }

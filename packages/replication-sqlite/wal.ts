@@ -29,7 +29,12 @@ export function parseWalHeader(d: Uint8Array): WalHeader | null {
 
 export function parseFrameHeader(d: Uint8Array, offset: number): FrameInfo {
   const v = view(d);
-  return { pageNumber: v.getUint32(offset), commitSize: v.getUint32(offset + 4), salt1: v.getUint32(offset + 8), salt2: v.getUint32(offset + 12) };
+  return {
+    pageNumber: v.getUint32(offset),
+    commitSize: v.getUint32(offset + 4),
+    salt1: v.getUint32(offset + 8),
+    salt2: v.getUint32(offset + 12),
+  };
 }
 
 export function frameSize(pageSize: number): number {
@@ -80,7 +85,8 @@ export function applySegment(image: Uint8Array, segment: Uint8Array, name = "the
     for (let at = first; at <= offset; at += size) {
       const page = parseFrameHeader(segment, at).pageNumber;
       const to = (page - 1) * header.pageSize;
-      if (page >= 1 && to + header.pageSize <= length) buffer.set(segment.subarray(at + FRAME_HEADER_SIZE, at + size), to);
+      if (page >= 1 && to + header.pageSize <= length)
+        buffer.set(segment.subarray(at + FRAME_HEADER_SIZE, at + size), to);
     }
     first = offset + size;
   }
@@ -148,8 +154,17 @@ export class FrameScanner {
       const frame = frames.subarray(offset, offset + this.size);
       const info = parseFrameHeader(frame, 0);
       const v = view(frame);
-      const sum = walChecksum(this.header.magic, frame.subarray(FRAME_HEADER_SIZE), walChecksum(this.header.magic, frame.subarray(0, 8), this.running));
-      if (info.salt1 !== this.header.salt1 || info.salt2 !== this.header.salt2 || sum[0] !== v.getUint32(16) || sum[1] !== v.getUint32(20)) {
+      const sum = walChecksum(
+        this.header.magic,
+        frame.subarray(FRAME_HEADER_SIZE),
+        walChecksum(this.header.magic, frame.subarray(0, 8), this.running),
+      );
+      if (
+        info.salt1 !== this.header.salt1 ||
+        info.salt2 !== this.header.salt2 ||
+        sum[0] !== v.getUint32(16) ||
+        sum[1] !== v.getUint32(20)
+      ) {
         this.stopped = true;
         break;
       }

@@ -61,11 +61,22 @@ function check(wiring: Wiring) {
   return checkBoot(
     {
       config: {
-        modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: { ...MODEL, ...wiring.config } }, { use: "./authn.ts" }],
-        triggers: [...Object.keys(http).map((name) => ({ http: `GET /${name}/:id`, pipeline: name })), ...(wiring.triggers ?? [])],
+        modules: [
+          { use: "./persistence-fake.ts" },
+          { use: "@michaelthielemann/kestrel-content-default", config: { ...MODEL, ...wiring.config } },
+          { use: "./authn.ts" },
+        ],
+        triggers: [
+          ...Object.keys(http).map((name) => ({ http: `GET /${name}/:id`, pipeline: name })),
+          ...(wiring.triggers ?? []),
+        ],
         http: null,
       },
-      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": module, "./authn.ts": authn },
+      modules: {
+        "./persistence-fake.ts": persistence,
+        "@michaelthielemann/kestrel-content-default": module,
+        "./authn.ts": authn,
+      },
       pipelines: Object.entries({ ...http, ...other }).map(([name, steps]) => definePipeline({ name, steps })),
       logger: silentLogger,
     },
@@ -91,24 +102,35 @@ describe("content/default liveWhen config", () => {
     expect(issues).toEqual([
       ["liveWhen.pagse", 'the content model has no type "pagse"'],
       ["liveWhen.pages.staus", '"pages" has no field "staus"'],
-      ["liveWhen.pages.status", '{"gt":1} is no condition a step argument can state: use a scalar, { eq }, { ne } or { in }'],
+      [
+        "liveWhen.pages.status",
+        '{"gt":1} is no condition a step argument can state: use a scalar, { eq }, { ne } or { in }',
+      ],
       ["unfilteredPipelines.notse", 'the content model has no type "notse"'],
     ]);
   });
 
   it("accepts a scalar and the eq, ne and in conditions", () => {
     const conditions = ["published", { eq: "published" }, { ne: "draft" }, { in: ["review", "published"] }];
-    for (const status of conditions) expect(configSchema.safeParse({ ...MODEL, liveWhen: { pages: { status } } }).success).toBe(true);
+    for (const status of conditions)
+      expect(configSchema.safeParse({ ...MODEL, liveWhen: { pages: { status } } }).success).toBe(true);
   });
 });
 
 describe("content/default liveWhen boot check", () => {
   it("fails the boot for an anonymous HTTP read of a liveWhen type without the condition, naming every offending step", async () => {
-    const result = await check({ config: LIVE, http: { listPages: ["content.list:pages"], readPage: ["content.get:pages?status=draft"] } });
+    const result = await check({
+      config: LIVE,
+      http: { listPages: ["content.list:pages"], readPage: ["content.get:pages?status=draft"] },
+    });
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toMatchObject({ code: "attach-failed", module: "content/default" });
-    expect(result.errors[0]?.reason).toContain('pipeline "listPages": content.list:pages must carry status=published, the liveWhen of "pages"');
-    expect(result.errors[0]?.reason).toContain('pipeline "readPage": content.get:pages?status=draft must carry status=published');
+    expect(result.errors[0]?.reason).toContain(
+      'pipeline "listPages": content.list:pages must carry status=published, the liveWhen of "pages"',
+    );
+    expect(result.errors[0]?.reason).toContain(
+      'pipeline "readPage": content.get:pages?status=draft must carry status=published',
+    );
   });
 
   it("accepts a read whose argument states the condition, also through eq, ne and in", async () => {
@@ -119,10 +141,16 @@ describe("content/default liveWhen boot check", () => {
       [{ in: ["review", "published"] }, "review"],
     ];
     for (const [status, value] of cases) {
-      const result = await check({ config: { liveWhen: { pages: { status } } }, http: { listPages: [`content.list:pages?status=${value}`], readPage: [`content.get:pages?status=${value}`] } });
+      const result = await check({
+        config: { liveWhen: { pages: { status } } },
+        http: { listPages: [`content.list:pages?status=${value}`], readPage: [`content.get:pages?status=${value}`] },
+      });
       expect(result.errors).toEqual([]);
     }
-    const refused = await check({ config: { liveWhen: { pages: { status: { ne: "draft" } } } }, http: { listPages: ["content.list:pages?status=draft"] } });
+    const refused = await check({
+      config: { liveWhen: { pages: { status: { ne: "draft" } } } },
+      http: { listPages: ["content.list:pages?status=draft"] },
+    });
     expect(refused.errors[0]?.reason).toContain('must carry status matching {"ne":"draft"}');
   });
 
@@ -146,7 +174,10 @@ describe("content/default liveWhen boot check", () => {
   });
 
   it("skips a pipeline unfilteredPipelines names for the type, and only for that type", async () => {
-    const config = { liveWhen: { pages: { status: "published" }, notes: { title: "x" } }, unfilteredPipelines: { pages: ["sitemap"] } };
+    const config = {
+      liveWhen: { pages: { status: "published" }, notes: { title: "x" } },
+      unfilteredPipelines: { pages: ["sitemap"] },
+    };
     expect((await check({ config, http: { sitemap: ["content.list:pages"] } })).errors).toEqual([]);
     const other = await check({ config, http: { sitemap: ["content.list:pages", "content.list:notes"] } });
     expect(other.errors[0]?.reason).toContain('pipeline "sitemap": content.list:notes must carry title=x');
@@ -154,10 +185,20 @@ describe("content/default liveWhen boot check", () => {
   });
 
   it("warns about a type in unfilteredPipelines without a liveWhen entry", async () => {
-    const result = await check({ config: { ...LIVE, unfilteredPipelines: { notes: ["listNotes"] } }, http: { listNotes: ["content.list:notes"] } });
+    const result = await check({
+      config: { ...LIVE, unfilteredPipelines: { notes: ["listNotes"] } },
+      http: { listNotes: ["content.list:notes"] },
+    });
     expect(result.errors).toEqual([]);
-    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map(({ message, hint }) => [message, hint]);
-    expect(warnings).toEqual([['unfilteredPipelines.notes has no effect: liveWhen has no entry for "notes", so no read of it is checked', 'add the conditions of "notes" to liveWhen, or remove the entry']]);
+    const warnings = result.warnings
+      .filter((warning) => warning.code === "module-warning")
+      .map(({ message, hint }) => [message, hint]);
+    expect(warnings).toEqual([
+      [
+        'unfilteredPipelines.notes has no effect: liveWhen has no entry for "notes", so no read of it is checked',
+        'add the conditions of "notes" to liveWhen, or remove the entry',
+      ],
+    ]);
   });
 
   it("warns about a name in unfilteredPipelines that is no pipeline or that no HTTP trigger reaches", async () => {
@@ -167,10 +208,18 @@ describe("content/default liveWhen boot check", () => {
       triggers: [{ cron: "0 3 * * *", pipeline: "nightly" }],
     });
     expect(result.errors).toEqual([]);
-    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map(({ message, hint }) => [message, hint]);
+    const warnings = result.warnings
+      .filter((warning) => warning.code === "module-warning")
+      .map(({ message, hint }) => [message, hint]);
     expect(warnings).toEqual([
-      ['unfilteredPipelines.pages names "missing", which is not a pipeline, so the entry has no effect', "correct the name, or remove the entry"],
-      ['unfilteredPipelines.pages names "nightly", which no HTTP trigger reaches, so the entry has no effect', "remove the entry"],
+      [
+        'unfilteredPipelines.pages names "missing", which is not a pipeline, so the entry has no effect',
+        "correct the name, or remove the entry",
+      ],
+      [
+        'unfilteredPipelines.pages names "nightly", which no HTTP trigger reaches, so the entry has no effect',
+        "remove the entry",
+      ],
     ]);
   });
 });

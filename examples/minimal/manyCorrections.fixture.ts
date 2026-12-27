@@ -7,11 +7,15 @@ const [dir = "", kind = "", size = "0"] = process.argv.slice(2);
 const bytes = Number(size);
 const PLACE = '"\\u0000",'.length;
 
-const underLongName = (length: number, places: number): Json => ({ ["k".repeat(length)]: Array.from({ length: places }, () => "\u0000") });
+const underLongName = (length: number, places: number): Json => ({
+  ["k".repeat(length)]: Array.from({ length: places }, () => "\u0000"),
+});
 
 function manyMembers(members: number): Json {
   const each = Math.floor(bytes / members / 2);
-  return Object.fromEntries(Array.from({ length: members }, (_, i) => [`member${i}`, underLongName(each, Math.floor(each / PLACE))]));
+  return Object.fromEntries(
+    Array.from({ length: members }, (_, i) => [`member${i}`, underLongName(each, Math.floor(each / PLACE))]),
+  );
 }
 
 function entriesOf(entry: unknown): unknown {
@@ -19,20 +23,31 @@ function entriesOf(entry: unknown): unknown {
   return JSON.parse(`[${Array.from({ length: Math.floor(bytes / (text.length + 1)) }, () => text).join(",")}]`);
 }
 
-const file = { field: "file", filename: "note.pdf", contentType: "application/pdf", data: new TextEncoder().encode("%PDF-1.4\n%%EOF") };
+const file = {
+  field: "file",
+  filename: "note.pdf",
+  contentType: "application/pdf",
+  data: new TextEncoder().encode("%PDF-1.4\n%%EOF"),
+};
 
 const WORK: Record<string, (site: LongPathSite) => Promise<() => Promise<RunResult>>> = {
   async copy({ run }) {
     const created = await run("createUnchecked", { body: { title: "a" } });
     const { id, updatedAt } = boundaryCast<{ id: string; updatedAt: number }>(created.result, "json");
-    return () => run("saveNoteCopy", { params: { id }, query: { expectedUpdatedAt: String(updatedAt) }, body: { title: "c", ...manyMembers(60) } });
+    return () =>
+      run("saveNoteCopy", {
+        params: { id },
+        query: { expectedUpdatedAt: String(updatedAt) },
+        body: { title: "c", ...manyMembers(60) },
+      });
   },
   async provenance({ run }) {
     const provenance = { origin: "human", note: underLongName(bytes / 2, Math.floor(bytes / 2 / PLACE)) };
     return () => run("uploadMedia", { files: [file], body: { provenance: JSON.stringify(provenance) } });
   },
   async field({ run }) {
-    return () => run("createUnchecked", { body: { title: "a", seo: underLongName(bytes / 2, Math.floor(bytes / 2 / PLACE)) } });
+    return () =>
+      run("createUnchecked", { body: { title: "a", seo: underLongName(bytes / 2, Math.floor(bytes / 2 / PLACE)) } });
   },
   async objects({ run }) {
     const seo = entriesOf({ a: "\u0000" });
@@ -55,5 +70,7 @@ const { user, system } = process.cpuUsage(start);
 const megabytes = Math.round((process.memoryUsage().heapUsed - heap) / 1e6);
 const { _corrected: corrected } = boundaryCast<{ _corrected?: Corrections }>(result ?? {}, "json");
 const longestPath = Math.max(0, ...(corrected?.corrections ?? []).map(({ path }) => path.length));
-process.stdout.write(`${JSON.stringify({ status, error, ms: Math.round((user + system) / 1000), megabytes, total: corrected?.total, named: corrected?.corrections.length, longestPath })}\n`);
+process.stdout.write(
+  `${JSON.stringify({ status, error, ms: Math.round((user + system) / 1000), megabytes, total: corrected?.total, named: corrected?.corrections.length, longestPath })}\n`,
+);
 await site.kestrel.stop();

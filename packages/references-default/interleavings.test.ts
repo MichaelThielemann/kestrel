@@ -13,7 +13,16 @@ import { site, targets } from "./site.fixture.ts";
 const RUNS = 300;
 const STEPS = 4_000;
 const FILES = ["f0", "f1", "f2"];
-const CALLS = ["findMany", "findOne", "count", "createOne", "createMany", "updateOne", "updateMany", "deleteMany"] as const;
+const CALLS = [
+  "findMany",
+  "findOne",
+  "count",
+  "createOne",
+  "createMany",
+  "updateOne",
+  "updateMany",
+  "deleteMany",
+] as const;
 
 function seeded(seed: number): (below: number) => number {
   let state = seed + 1;
@@ -48,15 +57,25 @@ async function run(seed: number): Promise<string[]> {
   let killed = false;
   let mixed = false;
 
-  const change = (): Record<string, unknown> => ({ hero: null, photo: one([null, ...FILES]), body: { image: one(FILES) } });
+  const change = (): Record<string, unknown> => ({
+    hero: null,
+    photo: one([null, ...FILES]),
+    body: { image: one(FILES) },
+  });
   const pages = ["a", "c", "e"].map((id) => add({ ...change(), id, type: "pages" }));
   const people = ["b", "d"].map((id) => add({ ...change(), id, type: "people" }));
   const usersOf = (release: Release, file: string): string[] =>
-    release === "earlier" ? [] : [...docs.values()].filter(({ type, body, photo }) => (type === "pages" && isRecord(body) ? body.image : photo) === file).map(({ id }) => id).sort();
+    release === "earlier"
+      ? []
+      : [...docs.values()]
+          .filter(({ type, body, photo }) => (type === "pages" && isRecord(body) ? body.image : photo) === file)
+          .map(({ id }) => id)
+          .sort();
 
   const start = (release: Release): Process => {
     const calls: Process["calls"] = [];
-    const turn = (): Promise<void> => (inGroup.getStore() === true ? Promise.resolve() : new Promise((resolve) => calls.push(resolve)));
+    const turn = (): Promise<void> =>
+      inGroup.getStore() === true ? Promise.resolve() : new Promise((resolve) => calls.push(resolve));
     const gated = CALLS.map((name) => {
       const call = boundaryCast<(...args: unknown[]) => Promise<unknown>>(Reflect.get(db, name), "host");
       return [name, async (...args: unknown[]) => (await turn(), call(...args))] as const;
@@ -64,9 +83,20 @@ async function run(seed: number): Promise<string[]> {
     const store = boundaryCast<Persistence>({ ...db, ...Object.fromEntries(gated) }, "host");
     const model = content.model();
     const people = { kind: "multi" as const, fields: { photo: { type: "ref" as const, to: "media" } } };
-    const read: Content = { ...content, model: () => (release === "earlier" ? model : { ...model, types: { ...model.types, people } }), get: async (...args) => (await turn(), content.get(...args)), list: async (...args) => (await turn(), content.list(...args)) };
+    const read: Content = {
+      ...content,
+      model: () => (release === "earlier" ? model : { ...model, types: { ...model.types, people } }),
+      get: async (...args) => (await turn(), content.get(...args)),
+      list: async (...args) => (await turn(), content.list(...args)),
+    };
     const image = release === "earlier" ? { type: "string" } : { type: "string", "x-kestrel-ref": "media" };
-    const refs = createReferencesDefault({ targets, schemas: { "pages.body": { schema: { type: "object", properties: { image } } } } }, read, store, () => 1, createFakeMedia());
+    const refs = createReferencesDefault(
+      { targets, schemas: { "pages.body": { schema: { type: "object", properties: { image } } } } },
+      read,
+      store,
+      () => 1,
+      createFakeMedia(),
+    );
     const started: Process = { release, refs, calls, open: 0 };
     refs.watchReads({ outdated: () => begin(started, () => refs.reconcile()), pending: () => {} });
     mixed ||= release === "earlier";
@@ -89,7 +119,8 @@ async function run(seed: number): Promise<string[]> {
     if (!answer.ok || before !== changes) return;
     const found = answer.value.map(({ id }) => id);
     const missing = expected.filter((id) => !found.includes(id));
-    if (missing.length > 0) wrong.push(`${release} answers that ${missing.length} of ${expected.length} entries do not use ${file}`);
+    if (missing.length > 0)
+      wrong.push(`${release} answers that ${missing.length} of ${expected.length} entries do not use ${file}`);
   };
 
   const rebuild = async ({ refs }: Process): Promise<void> => {
@@ -119,7 +150,8 @@ async function run(seed: number): Promise<string[]> {
   let running: Process | null = null;
   const step = async (): Promise<void> => {
     const waiting = [...processes].filter(({ calls }) => calls.length > 0);
-    if (running === null || !waiting.includes(running) || pick(12) === 0) running = waiting.length === 0 ? null : one(waiting);
+    if (running === null || !waiting.includes(running) || pick(12) === 0)
+      running = waiting.length === 0 ? null : one(waiting);
     if (running === null) vi.advanceTimersByTime(50);
     else running.calls.shift()?.();
     await settle();
@@ -156,7 +188,8 @@ async function run(seed: number): Promise<string[]> {
     const users = usersOf("next", file);
     const missing = users.filter((id) => !found.includes(id));
     if (missing.length > 0) wrong.push(`the complete index lacks ${missing.length} users of ${file}`);
-    if (!killed && found.length > users.length) wrong.push(`the complete index holds ${found.length} users of ${file} instead of ${users.length}`);
+    if (!killed && found.length > users.length)
+      wrong.push(`the complete index holds ${found.length} users of ${file} instead of ${users.length}`);
   }
   return wrong;
 }

@@ -14,8 +14,12 @@ function present(value: unknown): boolean {
 }
 
 function matches(stored: unknown, expected: unknown): boolean {
-  if (typeof expected === "boolean") return expected ? stored === true || stored === 1 || stored === "1" || stored === "true" : stored === false || stored === 0 || stored === "0" || stored === "false";
-  const scalar = (value: unknown): string | undefined => (typeof value === "string" || typeof value === "number" ? String(value) : undefined);
+  if (typeof expected === "boolean")
+    return expected
+      ? stored === true || stored === 1 || stored === "1" || stored === "true"
+      : stored === false || stored === 0 || stored === "0" || stored === "false";
+  const scalar = (value: unknown): string | undefined =>
+    typeof value === "string" || typeof value === "number" ? String(value) : undefined;
   return scalar(stored) !== undefined && scalar(stored) === scalar(expected);
 }
 
@@ -42,9 +46,19 @@ function columnOf(fields: Record<string, { localized?: boolean }>, field: string
   return fields[field]?.localized === true ? localizedColumn(field, locale) : field;
 }
 
-async function readRouted(db: Persistence, typeName: string, fields: Record<string, { localized?: boolean }>, route: DataRoute, locales: readonly string[]): Promise<Map<string, Document>> {
+async function readRouted(
+  db: Persistence,
+  typeName: string,
+  fields: Record<string, { localized?: boolean }>,
+  route: DataRoute,
+  locales: readonly string[],
+): Promise<Map<string, Document>> {
   const columns: Record<string, "string"> = {};
-  const wanted = [...Object.keys(fields).filter((field) => fields[field]?.localized === true), route.slugField ?? "slug", ...Object.keys(route.liveWhen ?? {})];
+  const wanted = [
+    ...Object.keys(fields).filter((field) => fields[field]?.localized === true),
+    route.slugField ?? "slug",
+    ...Object.keys(route.liveWhen ?? {}),
+  ];
   for (const locale of locales) for (const field of wanted) columns[columnOf(fields, field, locale)] = "string";
   if (route.parentField !== undefined) columns[route.parentField] = "string";
   const rows = new Map<string, Document>();
@@ -67,7 +81,13 @@ async function mountAssignments(db: Persistence, mounts: DataContentModel["mount
     if (isErr(await db.ensureCollection(mounts.type, { [mounts.field]: "json" }))) return {};
     const page = await db.findMany<Document>(mounts.type, {}, { limit: 1 });
     const value = isErr(page) ? undefined : page.value.items[0]?.[mounts.field];
-    return isRecord(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "")) : {};
+    return isRecord(value)
+      ? Object.fromEntries(
+          Object.entries(value).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
+          ),
+        )
+      : {};
   } catch {
     return {};
   }
@@ -78,7 +98,10 @@ function listed<T>(items: readonly T[], text: (item: T) => string): string {
 }
 
 /** `data/translation-slug`: the routed documents published in a locale without a slug of their own there, and those published below a page without one. */
-export async function translationSlugFindings(db: Persistence, model: DataContentModel | undefined): Promise<Finding[]> {
+export async function translationSlugFindings(
+  db: Persistence,
+  model: DataContentModel | undefined,
+): Promise<Finding[]> {
   const locales = model?.locales ?? [];
   if (model?.routes === undefined || locales.length === 0) return [];
   const defaultLocale = model.defaultLocale ?? locales[0] ?? "";
@@ -86,7 +109,12 @@ export async function translationSlugFindings(db: Persistence, model: DataConten
   for (const [typeName, route] of Object.entries(model.routes)) {
     const type = model.types[typeName];
     if (type === undefined) continue;
-    routed.push({ typeName, route, fields: type.fields, rows: await readRouted(db, typeName, type.fields, route, locales) });
+    routed.push({
+      typeName,
+      route,
+      fields: type.fields,
+      rows: await readRouted(db, typeName, type.fields, route, locales),
+    });
   }
   const mounted = await mountAssignments(db, model.mounts);
   const mountTarget = routed.find((r) => r.typeName === (model.mounts?.target ?? "pages"));
@@ -94,8 +122,12 @@ export async function translationSlugFindings(db: Persistence, model: DataConten
   for (const { typeName, route, fields, rows } of routed) {
     const slugField = route.slugField ?? "slug";
     const localized = Object.keys(fields).filter((field) => fields[field]?.localized === true);
-    const live = (row: Document, locale: string): boolean => Object.entries(route.liveWhen ?? {}).every(([field, expected]) => matches(row[columnOf(fields, field, locale)], expected));
-    const own = (row: Document | undefined, locale: string, of = fields, slug = slugField): boolean => row !== undefined && present(row[columnOf(of, slug, locale)]);
+    const live = (row: Document, locale: string): boolean =>
+      Object.entries(route.liveWhen ?? {}).every(([field, expected]) =>
+        matches(row[columnOf(fields, field, locale)], expected),
+      );
+    const own = (row: Document | undefined, locale: string, of = fields, slug = slugField): boolean =>
+      row !== undefined && present(row[columnOf(of, slug, locale)]);
     const missingAbove = (row: Document, locale: string): string | undefined => {
       let at: Document | undefined = row;
       for (let depth = 0; at !== undefined && depth < 64; depth++) {
@@ -109,7 +141,8 @@ export async function translationSlugFindings(db: Persistence, model: DataConten
         const page = at === row && route.mount === true ? mounted[typeName] : undefined;
         if (page !== undefined && mountTarget !== undefined) {
           const holder = mountTarget.rows.get(page);
-          if (!own(holder, locale, mountTarget.fields, mountTarget.route.slugField ?? "slug")) return `${mountTarget.typeName}/${page}`;
+          if (!own(holder, locale, mountTarget.fields, mountTarget.route.slugField ?? "slug"))
+            return `${mountTarget.typeName}/${page}`;
         }
         return undefined;
       }
@@ -123,7 +156,12 @@ export async function translationSlugFindings(db: Persistence, model: DataConten
       for (const locale of locales) {
         if (!live(row, locale)) continue;
         if (!own(row, locale)) {
-          if (fields[slugField]?.localized === true && locale !== defaultLocale && localized.some((field) => present(row[columnOf(fields, field, locale)]))) slugHits.push({ id: row.id, locale, copyable });
+          if (
+            fields[slugField]?.localized === true &&
+            locale !== defaultLocale &&
+            localized.some((field) => present(row[columnOf(fields, field, locale)]))
+          )
+            slugHits.push({ id: row.id, locale, copyable });
           continue;
         }
         const below = missingAbove(row, locale);
@@ -135,8 +173,14 @@ export async function translationSlugFindings(db: Persistence, model: DataConten
       const copyable = slugHits.filter((hit) => hit.copyable !== null);
       const manual = slugHits.filter((hit) => hit.copyable === null);
       const parts = [
-        ...(copyable.length === 0 ? [] : [`the default locale is published, so its slug is public already and can be copied: ${listed(copyable, (hit) => `${name(hit)}: "${hit.copyable ?? ""}"`)}`]),
-        ...(manual.length === 0 ? [] : [`the default locale is not published, so give each a new slug or withdraw it: ${listed(manual, name)}`]),
+        ...(copyable.length === 0
+          ? []
+          : [
+              `the default locale is published, so its slug is public already and can be copied: ${listed(copyable, (hit) => `${name(hit)}: "${hit.copyable ?? ""}"`)}`,
+            ]),
+        ...(manual.length === 0
+          ? []
+          : [`the default locale is not published, so give each a new slug or withdraw it: ${listed(manual, name)}`]),
       ];
       findings.push({
         id: `data/translation-slug:${typeName}`,

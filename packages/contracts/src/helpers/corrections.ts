@@ -1,7 +1,15 @@
 import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
-import { CORRECTIONS_LIMIT, correctionNotes, EVERY_CHANGE, finderOf, inBits, PATH_LIMIT, WRITTEN_LIMIT } from "../internal/corrections.ts";
+import {
+  CORRECTIONS_LIMIT,
+  correctionNotes,
+  EVERY_CHANGE,
+  finderOf,
+  inBits,
+  PATH_LIMIT,
+  WRITTEN_LIMIT,
+} from "../internal/corrections.ts";
 import { type Place, PlaceBits } from "../internal/places.ts";
 import type { TransferReportLine } from "../transferContext.ts";
 import { isRecord } from "./guards.ts";
@@ -10,7 +18,17 @@ import { stepTargetOf } from "./jobs.pipelines.ts";
 import { MARKUP_LIMIT, MARKUP_NAME_LENGTH, type MarkupLoss, type MarkupPart } from "./markup.ts";
 import { REMOVED_LIMIT } from "./text-characters.ts";
 
-export { boundedPointer, CORRECTIONS_LIMIT, fieldAt, firstInBody, keysOf, PATH_LIMIT, pointerTo, valueAtPointer, WRITTEN_LIMIT } from "../internal/corrections.ts";
+export {
+  boundedPointer,
+  CORRECTIONS_LIMIT,
+  fieldAt,
+  firstInBody,
+  keysOf,
+  PATH_LIMIT,
+  pointerTo,
+  valueAtPointer,
+  WRITTEN_LIMIT,
+} from "../internal/corrections.ts";
 export type { Place } from "../internal/places.ts";
 export { CORRECTION_CHANGES, type CorrectionChange } from "./identifiers.ts";
 
@@ -47,7 +65,8 @@ export interface NotedCorrections extends Corrections {
 }
 
 /** A line of an import's report about one corrected value, `corrected`: what {@link Correction} names, as data beside the value of the file. */
-export interface CorrectedLine extends TransferReportLine, Pick<Correction, "path" | "changes" | "removed" | "markup"> {}
+export interface CorrectedLine
+  extends TransferReportLine, Pick<Correction, "path" | "changes" | "removed" | "markup"> {}
 
 /** The line that ends the corrections of an entry in an import's report, `corrected-more`: the numbers its `value` and `written` give as a sentence, as data. */
 export interface CorrectedMoreLine extends TransferReportLine {
@@ -99,13 +118,27 @@ export const CORRECTED_OUTPUT = {
           items: {
             type: "object",
             properties: {
-              path: { type: "string", maxLength: PATH_LIMIT + 1, description: `JSON Pointer into the sent body; \`/files/<n>\` for the uploaded file at place n, from 0, and \`/files/<n>/filename\` for its name; one longer than ${PATH_LIMIT} characters is cut to its first and last ${PATH_LIMIT / 2} with \`…\` between them` },
-              written: { type: "string", maxLength: WRITTEN_LIMIT, description: `the stored value; absent when it is longer than ${WRITTEN_LIMIT} characters and when markup was taken out of it` },
+              path: {
+                type: "string",
+                maxLength: PATH_LIMIT + 1,
+                description: `JSON Pointer into the sent body; \`/files/<n>\` for the uploaded file at place n, from 0, and \`/files/<n>/filename\` for its name; one longer than ${PATH_LIMIT} characters is cut to its first and last ${PATH_LIMIT / 2} with \`…\` between them`,
+              },
+              written: {
+                type: "string",
+                maxLength: WRITTEN_LIMIT,
+                description: `the stored value; absent when it is longer than ${WRITTEN_LIMIT} characters and when markup was taken out of it`,
+              },
               changes: { type: "array", items: { type: "string", enum: [...CORRECTION_CHANGES] } },
-              removed: { type: "array", maxItems: REMOVED_LIMIT, items: { type: "string" }, description: "the control characters that were removed, such as U+0007, each once" },
+              removed: {
+                type: "array",
+                maxItems: REMOVED_LIMIT,
+                items: { type: "string" },
+                description: "the control characters that were removed, such as U+0007, each once",
+              },
               markup: {
                 type: "object",
-                description: "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                description:
+                  "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
                 properties: {
                   removed: {
                     type: "array",
@@ -115,13 +148,20 @@ export const CORRECTED_OUTPUT = {
                       type: "object",
                       properties: {
                         element: { type: "string", maxLength: MARKUP_NAME_LENGTH },
-                        attribute: { type: "string", maxLength: MARKUP_NAME_LENGTH, description: "absent when the element itself was taken out" },
+                        attribute: {
+                          type: "string",
+                          maxLength: MARKUP_NAME_LENGTH,
+                          description: "absent when the element itself was taken out",
+                        },
                         count: { type: "integer" },
                       },
                       required: ["element", "count"],
                     },
                   },
-                  total: { type: "integer", description: "how many elements and attributes were taken out, also those the list leaves out" },
+                  total: {
+                    type: "integer",
+                    description: "how many elements and attributes were taken out, also those the list leaves out",
+                  },
                 },
                 required: ["removed", "total"],
               },
@@ -139,8 +179,16 @@ export const CORRECTED_OUTPUT = {
 
 /** `schema`, the `output` of a step that answers through {@link withCorrections}, with the member `_corrected`; in a schema with `oneOf`, each of its branches has it. */
 export function correctedOutput(schema: JsonSchema): JsonSchema {
-  if (Array.isArray(schema.oneOf)) return { ...schema, oneOf: schema.oneOf.map((branch: unknown) => (isRecord(branch) ? correctedOutput(branch) : branch)) };
-  return { ...schema, properties: { ...(isRecord(schema.properties) ? schema.properties : {}), ...CORRECTED_OUTPUT.properties }, ...(schema.required === undefined ? { required: [] } : {}) };
+  if (Array.isArray(schema.oneOf))
+    return {
+      ...schema,
+      oneOf: schema.oneOf.map((branch: unknown) => (isRecord(branch) ? correctedOutput(branch) : branch)),
+    };
+  return {
+    ...schema,
+    properties: { ...(isRecord(schema.properties) ? schema.properties : {}), ...CORRECTED_OUTPUT.properties },
+    ...(schema.required === undefined ? { required: [] } : {}),
+  };
 }
 
 /**
@@ -174,11 +222,23 @@ export function withoutCorrections(ctx: Context, refused: readonly string[]): Co
   const changes = { ...noted.changes };
   for (const bits of taken) for (const change of inBits(bits)) changes[change] -= 1;
   const isLeft = noted.named.map((path) => places.at(placeAt(path)) !== 0);
-  return { ...rest, corrections: { corrections: noted.corrections.filter((_, i) => isLeft[i]), named: noted.named.filter((_, i) => isLeft[i]), total: noted.total - taken.length, changes, places } };
+  return {
+    ...rest,
+    corrections: {
+      corrections: noted.corrections.filter((_, i) => isLeft[i]),
+      named: noted.named.filter((_, i) => isLeft[i]),
+      total: noted.total - taken.length,
+      changes,
+      places,
+    },
+  };
 }
 
 /** `result`, the answer of a write, with everything the steps of the run have noted under `_corrected`; `result` itself when they noted nothing. */
-export function withCorrections<T extends object>(ctx: Pick<Context, "corrections">, result: T): T & { _corrected?: Corrections } {
+export function withCorrections<T extends object>(
+  ctx: Pick<Context, "corrections">,
+  result: T,
+): T & { _corrected?: Corrections } {
   if (ctx.corrections === undefined) return result;
   const { corrections, total } = ctx.corrections;
   return { ...result, [MEMBER]: { corrections, total } };
@@ -203,22 +263,39 @@ function declaresMember(schema: unknown): boolean {
   return [schema.oneOf, schema.anyOf].some((branches) => Array.isArray(branches) && branches.some(declaresMember));
 }
 
-const declaresWrite = ({ description }: PipelineStepManifest, key: string): boolean => description.writes.some((write) => write === key || write === `${key}?`);
+const declaresWrite = ({ description }: PipelineStepManifest, key: string): boolean =>
+  description.writes.some((write) => write === key || write === `${key}?`);
 const readsNotes = ({ description }: PipelineStepManifest): boolean => description.reads.includes(NOTES_CORRECTIONS);
-const answersMember = ({ description }: PipelineStepManifest): boolean => declaresMember(description.output ?? description.extendsOutput);
+const answersMember = ({ description }: PipelineStepManifest): boolean =>
+  declaresMember(description.output ?? description.extendsOutput);
 const UNTOLD = "is not told that a value was stored in another form than it was sent";
 
-const writesPayload = ({ description }: PipelineStepManifest): boolean => description.writes.some((write) => write === "payload" || write === "payload?" || write.startsWith("payload."));
+const writesPayload = ({ description }: PipelineStepManifest): boolean =>
+  description.writes.some((write) => write === "payload" || write === "payload?" || write.startsWith("payload."));
 
-function tooLate(keeper: PipelineStepManifest, step: PipelineStepManifest): Pick<UnmergedCorrections, "message" | "hint"> {
+function tooLate(
+  keeper: PipelineStepManifest,
+  step: PipelineStepManifest,
+): Pick<UnmergedCorrections, "message" | "hint"> {
   return {
     message: `${keeper.spec} has kept the corrections with the job before it, so the user who started the job ${UNTOLD}`,
     hint: `run ${step.spec} in front of ${keeper.spec}, in the pipeline the job is derived from in front of the atomic group of the write`,
   };
 }
 
-function unreported(pipelines: readonly PipelineManifest[], pipeline: string): Pick<UnmergedCorrections, "message" | "hint"> | null {
-  const starts = pipelines.flatMap(({ name, steps }) => (name === pipeline ? [] : steps.flatMap(({ spec }, i) => (stepTargetOf(spec) === pipeline ? [{ name, spec, corrects: steps.slice(0, i + 1).some((step) => declaresWrite(step, NOTES)) }] : []))));
+function unreported(
+  pipelines: readonly PipelineManifest[],
+  pipeline: string,
+): Pick<UnmergedCorrections, "message" | "hint"> | null {
+  const starts = pipelines.flatMap(({ name, steps }) =>
+    name === pipeline
+      ? []
+      : steps.flatMap(({ spec }, i) =>
+          stepTargetOf(spec) === pipeline
+            ? [{ name, spec, corrects: steps.slice(0, i + 1).some((step) => declaresWrite(step, NOTES)) }]
+            : [],
+        ),
+  );
   const silent = starts.find(({ corrects }) => !corrects);
   if (silent !== undefined) {
     return {
@@ -233,7 +310,8 @@ function unreported(pipelines: readonly PipelineManifest[], pipeline: string): P
   };
 }
 
-type Fate = { answered: false; replacedBy?: string } | { answered: true; cutBy?: { spec: string; audiences: string[] } };
+type Fate =
+  { answered: false; replacedBy?: string } | { answered: true; cutBy?: { spec: string; audiences: string[] } };
 
 function fateOf(steps: readonly PipelineStepManifest[], from: number): Fate {
   const signedIn = steps.some((step) => step.description.security === "required" && step.name !== "authz.require");
@@ -243,7 +321,9 @@ function fateOf(steps: readonly PipelineStepManifest[], from: number): Fate {
     if (answersMember(step)) fate = { answered: true };
     else if (description.output !== undefined && fate.answered) fate = { answered: false, replacedBy: spec };
     if (description.narrows === undefined || !fate.answered) continue;
-    const audiences = Object.entries(description.narrows.answers).flatMap(([audience, paths]) => (paths.includes(MEMBER) || (signedIn && audience === "anonymous") ? [] : [audience]));
+    const audiences = Object.entries(description.narrows.answers).flatMap(([audience, paths]) =>
+      paths.includes(MEMBER) || (signedIn && audience === "anonymous") ? [] : [audience],
+    );
     if (audiences.length > 0) fate = { answered: true, cutBy: { spec, audiences } };
   }
   return fate;
@@ -261,28 +341,64 @@ function fateOf(steps: readonly PipelineStepManifest[], from: number): Fate {
  * step notes corrections when it `writes` {@link NOTES_CORRECTIONS} and adds them when its `output` or `extendsOutput`
  * has the member. The first step of a pipeline that adds them without noting them counts as one that corrects.
  */
-export function unmergedCorrections(manifest: { pipelines: readonly PipelineManifest[] }, module?: string): UnmergedCorrections[] {
+export function unmergedCorrections(
+  manifest: { pipelines: readonly PipelineManifest[] },
+  module?: string,
+): UnmergedCorrections[] {
   return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
     steps.flatMap((step, i): UnmergedCorrections[] => {
       const ahead = steps.slice(0, i);
       const notes = declaresWrite(step, NOTES);
-      const corrects = notes || (answersMember(step) && !ahead.some((other) => declaresWrite(other, NOTES) || answersMember(other)));
+      const corrects =
+        notes || (answersMember(step) && !ahead.some((other) => declaresWrite(other, NOTES) || answersMember(other)));
       if (!corrects || (module !== undefined && step.module !== module)) return [];
       const head = `pipeline "${pipeline}" runs ${step.spec}, which corrects sent values`;
       if (ahead.some((other) => declaresWrite(other, "actor"))) {
         const kept = ahead.some((other) => declaresWrite(other, "transferJob")) || steps.slice(i + 1).some(readsNotes);
         const keeper = writesPayload(step) ? ahead.find(readsNotes) : undefined;
-        const found = kept ? null : keeper === undefined ? unreported(manifest.pipelines, pipeline) : tooLate(keeper, step);
-        return found === null ? [] : [{ check: "corrections-not-reported", pipeline, message: `${head}, but for a job, where nobody reads the answer, and ${found.message}`, hint: found.hint }];
+        const found = kept
+          ? null
+          : keeper === undefined
+            ? unreported(manifest.pipelines, pipeline)
+            : tooLate(keeper, step);
+        return found === null
+          ? []
+          : [
+              {
+                check: "corrections-not-reported",
+                pipeline,
+                message: `${head}, but for a job, where nobody reads the answer, and ${found.message}`,
+                hint: found.hint,
+              },
+            ];
       }
       const fate = fateOf(steps, i);
       if (!fate.answered) {
-        const cause = fate.replacedBy === undefined ? "no step after it adds the corrections to the answer" : `${fate.replacedBy} replaces the answer that carries the corrections`;
-        const hint = notes ? `answer the write with withCorrections() and declare ${MEMBER} in the output of that step` : `take ${MEMBER} over from the answer of ${step.spec} and declare it in the output of that step, or run that step in front of ${step.spec}`;
-        return [{ check: "corrections-not-answered", pipeline, message: `${head}, but ${cause}, so a caller ${UNTOLD}`, hint }];
+        const cause =
+          fate.replacedBy === undefined
+            ? "no step after it adds the corrections to the answer"
+            : `${fate.replacedBy} replaces the answer that carries the corrections`;
+        const hint = notes
+          ? `answer the write with withCorrections() and declare ${MEMBER} in the output of that step`
+          : `take ${MEMBER} over from the answer of ${step.spec} and declare it in the output of that step, or run that step in front of ${step.spec}`;
+        return [
+          {
+            check: "corrections-not-answered",
+            pipeline,
+            message: `${head}, but ${cause}, so a caller ${UNTOLD}`,
+            hint,
+          },
+        ];
       }
       if (fate.cutBy === undefined) return [];
-      return [{ check: "corrections-cut", pipeline, message: `${head}, but the field grants of ${fate.cutBy.audiences.join(", ")} at ${fate.cutBy.spec} leave out ${MEMBER}, so such a caller ${UNTOLD}`, hint: `add ${MEMBER} to these grants` }];
+      return [
+        {
+          check: "corrections-cut",
+          pipeline,
+          message: `${head}, but the field grants of ${fate.cutBy.audiences.join(", ")} at ${fate.cutBy.spec} leave out ${MEMBER}, so such a caller ${UNTOLD}`,
+          hint: `add ${MEMBER} to these grants`,
+        },
+      ];
     }),
   );
 }

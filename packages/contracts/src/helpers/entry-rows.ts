@@ -10,7 +10,8 @@ export type Store = Persistence & { readonly exclusive?: boolean };
 /** Whether other processes may work on the store. One that does not say so counts as shared. */
 export const isShared = (db: Store): boolean => db.exclusive !== true;
 
-const waitInRound = (round: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, Math.random() * Math.min(LONGEST_WAIT_MS, 2 ** round)));
+const waitInRound = (round: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, Math.random() * Math.min(LONGEST_WAIT_MS, 2 ** round)));
 
 /** How many rows an entry holds, and whether the index still follows the rules they were written by. */
 export interface Written {
@@ -42,7 +43,11 @@ export interface EntryRows<T extends Document, E> {
  * Between the question for the stored rows and their replacement it asks whether the index is still `owned`. If not, it
  * changes no row and answers so. A row of the configuration that has taken the index over is therefore never removed.
  */
-export async function replaceRows<T extends Document, E>(db: Store, index: string, { type, id, read, owned, keyOf }: EntryRows<T, E>): Promise<Result<Written, E | PersistenceError>> {
+export async function replaceRows<T extends Document, E>(
+  db: Store,
+  index: string,
+  { type, id, read, owned, keyOf }: EntryRows<T, E>,
+): Promise<Result<Written, E | PersistenceError>> {
   let own: { ids: ReadonlySet<string>; rows: Array<NewDocument<T>> } | null = null;
   for (let round = 0; ; round += 1) {
     if (round > 1) await waitInRound(round);
@@ -58,7 +63,8 @@ export async function replaceRows<T extends Document, E>(db: Store, index: strin
     if (!still.value) return ok(written);
     if (own !== null) {
       const ids: ReadonlySet<string> = own.ids;
-      if (found.length === ids.size && found.every((row) => ids.has(row.id)) && isDeepStrictEqual(rows, own.rows)) return ok(written);
+      if (found.length === ids.size && found.every((row) => ids.has(row.id)) && isDeepStrictEqual(rows, own.rows))
+        return ok(written);
     }
     const storedAs = new Map<string, string>(keyOf === undefined ? [] : found.map((row) => [keyOf(row), row.id]));
     const kept = new Set<string>(keyOf === undefined ? [] : rows.flatMap((row) => storedAs.get(keyOf(row)) ?? []));

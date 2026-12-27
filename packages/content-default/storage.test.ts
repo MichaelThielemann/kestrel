@@ -2,7 +2,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
-import { runShapeMigrations, STORAGE_VERSIONS, storageVersionOf } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  runShapeMigrations,
+  STORAGE_VERSIONS,
+  storageVersionOf,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { Filter, FindManyOptions, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -36,12 +40,29 @@ const MODEL: ContentModel = {
   },
 };
 const completeness = createFakeCompleteness({ "pages.body": { entries: { texts: ["heading"] } } });
-const OLD_PAGE = { title__de: "", title__en: "", teaser__de: "", teaser__en: "", note: "", slug: "a", body__de: [{ heading: "", id: "" }], body__en: [{ heading: "" }], extra: { text: "" }, createdAt: 1, updatedAt: 2 };
+const OLD_PAGE = {
+  title__de: "",
+  title__en: "",
+  teaser__de: "",
+  teaser__en: "",
+  note: "",
+  slug: "a",
+  body__de: [{ heading: "", id: "" }],
+  body__en: [{ heading: "" }],
+  extra: { text: "" },
+  createdAt: 1,
+  updatedAt: 2,
+};
 
 async function databaseWith(pages: number): Promise<{ db: Persistence; ids: string[] }> {
   const db = createFakePersistence();
   await createContentDefault(MODEL, db);
-  const rows = expectOk(await db.createMany("pages", Array.from({ length: pages }, () => OLD_PAGE)));
+  const rows = expectOk(
+    await db.createMany(
+      "pages",
+      Array.from({ length: pages }, () => OLD_PAGE),
+    ),
+  );
   expectOk(await db.createOne("banners", { line__de: "", line__en: "", internal: "", createdAt: 1, updatedAt: 2 }));
   return { db, ids: rows.map(({ id }) => id) };
 }
@@ -53,7 +74,10 @@ interface Start {
   logger?: typeof silentLogger;
 }
 
-async function begun(db: Persistence, { model = MODEL, provider = completeness, conditions = new Map(), logger = silentLogger }: Start = {}): Promise<Settling> {
+async function begun(
+  db: Persistence,
+  { model = MODEL, provider = completeness, conditions = new Map(), logger = silentLogger }: Start = {},
+): Promise<Settling> {
   const emptyTexts = emptyTextsOf(model, provider, true);
   const settling = await createSettling({ model, db, completeness: provider, emptyTexts, logger });
   settling.begin(conditions);
@@ -67,25 +91,44 @@ async function settled(db: Persistence, start?: Start): Promise<Settling["findin
   return settling.findings;
 }
 
-const reading = (type: string, field: string, place = "a condition"): ConditionFields => new Map([[type, new Map([[field, [{ place, fix: "say it differently" }]]])]]);
+const reading = (type: string, field: string, place = "a condition"): ConditionFields =>
+  new Map([[type, new Map([[field, [{ place, fix: "say it differently" }]]])]]);
 
-const rowsOf = async (db: Persistence, type: string) => expectOk(await db.findMany(type, {}, { sort: { id: "asc" } })).items;
+const rowsOf = async (db: Persistence, type: string) =>
+  expectOk(await db.findMany(type, {}, { sort: { id: "asc" } })).items;
 
 describe("the empty texts of a stored database", () => {
   it("become null but for the ones that mean something else, and nothing else of the entry changes", async () => {
     const { db, ids } = await databaseWith(1);
     await settled(db);
     expect(await rowsOf(db, "pages")).toEqual([
-      expect.objectContaining({ ...OLD_PAGE, id: ids[0], title__de: null, _changed__de: 0, teaser__de: null, note: null, body__de: [{ heading: null, id: "" }], body__en: [{ heading: null }] }),
+      expect.objectContaining({
+        ...OLD_PAGE,
+        id: ids[0],
+        title__de: null,
+        _changed__de: 0,
+        teaser__de: null,
+        note: null,
+        body__de: [{ heading: null, id: "" }],
+        body__en: [{ heading: null }],
+      }),
     ]);
-    expect(await rowsOf(db, "banners")).toEqual([expect.objectContaining({ line__de: null, _changed__de: 0, line__en: "", internal: null, updatedAt: 2 })]);
+    expect(await rowsOf(db, "banners")).toEqual([
+      expect.objectContaining({ line__de: null, _changed__de: 0, line__en: "", internal: null, updatedAt: 2 }),
+    ]);
   });
 
   it("leave every entry in the languages it had, also in a type without a required localized field", async () => {
     const { db } = await databaseWith(1);
-    const languages = async () => [...(await rowsOf(db, "pages")).map((row) => translatedLocales(MODEL.types.pages!, row, ["de", "en"])), ...(await rowsOf(db, "banners")).map((row) => translatedLocales(MODEL.types.banners!, row, ["de", "en"]))];
+    const languages = async () => [
+      ...(await rowsOf(db, "pages")).map((row) => translatedLocales(MODEL.types.pages!, row, ["de", "en"])),
+      ...(await rowsOf(db, "banners")).map((row) => translatedLocales(MODEL.types.banners!, row, ["de", "en"])),
+    ];
     const before = await languages();
-    expect(before).toEqual([{ de: true, en: true }, { de: true, en: true }]);
+    expect(before).toEqual([
+      { de: true, en: true },
+      { de: true, en: true },
+    ]);
     await settled(db);
     expect(await languages()).toEqual(before);
   });
@@ -104,15 +147,26 @@ describe("the empty texts of a stored database", () => {
   it("stay inside JSON fields without a provider that knows them", async () => {
     const { db } = await databaseWith(1);
     await settled(db, { provider: createFakeCompleteness({}) });
-    expect(await rowsOf(db, "pages")).toEqual([expect.objectContaining({ teaser__de: null, body__de: OLD_PAGE.body__de })]);
+    expect(await rowsOf(db, "pages")).toEqual([
+      expect.objectContaining({ teaser__de: null, body__de: OLD_PAGE.body__de }),
+    ]);
   });
 
   it("are converted over more entries than one read answers, and logged in one line", async () => {
     const { db } = await databaseWith(450);
     const lines: string[] = [];
     await settled(db, { logger: { ...silentLogger, info: (line) => void lines.push(line) } });
-    expect((await rowsOf(db, "pages")).filter((row) => row.teaser__de !== null || row.note !== null || JSON.stringify([row.body__de, row.body__en]).includes('"heading":""'))).toEqual([]);
-    expect(lines).toEqual(["content/default: empty texts are stored as null now: 1352 in text fields, and those inside the JSON fields of 450 entries"]);
+    expect(
+      (await rowsOf(db, "pages")).filter(
+        (row) =>
+          row.teaser__de !== null ||
+          row.note !== null ||
+          JSON.stringify([row.body__de, row.body__en]).includes('"heading":""'),
+      ),
+    ).toEqual([]);
+    expect(lines).toEqual([
+      "content/default: empty texts are stored as null now: 1352 in text fields, and those inside the JSON fields of 450 entries",
+    ]);
 
     await settled(db, { logger: { ...silentLogger, info: (line) => void lines.push(line) } });
     expect(lines).toHaveLength(1);
@@ -121,7 +175,14 @@ describe("the empty texts of a stored database", () => {
   it("are counted without a write by a plan", async () => {
     const { db } = await databaseWith(3);
     const before = await rowsOf(db, "pages");
-    const report = expectOk(await runShapeMigrations({ storages: [storage({ model: MODEL, completeness, emptyTexts: emptyTextsOf(MODEL, completeness) })], db, apply: false, blobWrites: false }));
+    const report = expectOk(
+      await runShapeMigrations({
+        storages: [storage({ model: MODEL, completeness, emptyTexts: emptyTextsOf(MODEL, completeness) })],
+        db,
+        apply: false,
+        blobWrites: false,
+      }),
+    );
     expect(report.modules[0]?.migrations[0]?.plan).toEqual({ counts: { texts: 11, entriesWithJson: 3 }, notes: [] });
     expect(await rowsOf(db, "pages")).toEqual(before);
   });
@@ -142,7 +203,12 @@ describe("a conversion beside the server", () => {
     };
     const lines: unknown[] = [];
     await settled(failing, { logger: { ...silentLogger, error: (line, data) => void lines.push([line, data]) } });
-    expect(lines).toEqual([["content/default: the empty texts of the stored content could not all be stored as null; reads answer null for them already, and the next attempt goes on where this one stopped", expect.objectContaining({ retryInMs: 5000 })]]);
+    expect(lines).toEqual([
+      [
+        "content/default: the empty texts of the stored content could not all be stored as null; reads answer null for them already, and the next attempt goes on where this one stopped",
+        expect.objectContaining({ retryInMs: 5000 }),
+      ],
+    ]);
     expect(JSON.stringify(lines)).toContain("the disk is full");
     expect((await rowsOf(db, "pages")).filter(converted)).toHaveLength(2);
     expect(expectOk(await storageVersionOf(db, MODULE))).toBeNull();
@@ -165,7 +231,9 @@ describe("a conversion beside the server", () => {
     const { db } = await databaseWith(1);
     await settled(db);
     expectOk(await db.updateMany(STORAGE_VERSIONS, { module: MODULE }, { version: "99.0.0" }));
-    await expect(begun(db)).rejects.toThrow(`the stored data has storage version 99.0.0, newer than ${STORAGE_VERSION} of this release`);
+    await expect(begun(db)).rejects.toThrow(
+      `the stored data has storage version 99.0.0, newer than ${STORAGE_VERSION} of this release`,
+    );
   });
 
   it("lets a save win that another process stores between the read and the write", async () => {
@@ -174,12 +242,28 @@ describe("a conversion beside the server", () => {
     const shared: Persistence = {
       ...db,
       updateMany: async (collection, filter, patch) => {
-        if (collection === "pages" && saves++ === 0) expectOk(await db.updateOne("pages", ids[0] ?? "", { note: "<p>saved</p>", teaser__de: "", body__de: [{ heading: "saved" }], updatedAt: 3 }));
+        if (collection === "pages" && saves++ === 0)
+          expectOk(
+            await db.updateOne("pages", ids[0] ?? "", {
+              note: "<p>saved</p>",
+              teaser__de: "",
+              body__de: [{ heading: "saved" }],
+              updatedAt: 3,
+            }),
+          );
         return db.updateMany(collection, filter, patch);
       },
     };
     await settled(shared);
-    expect(await rowsOf(db, "pages")).toEqual([expect.objectContaining({ note: "<p>saved</p>", teaser__de: null, body__de: [{ heading: "saved" }], body__en: [{ heading: null }], updatedAt: 3 })]);
+    expect(await rowsOf(db, "pages")).toEqual([
+      expect.objectContaining({
+        note: "<p>saved</p>",
+        teaser__de: null,
+        body__de: [{ heading: "saved" }],
+        body__en: [{ heading: null }],
+        updatedAt: 3,
+      }),
+    ]);
   });
 
   it("leaves an entry deleted that is removed between the read and the write", async () => {
@@ -205,15 +289,19 @@ describe("a conversion beside the server", () => {
     const db = createPersistenceSqlite({ file });
     await createContentDefault(MODEL, db);
     const large = [{ heading: "", text: "x".repeat(400_000) }];
-    for (let n = 0; n < 60; n++) expectOk(await db.createOne("pages", { ...OLD_PAGE, slug: `p${n}`, body__de: large, body__en: large }));
+    for (let n = 0; n < 60; n++)
+      expectOk(await db.createOne("pages", { ...OLD_PAGE, slug: `p${n}`, body__de: large, body__en: large }));
     let most = 0;
     const watched: Persistence = {
       ...db,
-      findMany: boundaryCast<Persistence["findMany"]>(async (collection: string, filter: Filter, options?: FindManyOptions) => {
-        const page = await db.findMany(collection, filter, options);
-        if (page.ok) most = Math.max(most, Buffer.byteLength(JSON.stringify(page.value.items)));
-        return page;
-      }, "host"),
+      findMany: boundaryCast<Persistence["findMany"]>(
+        async (collection: string, filter: Filter, options?: FindManyOptions) => {
+          const page = await db.findMany(collection, filter, options);
+          if (page.ok) most = Math.max(most, Buffer.byteLength(JSON.stringify(page.value.items)));
+          return page;
+        },
+        "host",
+      ),
     };
     await settled(watched);
     expect(expectOk(await db.count("pages", { note: null }))).toBe(60);
@@ -227,7 +315,15 @@ describe("a start after the texts that stay have changed", () => {
   const warnings = (): { logger: typeof silentLogger; warned: unknown[]; lines: string[] } => {
     const warned: unknown[] = [];
     const lines: string[] = [];
-    return { warned, lines, logger: { ...silentLogger, info: (line) => void lines.push(line), warn: (message, data) => void warned.push({ message, ...data }) } };
+    return {
+      warned,
+      lines,
+      logger: {
+        ...silentLogger,
+        info: (line) => void lines.push(line),
+        warn: (message, data) => void warned.push({ message, ...data }),
+      },
+    };
   };
   const withModel = async (db: Persistence, change: (model: ContentModel) => void): Promise<ContentModel> => {
     const model = structuredClone(MODEL);
@@ -240,18 +336,44 @@ describe("a start after the texts that stay have changed", () => {
     const { db } = await databaseWith(3);
     const { logger, warned, lines } = warnings();
     await settled(db, { conditions: reading("pages", "note") });
-    expect((await rowsOf(db, "pages")).map(({ note, teaser__de }) => [note, teaser__de])).toEqual([["", null], ["", null], ["", null]]);
+    expect((await rowsOf(db, "pages")).map(({ note, teaser__de }) => [note, teaser__de])).toEqual([
+      ["", null],
+      ["", null],
+      ["", null],
+    ]);
 
     let left = 1;
-    const failing: Persistence = { ...db, updateMany: async (...write) => (left-- > 0 ? db.updateMany(...write) : err(failure("TRANSIENT", "the disk is full"))) };
+    const failing: Persistence = {
+      ...db,
+      updateMany: async (...write) =>
+        left-- > 0 ? db.updateMany(...write) : err(failure("TRANSIENT", "the disk is full")),
+    };
     await settled(failing);
     expect((await rowsOf(db, "pages")).filter(({ note }) => note === null)).toHaveLength(1);
     await settled(db, { logger });
-    expect((await rowsOf(db, "pages")).map(({ note, title__de, updatedAt }) => [note, title__de, updatedAt])).toEqual([[null, null, 2], [null, null, 2], [null, null, 2]]);
-    expect([warned, lines]).toEqual([[], ["content/default: empty texts are stored as null now: 2 in text fields, and those inside the JSON fields of 0 entries"]]);
+    expect((await rowsOf(db, "pages")).map(({ note, title__de, updatedAt }) => [note, title__de, updatedAt])).toEqual([
+      [null, null, 2],
+      [null, null, 2],
+      [null, null, 2],
+    ]);
+    expect([warned, lines]).toEqual([
+      [],
+      [
+        "content/default: empty texts are stored as null now: 2 in text fields, and those inside the JSON fields of 0 entries",
+      ],
+    ]);
 
     const read: string[] = [];
-    await settled({ ...db, findMany: boundaryCast<Persistence["findMany"]>((type: string, filter: Filter, options?: FindManyOptions) => (read.push(type), db.findMany(type, filter, options)), "host") });
+    await settled({
+      ...db,
+      findMany: boundaryCast<Persistence["findMany"]>(
+        (type: string, filter: Filter, options?: FindManyOptions) => (
+          read.push(type),
+          db.findMany(type, filter, options)
+        ),
+        "host",
+      ),
+    });
     expect(read).not.toContain("pages");
   });
 
@@ -265,8 +387,9 @@ describe("a start after the texts that stay have changed", () => {
     await settled(db, { conditions, logger });
     expect(warned).toEqual([
       {
-        message: 'content/default: "pages.note" holds null where a text was emptied or never entered, and a condition added since then answers null differently from "": liveWhen.pages.note of site/default: {"ne":"a"}',
-        hint: "2 entries hold null there, those without a text ever entered included: say it differently; otherwise save the emptied texts again, since an empty one is stored as \"\" from now on",
+        message:
+          'content/default: "pages.note" holds null where a text was emptied or never entered, and a condition added since then answers null differently from "": liveWhen.pages.note of site/default: {"ne":"a"}',
+        hint: '2 entries hold null there, those without a text ever entered included: say it differently; otherwise save the emptied texts again, since an empty one is stored as "" from now on',
         check: "empty-text-condition-added",
         type: "pages",
         field: "note",
@@ -297,11 +420,28 @@ describe("a start after the texts that stay have changed", () => {
       stopsDeploy: true,
     });
     const found = ["pages.title", "pages.teaser", "banners.line"].map(findingOf);
-    const checked = await createSettling({ model, db, completeness, emptyTexts: emptyTextsOf(model, completeness, true), logger });
+    const checked = await createSettling({
+      model,
+      db,
+      completeness,
+      emptyTexts: emptyTextsOf(model, completeness, true),
+      logger,
+    });
     expect(checked.findings).toEqual(found);
     expectOk(await db.createOne("pages", { ...OLD_PAGE, teaser__de: null }));
-    expect(await settled(db, { model, logger })).toEqual(found.map((finding) => (finding.message.includes("pages.teaser") ? { ...finding, hint: finding.hint.replace("1 entry holds", "2 entries hold") } : finding)));
-    expect((await rowsOf(db, "pages")).find(({ id }) => id === ids[0])).toMatchObject({ title__de: null, title__en: "", teaser__de: null, teaser__en: "" });
+    expect(await settled(db, { model, logger })).toEqual(
+      found.map((finding) =>
+        finding.message.includes("pages.teaser")
+          ? { ...finding, hint: finding.hint.replace("1 entry holds", "2 entries hold") }
+          : finding,
+      ),
+    );
+    expect((await rowsOf(db, "pages")).find(({ id }) => id === ids[0])).toMatchObject({
+      title__de: null,
+      title__en: "",
+      teaser__de: null,
+      teaser__en: "",
+    });
     expect(await settled(db, { model, logger })).toEqual([]);
     expect(warned).toEqual([]);
   });
@@ -323,14 +463,19 @@ describe("a start after the texts that stay have changed", () => {
       });
       await settled(db, { model, conditions: step.endsWith("condition") ? reading("pages", "teaser") : new Map() });
       const [row] = await rowsOf(db, "pages");
-      expect({ ...row, ...expectOk(await db.readUndeclared("pages", String(row?.id))) }, step).toMatchObject({ teaser__en: "", updatedAt: 2 });
+      expect({ ...row, ...expectOk(await db.readUndeclared("pages", String(row?.id))) }, step).toMatchObject({
+        teaser__en: "",
+        updatedAt: 2,
+      });
     }
   });
 
   it("leave a field whose recorded form this release does not know", async () => {
     const { db } = await databaseWith(1);
     await settled(db, { conditions: reading("pages", "note") });
-    expect(expectOk(await db.updateMany("content_model", { type: "pages" }, { emptyTexts: { note: "of a newer release" } }))).toBe(1);
+    expect(
+      expectOk(await db.updateMany("content_model", { type: "pages" }, { emptyTexts: { note: "of a newer release" } })),
+    ).toBe(1);
     await settled(db);
     expect((await rowsOf(db, "pages"))[0]).toMatchObject({ note: "", teaser__de: null });
   });
@@ -342,24 +487,43 @@ describe("a start after the texts that stay have changed", () => {
     await settled(db, { model: english });
     expectOk(await db.createOne("pages", { ...OLD_PAGE, teaser__en: null }));
     await createContentDefault(MODEL, db);
-    expect(await settled(db)).toMatchObject([{ message: expect.stringContaining('"pages.teaser" in the language "en" holds null') as unknown, hint: expect.stringMatching(/^1 entry holds null/) as unknown }]);
+    expect(await settled(db)).toMatchObject([
+      {
+        message: expect.stringContaining('"pages.teaser" in the language "en" holds null') as unknown,
+        hint: expect.stringMatching(/^1 entry holds null/) as unknown,
+      },
+    ]);
     expect((await rowsOf(db, "pages")).map(({ teaser__en }) => teaser__en).sort()).toEqual(["", null]);
   });
 
   it("find what was emptied in a former default language that was removed and is a further one now", async () => {
     const { db } = await databaseWith(1);
     await settled(db);
-    await settled(db, { model: await withModel(db, (changed) => Object.assign(changed, { defaultLocale: "en", locales: ["en"] })) });
+    await settled(db, {
+      model: await withModel(db, (changed) => Object.assign(changed, { defaultLocale: "en", locales: ["en"] })),
+    });
     const model = await withModel(db, (changed) => (changed.defaultLocale = "en"));
-    expect(await settled(db, { model })).toMatchObject(["pages.title", "pages.teaser", "banners.line"].map((field) => ({ check: "empty-text-default-language-changed", message: expect.stringContaining(`"${field}" in the language "de" holds null`) as unknown, hint: expect.stringMatching(/^1 entry holds null/) as unknown })));
+    expect(await settled(db, { model })).toMatchObject(
+      ["pages.title", "pages.teaser", "banners.line"].map((field) => ({
+        check: "empty-text-default-language-changed",
+        message: expect.stringContaining(`"${field}" in the language "de" holds null`) as unknown,
+        hint: expect.stringMatching(/^1 entry holds null/) as unknown,
+      })),
+    );
   });
 
   it("leave an entry in the default language after another field was required for a while", async () => {
     const { db } = await databaseWith(0);
-    const languages = async (): Promise<unknown> => (await rowsOf(db, "banners")).map((row) => translatedLocales(MODEL.types.banners!, row, ["de", "en"]));
+    const languages = async (): Promise<unknown> =>
+      (await rowsOf(db, "banners")).map((row) => translatedLocales(MODEL.types.banners!, row, ["de", "en"]));
     await settled(db);
     expect(await languages()).toEqual([{ de: true, en: true }]);
-    await settled(db, { model: await withModel(db, ({ types }) => void (types.banners!.fields.label = { type: "text", localized: true, required: true })) });
+    await settled(db, {
+      model: await withModel(
+        db,
+        ({ types }) => void (types.banners!.fields.label = { type: "text", localized: true, required: true }),
+      ),
+    });
     await createContentDefault(MODEL, db);
     expect(await settled(db)).toEqual([]);
     expect(await languages()).toEqual([{ de: true, en: true }]);
@@ -385,31 +549,48 @@ describe("a start after the texts that stay have changed", () => {
     const { db } = await databaseWith(1);
     const { id } = expectOk(await db.createOne("pages", { ...OLD_PAGE, title__de: "Preise" }));
     await settled(db);
-    const model = await withModel(db, ({ types }) => void (types.pages!.fields.teaser = { type: "text", localized: true, required: true }));
+    const model = await withModel(
+      db,
+      ({ types }) => void (types.pages!.fields.teaser = { type: "text", localized: true, required: true }),
+    );
     expect(await settled(db, { model })).toEqual([
       {
-        message: 'content/default: "pages.teaser" in the language "de" holds null where a text was emptied or never entered, and since a change of the model the field decides whether an entry not saved in that language since 7.0 exists in it, which null says it does not',
+        message:
+          'content/default: "pages.teaser" in the language "de" holds null where a text was emptied or never entered, and since a change of the model the field decides whether an entry not saved in that language since 7.0 exists in it, which null says it does not',
         hint: '1 such entry holds null there, those that never existed in the language included: save the others in "de" again, with a text or without one, or undo the change that makes the field decide: it is required now, or no other localized field of the type is any more',
         check: "empty-text-decides-existence",
         stopsDeploy: true,
       },
     ]);
-    const languages = async () => (await rowsOf(db, "pages")).map((row) => [row.id === id, translatedLocales(model.types.pages!, row, ["de"]).de]);
-    expect((await languages()).sort()).toEqual([[false, true], [true, false]]);
+    const languages = async () =>
+      (await rowsOf(db, "pages")).map((row) => [row.id === id, translatedLocales(model.types.pages!, row, ["de"]).de]);
+    expect((await languages()).sort()).toEqual([
+      [false, true],
+      [true, false],
+    ]);
     expectOk(await (await createContentDefault(model, db)).update("pages", id, { teaser: "" }));
-    expect((await languages()).sort()).toEqual([[false, true], [true, true]]);
+    expect((await languages()).sort()).toEqual([
+      [false, true],
+      [true, true],
+    ]);
   });
 
   it("converts the texts inside a JSON field once a provider knows it", async () => {
     const { db } = await databaseWith(2);
     await settled(db, { provider: createFakeCompleteness({}) });
     await settled(db);
-    expect((await rowsOf(db, "pages")).map(({ body__de }) => body__de)).toEqual([[{ heading: null, id: "" }], [{ heading: null, id: "" }]]);
+    expect((await rowsOf(db, "pages")).map(({ body__de }) => body__de)).toEqual([
+      [{ heading: null, id: "" }],
+      [{ heading: null, id: "" }],
+    ]);
 
     await settled(db, { provider: createFakeCompleteness({}) });
     expectOk(await db.updateMany("pages", {}, { body__de: [{ heading: "" }] }));
     await settled(db);
-    expect((await rowsOf(db, "pages")).map(({ body__de }) => body__de)).toEqual([[{ heading: null }], [{ heading: null }]]);
+    expect((await rowsOf(db, "pages")).map(({ body__de }) => body__de)).toEqual([
+      [{ heading: null }],
+      [{ heading: null }],
+    ]);
   });
 });
 
@@ -450,7 +631,10 @@ describe("before the conditions of the project are known", () => {
     expect((await rowsOf(db, "pages"))[0]).toMatchObject({ teaser__de: "", note: "" });
     await settling.idle();
     expect((await rowsOf(db, "pages"))[0]).toMatchObject({ teaser__de: null, note: "" });
-    expect(expectOk(await content.update("pages", id, { teaser: "", note: "" }))).toMatchObject({ teaser: null, note: "" });
+    expect(expectOk(await content.update("pages", id, { teaser: "", note: "" }))).toMatchObject({
+      teaser: null,
+      note: "",
+    });
     await settling.end();
   });
 });

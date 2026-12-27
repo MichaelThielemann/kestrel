@@ -11,19 +11,34 @@ const sources = readdirSync(dir)
   .join("\n");
 
 const NOT_IN_DETAILS: readonly string[] = ["differs"];
-const BY_HELPER: Readonly<Record<string, string>> = { "too-long": "tooLong(", "account-beyond-rights": "refusedAccountChange(", "role-beyond-rights": "roleBeyondRights(" };
+const BY_HELPER: Readonly<Record<string, string>> = {
+  "too-long": "tooLong(",
+  "account-beyond-rights": "refusedAccountChange(",
+  "role-beyond-rights": "roleBeyondRights(",
+};
 
 function written(): string[] {
-  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));
+  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) =>
+    [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""),
+  );
 }
 
 describe("authn/multi: details.reason", () => {
   it("lists every reason the source writes", () => {
-    expect(written().filter((reason) => !Object.hasOwn(AUTHN_REASONS, reason) && !NOT_IN_DETAILS.includes(reason))).toEqual([]);
+    expect(
+      written().filter((reason) => !Object.hasOwn(AUTHN_REASONS, reason) && !NOT_IN_DETAILS.includes(reason)),
+    ).toEqual([]);
   });
 
   it("uses every listed reason", () => {
-    expect(Object.keys(AUTHN_REASONS).filter((reason) => reason !== "unknown" && !sources.includes(`"${reason}"`) && !sources.includes(BY_HELPER[reason] ?? `"${reason}"`))).toEqual([]);
+    expect(
+      Object.keys(AUTHN_REASONS).filter(
+        (reason) =>
+          reason !== "unknown" &&
+          !sources.includes(`"${reason}"`) &&
+          !sources.includes(BY_HELPER[reason] ?? `"${reason}"`),
+      ),
+    ).toEqual([]);
   });
 
   it("says for every reason what happened", () => {

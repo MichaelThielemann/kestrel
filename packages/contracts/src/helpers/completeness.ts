@@ -40,7 +40,8 @@ export function isEmptyMember(holder: Readonly<Record<string, unknown>>, name: s
   return !Object.hasOwn(holder, name) || isEmptyValue(holder[name]);
 }
 
-const isMarkupRefused = (thrown: unknown): thrown is MarkupRefused => thrown instanceof Error && thrown.name === "MarkupRefused";
+const isMarkupRefused = (thrown: unknown): thrown is MarkupRefused =>
+  thrown instanceof Error && thrown.name === "MarkupRefused";
 
 function gapsInside(completeness: Completeness, target: string, value: unknown, limit: number, pointer: string): Gaps {
   try {
@@ -57,7 +58,11 @@ function gapsInside(completeness: Completeness, target: string, value: unknown, 
  * given; one read with a fallback to another language hides what its own language lacks. Throws `MarkupRefused` of
  * `kestrel-contracts/helpers/markup`, with the path in the document, where the rule of a field cannot read a text in HTML.
  */
-export function documentGaps(rules: GapRules, document: Readonly<Record<string, unknown>>, limit: number = GAP_LIMIT): Gaps {
+export function documentGaps(
+  rules: GapRules,
+  document: Readonly<Record<string, unknown>>,
+  limit: number = GAP_LIMIT,
+): Gaps {
   const { type, fields, completeness } = rules;
   const known = new Set(completeness?.targets());
   const paths: string[] = [];
@@ -101,7 +106,10 @@ export interface Incomplete {
  */
 export function incompleteHint({ gaps }: Incomplete, kept: readonly string[] = []): string {
   const others = gaps.flatMap(({ locale }) => (locale === undefined || kept.includes(locale) ? [] : [locale]));
-  const removal = others.length === 0 ? "" : `; removing a translation deletes its stored texts, and closes the gaps in ${others.join(" or ")} as well`;
+  const removal =
+    others.length === 0
+      ? ""
+      : `; removing a translation deletes its stored texts, and closes the gaps in ${others.join(" or ")} as well`;
   return `fill the fields named under gaps, remove the row or hide the block${removal}`;
 }
 
@@ -114,7 +122,12 @@ export interface JudgedDocument {
   only?: readonly string[];
 }
 
-function gapsIn(locale: string | undefined, rules: GapRules, document: Readonly<Record<string, unknown>>, limit: number): Gaps {
+function gapsIn(
+  locale: string | undefined,
+  rules: GapRules,
+  document: Readonly<Record<string, unknown>>,
+  limit: number,
+): Gaps {
   try {
     return documentGaps(rules, document, limit);
   } catch (thrown) {
@@ -123,12 +136,19 @@ function gapsIn(locale: string | undefined, rules: GapRules, document: Readonly<
 }
 
 /** Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap. Throws as that does, with the language. */
-export function incompleteIn(rules: GapRules, documents: readonly JudgedDocument[], limit: number = GAP_LIMIT): Incomplete | null {
+export function incompleteIn(
+  rules: GapRules,
+  documents: readonly JudgedDocument[],
+  limit: number = GAP_LIMIT,
+): Incomplete | null {
   const gaps: LocaleGaps[] = [];
   let total = 0;
   let left = limit;
   for (const { locale, document, only } of documents) {
-    const fields = only === undefined ? rules.fields : Object.fromEntries(Object.entries(rules.fields).filter(([field]) => only.includes(field)));
+    const fields =
+      only === undefined
+        ? rules.fields
+        : Object.fromEntries(Object.entries(rules.fields).filter(([field]) => only.includes(field)));
     const found = gapsIn(locale, { ...rules, fields }, document, left);
     if (found.total === 0) continue;
     gaps.push({ ...(locale === undefined ? {} : { locale }), ...found });
@@ -143,6 +163,7 @@ export function incompleteIn(rules: GapRules, documents: readonly JudgedDocument
 /** An {@link Incomplete} in words, for the message of a failure: `required fields are empty in de (3) and en (1)`. */
 export function incompleteCause({ locale: first, gaps }: Incomplete): string {
   const counted = gaps.map(({ locale, total }) => (locale === undefined ? `(${total})` : `${locale} (${total})`));
-  const listed = counted.length > 1 ? `${counted.slice(0, -1).join(", ")} and ${counted.slice(-1).join("")}` : counted.join("");
+  const listed =
+    counted.length > 1 ? `${counted.slice(0, -1).join(", ")} and ${counted.slice(-1).join("")}` : counted.join("");
   return `required fields are empty ${first === undefined ? "" : "in "}${listed}`;
 }

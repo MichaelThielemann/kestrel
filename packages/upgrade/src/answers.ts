@@ -5,7 +5,11 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { errorText, isRecord, isString } from "./guards.ts";
 import type { AskFix, Finding } from "./report.ts";
 
-export type PromptFn = (question: string, choices: readonly string[], defaultValue: string | undefined) => Promise<string>;
+export type PromptFn = (
+  question: string,
+  choices: readonly string[],
+  defaultValue: string | undefined,
+) => Promise<string>;
 
 /** The real prompt: node:readline against the process's own stdin/stdout. */
 export const ttyPrompt: PromptFn = async (question, choices, defaultValue) => {
@@ -36,7 +40,10 @@ export function readAnswersFile(path: string): Map<string, string> {
     source = readFileSync(resolve(path), "utf8");
   } catch (cause) {
     const missing = isRecord(cause) && cause.code === "ENOENT";
-    throw new Error(`the --answers file "${path}" cannot be read: ${missing ? "it does not exist" : errorText(cause)}`, { cause });
+    throw new Error(
+      `the --answers file "${path}" cannot be read: ${missing ? "it does not exist" : errorText(cause)}`,
+      { cause },
+    );
   }
   return parseAnswersFile(source);
 }
@@ -71,7 +78,11 @@ export interface ResolveOptions {
  * the rule parses the raw answer itself. A rejected answer from `--answers` leaves the question open;
  * from a TTY prompt, the question is asked again.
  */
-export async function resolveAnswer(fix: AskFix, message: string, options: ResolveOptions): Promise<string | undefined> {
+export async function resolveAnswer(
+  fix: AskFix,
+  message: string,
+  options: ResolveOptions,
+): Promise<string | undefined> {
   const validate = fix.closedChoices === true;
   const fromFile = options.fromFile?.get(fix.question);
   if (fromFile !== undefined) return !validate || fix.choices.includes(fromFile) ? fromFile : undefined;
@@ -112,11 +123,15 @@ export function staleAnswerIds(fromFile: ReadonlyMap<string, string>, everAsked:
 }
 
 /** Every answers-file value that named an asked, closed-choice question but does not match its choices: `--answers` refuses these (exit 2), naming the id and the value, instead of leaving the question silently open. */
-export function invalidClosedAnswers(fromFile: ReadonlyMap<string, string>, askedFixes: ReadonlyMap<string, AskFix>): Array<{ id: string; value: string; choices: readonly string[] }> {
+export function invalidClosedAnswers(
+  fromFile: ReadonlyMap<string, string>,
+  askedFixes: ReadonlyMap<string, AskFix>,
+): Array<{ id: string; value: string; choices: readonly string[] }> {
   const invalid: Array<{ id: string; value: string; choices: readonly string[] }> = [];
   for (const [id, value] of fromFile) {
     const fix = askedFixes.get(id);
-    if (fix !== undefined && fix.closedChoices === true && !fix.choices.includes(value)) invalid.push({ id, value, choices: fix.choices });
+    if (fix !== undefined && fix.closedChoices === true && !fix.choices.includes(value))
+      invalid.push({ id, value, choices: fix.choices });
   }
   return invalid;
 }

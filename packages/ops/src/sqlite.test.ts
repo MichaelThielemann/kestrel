@@ -40,7 +40,9 @@ describe("integrityProblem", () => {
   });
 
   it("calls a file damaged that SQLite refuses to read as a database", () => {
-    const problem = integrityProblem(file("broken.db", "not a database, but long enough to be read as the header of one".repeat(20)));
+    const problem = integrityProblem(
+      file("broken.db", "not a database, but long enough to be read as the header of one".repeat(20)),
+    );
     expect(problem).toMatchObject({ damaged: true });
     expect(problem?.text).toMatch(/^fails integrity_check, so it is damaged: .*file is not a database/);
   });
@@ -48,7 +50,9 @@ describe("integrityProblem", () => {
   it("does not call a file damaged when the check could not run, and keeps the cause", () => {
     const problem = integrityProblem(join(dir, "missing.db"));
     expect(problem).toMatchObject({ damaged: false });
-    expect(problem?.text).toMatch(/^could not be checked, so it is not known whether it is damaged: PRAGMA integrity_check failed: .*unable to open database file/);
+    expect(problem?.text).toMatch(
+      /^could not be checked, so it is not known whether it is damaged: PRAGMA integrity_check failed: .*unable to open database file/,
+    );
     expect(problem?.text).not.toContain("so it is damaged");
     expect(problem?.cause).toBeInstanceOf(Error);
   });
@@ -70,7 +74,9 @@ describe("vacuumInto", () => {
     const error = thrown(() => vacuumInto(source, join(dir, "copy.db")));
     expect(error).toBeInstanceOf(OpsError);
     expect(error).toMatchObject({ exitCode: 1, element: "db.sqlite" });
-    expect(messageOf(error)).toMatch(/^the database \S+source\.db cannot be copied: VACUUM INTO failed: .*damaged.* \(.*file is not a database.*\)$/);
+    expect(messageOf(error)).toMatch(
+      /^the database \S+source\.db cannot be copied: VACUUM INTO failed: .*damaged.* \(.*file is not a database.*\)$/,
+    );
     expect(notesOf(error)).toEqual({});
   });
 
@@ -82,7 +88,9 @@ describe("vacuumInto", () => {
     });
     try {
       const error = thrown(() => vacuumInto(source, join(dir, "copy.db")));
-      expect(messageOf(error)).toBe(`the database ${source} cannot be copied: VACUUM INTO failed: read or write failed; the stored data may be intact (disk I/O error)`);
+      expect(messageOf(error)).toBe(
+        `the database ${source} cannot be copied: VACUUM INTO failed: read or write failed; the stored data may be intact (disk I/O error)`,
+      );
       expect(notesOf(error)).toEqual({ hint: "free space on this machine, or raise its quota; check its disk" });
     } finally {
       prepare.mockRestore();

@@ -19,7 +19,12 @@ async function blobstoreModules(): Promise<Map<string, Entry>> {
     const file = join(PACKAGES, name, "module.ts");
     if (!existsSync(file)) continue;
     const entry = boundaryCast<Entry>(await import(file), "host");
-    if ([...(entry.default.requires ?? []), ...(entry.default.optional ?? [])].some((contract) => contract.name === "blobstore@1")) found.set(name, entry);
+    if (
+      [...(entry.default.requires ?? []), ...(entry.default.optional ?? [])].some(
+        (contract) => contract.name === "blobstore@1",
+      )
+    )
+      found.set(name, entry);
   }
   return found;
 }
@@ -48,8 +53,14 @@ describe("blobAreas", () => {
     expect(areas).toEqual({
       "backup-blobstore": [{ prefix: "copies/site.db", rest: pattern, role: "derived" }],
       "delivery-static": [{ prefix: "www/", role: "delivery" }],
-      "images-default": [{ prefix: "pictures/", role: "derived" }, { prefix: "www/files/", role: "delivery" }],
-      "media-default": [{ prefix: "originals/", role: "originals" }, { prefix: "www/files/", role: "delivery" }],
+      "images-default": [
+        { prefix: "pictures/", role: "derived" },
+        { prefix: "www/files/", role: "delivery" },
+      ],
+      "media-default": [
+        { prefix: "originals/", role: "originals" },
+        { prefix: "www/files/", role: "delivery" },
+      ],
       "redirects-default": [{ prefix: "rules/moved.json", role: "delivery" }],
       "replication-sqlite": [{ prefix: "database/", role: "replica" }],
       "transfer-default": [{ prefix: "exchange/", role: "transient" }],
@@ -58,20 +69,41 @@ describe("blobAreas", () => {
 
   it("holds the copy of the database with its versions and checksums, and no other file whose name begins like it", async () => {
     const modules = await blobstoreModules();
-    const blobAreas = [...modules].flatMap(([module, entry]) => (entry.blobAreas?.(CONFIGS[module]) ?? []).map((area) => ({ ...area, module })));
-    const { env, findings } = resolveEnvironment({ production: true, target: { adapter: "none" }, storage: { bucket: "b", prefix: "" }, app: { foreignPrefixes: [], media: { collection: "media_items", keyField: "key", checksumField: "checksum" } }, backups: { prefix: "ops/", retention: { cutover: 1, scheduled: 1, manual: 1, "pre-restore": 1 } } }, { blobAreas });
+    const blobAreas = [...modules].flatMap(([module, entry]) =>
+      (entry.blobAreas?.(CONFIGS[module]) ?? []).map((area) => ({ ...area, module })),
+    );
+    const { env, findings } = resolveEnvironment(
+      {
+        production: true,
+        target: { adapter: "none" },
+        storage: { bucket: "b", prefix: "" },
+        app: { foreignPrefixes: [], media: { collection: "media_items", keyField: "key", checksumField: "checksum" } },
+        backups: { prefix: "ops/", retention: { cutover: 1, scheduled: 1, manual: 1, "pre-restore": 1 } },
+      },
+      { blobAreas },
+    );
     expect(findings).toEqual([]);
     const map = AreaMap.of(env);
     const key = "copies/site.db";
     const version = versionKey(key, Date.UTC(2026, 0, 2, 3, 4, 5, 6));
-    expect([key, checksumKey(key, key), version, checksumKey(key, version)].map((own) => map.roleOf(own))).toEqual(["derived", "derived", "derived", "derived"]);
-    expect([`${key}.old`, `${key}-sha256.txt`, `${version}.txt`, `${key}/a`, "rules/moved.json.old-list"].map((other) => map.roleOf(other))).toEqual(["stored", "stored", "stored", "stored", "stored"]);
+    expect([key, checksumKey(key, key), version, checksumKey(key, version)].map((own) => map.roleOf(own))).toEqual([
+      "derived",
+      "derived",
+      "derived",
+      "derived",
+    ]);
+    expect(
+      [`${key}.old`, `${key}-sha256.txt`, `${version}.txt`, `${key}/a`, "rules/moved.json.old-list"].map((other) =>
+        map.roleOf(other),
+      ),
+    ).toEqual(["stored", "stored", "stored", "stored", "stored"]);
     expect(map.roleOf("rules/moved.json")).toBe("delivery");
   });
 
   it("holds every key that begins with a configured prefix without a slash, since the module writes there", async () => {
     const modules = await blobstoreModules();
-    for (const name of ["replication-sqlite", "delivery-static"]) expect(modules.get(name)?.blobAreas?.({ prefix: "site" }), name).toMatchObject([{ prefix: "site", rest: ".*" }]);
+    for (const name of ["replication-sqlite", "delivery-static"])
+      expect(modules.get(name)?.blobAreas?.({ prefix: "site" }), name).toMatchObject([{ prefix: "site", rest: ".*" }]);
   });
 
   it("reads only the settings that say where files are, so a machine that lacks another setting of the server still gets the areas", async () => {
@@ -80,7 +112,9 @@ describe("blobAreas", () => {
     for (const [name, entry] of modules) {
       const config = boundaryCast<Record<string, unknown>>(CONFIGS[name], "host");
       const alone = Object.fromEntries(Object.entries(config).filter(([setting]) => placing.includes(setting)));
-      expect(entry.blobAreas?.({ ...alone, siteId: undefined, storageMigrations: "unknown" }), name).toEqual(entry.blobAreas?.(config));
+      expect(entry.blobAreas?.({ ...alone, siteId: undefined, storageMigrations: "unknown" }), name).toEqual(
+        entry.blobAreas?.(config),
+      );
       expect(() => entry.blobAreas?.({ ...alone, prefix: 5, key: 5 }), name).toThrow();
     }
   });

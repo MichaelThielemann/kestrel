@@ -1,5 +1,11 @@
 import { isAbsolute, join, relative, sep } from "node:path";
-import { effectiveModuleConfig, type BootCheck, type BootInput, type BootProblem, type ModuleDefinition } from "@michaelthielemann/kestrel";
+import {
+  effectiveModuleConfig,
+  type BootCheck,
+  type BootInput,
+  type BootProblem,
+  type ModuleDefinition,
+} from "@michaelthielemann/kestrel";
 import type { RuleContext } from "./plugin.ts";
 import type { Edit, Finding, FindingLocation, Severity } from "./report.ts";
 import { useToken } from "./useToken.ts";
@@ -48,8 +54,27 @@ export function packageJsonPath(ctx: { root: string }): string {
   return join(ctx.root, "package.json");
 }
 
-export function finding(id: string, rule: string, message: string, suggestion: string, where: FindingLocation, edits: Edit[] | undefined, docs: string, severity: Severity = "error"): Finding {
-  return { id, rule, severity, tier: "source", where, message, suggestion, fix: edits && edits.length > 0 ? { kind: "auto", edits } : { kind: "manual" }, docs };
+export function finding(
+  id: string,
+  rule: string,
+  message: string,
+  suggestion: string,
+  where: FindingLocation,
+  edits: Edit[] | undefined,
+  docs: string,
+  severity: Severity = "error",
+): Finding {
+  return {
+    id,
+    rule,
+    severity,
+    tier: "source",
+    where,
+    message,
+    suggestion,
+    fix: edits && edits.length > 0 ? { kind: "auto", edits } : { kind: "manual" },
+    docs,
+  };
 }
 
 /**
@@ -65,7 +90,14 @@ export function combineEditParts(parts: Record<string, Edit[] | undefined>): { e
   return { edits: Object.values(parts).flatMap((edits) => edits ?? []), missing };
 }
 
-export function infoFinding(id: string, rule: string, message: string, suggestion: string, where: FindingLocation, docs: string): Finding {
+export function infoFinding(
+  id: string,
+  rule: string,
+  message: string,
+  suggestion: string,
+  where: FindingLocation,
+  docs: string,
+): Finding {
   return { id, rule, severity: "info", tier: "source", where, message, suggestion, fix: { kind: "none" }, docs };
 }
 
@@ -124,7 +156,9 @@ export function isProjectFile(ctx: { root: string }, file: string): boolean {
 }
 
 export function localModuleFiles(ctx: RuleContext): Array<[string, string]> {
-  return [...ctx.project.moduleFiles].filter(([, file]) => (file.endsWith(".ts") || file.endsWith(".js")) && isProjectFile(ctx, file));
+  return [...ctx.project.moduleFiles].filter(
+    ([, file]) => (file.endsWith(".ts") || file.endsWith(".js")) && isProjectFile(ctx, file),
+  );
 }
 
 /** The file a named pipeline lives in, whichever `PipelineFile` entry lists it. */
@@ -156,12 +190,19 @@ export interface VerifyEditsResult {
  * falls back to calling this directly with `ctx.previewBoot`/`ctx.bootCheck` when `ctx.verifyEdits`
  * itself is absent (a hand-built context older than that field).
  */
-export async function verifyEditsWith(previewBoot: ((edits: readonly Edit[]) => Promise<BootCheck | undefined>) | undefined, baseline: BootCheck, edits: readonly Edit[], pipelines: readonly string[]): Promise<VerifyEditsResult> {
+export async function verifyEditsWith(
+  previewBoot: ((edits: readonly Edit[]) => Promise<BootCheck | undefined>) | undefined,
+  baseline: BootCheck,
+  edits: readonly Edit[],
+  pipelines: readonly string[],
+): Promise<VerifyEditsResult> {
   if (previewBoot === undefined) return { verified: false, newErrors: [], unchecked: [] };
   try {
     const raw = await previewBoot(edits);
     if (raw === undefined) return { verified: false, newErrors: [], unchecked: [] };
-    const unchecked = raw.notChecked.filter((item) => item.kind === "pipeline" && pipelines.includes(item.name)).map((item) => ({ name: item.name, because: item.because }));
+    const unchecked = raw.notChecked
+      .filter((item) => item.kind === "pipeline" && pipelines.includes(item.name))
+      .map((item) => ({ name: item.name, because: item.because }));
     const baselineKeys = new Set(baseline.errors.map(errKey));
     const newErrors = raw.errors.filter((e) => !baselineKeys.has(errKey(e)));
     return { verified: unchecked.length === 0, newErrors, unchecked };

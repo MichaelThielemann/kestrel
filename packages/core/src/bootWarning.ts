@@ -94,7 +94,11 @@ function allDeclaredWrites(steps: StepRegistry): Set<string> {
 }
 
 /** The optional reads of the composed pipelines whose key nothing writes, each logged once per step. */
-export function warnUnwrittenOptionalReads(pipelines: ReadonlyMap<string, ResolvedPipeline>, steps: StepRegistry, logger: Logger): UnwrittenOptionalReadWarning[] {
+export function warnUnwrittenOptionalReads(
+  pipelines: ReadonlyMap<string, ResolvedPipeline>,
+  steps: StepRegistry,
+  logger: Logger,
+): UnwrittenOptionalReadWarning[] {
   const written = allDeclaredWrites(steps);
   const triggerProvided = new Set<string>(CONTEXT_KEYS);
   const warnings: UnwrittenOptionalReadWarning[] = [];
@@ -104,7 +108,10 @@ export function warnUnwrittenOptionalReads(pipelines: ReadonlyMap<string, Resolv
         if (!read.endsWith("?")) continue;
         const key = stripOptional(read);
         if (satisfied(key, triggerProvided) || satisfied(key, written)) continue;
-        const text = { message: `step optionally reads "${key}" but no registered step writes it and no trigger provides it`, hint: "correct the key in the reads of the step, or add the module whose step writes it" };
+        const text = {
+          message: `step optionally reads "${key}" but no registered step writes it and no trigger provides it`,
+          hint: "correct the key in the reads of the step, or add the module whose step writes it",
+        };
         logWarn(logger, text.message, { pipeline: pipeline.name, step: step.name, key, hint: text.hint });
         warnings.push({ code: "unwritten-optional-read", ...text, pipeline: pipeline.name, step: step.name, key });
       }
@@ -118,16 +125,37 @@ interface WarningChannel {
   close(): void;
 }
 
-export function moduleWarningChannel(warnings: BootWarning[], built: () => Manifest | undefined, logger: Logger): WarningChannel {
+export function moduleWarningChannel(
+  warnings: BootWarning[],
+  built: () => Manifest | undefined,
+  logger: Logger,
+): WarningChannel {
   let open = true;
   return {
     contextFor(module, introspection) {
       return {
         ...introspection,
         warn(input: ModuleWarningInput) {
-          if (!open) throw new Error(`${module}: warn() was called after the attach phase ended; report boot warnings from attach()`);
-          const warning: ModuleWarning = { code: "module-warning", message: input.message, ...(input.hint === undefined ? {} : { hint: input.hint }), module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }), ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}), ...(input.note === true ? { note: true } : {}) };
-          const data = { module, check: warning.check, ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }), ...(warning.hint === undefined ? {} : { hint: warning.hint }) };
+          if (!open)
+            throw new Error(
+              `${module}: warn() was called after the attach phase ended; report boot warnings from attach()`,
+            );
+          const warning: ModuleWarning = {
+            code: "module-warning",
+            message: input.message,
+            ...(input.hint === undefined ? {} : { hint: input.hint }),
+            module,
+            check: input.check,
+            ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }),
+            ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}),
+            ...(input.note === true ? { note: true } : {}),
+          };
+          const data = {
+            module,
+            check: warning.check,
+            ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }),
+            ...(warning.hint === undefined ? {} : { hint: warning.hint }),
+          };
           if (warning.note === true) logger.info(warning.message, data);
           else logWarn(logger, warning.message, data);
           warnings.push(warning);

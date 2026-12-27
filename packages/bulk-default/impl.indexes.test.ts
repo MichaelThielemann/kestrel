@@ -20,7 +20,11 @@ describe("bulk/default indexes", () => {
     const pages = [root, child].flatMap((page) => (page === undefined ? [] : [page]));
     const { id } = await site.start("startDeletePages", "owner", pages);
     expect(await site.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
-    for (const statement of plans.serving(ENTRIES, '"state" = ?', 'ORDER BY "position" ASC')) expect(statement.indexes).toEqual([declaredIndexName(ENTRIES, ["jobId", "state", "position"])]);
-    for (const statement of plans.serving(ENTRIES, 'ORDER BY "position" DESC')) expect(statement.plan).toEqual([`SEARCH ${ENTRIES} USING INDEX ${declaredIndexName(ENTRIES, ["jobId", "position"])} (jobId=?)`]);
+    for (const statement of plans.serving(ENTRIES, '"state" = ?', 'ORDER BY "position" ASC'))
+      expect(statement.indexes).toEqual([declaredIndexName(ENTRIES, ["jobId", "state", "position"])]);
+    for (const statement of plans.serving(ENTRIES, 'ORDER BY "position" DESC'))
+      expect(statement.plan).toEqual([
+        `SEARCH ${ENTRIES} USING INDEX ${declaredIndexName(ENTRIES, ["jobId", "position"])} (jobId=?)`,
+      ]);
   });
 });

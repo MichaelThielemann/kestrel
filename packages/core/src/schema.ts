@@ -63,7 +63,13 @@ function onlyNonNull(branches: unknown[]): JsonSchema | undefined {
   return others.length === 0 ? subSchema(first) : undefined;
 }
 
-function check(schema: JsonSchema, value: unknown, path: string, problems: SchemaProblem[], refused?: UnknownProperty[]): void {
+function check(
+  schema: JsonSchema,
+  value: unknown,
+  path: string,
+  problems: SchemaProblem[],
+  refused?: UnknownProperty[],
+): void {
   const types = typeNames(schema.type);
   if (types.length > 0 && !types.some((t) => matchesType(value, t))) {
     problems.push({ path, message: `expected ${types.join(" or ")}, got ${jsonType(value)}` });
@@ -94,10 +100,14 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
   }
 
   if (typeof value === "number") {
-    if (typeof schema.minimum === "number" && value < schema.minimum) problems.push({ path, message: `below minimum ${schema.minimum}` });
-    if (typeof schema.maximum === "number" && value > schema.maximum) problems.push({ path, message: `above maximum ${schema.maximum}` });
-    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) problems.push({ path, message: `not above exclusiveMinimum ${schema.exclusiveMinimum}` });
-    if (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum) problems.push({ path, message: `not below exclusiveMaximum ${schema.exclusiveMaximum}` });
+    if (typeof schema.minimum === "number" && value < schema.minimum)
+      problems.push({ path, message: `below minimum ${schema.minimum}` });
+    if (typeof schema.maximum === "number" && value > schema.maximum)
+      problems.push({ path, message: `above maximum ${schema.maximum}` });
+    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum)
+      problems.push({ path, message: `not above exclusiveMinimum ${schema.exclusiveMinimum}` });
+    if (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum)
+      problems.push({ path, message: `not below exclusiveMaximum ${schema.exclusiveMaximum}` });
   }
 
   if (Array.isArray(value)) {
@@ -123,7 +133,8 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
     const properties = isRecord(schema.properties) ? schema.properties : {};
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key === "string" && !present(value, key)) problems.push({ path: child(path, key), message: "is required" });
+        if (typeof key === "string" && !present(value, key))
+          problems.push({ path: child(path, key), message: "is required" });
       }
     }
     for (const [key, raw] of Object.entries(properties)) {
@@ -137,7 +148,8 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
       if (additional === false) {
         problems.push({ path: child(path, key), message: "is not allowed by additionalProperties: false" });
         refused?.push({ path, property: key });
-      } else if (additionalSchema && present(value, key)) check(additionalSchema, value[key], child(path, key), problems, refused);
+      } else if (additionalSchema && present(value, key))
+        check(additionalSchema, value[key], child(path, key), problems, refused);
     }
     const count = Object.keys(value).filter((key) => present(value, key)).length;
     if (typeof schema.maxProperties === "number" && count > schema.maxProperties) {
@@ -150,7 +162,11 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
       const sub = subSchema(raw);
       return sub !== undefined && validateSchema(sub, value).length === 0;
     }).length;
-    if (matched !== 1) problems.push({ path, message: `matches ${String(matched)} of ${String(schema.oneOf.length)} oneOf schemas, expected exactly 1` });
+    if (matched !== 1)
+      problems.push({
+        path,
+        message: `matches ${String(matched)} of ${String(schema.oneOf.length)} oneOf schemas, expected exactly 1`,
+      });
   }
   const only = Array.isArray(schema.anyOf) && value !== null ? onlyNonNull(schema.anyOf) : undefined;
   if (only !== undefined) check(only, value, path, problems, refused);
@@ -169,7 +185,8 @@ function coerceValue(schema: JsonSchema, value: unknown): unknown {
     if (types.includes("integer") && /^-?\d+$/.test(value)) return Number(value);
     if (types.includes("number") && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
     if (types.includes("boolean") && (value === "true" || value === "false")) return value === "true";
-    if (types.includes("array") && !types.includes("string")) return [coerceValue(subSchema(schema.items) ?? {}, value)];
+    if (types.includes("array") && !types.includes("string"))
+      return [coerceValue(subSchema(schema.items) ?? {}, value)];
   }
   if (Array.isArray(value) && types.includes("array")) {
     const items = subSchema(schema.items);
@@ -179,7 +196,10 @@ function coerceValue(schema: JsonSchema, value: unknown): unknown {
 }
 
 /** Query parameters arrive as strings (or string arrays); this returns a copy converted to the declared types where the text allows it, leaving everything else untouched. */
-export function coerceQuery(query: Record<string, JsonSchema>, values: Record<string, unknown>): Record<string, unknown> {
+export function coerceQuery(
+  query: Record<string, JsonSchema>,
+  values: Record<string, unknown>,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(query)) {
     if (!present(values, key)) continue;
@@ -286,10 +306,12 @@ function walkForMissingRequired(schema: unknown, path: string, hits: string[]): 
   const items = schema.items;
   if (Array.isArray(items)) items.forEach((item, i) => walkForMissingRequired(item, `${path}.items[${i}]`, hits));
   else if (items !== undefined) walkForMissingRequired(items, `${path}.items`, hits);
-  if (isRecord(schema.additionalProperties)) walkForMissingRequired(schema.additionalProperties, `${path}.additionalProperties`, hits);
+  if (isRecord(schema.additionalProperties))
+    walkForMissingRequired(schema.additionalProperties, `${path}.additionalProperties`, hits);
   for (const keyword of ["oneOf", "anyOf", "allOf"] as const) {
     const branches = schema[keyword];
-    if (Array.isArray(branches)) branches.forEach((branch, i) => walkForMissingRequired(branch, `${path}.${keyword}[${i}]`, hits));
+    if (Array.isArray(branches))
+      branches.forEach((branch, i) => walkForMissingRequired(branch, `${path}.${keyword}[${i}]`, hits));
   }
 }
 
@@ -313,8 +335,20 @@ export interface SchemaKeywordProblem {
 }
 
 const TYPE_NAMES: readonly string[] = ["string", "number", "integer", "boolean", "object", "array", "null"];
-const DIALECTS: readonly string[] = ["https://json-schema.org/draft/2020-12/schema", "https://json-schema.org/draft/2019-09/schema", "http://json-schema.org/draft-07/schema#"];
-const ANNOTATIONS: ReadonlySet<string> = new Set(["description", "title", "default", "examples", "format", "$comment", "deprecated"]);
+const DIALECTS: readonly string[] = [
+  "https://json-schema.org/draft/2020-12/schema",
+  "https://json-schema.org/draft/2019-09/schema",
+  "http://json-schema.org/draft-07/schema#",
+];
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  "description",
+  "title",
+  "default",
+  "examples",
+  "format",
+  "$comment",
+  "deprecated",
+]);
 
 type ValueCheck = (value: unknown) => string | undefined;
 
@@ -331,13 +365,21 @@ function compiles(pattern: string): boolean {
   }
 }
 
-const count: ValueCheck = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? undefined : "a non-negative integer");
+const count: ValueCheck = (v) =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 ? undefined : "a non-negative integer";
 const bound: ValueCheck = (v) => (typeof v === "number" && Number.isFinite(v) ? undefined : "a number");
-const branches: ValueCheck = (v) => (Array.isArray(v) && v.length > 0 && v.every(isRecord) ? undefined : "a non-empty array of schemas");
+const branches: ValueCheck = (v) =>
+  Array.isArray(v) && v.length > 0 && v.every(isRecord) ? undefined : "a non-empty array of schemas";
 const isTypeName = (t: unknown): boolean => typeof t === "string" && TYPE_NAMES.includes(t);
 
 const EVALUATED: ReadonlyMap<string, ValueCheck> = new Map<string, ValueCheck>([
-  ["type", (v) => (isTypeName(v) || (Array.isArray(v) && v.length > 0 && v.every(isTypeName)) ? undefined : `one of ${TYPE_NAMES.join(", ")} or a non-empty array of them`)],
+  [
+    "type",
+    (v) =>
+      isTypeName(v) || (Array.isArray(v) && v.length > 0 && v.every(isTypeName))
+        ? undefined
+        : `one of ${TYPE_NAMES.join(", ")} or a non-empty array of them`,
+  ],
   ["enum", (v) => (Array.isArray(v) ? undefined : "an array")],
   ["const", () => undefined],
   ["pattern", (v) => (typeof v === "string" && compiles(v) ? undefined : "a regular expression as a string")],
@@ -350,8 +392,18 @@ const EVALUATED: ReadonlyMap<string, ValueCheck> = new Map<string, ValueCheck>([
   ["maximum", bound],
   ["exclusiveMinimum", bound],
   ["exclusiveMaximum", bound],
-  ["items", (v) => (isSchemaValue(v) || (Array.isArray(v) && v.every(isSchemaValue)) ? undefined : "a schema, true or an array of them")],
-  ["properties", (v) => (isRecord(v) && Object.values(v).every(isSchemaValue) ? undefined : "an object whose members are schemas or true")],
+  [
+    "items",
+    (v) =>
+      isSchemaValue(v) || (Array.isArray(v) && v.every(isSchemaValue))
+        ? undefined
+        : "a schema, true or an array of them",
+  ],
+  [
+    "properties",
+    (v) =>
+      isRecord(v) && Object.values(v).every(isSchemaValue) ? undefined : "an object whose members are schemas or true",
+  ],
   ["required", (v) => (Array.isArray(v) && v.every((k) => typeof k === "string") ? undefined : "an array of strings")],
   ["additionalProperties", (v) => (typeof v === "boolean" || isRecord(v) ? undefined : "a boolean or a schema")],
   ["oneOf", branches],
@@ -365,7 +417,7 @@ function dialectOf(value: unknown): string | undefined {
 }
 
 function shown(value: unknown): string {
-  return isRecord(value) || Array.isArray(value) ? jsonType(value) : JSON.stringify(value) ?? String(value);
+  return isRecord(value) || Array.isArray(value) ? jsonType(value) : (JSON.stringify(value) ?? String(value));
 }
 
 const DIALECT_LIST = DIALECTS.map((d) => `"${d}"`).join(", ");
@@ -378,17 +430,28 @@ interface Walk {
 
 function keywordProblem(keyword: string, value: unknown, path: string, root: boolean, walk: Walk): string | undefined {
   if (keyword.startsWith("x-") || ANNOTATIONS.has(keyword)) return undefined;
-  if (keyword === "readOnly") return walk.side === "input" ? `"readOnly" at ${path}, which an input or query schema does not allow; take the property out of that schema` : undefined;
-  if (keyword === "writeOnly") return walk.side === "output" ? `"writeOnly" at ${path}, which an output schema does not allow; take the property out of that schema` : undefined;
+  if (keyword === "readOnly")
+    return walk.side === "input"
+      ? `"readOnly" at ${path}, which an input or query schema does not allow; take the property out of that schema`
+      : undefined;
+  if (keyword === "writeOnly")
+    return walk.side === "output"
+      ? `"writeOnly" at ${path}, which an output schema does not allow; take the property out of that schema`
+      : undefined;
   if (keyword === "$schema") {
-    if (!root) return `"$schema" at ${path}, which only the root of a declaration may carry, with one of ${DIALECT_LIST}`;
-    return dialectOf(value) === undefined ? `"$schema" ${shown(value)} at ${path}; the accepted values are ${DIALECT_LIST}` : undefined;
+    if (!root)
+      return `"$schema" at ${path}, which only the root of a declaration may carry, with one of ${DIALECT_LIST}`;
+    return dialectOf(value) === undefined
+      ? `"$schema" ${shown(value)} at ${path}; the accepted values are ${DIALECT_LIST}`
+      : undefined;
   }
   const check = EVALUATED.get(keyword);
   if (check === undefined) return `the schema keyword "${keyword}" at ${path}, which the validator does not evaluate`;
   const expected = check(value);
-  if (expected !== undefined) return `"${keyword}" at ${path} with a value the validator cannot evaluate: expected ${expected}, got ${shown(value)}`;
-  if (keyword === "items" && Array.isArray(value) && walk.tuplesRefused) return `"items" as an array at ${path} under the 2020-12 $schema, which spells a tuple prefixItems, a keyword the validator does not evaluate`;
+  if (expected !== undefined)
+    return `"${keyword}" at ${path} with a value the validator cannot evaluate: expected ${expected}, got ${shown(value)}`;
+  if (keyword === "items" && Array.isArray(value) && walk.tuplesRefused)
+    return `"items" as an array at ${path} under the 2020-12 $schema, which spells a tuple prefixItems, a keyword the validator does not evaluate`;
   return undefined;
 }
 
@@ -402,20 +465,27 @@ function walkKeywords(schema: unknown, path: string, root: boolean, walk: Walk):
     refused.add(keyword);
   }
   if (schema.pattern !== undefined && schema.maxLength === undefined && !refused.has("pattern")) {
-    walk.hits.push({ path, keyword: "pattern", message: `"pattern" at ${path} without "maxLength" at the same node, so it would run on a string of any length; add "maxLength" there (with zod: .max(n))` });
+    walk.hits.push({
+      path,
+      keyword: "pattern",
+      message: `"pattern" at ${path} without "maxLength" at the same node, so it would run on a string of any length; add "maxLength" there (with zod: .max(n))`,
+    });
   }
   if (!refused.has("properties") && isRecord(schema.properties)) {
-    for (const [key, sub] of Object.entries(schema.properties)) walkKeywords(sub, `${path}.properties.${key}`, false, walk);
+    for (const [key, sub] of Object.entries(schema.properties))
+      walkKeywords(sub, `${path}.properties.${key}`, false, walk);
   }
   const items = schema.items;
   if (!refused.has("items")) {
     if (Array.isArray(items)) items.forEach((item, i) => walkKeywords(item, `${path}.items[${i}]`, false, walk));
     else walkKeywords(items, `${path}.items`, false, walk);
   }
-  if (!refused.has("additionalProperties")) walkKeywords(schema.additionalProperties, `${path}.additionalProperties`, false, walk);
+  if (!refused.has("additionalProperties"))
+    walkKeywords(schema.additionalProperties, `${path}.additionalProperties`, false, walk);
   for (const keyword of ["oneOf", "anyOf"] as const) {
     const list = schema[keyword];
-    if (!refused.has(keyword) && Array.isArray(list)) list.forEach((branch, i) => walkKeywords(branch, `${path}.${keyword}[${i}]`, false, walk));
+    if (!refused.has(keyword) && Array.isArray(list))
+      list.forEach((branch, i) => walkKeywords(branch, `${path}.${keyword}[${i}]`, false, walk));
   }
 }
 
@@ -447,7 +517,12 @@ export function findSchemaKeywordProblems(schema: JsonSchema, side: SchemaSide, 
  */
 export function resolveOutputSchema(
   descriptions: readonly StepDescription[],
-  onFoldContradiction?: (index: number, keyword: "extendsOutput" | "extendsItems", reason: string, sourceIndex?: number) => void,
+  onFoldContradiction?: (
+    index: number,
+    keyword: "extendsOutput" | "extendsItems",
+    reason: string,
+    sourceIndex?: number,
+  ) => void,
 ): JsonSchema | undefined {
   let current: JsonSchema | undefined;
   let sourceIndex = -1;
@@ -473,7 +548,8 @@ export function resolveOutputSchema(
       } else {
         const union = unionOf(current);
         if (union === undefined) fail(index, "extendsOutput", typeReason(current));
-        else if (!union.branches.every(isObjectSchemaValue)) fail(index, "extendsOutput", "a union with a non-object branch");
+        else if (!union.branches.every(isObjectSchemaValue))
+          fail(index, "extendsOutput", "a union with a non-object branch");
         else current = { ...current, [union.keyword]: union.branches.map((b) => mergeObjects([b, extension])) };
       }
     }
@@ -495,10 +571,18 @@ export function resolveOutputSchema(
       } else {
         const union = unionOf(current);
         if (union === undefined) fail(index, "extendsItems", typeReason(current));
-        else if (!union.branches.every(isObjectSchemaValue)) fail(index, "extendsItems", "a union with a non-object branch");
-        else if (union.branches.some((b) => hasItemsArray(b) && !isListShaped(b))) fail(index, "extendsItems", "a union branch's list items are not an object schema");
+        else if (!union.branches.every(isObjectSchemaValue))
+          fail(index, "extendsItems", "a union with a non-object branch");
+        else if (union.branches.some((b) => hasItemsArray(b) && !isListShaped(b)))
+          fail(index, "extendsItems", "a union branch's list items are not an object schema");
         else if (!union.branches.some(isListShaped)) fail(index, "extendsItems", "a union with no list-shaped branch");
-        else current = { ...current, [union.keyword]: union.branches.map((b) => (isListShaped(b) ? mergeIntoListBranch(b, extension) : mergeObjects([b, extension]))) };
+        else
+          current = {
+            ...current,
+            [union.keyword]: union.branches.map((b) =>
+              isListShaped(b) ? mergeIntoListBranch(b, extension) : mergeObjects([b, extension]),
+            ),
+          };
       }
     }
   });
@@ -507,7 +591,12 @@ export function resolveOutputSchema(
 
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeys);
-  if (isRecord(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]));
+  if (isRecord(value))
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, sortKeys(value[key])]),
+    );
   return value;
 }
 

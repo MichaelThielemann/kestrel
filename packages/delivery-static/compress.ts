@@ -2,7 +2,8 @@ import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 
 const gzipAsync = promisify(gzip);
-const TEXT_TYPE = /^(?:text\/|application\/(?:javascript|json|xml|xhtml\+xml)(?:$|;)|application\/[^;\s]+\+(?:json|xml)(?:$|;)|image\/svg\+xml(?:$|;))/i;
+const TEXT_TYPE =
+  /^(?:text\/|application\/(?:javascript|json|xml|xhtml\+xml)(?:$|;)|application\/[^;\s]+\+(?:json|xml)(?:$|;)|image\/svg\+xml(?:$|;))/i;
 
 /** The key of the precompressed copy of `key`. */
 export function copyKeyOf(key: string): string {

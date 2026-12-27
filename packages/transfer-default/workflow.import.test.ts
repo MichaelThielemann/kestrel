@@ -39,17 +39,32 @@ const signIn = defineModule({
   async setup() {
     return {};
   },
-  steps: () => ({ as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }) }),
+  steps: () => ({
+    as: async (ctx: Context) =>
+      ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+  }),
   describe: () => ({ as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] } }),
 });
 
-const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, status: { type: "enum" as const, options: ["draft", "published"], localized: true } } };
+const PAGES = {
+  kind: "multi" as const,
+  fields: {
+    title: { type: "text" as const, required: true, localized: true },
+    status: { type: "enum" as const, options: ["draft", "published"], localized: true },
+  },
+};
 
 const SIGNED = ["authn.requireUser", "authz.requireRole", "authz.require:pages.write"];
 
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "createPage", steps: [...SIGNED, { atomic: ["workflow.guard:pages", "content.create:pages"] }] }),
-  definePipeline({ name: "updatePage", steps: [...SIGNED, { atomic: ["workflow.guard:pages", "content.update:pages"] }] }),
+  definePipeline({
+    name: "createPage",
+    steps: [...SIGNED, { atomic: ["workflow.guard:pages", "content.create:pages"] }],
+  }),
+  definePipeline({
+    name: "updatePage",
+    steps: [...SIGNED, { atomic: ["workflow.guard:pages", "content.update:pages"] }],
+  }),
 ];
 
 const ROUTES: TransferRoute[] = [
@@ -84,8 +99,14 @@ async function boot(): Promise<Kestrel> {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
-        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { publisher: ["pages.*"], editor: ["pages.write"] } } },
+        {
+          use: "@michaelthielemann/kestrel-content-default",
+          config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } },
+        },
+        {
+          use: "@michaelthielemann/kestrel-authz-roles",
+          config: { roles: { publisher: ["pages.*"], editor: ["pages.write"] } },
+        },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
@@ -96,7 +117,18 @@ async function boot(): Promise<Kestrel> {
       triggers: derived.triggers,
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-workflow-default": workflowModule, "@michaelthielemann/kestrel-transfer-default": module },
+    modules: {
+      "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule,
+      "./blobstore.ts": blobstore,
+      "@michaelthielemann/kestrel-content-default": contentModule,
+      "@michaelthielemann/kestrel-authz-roles": authzModule,
+      "@michaelthielemann/kestrel-authn-multi": authnModule,
+      "./signIn.ts": signIn,
+      "@michaelthielemann/kestrel-events-inmemory": eventsInmemory,
+      "@michaelthielemann/kestrel-events-direct": eventsDirect,
+      "@michaelthielemann/kestrel-workflow-default": workflowModule,
+      "@michaelthielemann/kestrel-transfer-default": module,
+    },
     pipelines: [...SAVE, ...derived.pipelines, ...TRANSFER],
     logger: silentLogger,
   });
@@ -113,15 +145,32 @@ const TEAM = "1b1b1b1b-0000-4000-8000-00000000001b";
 
 function transferFile(): Uint8Array {
   const pages = [
-    { id: NEWS, locales: { de: { title: "Neuigkeiten", status: "published" }, en: { title: "News", status: "draft" } } },
+    {
+      id: NEWS,
+      locales: { de: { title: "Neuigkeiten", status: "published" }, en: { title: "News", status: "draft" } },
+    },
     { id: TEAM, locales: { de: { title: "Team", status: "draft" } } },
   ];
-  const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de", "en"], fields: { title: "text", status: "enum" }, count: pages.length } }, users: { count: 0 } } };
+  const manifest = {
+    format: "kestrel-transfer",
+    formatVersion: 1,
+    kestrelVersion: "6.1.0",
+    createdAt: "2026-12-01T10:00:00.000Z",
+    areas: {
+      content: {
+        pages: { kind: "multi", locales: ["de", "en"], fields: { title: "text", status: "enum" }, count: pages.length },
+      },
+      users: { count: 0 },
+    },
+  };
   return new TextEncoder().encode(JSON.stringify({ manifest, content: { pages }, media: [], users: [] }));
 }
 
 async function seed(kestrel: Kestrel, username: string, role: string): Promise<string> {
-  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username, password: "a long enough password", roles: [role] } });
+  const seeded = await kestrel.run("seedUser", {
+    trigger: { kind: "event", name: "seed" },
+    body: { username, password: "a long enough password", roles: [role] },
+  });
   expect(seeded.status).toBe(200);
   return String(record(seeded.result).id);
 }
@@ -130,7 +179,8 @@ async function until(kestrel: Kestrel, as: Record<string, string>, id: string, p
   for (let round = 0; round < 400; round++) {
     await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
     await new Promise((resolve) => setTimeout(resolve, 2));
-    if (record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result).phase === phase) return;
+    if (record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result).phase === phase)
+      return;
   }
   throw new Error(`the job never reached ${phase}`);
 }
@@ -138,13 +188,32 @@ async function until(kestrel: Kestrel, as: Record<string, string>, id: string, p
 async function migrate(kestrel: Kestrel, user: string): Promise<ReportEntry[]> {
   const as = { "x-user-id": user };
   const file = transferFile();
-  const created = await kestrel.run("createUpload", { trigger: http, headers: as, body: { size: file.length, sha256: createHash("sha256").update(file).digest("hex") } });
+  const created = await kestrel.run("createUpload", {
+    trigger: http,
+    headers: as,
+    body: { size: file.length, sha256: createHash("sha256").update(file).digest("hex") },
+  });
   const id = String(record(created.result).id);
-  expect((await kestrel.run("uploadPart", { trigger: http, headers: as, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.json", contentType: "application/json", data: file }] })).status).toBe(200);
+  expect(
+    (
+      await kestrel.run("uploadPart", {
+        trigger: http,
+        headers: as,
+        params: { id },
+        payload: { part: "0" },
+        files: [{ field: "file", filename: "site.json", contentType: "application/json", data: file }],
+      })
+    ).status,
+  ).toBe(200);
   expect((await kestrel.run("stage", { trigger: http, headers: as, params: { id } })).status).toBe(200);
-  expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+  expect(
+    (await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } }))
+      .status,
+  ).toBe(200);
   await until(kestrel, as, id, "checked");
-  expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
+  expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(
+    200,
+  );
   await until(kestrel, as, id, "finished");
   const read = await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "500" } });
   return boundaryCast<{ items: ReportEntry[] }>(read.result, "json").items;
@@ -170,7 +239,9 @@ describe("transfer/default migrating a workflow collection", () => {
     const entries = await migrate(kestrel, await seed(kestrel, "eve", "editor"));
     expect(entries.map((entry) => entry.outcome)).toEqual(["created", "updated", "created"]);
     const news = entries.find((entry) => entry.sourceId === NEWS && entry.locale === "de");
-    expect(news?.notes).toEqual([{ reason: "state-not-kept", document: NEWS, locale: "de", field: "status", value: "published", written: "draft" }]);
+    expect(news?.notes).toEqual([
+      { reason: "state-not-kept", document: NEWS, locale: "de", field: "status", value: "published", written: "draft" },
+    ]);
     expect(entries.filter((entry) => entry !== news).flatMap((entry) => entry.notes)).toEqual([]);
     expect(await statusOf(kestrel, NEWS, "de")).toBe("draft");
   });

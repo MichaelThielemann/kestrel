@@ -3,7 +3,9 @@ import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/re
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { createRendererPlain } from "./impl.ts";
 
-export const configSchema = z.object({ titleField: z.string().min(1).default("title"), siteName: z.string().min(1).default("Kestrel") }).strict();
+export const configSchema = z
+  .object({ titleField: z.string().min(1).default("title"), siteName: z.string().min(1).default("Kestrel") })
+  .strict();
 
 export default defineModule({
   name: "renderer/plain",

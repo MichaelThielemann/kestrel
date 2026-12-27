@@ -14,7 +14,11 @@ const FIXTURE = join(HERE, "..", "__fixtures__", "minimal-6.0");
 
 async function runJson(argv: string[], forceInstalledMajor?: number): Promise<{ code: number; report: UpgradeReport }> {
   const lines: string[] = [];
-  const code = await runCli(argv, { stdout: (line) => lines.push(line), stderr: () => undefined, ...(forceInstalledMajor === undefined ? {} : { forceInstalledMajor }) });
+  const code = await runCli(argv, {
+    stdout: (line) => lines.push(line),
+    stderr: () => undefined,
+    ...(forceInstalledMajor === undefined ? {} : { forceInstalledMajor }),
+  });
   return { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json") };
 }
 
@@ -29,7 +33,9 @@ describe("kestrel-upgrade check against the minimal-6.0 fixture", () => {
     expect(report.tiers.source).toBe("done");
     expect(report.tiers.load).toBe("not-run");
     expect(report.tiers.boot).toBe("not-run");
-    expect(report.findings.map((f) => f.rule)).toEqual(expect.arrayContaining(["deps/pre-install", "zod/describe-order"]));
+    expect(report.findings.map((f) => f.rule)).toEqual(
+      expect.arrayContaining(["deps/pre-install", "zod/describe-order"]),
+    );
     expect(code).toBe(1);
   });
 
@@ -60,19 +66,34 @@ describe("kestrel-upgrade fix --write against a copy of the fixture", () => {
     const scratch = await createScratchCopy(FIXTURE);
     cleanupDirs.push(scratch.dir);
 
-    const code = await runCli(["fix", "--root", scratch.dir, "--write", "--yes"], { stdout: () => undefined, stderr: (line) => { throw new Error(line); } });
+    const code = await runCli(["fix", "--root", scratch.dir, "--write", "--yes"], {
+      stdout: () => undefined,
+      stderr: (line) => {
+        throw new Error(line);
+      },
+    });
     expect(code).toBe(1);
 
     expect(readFileSync(join(scratch.dir, "schemas.ts"), "utf8")).toContain('.strict().describe("A note")');
-    expect(readFileSync(join(scratch.dir, "pipelines", "deleteMediaFolder.ts"), "utf8")).toBe(readFileSync(join(FIXTURE, "pipelines", "deleteMediaFolder.ts"), "utf8"));
+    expect(readFileSync(join(scratch.dir, "pipelines", "deleteMediaFolder.ts"), "utf8")).toBe(
+      readFileSync(join(FIXTURE, "pipelines", "deleteMediaFolder.ts"), "utf8"),
+    );
   });
 
   it("makes no further edit on a second run", async () => {
     const scratch = await createScratchCopy(FIXTURE);
     cleanupDirs.push(scratch.dir);
-    await runCli(["fix", "--root", scratch.dir, "--write", "--yes"], { stdout: () => undefined, stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+    await runCli(["fix", "--root", scratch.dir, "--write", "--yes"], {
+      stdout: () => undefined,
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR - 1,
+    });
     const before = readFileSync(join(scratch.dir, "schemas.ts"), "utf8");
-    const code = await runCli(["fix", "--root", scratch.dir, "--write", "--yes"], { stdout: () => undefined, stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+    const code = await runCli(["fix", "--root", scratch.dir, "--write", "--yes"], {
+      stdout: () => undefined,
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR - 1,
+    });
     expect(readFileSync(join(scratch.dir, "schemas.ts"), "utf8")).toBe(before);
     expect(code).toBe(0);
   });
@@ -85,7 +106,11 @@ describe("kestrel-upgrade fix --write against a copy of the fixture", () => {
 describe("kestrel-upgrade fix preview (no --write)", () => {
   it("counts what its own edits would still leave behind, not the pre-edit total", async () => {
     const lines: string[] = [];
-    const code = await runCli(["fix", "--root", FIXTURE, "--json"], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR });
+    const code = await runCli(["fix", "--root", FIXTURE, "--json"], {
+      stdout: (line) => lines.push(line),
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR,
+    });
     expect(code).toBe(1);
     const reportLine = lines.find((l) => l.startsWith("{"));
     const report = boundaryCast<UpgradeReport>(JSON.parse(reportLine ?? "{}"), "json");
@@ -95,8 +120,14 @@ describe("kestrel-upgrade fix preview (no --write)", () => {
 
   it("never prints a remaining-errors count when no boot tier ran at all", async () => {
     const lines: string[] = [];
-    await runCli(["fix", "--root", FIXTURE], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+    await runCli(["fix", "--root", FIXTURE], {
+      stdout: (line) => lines.push(line),
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR - 1,
+    });
     expect(lines.some((l) => l.startsWith("after these edits:"))).toBe(false);
-    expect(lines).toContain(`could not verify the boot result: no boot check ran; upgrade @michaelthielemann/kestrel to ${ENGINE_MAJOR} first, then run \`fix\` again to verify`);
+    expect(lines).toContain(
+      `could not verify the boot result: no boot check ran; upgrade @michaelthielemann/kestrel to ${ENGINE_MAJOR} first, then run \`fix\` again to verify`,
+    );
   });
 });

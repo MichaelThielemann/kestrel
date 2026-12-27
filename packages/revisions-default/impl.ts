@@ -1,7 +1,19 @@
 import { Buffer } from "node:buffer";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { NewRevision, PruneReport, PruneScope, RestoreReport, Revision, RevisionAuthor, RevisionListOptions, RevisionPage, Revisions, RevisionsError, RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
+import type {
+  NewRevision,
+  PruneReport,
+  PruneScope,
+  RestoreReport,
+  Revision,
+  RevisionAuthor,
+  RevisionListOptions,
+  RevisionPage,
+  Revisions,
+  RevisionsError,
+  RevisionSummary,
+} from "@michaelthielemann/kestrel-contracts/revisions";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
@@ -71,7 +83,10 @@ export interface RevisionsDefault extends Revisions {
 }
 
 function storageError(error: PersistenceError): RevisionsError {
-  return failure(error.code === "NOT_FOUND" ? "NOT_FOUND" : "TRANSIENT", error.message, { cause: error, ...(error.details === undefined ? {} : { details: error.details }) });
+  return failure(error.code === "NOT_FOUND" ? "NOT_FOUND" : "TRANSIENT", error.message, {
+    cause: error,
+    ...(error.details === undefined ? {} : { details: error.details }),
+  });
 }
 
 function headKey(collection: string, documentId: string, locale: string): string {
@@ -105,16 +120,31 @@ function revisionOf(row: EntryRow): Revision {
  * revision, the head, and every revision whose child count is not exactly one — none means a
  * branch tip, several a branch point.
  */
-export function keptRevisions<T extends { id: string; parentId: string | null; live: boolean; label: string | null }>(newestFirst: readonly T[], keep: number, head: string | null): Set<string> {
+export function keptRevisions<T extends { id: string; parentId: string | null; live: boolean; label: string | null }>(
+  newestFirst: readonly T[],
+  keep: number,
+  head: string | null,
+): Set<string> {
   const children = new Map<string, number>();
   for (const row of newestFirst) {
     if (row.parentId !== null) children.set(row.parentId, (children.get(row.parentId) ?? 0) + 1);
   }
-  return new Set(newestFirst.filter((row, index) => index < keep || row.live || row.label !== null || row.id === head || (children.get(row.id) ?? 0) !== 1).map((row) => row.id));
+  return new Set(
+    newestFirst
+      .filter(
+        (row, index) =>
+          index < keep || row.live || row.label !== null || row.id === head || (children.get(row.id) ?? 0) !== 1,
+      )
+      .map((row) => row.id),
+  );
 }
 
 /** The nearest ancestor that survives pruning, so a removed revision never orphans its children. */
-export function survivingParent(parentId: string | null, kept: ReadonlySet<string>, parents: ReadonlyMap<string, string | null>): string | null {
+export function survivingParent(
+  parentId: string | null,
+  kept: ReadonlySet<string>,
+  parents: ReadonlyMap<string, string | null>,
+): string | null {
   let current = parentId;
   while (current !== null && !kept.has(current)) current = parents.get(current) ?? null;
   return current;
@@ -127,33 +157,49 @@ export function withoutSize<T extends { bytes: number }>(sized: T): Omit<T, "byt
 }
 
 /** Whether two snapshots hold the same content: an empty text is the same as `null`, but for the fields `kept` names. */
-export function isSameSnapshot(fields: Record<string, unknown>, before: Record<string, unknown> | null, kept: readonly string[]): boolean {
-  return deepEqual(fields, before, areBothEmptyText) && kept.every((field) => fields[field] === before?.[field] || !areBothEmptyText(fields[field], before?.[field]));
+export function isSameSnapshot(
+  fields: Record<string, unknown>,
+  before: Record<string, unknown> | null,
+  kept: readonly string[],
+): boolean {
+  return (
+    deepEqual(fields, before, areBothEmptyText) &&
+    kept.every((field) => fields[field] === before?.[field] || !areBothEmptyText(fields[field], before?.[field]))
+  );
 }
 
 export async function createRevisionsDefault(config: RevisionsConfig, deps: RevisionsDeps): Promise<RevisionsDefault> {
   const { db, logger } = deps;
   const clock = deps.now ?? Date.now;
 
-  const prepared = await db.ensureCollection(ENTRIES, {
-    collection: "string",
-    documentId: "string",
-    locale: "string",
-    parentId: "string",
-    createdAt: "number",
-    authorId: "string",
-    authorName: "string",
-    kind: "string",
-    label: "string",
-    status: "string",
-    live: "boolean",
-    bytes: "number",
-    skipped: "boolean",
-    snapshot: "json",
-  }, { indexes: [["collection", "documentId", "locale", "createdAt"]] });
+  const prepared = await db.ensureCollection(
+    ENTRIES,
+    {
+      collection: "string",
+      documentId: "string",
+      locale: "string",
+      parentId: "string",
+      createdAt: "number",
+      authorId: "string",
+      authorName: "string",
+      kind: "string",
+      label: "string",
+      status: "string",
+      live: "boolean",
+      bytes: "number",
+      skipped: "boolean",
+      snapshot: "json",
+    },
+    { indexes: [["collection", "documentId", "locale", "createdAt"]] },
+  );
   if (isErr(prepared)) throw new Error(`revisions/default: cannot prepare "${ENTRIES}": ${prepared.error.message}`);
-  const preparedHeads = await db.ensureCollection(HEADS, { collection: "string", documentId: "string", locale: "string", revisionId: "string", updatedAt: "number" }, { indexes: [["collection", "documentId", "locale"]] });
-  if (isErr(preparedHeads)) throw new Error(`revisions/default: cannot prepare "${HEADS}": ${preparedHeads.error.message}`);
+  const preparedHeads = await db.ensureCollection(
+    HEADS,
+    { collection: "string", documentId: "string", locale: "string", revisionId: "string", updatedAt: "number" },
+    { indexes: [["collection", "documentId", "locale"]] },
+  );
+  if (isErr(preparedHeads))
+    throw new Error(`revisions/default: cannot prepare "${HEADS}": ${preparedHeads.error.message}`);
 
   const newest = await db.findMany<EntryRow>(ENTRIES, {}, { sort: { createdAt: "desc" }, limit: 1 });
   let last = isErr(newest) ? 0 : (newest.value.items[0]?.createdAt ?? 0);
@@ -162,23 +208,55 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     return last;
   };
 
-  const groupRows = async (collection: string, documentId: string, locale: string): Promise<Result<EntryRow[], RevisionsError>> => {
-    const page = await db.findMany<EntryRow>(ENTRIES, { collection, documentId, locale }, { sort: { createdAt: "desc" } });
+  const groupRows = async (
+    collection: string,
+    documentId: string,
+    locale: string,
+  ): Promise<Result<EntryRow[], RevisionsError>> => {
+    const page = await db.findMany<EntryRow>(
+      ENTRIES,
+      { collection, documentId, locale },
+      { sort: { createdAt: "desc" } },
+    );
     if (isErr(page)) return err(storageError(page.error));
     return ok(page.value.items);
   };
 
-  const headOf = async (collection: string, documentId: string, locale: string): Promise<Result<string | null, RevisionsError>> => {
-    const rows = await db.findMany<HeadRow>(HEADS, { collection, documentId, locale }, { sort: { updatedAt: "desc" }, limit: 1 });
+  const headOf = async (
+    collection: string,
+    documentId: string,
+    locale: string,
+  ): Promise<Result<string | null, RevisionsError>> => {
+    const rows = await db.findMany<HeadRow>(
+      HEADS,
+      { collection, documentId, locale },
+      { sort: { updatedAt: "desc" }, limit: 1 },
+    );
     if (isErr(rows)) return err(storageError(rows.error));
     return ok(rows.value.items[0]?.revisionId ?? null);
   };
 
-  const setHead = async (collection: string, documentId: string, locale: string, revisionId: string): Promise<Result<void, RevisionsError>> => {
-    const updated = await db.updateMany<HeadRow>(HEADS, { collection, documentId, locale }, { revisionId, updatedAt: now() });
+  const setHead = async (
+    collection: string,
+    documentId: string,
+    locale: string,
+    revisionId: string,
+  ): Promise<Result<void, RevisionsError>> => {
+    const updated = await db.updateMany<HeadRow>(
+      HEADS,
+      { collection, documentId, locale },
+      { revisionId, updatedAt: now() },
+    );
     if (isErr(updated)) return err(storageError(updated.error));
     if (updated.value > 0) return ok();
-    const created = await db.createOne<HeadRow>(HEADS, { id: headKey(collection, documentId, locale), collection, documentId, locale, revisionId, updatedAt: now() });
+    const created = await db.createOne<HeadRow>(HEADS, {
+      id: headKey(collection, documentId, locale),
+      collection,
+      documentId,
+      locale,
+      revisionId,
+      updatedAt: now(),
+    });
     if (isErr(created)) return err(storageError(created.error));
     return ok();
   };
@@ -193,7 +271,11 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     return ok(removed);
   };
 
-  const pruneGroup = async (collection: string, documentId: string, locale: string): Promise<Result<PruneReport, RevisionsError>> => {
+  const pruneGroup = async (
+    collection: string,
+    documentId: string,
+    locale: string,
+  ): Promise<Result<PruneReport, RevisionsError>> => {
     const rows = await groupRows(collection, documentId, locale);
     if (isErr(rows)) return rows;
     const head = await headOf(collection, documentId, locale);
@@ -218,10 +300,18 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
   if (config.workingCopies.length === 0) {
     const count = await db.count(COPIES, {});
     if (isErr(count)) {
-      logWarn(logger, `revisions/default: working copies could not be counted while workingCopies is off: ${count.error.message}`, { code: count.error.code });
+      logWarn(
+        logger,
+        `revisions/default: working copies could not be counted while workingCopies is off: ${count.error.message}`,
+        { code: count.error.code },
+      );
       copies = null;
     } else if (count.value > 0) {
-      logWarn(logger, `revisions/default: ${count.value} working ${count.value === 1 ? "copy is" : "copies are"} stored but workingCopies is off; they stay until the option returns or their document is removed`, { copies: count.value });
+      logWarn(
+        logger,
+        `revisions/default: ${count.value} working ${count.value === 1 ? "copy is" : "copies are"} stored but workingCopies is off; they stay until the option returns or their document is removed`,
+        { copies: count.value },
+      );
     } else {
       copies = null;
     }
@@ -235,19 +325,39 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       const parentId = entry.parentId === undefined ? head.value : entry.parentId;
       let parentRow: EntryRow | null = null;
       if (parentId !== null) {
-        const parent = await db.findOne<EntryRow>(ENTRIES, { id: parentId, collection: entry.collection, documentId: entry.documentId, locale: entry.locale });
+        const parent = await db.findOne<EntryRow>(ENTRIES, {
+          id: parentId,
+          collection: entry.collection,
+          documentId: entry.documentId,
+          locale: entry.locale,
+        });
         if (isErr(parent)) return err(storageError(parent.error));
-        if (!parent.value) return err(failure("NOT_FOUND", `revisions/default: no revision "${parentId}" of ${entry.collection}/${entry.documentId} (${entry.locale})`));
+        if (!parent.value)
+          return err(
+            failure(
+              "NOT_FOUND",
+              `revisions/default: no revision "${parentId}" of ${entry.collection}/${entry.documentId} (${entry.locale})`,
+            ),
+          );
         parentRow = parent.value;
       }
       const bytes = Buffer.byteLength(JSON.stringify(entry.fields));
       const skipped = bytes > config.maxSnapshotBytes;
       if (skipped) {
-        logWarn(logger, "revisions/default: snapshot exceeds maxSnapshotBytes, recorded without content", { collection: entry.collection, documentId: entry.documentId, locale: entry.locale, bytes, maxSnapshotBytes: config.maxSnapshotBytes });
+        logWarn(logger, "revisions/default: snapshot exceeds maxSnapshotBytes, recorded without content", {
+          collection: entry.collection,
+          documentId: entry.documentId,
+          locale: entry.locale,
+          bytes,
+          maxSnapshotBytes: config.maxSnapshotBytes,
+        });
       }
       if (entry.kind === "save" && parentId === head.value && parentRow && !parentRow.skipped && !skipped) {
         const status = entry.status ?? null;
-        if (status === parentRow.status && isSameSnapshot(entry.fields, parentRow.snapshot, deps.keptEmptyTexts?.(entry.collection, entry.locale) ?? [])) {
+        if (
+          status === parentRow.status &&
+          isSameSnapshot(entry.fields, parentRow.snapshot, deps.keptEmptyTexts?.(entry.collection, entry.locale) ?? [])
+        ) {
           return ok(summaryOf(parentRow));
         }
       }
@@ -279,25 +389,50 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       return ok(summaryOf(fresh.value ?? created.value));
     },
 
-    async list(collection: string, documentId: string, locale: string, options: RevisionListOptions = {}): Promise<Result<RevisionPage, RevisionsError>> {
-      const find = { sort: { createdAt: "desc" as const }, ...(options.limit === undefined ? {} : { limit: Math.min(options.limit, config.maxLimit) }), ...(options.offset === undefined ? {} : { offset: options.offset }) };
-      const page = await db.findMany<EntryRow>(ENTRIES, { collection, documentId, locale }, { ...find, withTotal: true });
+    async list(
+      collection: string,
+      documentId: string,
+      locale: string,
+      options: RevisionListOptions = {},
+    ): Promise<Result<RevisionPage, RevisionsError>> {
+      const find = {
+        sort: { createdAt: "desc" as const },
+        ...(options.limit === undefined ? {} : { limit: Math.min(options.limit, config.maxLimit) }),
+        ...(options.offset === undefined ? {} : { offset: options.offset }),
+      };
+      const page = await db.findMany<EntryRow>(
+        ENTRIES,
+        { collection, documentId, locale },
+        { ...find, withTotal: true },
+      );
       if (isErr(page)) return err(storageError(page.error));
       const head = await headOf(collection, documentId, locale);
       if (isErr(head)) return head;
       return ok({ items: page.value.items.map(summaryOf), total: page.value.total, head: head.value });
     },
 
-    async read(collection: string, documentId: string, revisionId: string): Promise<Result<Revision | null, RevisionsError>> {
+    async read(
+      collection: string,
+      documentId: string,
+      revisionId: string,
+    ): Promise<Result<Revision | null, RevisionsError>> {
       const row = await db.findOne<EntryRow>(ENTRIES, { id: revisionId, collection, documentId });
       if (isErr(row)) return err(storageError(row.error));
       return ok(row.value ? revisionOf(row.value) : null);
     },
 
-    async label(collection: string, documentId: string, revisionId: string, label: string | null): Promise<Result<RevisionSummary, RevisionsError>> {
+    async label(
+      collection: string,
+      documentId: string,
+      revisionId: string,
+      label: string | null,
+    ): Promise<Result<RevisionSummary, RevisionsError>> {
       const row = await db.findOne<EntryRow>(ENTRIES, { id: revisionId, collection, documentId });
       if (isErr(row)) return err(storageError(row.error));
-      if (!row.value) return err(failure("NOT_FOUND", `revisions/default: no revision "${revisionId}" of ${collection}/${documentId}`));
+      if (!row.value)
+        return err(
+          failure("NOT_FOUND", `revisions/default: no revision "${revisionId}" of ${collection}/${documentId}`),
+        );
       const updated = await db.updateOne<EntryRow>(ENTRIES, revisionId, { label: storableTexts(label) });
       if (isErr(updated)) return err(storageError(updated.error));
       return ok(summaryOf(updated.value));
@@ -312,7 +447,9 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       if (scope.locale !== undefined) filter.locale = scope.locale;
       const heads = await db.findMany<HeadRow>(HEADS, filter);
       if (isErr(heads)) return err(storageError(heads.error));
-      const groups = new Map(heads.value.items.map((row) => [headKey(row.collection, row.documentId, row.locale), row]));
+      const groups = new Map(
+        heads.value.items.map((row) => [headKey(row.collection, row.documentId, row.locale), row]),
+      );
       const report: PruneReport = { inspected: 0, removed: 0 };
       for (const group of groups.values()) {
         const pruned = await pruneGroup(group.collection, group.documentId, group.locale);
@@ -324,7 +461,11 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     },
 
     async reassignAuthor(fromId: string, to: RevisionAuthor | null): Promise<Result<number, RevisionsError>> {
-      const changed = await db.updateMany<EntryRow>(ENTRIES, { authorId: fromId }, { authorId: to === null ? null : to.id, authorName: to === null ? null : to.name });
+      const changed = await db.updateMany<EntryRow>(
+        ENTRIES,
+        { authorId: fromId },
+        { authorId: to === null ? null : to.id, authorName: to === null ? null : to.name },
+      );
       if (isErr(changed)) return err(storageError(changed.error));
       if (copies !== null) {
         const moved = await copies.reassign(fromId, to);
@@ -349,7 +490,10 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
 }
 
 /** The status the consumer's model carries and whether it counts as live, both from the config. */
-export function statusOf(config: RevisionsConfig, fields: Record<string, unknown>): { status: string | null; live: boolean } {
+export function statusOf(
+  config: RevisionsConfig,
+  fields: Record<string, unknown>,
+): { status: string | null; live: boolean } {
   const raw = fields[config.statusField];
   const status = typeof raw === "string" ? raw : null;
   return { status, live: status !== null && config.liveStatuses.includes(status) };
@@ -368,7 +512,11 @@ export function snapshotFields(document: Record<string, unknown>): Record<string
 }
 
 /** What a snapshot and the model's current fields disagree about, both lists sorted. */
-export function restoreReportOf(revisionId: string, snapshot: Record<string, unknown>, modelFields: readonly string[]): RestoreReport {
+export function restoreReportOf(
+  revisionId: string,
+  snapshot: Record<string, unknown>,
+  modelFields: readonly string[],
+): RestoreReport {
   const known = new Set(modelFields);
   return {
     revisionId,
@@ -389,7 +537,8 @@ export function withoutDropped(snapshot: Record<string, unknown>, dropped: reado
 /** The saved document from `ctx.result`, which the content steps leave either bare or under `document`. */
 export function documentOf(result: unknown): Record<string, unknown> | null {
   const value = boundaryCast<{ id?: unknown; document?: { id?: unknown } } | null | undefined>(result, "json");
-  if (value && typeof value.document?.id === "string") return boundaryCast<Record<string, unknown>>(value.document, "json");
+  if (value && typeof value.document?.id === "string")
+    return boundaryCast<Record<string, unknown>>(value.document, "json");
   if (value && typeof value.id === "string") return boundaryCast<Record<string, unknown>>(value, "json");
   return null;
 }

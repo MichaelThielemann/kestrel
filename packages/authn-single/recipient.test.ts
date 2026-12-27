@@ -14,12 +14,22 @@ const authz = defineModule({
   provides: [AUTHZ],
   requires: [],
   configSchema: z.object({}).strict(),
-  setup: async (): Promise<Authz> => ({ can: async ({ claims }, permission) => ok(permission === "pages.manage" && Array.isArray(claims.roles) && claims.roles.includes("admin")) }),
+  setup: async (): Promise<Authz> => ({
+    can: async ({ claims }, permission) =>
+      ok(permission === "pages.manage" && Array.isArray(claims.roles) && claims.roles.includes("admin")),
+  }),
 });
 
 function booted(permission: string, withAuthz = true) {
   return boot({
-    config: { modules: [{ use: "authn", config: { username: "admin", passwordHash: hashPassword("secret"), roles: ["admin"] } }, ...(withAuthz ? [{ use: "authz", config: {} }] : [])], triggers: [], http: null },
+    config: {
+      modules: [
+        { use: "authn", config: { username: "admin", passwordHash: hashPassword("secret"), roles: ["admin"] } },
+        ...(withAuthz ? [{ use: "authz", config: {} }] : []),
+      ],
+      triggers: [],
+      http: null,
+    },
     modules: { authn: module, authz },
     pipelines: [definePipeline({ name: "notify", steps: [`authn.checkRecipient:userId?permission=${permission}`] })],
     logger: silentLogger,
@@ -29,7 +39,11 @@ function booted(permission: string, withAuthz = true) {
 
 describe("authn/single: authn.checkRecipient", () => {
   it("lets the run go on for the one configured user with the permission and ends it for any other", async () => {
-    const notify = async (permission: string, userId: string) => (await booted(permission)).run("notify", { trigger: { kind: "event", name: "workflow.missed" }, payload: { userId } });
+    const notify = async (permission: string, userId: string) =>
+      (await booted(permission)).run("notify", {
+        trigger: { kind: "event", name: "workflow.missed" },
+        payload: { userId },
+      });
     const passed = await notify("pages.manage", "admin");
     expect([passed.status, passed.result]).toEqual([200, undefined]);
     expect(await notify("pages.manage", "someone")).toMatchObject({ status: 200, result: { skipped: "no-account" } });

@@ -9,7 +9,9 @@ const RESOLVE = "site.resolve:";
 function fillingSteps(ctx: RuleContext): string[] {
   return ctx.project.input.pipelines.flatMap(({ name, steps }) =>
     pipelineSteps(steps)
-      .filter((step) => step.startsWith(RESOLVE) && parseStepArgument(step.slice(RESOLVE.length)).raw.fallback === "true")
+      .filter(
+        (step) => step.startsWith(RESOLVE) && parseStepArgument(step.slice(RESOLVE.length)).raw.fallback === "true",
+      )
       .map((step) => `"${step}" of the pipeline "${name}"`),
   );
 }
@@ -24,7 +26,12 @@ export const pageFallbackRule: Rule = {
   since: "7.0.0",
   check(ctx) {
     const delivery = moduleEntry(ctx, "delivery-static");
-    if (delivery === undefined || pluginKindOf(ctx) !== undefined || (isRecord(delivery.config) && delivery.config.fallback !== undefined)) return [];
+    if (
+      delivery === undefined ||
+      pluginKindOf(ctx) !== undefined ||
+      (isRecord(delivery.config) && delivery.config.fallback !== undefined)
+    )
+      return [];
     const content = moduleEntry(ctx, "content-default")?.config;
     if (isRecord(content) && (!Array.isArray(content.locales) || content.locales.length < 2)) return [];
     const filling = fillingSteps(ctx);

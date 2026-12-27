@@ -14,7 +14,8 @@ export function isTransientError(error: KestrelError): error is DeliveryError {
 }
 
 export function transientOnly(error: KestrelError, source: string): DeliveryError {
-  if (!isTransientError(error)) throw new Error(`delivery/static: unexpected ${source} failure ${error.code}: ${error.message}`);
+  if (!isTransientError(error))
+    throw new Error(`delivery/static: unexpected ${source} failure ${error.code}: ${error.message}`);
   return error;
 }
 
@@ -25,15 +26,31 @@ export function reasonText(error: KestrelError): string {
 }
 
 /** What the log says about a page whose stored HTML an export cannot use, with its fix as the `hint`. */
-export function unusableHtml(entry: Pick<IndexEntry, "type" | "docId" | "locale" | "path">, found: "missing" | "foreign" | "too-deep", effect: string): [message: string, data: Record<string, unknown>] {
-  const cause = { missing: "is missing from the blob store", foreign: "is not what the last render of the page stored", "too-deep": `nests its elements so deep that the indents of its Markdown would have more than ${MARKDOWN_GROWTH_LIMIT} characters` }[found];
-  const hint = found === "too-deep" ? "take out levels of the lists, quotes or formatted texts inside each other, then publish the page again" : `publish the page again, or run delivery.publishAll:${entry.type}`;
-  return [`delivery/static: the stored HTML of ${entry.path} ${cause}, so ${effect}`, { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path, hint }];
+export function unusableHtml(
+  entry: Pick<IndexEntry, "type" | "docId" | "locale" | "path">,
+  found: "missing" | "foreign" | "too-deep",
+  effect: string,
+): [message: string, data: Record<string, unknown>] {
+  const cause = {
+    missing: "is missing from the blob store",
+    foreign: "is not what the last render of the page stored",
+    "too-deep": `nests its elements so deep that the indents of its Markdown would have more than ${MARKDOWN_GROWTH_LIMIT} characters`,
+  }[found];
+  const hint =
+    found === "too-deep"
+      ? "take out levels of the lists, quotes or formatted texts inside each other, then publish the page again"
+      : `publish the page again, or run delivery.publishAll:${entry.type}`;
+  return [
+    `delivery/static: the stored HTML of ${entry.path} ${cause}, so ${effect}`,
+    { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path, hint },
+  ];
 }
 
 /** The failure that `what` could not be read, with the one `source` answered as its cause. */
 export function unread(error: KestrelError, source: string, what: string): DeliveryError {
-  return failure("TRANSIENT", `delivery/static: could not read ${what} (${source})${reasonText(error)}`, { cause: transientOnly(error, source) });
+  return failure("TRANSIENT", `delivery/static: could not read ${what} (${source})${reasonText(error)}`, {
+    cause: transientOnly(error, source),
+  });
 }
 
 export function transient(message: string, cause?: unknown): DeliveryError {
@@ -47,7 +64,10 @@ export function failedOutcome(at: number, error: KestrelError): ExportOutcome {
 
 export function thrownExport(cause: unknown): DeliveryError {
   const reason = storageCauseOf(cause);
-  return failure("TRANSIENT", "delivery/static: the export stopped on an unexpected error", { cause, ...(reason === null ? {} : { details: { reason } }) });
+  return failure("TRANSIENT", "delivery/static: the export stopped on an unexpected error", {
+    cause,
+    ...(reason === null ? {} : { details: { reason } }),
+  });
 }
 
 export function waitsForPaths(error: KestrelError): boolean {
@@ -70,14 +90,25 @@ export function sequenceId(n: number): string {
   return String(n).padStart(SEQUENCE_WIDTH, "0");
 }
 
-export function touches(reads: readonly ObservedRead[] | null, change: Change, self: OutputRef, livePath: string | null, withheld: WithheldReason | null): boolean {
+export function touches(
+  reads: readonly ObservedRead[] | null,
+  change: Change,
+  self: OutputRef,
+  livePath: string | null,
+  withheld: WithheldReason | null,
+): boolean {
   if (change.type === PATH_CHANGE) return livePath !== null && change.ids.includes(livePath);
   if (change.type === WITHHELD_CHANGE) return withheld !== null && change.ids.includes(withheld);
-  if (change.type.startsWith(MOVED_CHANGE)) return change.type === `${MOVED_CHANGE}${self.type}` && change.ids.includes(self.docId);
+  if (change.type.startsWith(MOVED_CHANGE))
+    return change.type === `${MOVED_CHANGE}${self.type}` && change.ids.includes(self.docId);
   const ids = change.type === self.type ? change.ids.filter((id) => id !== self.docId) : change.ids;
   if (change.ids.length > 0 && ids.length === 0) return false;
   if (reads === null) return true;
-  return reads.some((read) => read.type === change.type && (read.kind === "type" || read.kind === "query" || ids.length === 0 || ids.includes(read.id)));
+  return reads.some(
+    (read) =>
+      read.type === change.type &&
+      (read.kind === "type" || read.kind === "query" || ids.length === 0 || ids.includes(read.id)),
+  );
 }
 
 export function chunks<T>(values: readonly T[], size: number): T[][] {
@@ -110,10 +141,20 @@ export function unlistedPathProblem(value: string): string | null {
   if (value === "/") return says("would leave out every page; name the folders to leave out");
   if (!value.startsWith("/")) return says("must start with /");
   if (/[?#]/.test(value)) return says("must be a path without a query or a fragment");
-  if (value.endsWith("/")) return says(`must not end in /; ${JSON.stringify(value.replace(/(?<!\/)\/+$/, ""))} covers the page and everything below it`);
+  if (value.endsWith("/"))
+    return says(
+      `must not end in /; ${JSON.stringify(value.replace(/(?<!\/)\/+$/, ""))} covers the page and everything below it`,
+    );
   if (value.includes("%")) return says("must be written as the path is delivered, not percent-encoded");
-  if (/[\s\\*\p{Cc}]/u.test(value)) return says("must not contain spaces, backslashes, * or control characters; a path covers everything below it");
-  if (value.slice(1).split("/").some((segment) => segment === "" || segment === "." || segment === "..")) return says('must not contain an empty segment, "." or ".."');
+  if (/[\s\\*\p{Cc}]/u.test(value))
+    return says("must not contain spaces, backslashes, * or control characters; a path covers everything below it");
+  if (
+    value
+      .slice(1)
+      .split("/")
+      .some((segment) => segment === "" || segment === "." || segment === "..")
+  )
+    return says('must not contain an empty segment, "." or ".."');
   return null;
 }
 
@@ -133,9 +174,12 @@ export function filesKept(row: Pick<StatusRow, "writtenKeys">): boolean {
 }
 
 /** The stored `writtenHashes`, or `undefined` when the row was written again without them. Unpublishing raises the version of a row by one and stores no file, so it leaves them valid. */
-export function hashesOf(row: Pick<StatusRow, "writtenHashes" | "sourceRowVersion" | "version" | "state">): Record<string, string[]> | undefined {
+export function hashesOf(
+  row: Pick<StatusRow, "writtenHashes" | "sourceRowVersion" | "version" | "state">,
+): Record<string, string[]> | undefined {
   if (typeof row.version !== "number" || typeof row.sourceRowVersion !== "number") return undefined;
-  const valid = row.sourceRowVersion === row.version || (row.state === "deleted" && row.sourceRowVersion === row.version - 1);
+  const valid =
+    row.sourceRowVersion === row.version || (row.state === "deleted" && row.sourceRowVersion === row.version - 1);
   return valid ? (row.writtenHashes ?? undefined) : undefined;
 }
 

@@ -14,7 +14,11 @@ const RUN_SETUP = ["--run-setup", "./notes.ts"];
 
 async function runJson(argv: string[]): Promise<{ code: number; report: UpgradeReport }> {
   const lines: string[] = [];
-  const code = await runCli(argv, { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: 6 });
+  const code = await runCli(argv, {
+    stdout: (line) => lines.push(line),
+    stderr: () => undefined,
+    forceInstalledMajor: 6,
+  });
   return { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json") };
 }
 
@@ -38,14 +42,22 @@ describe("kestrel-upgrade against the queue-offer-6.0 fixture, with the installe
     const scratch = await createScratchCopy(FIXTURE);
     cleanupDirs.push(scratch.dir);
     const answersFile = join(scratch.dir, "answers.json");
-    await writeFile(answersFile, JSON.stringify({ "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }));
+    await writeFile(
+      answersFile,
+      JSON.stringify({ "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }),
+    );
 
     const lines: string[] = [];
-    const code = await runCli(["fix", "--root", scratch.dir, "--write", "--yes", "--answers", answersFile, ...RUN_SETUP], {
-      stdout: (line) => lines.push(line),
-      stderr: (line) => { throw new Error(line); },
-      forceInstalledMajor: 6,
-    });
+    const code = await runCli(
+      ["fix", "--root", scratch.dir, "--write", "--yes", "--answers", answersFile, ...RUN_SETUP],
+      {
+        stdout: (line) => lines.push(line),
+        stderr: (line) => {
+          throw new Error(line);
+        },
+        forceInstalledMajor: 6,
+      },
+    );
     expect(code).toBe(1);
 
     const configText = readFileSync(join(scratch.dir, "kestrel.config.ts"), "utf8");
@@ -66,13 +78,16 @@ describe("kestrel-upgrade against the queue-offer-6.0 fixture, with the installe
     const answersFile = join(scratch.dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ "switch-to-queue": "maybe" }));
     let errored = "";
-    const code = await runCli(["fix", "--root", scratch.dir, "--write", "--yes", "--answers", answersFile, ...RUN_SETUP], {
-      stdout: () => undefined,
-      stderr: (line) => {
-        errored = line;
+    const code = await runCli(
+      ["fix", "--root", scratch.dir, "--write", "--yes", "--answers", answersFile, ...RUN_SETUP],
+      {
+        stdout: () => undefined,
+        stderr: (line) => {
+          errored = line;
+        },
+        forceInstalledMajor: 6,
       },
-      forceInstalledMajor: 6,
-    });
+    );
     expect(code).toBe(2);
     expect(errored).toContain("switch-to-queue");
     expect(errored).toContain("maybe");
@@ -82,7 +97,11 @@ describe("kestrel-upgrade against the queue-offer-6.0 fixture, with the installe
 describe("kestrel-upgrade check against the queue-offer-6.0 fixture, with the installed major forced to 5", () => {
   it("leaves the checked-in fixture on the source tier only", async () => {
     const lines: string[] = [];
-    const code = await runCli(["check", "--root", FIXTURE, "--json"], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: 5 });
+    const code = await runCli(["check", "--root", FIXTURE, "--json"], {
+      stdout: (line) => lines.push(line),
+      stderr: () => undefined,
+      forceInstalledMajor: 5,
+    });
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     expect(report.tiers.load).toBe("not-run");
     expect(report.tiers.boot).toBe("not-run");

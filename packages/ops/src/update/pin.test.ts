@@ -33,7 +33,9 @@ describe("the update pin on a cutover backup", () => {
     await createBackup(later.ctx, { kind: "cutover", mode: { kind: "live" } });
     await createBackup(later.ctx, { kind: "manual", mode: { kind: "live" } });
     await later.ctx.journal.finish(true);
-    expect((await listBackups(later.ctx)).find((b) => b.id === cutover)?.pinnedBy).toEqual([UPDATE_PIN_PREFIX + deployed.runId]);
+    expect((await listBackups(later.ctx)).find((b) => b.id === cutover)?.pinnedBy).toEqual([
+      UPDATE_PIN_PREFIX + deployed.runId,
+    ]);
 
     const first = lateContext((await continueRun(s, deployed.runId, "backup prune")).ctx);
     await first.journal.finish(true);
@@ -41,7 +43,9 @@ describe("the update pin on a cutover backup", () => {
     expect(kept.kept).toContain(cutover);
     expect(kept.backups).not.toContain(cutover);
 
-    const { ctx, run } = await continueRun(s, deployed.runId, "update cleanup", { answers: { "cleanup-delete": "accept" } });
+    const { ctx, run } = await continueRun(s, deployed.runId, "update cleanup", {
+      answers: { "cleanup-delete": "accept" },
+    });
     ctx.clock = () => Date.now() + 20 * DAY;
     expect(await cleanup(ctx, run, { dryRun: false })).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "cleaned" });
     await ctx.journal.finish(true);

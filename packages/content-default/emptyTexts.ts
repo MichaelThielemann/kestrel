@@ -1,7 +1,14 @@
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { contentFieldDefinition, isTextField, keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
-import type { ConditionFields, DeclaredCondition } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
+import {
+  contentFieldDefinition,
+  isTextField,
+  keptEmptyTexts,
+} from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import type {
+  ConditionFields,
+  DeclaredCondition,
+} from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 
 /**
  * Why the empty text of a field stays `""`: `language`, a localized text in another language than the default one; and
@@ -36,7 +43,11 @@ export interface EmptyTexts {
  * The {@link EmptyTexts} of `model`; without `completeness` the texts inside JSON fields stay as they are. `undecided`
  * says that `decide` follows; without it no condition is assumed.
  */
-export function emptyTextsOf(model: ContentModel, completeness: Completeness | undefined, undecided = false): EmptyTexts {
+export function emptyTextsOf(
+  model: ContentModel,
+  completeness: Completeness | undefined,
+  undecided = false,
+): EmptyTexts {
   const known = new Set(completeness?.targets());
   const kept = new Map<string, ReadonlySet<string>>();
   let conditions: ConditionFields | null = undecided ? null : new Map();
@@ -45,13 +56,18 @@ export function emptyTextsOf(model: ContentModel, completeness: Completeness | u
 
   const isKept = (type: string, field: string, locale: string | undefined): boolean => {
     const key = `${type} ${locale ?? model.defaultLocale ?? ""}`;
-    const names = kept.get(key) ?? new Set(keptEmptyTexts(model.types[type]?.fields ?? {}, locale, model.defaultLocale, conditions?.get(type)));
+    const names =
+      kept.get(key) ??
+      new Set(keptEmptyTexts(model.types[type]?.fields ?? {}, locale, model.defaultLocale, conditions?.get(type)));
     kept.set(key, names);
     return names.has(field);
   };
   const stored: EmptyTexts["stored"] = (type, field, value, locale) => {
     const kind = contentFieldDefinition(model.types[type]?.fields[field] ?? "json").type;
-    if (kind === "json") return completeness !== undefined && known.has(`${type}.${field}`) ? completeness.withoutEmptyTexts(`${type}.${field}`, value) : value;
+    if (kind === "json")
+      return completeness !== undefined && known.has(`${type}.${field}`)
+        ? completeness.withoutEmptyTexts(`${type}.${field}`, value)
+        : value;
     if (value !== "" || !isTextField(kind) || isKept(type, field, locale)) return value;
     if (conditions !== null) return null;
     leftOpen = true;
@@ -61,9 +77,12 @@ export function emptyTextsOf(model: ContentModel, completeness: Completeness | u
     stored,
     keptFor(type, field, locale) {
       if (!isKept(type, field, locale)) return null;
-      return keptEmptyTexts(model.types[type]?.fields ?? {}, locale, model.defaultLocale).includes(field) ? "language" : (conditions?.get(type)?.get(field) ?? null);
+      return keptEmptyTexts(model.types[type]?.fields ?? {}, locale, model.defaultLocale).includes(field)
+        ? "language"
+        : (conditions?.get(type)?.get(field) ?? null);
     },
-    shown: (type, field, value, locale) => (isConverting?.(type, field, locale) === true ? stored(type, field, value, locale) : value),
+    shown: (type, field, value, locale) =>
+      isConverting?.(type, field, locale) === true ? stored(type, field, value, locale) : value,
     decide(found) {
       conditions = found;
       kept.clear();

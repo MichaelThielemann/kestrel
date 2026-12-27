@@ -8,7 +8,17 @@ import { sortModules } from "./sort.ts";
 const C: Record<string, Contract<unknown>> = {};
 const c = (name: string) => (C[name] ??= defineContract<{ x(): void }>()(name, ["x"]));
 
-function mod(name: string, options: { provides?: string[]; requires?: string[]; optional?: string[]; before?: string[]; emits?: string[]; hook?: boolean } = {}) {
+function mod(
+  name: string,
+  options: {
+    provides?: string[];
+    requires?: string[];
+    optional?: string[];
+    before?: string[];
+    emits?: string[];
+    hook?: boolean;
+  } = {},
+) {
   return defineModule({
     name,
     provides: (options.provides ?? []).map(c),
@@ -59,7 +69,13 @@ describe("module setup order", () => {
 
   it("rule 3: declaring before and requires on the same contract is a contradiction, not a reorder", () => {
     const contradictory = mod("consumer/one", { requires: ["db@1"], before: ["db@1"] });
-    expect(() => sortModules([contradictory])).toThrow(new KestrelBootError("consumer/one", 'declares before "db@1" and requires "db@1"; a module cannot require what it must be set up before', "before-and-requires"));
+    expect(() => sortModules([contradictory])).toThrow(
+      new KestrelBootError(
+        "consumer/one",
+        'declares before "db@1" and requires "db@1"; a module cannot require what it must be set up before',
+        "before-and-requires",
+      ),
+    );
   });
 
   it("rule 3: a provider that depends on the declaring module transitively is a dependency cycle, reported with its path", () => {
@@ -67,7 +83,11 @@ describe("module setup order", () => {
     const blobstore = mod("blobstore/objectstore", { provides: ["blobstore@1"], requires: ["persistence@2"] });
     const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@2"] });
     expect(() => sortModules([persistence, blobstore, replication])).toThrow(
-      new KestrelBootError("persistence/sqlite", "dependency cycle: persistence/sqlite -> replication/sqlite -> blobstore/objectstore -> persistence/sqlite", "dependency-cycle"),
+      new KestrelBootError(
+        "persistence/sqlite",
+        "dependency cycle: persistence/sqlite -> replication/sqlite -> blobstore/objectstore -> persistence/sqlite",
+        "dependency-cycle",
+      ),
     );
   });
 
@@ -75,7 +95,10 @@ describe("module setup order", () => {
     const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
     const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
-    const migrations = mod("migrations/default", { requires: ["persistence@2", "events@1"], emits: ["migrations.applied"] });
+    const migrations = mod("migrations/default", {
+      requires: ["persistence@2", "events@1"],
+      emits: ["migrations.applied"],
+    });
     const order = sortModules([migrations, queue, bus, persistence]).ordered.map((m) => m.name);
     expect(order.indexOf("events/queue")).toBeLessThan(order.indexOf("migrations/default"));
   });
@@ -84,7 +107,11 @@ describe("module setup order", () => {
     const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
     const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
-    const migrations = mod("migrations/default", { provides: ["migrations@1"], requires: ["persistence@2", "events@1"], emits: ["migrations.applied"] });
+    const migrations = mod("migrations/default", {
+      provides: ["migrations@1"],
+      requires: ["persistence@2", "events@1"],
+      emits: ["migrations.applied"],
+    });
     const consumer = mod("consumer/fake", { requires: ["migrations@1"] });
     const order = sortModules([consumer, persistence, bus, queue, migrations]).ordered.map((m) => m.name);
     expect(order.indexOf("events/queue")).toBeLessThan(order.indexOf("migrations/default"));
@@ -120,7 +147,10 @@ describe("module setup order", () => {
     const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
     const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
-    const migrations = mod("migrations/default", { requires: ["persistence@2", "events@1"], emits: ["migrations.applied"] });
+    const migrations = mod("migrations/default", {
+      requires: ["persistence@2", "events@1"],
+      emits: ["migrations.applied"],
+    });
 
     const order = sortModules([blobstore, migrations, queue, replication, persistence, bus]).ordered.map((m) => m.name);
     expect(order.indexOf("replication/sqlite")).toBeLessThan(order.indexOf("persistence/sqlite"));
@@ -132,7 +162,11 @@ describe("module setup order", () => {
     const blobstore = mod("blobstore/objectstore", { provides: ["blobstore@1"], requires: ["persistence@2"] });
     const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@2"] });
     expect(() => sortModules([blobstore, replication, persistence])).toThrow(
-      new KestrelBootError("blobstore/objectstore", "dependency cycle: blobstore/objectstore -> persistence/sqlite -> replication/sqlite -> blobstore/objectstore", "dependency-cycle"),
+      new KestrelBootError(
+        "blobstore/objectstore",
+        "dependency cycle: blobstore/objectstore -> persistence/sqlite -> replication/sqlite -> blobstore/objectstore",
+        "dependency-cycle",
+      ),
     );
   });
 });

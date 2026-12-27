@@ -23,7 +23,11 @@ afterEach(async () => {
   for (const run of hops.splice(0)) await run.dispose();
 });
 
-async function hop(beside: Beside = "nothing", whileVerifying: (kestrel: Kestrel) => Promise<unknown> = async () => undefined, ready: "ready" | "not-ready" = "not-ready"): Promise<Hop> {
+async function hop(
+  beside: Beside = "nothing",
+  whileVerifying: (kestrel: Kestrel) => Promise<unknown> = async () => undefined,
+  ready: "ready" | "not-ready" = "not-ready",
+): Promise<Hop> {
   const started = await startHop({ beside, whileVerifying, ready });
   hops.push(started.run);
   for (const { table, column } of EMPTIED) started.run.app?.run(`UPDATE ${table} SET "${column}" = ''`);
@@ -32,17 +36,29 @@ async function hop(beside: Beside = "nothing", whileVerifying: (kestrel: Kestrel
 }
 
 const saveNews = async (kestrel: Kestrel): Promise<void> => {
-  const saved = await kestrel.contracts.get(CONTENT).create("news", { title: "Saved meanwhile", status: "draft" }, { locale: "de" });
+  const saved = await kestrel.contracts
+    .get(CONTENT)
+    .create("news", { title: "Saved meanwhile", status: "draft" }, { locale: "de" });
   if (isErr(saved)) throw new Error(saved.error.message);
 };
 
 const signIn = async (kestrel: Kestrel): Promise<void> => {
-  const login = await kestrel.run("login", { trigger, payload: { username: "admin", password: readManifest("6.1.0").password.admin } });
+  const login = await kestrel.run("login", {
+    trigger,
+    payload: { username: "admin", password: readManifest("6.1.0").password.admin },
+  });
   if (login.status !== 200) throw new Error(JSON.stringify(login.result));
 };
 
-async function pagesWithoutTheirFiles(run: CloudFoundryRun, rows: readonly Record<string, unknown>[]): Promise<string[]> {
-  const keys = rows.filter(({ state }) => state === "live").flatMap(({ writtenKeys }) => Object.values(boundaryCast<Record<string, string>>(JSON.parse(String(writtenKeys)), "json")));
+async function pagesWithoutTheirFiles(
+  run: CloudFoundryRun,
+  rows: readonly Record<string, unknown>[],
+): Promise<string[]> {
+  const keys = rows
+    .filter(({ state }) => state === "live")
+    .flatMap(({ writtenKeys }) =>
+      Object.values(boundaryCast<Record<string, string>>(JSON.parse(String(writtenKeys)), "json")),
+    );
   expect(keys).not.toEqual([]);
   const stored = await Promise.all(keys.map(async (key) => ((await run.store.head(key)) === null ? [key] : [])));
   return stored.flat();
@@ -62,7 +78,8 @@ describe("a hop from 6.1.0 whose new release passes its verification", { timeout
     expect(run.current().version).toBe("7.0.0");
     for (const database of [await promotedDatabase(run), run.instance?.file ?? ""]) {
       expect(query(database, "SELECT text FROM notices")).toEqual([{ text: "converted" }]);
-      for (const { table, column, after } of EMPTIED) expect(query(database, `SELECT DISTINCT "${column}" AS text FROM ${table}`), column).toEqual([{ text: after }]);
+      for (const { table, column, after } of EMPTIED)
+        expect(query(database, `SELECT DISTINCT "${column}" AS text FROM ${table}`), column).toEqual([{ text: after }]);
       expect(query(database, "SELECT updatedAt FROM news ORDER BY id")).toEqual(savedAt);
       expect(await pagesWithoutTheirFiles(run, query(database, "SELECT * FROM delivery_publish_status"))).toEqual([]);
     }
@@ -74,7 +91,9 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
     const { run, options } = await hop();
     const prepared = await run.update(["prepare"], { ...options(), json: false });
     expect(prepared.code).toBe(UPDATE_EXIT.done);
-    expect(`${prepared.stdout}${prepared.stderr}`).toMatch(/the release was ready on the copy after \d+\.\d s, with everything it changes in the stored data at its first start/);
+    expect(`${prepared.stdout}${prepared.stderr}`).toMatch(
+      /the release was ready on the copy after \d+\.\d s, with everything it changes in the stored data at its first start/,
+    );
     const before = run.liveRows();
     const update = await run.update(["deploy"], options());
     expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.rolledBack);
@@ -109,24 +128,29 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
     const update = await run.update(["deploy"], options());
     expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.refused);
     expect(update.json).toMatchObject({ state: "halted" });
-    expect(update.json.message).toContain("but the new release wrote since its start: news (1 added); nothing was rolled back automatically");
+    expect(update.json.message).toContain(
+      "but the new release wrote since its start: news (1 added); nothing was rolled back automatically",
+    );
     expect(run.current().version).toBe("7.0.0");
   });
 
   it.each([
     ["fails", "notices/beside", "the text of an entry could not be converted", undefined],
     ["hangs", "notices/beside", "update.localBoot.timeoutSeconds", 12],
-  ] as const)("never starts the new release when its work on the copy %s, and says which module, why and what to do", async (what, module, cause, timeoutSeconds) => {
-    const { run, options } = await hop("nothing");
-    expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);
-    const update = await run.update(["deploy"], options(what, timeoutSeconds));
-    expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.rolledBack);
-    expect(update.json.message).toContain(module);
-    expect(update.json.message).toContain(cause);
-    expect(update.stderr).toContain("hint: ");
-    expect(run.starts.map(({ version }) => version)).toEqual(["6.1.0", "6.1.0"]);
-    const refused = await run.update(["prepare"], options(what, timeoutSeconds));
-    expect(refused.code).toBe(UPDATE_EXIT.refused);
-    expect(`${refused.stderr}${refused.stdout}`).toContain(cause);
-  });
+  ] as const)(
+    "never starts the new release when its work on the copy %s, and says which module, why and what to do",
+    async (what, module, cause, timeoutSeconds) => {
+      const { run, options } = await hop("nothing");
+      expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);
+      const update = await run.update(["deploy"], options(what, timeoutSeconds));
+      expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.rolledBack);
+      expect(update.json.message).toContain(module);
+      expect(update.json.message).toContain(cause);
+      expect(update.stderr).toContain("hint: ");
+      expect(run.starts.map(({ version }) => version)).toEqual(["6.1.0", "6.1.0"]);
+      const refused = await run.update(["prepare"], options(what, timeoutSeconds));
+      expect(refused.code).toBe(UPDATE_EXIT.refused);
+      expect(`${refused.stderr}${refused.stdout}`).toContain(cause);
+    },
+  );
 });

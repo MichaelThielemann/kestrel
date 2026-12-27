@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  Content,
+  ContentDocument,
+  ContentModel,
+  FieldDefinition,
+  FieldType,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
@@ -9,7 +15,16 @@ import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type SchemaRefAt, type ValuePath } from "./schema-refs.ts";
+import {
+  acceptProblems,
+  carriesAccept,
+  isAcceptPattern,
+  markProblems,
+  schemaRefPositions,
+  walkedProjection,
+  type SchemaRefAt,
+  type ValuePath,
+} from "./schema-refs.ts";
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createIndexOwner } from "./owner.ts";
 import { createExistence } from "./existence.ts";
@@ -99,7 +114,10 @@ export interface IndexEntry extends Document {
   checkedAt: number | null;
 }
 
-type IndexRow = Pick<IndexEntry, "fromType" | "fromId" | "field" | "locale" | "toTarget" | "toId" | "via" | "broken" | "checkedAt">;
+type IndexRow = Pick<
+  IndexEntry,
+  "fromType" | "fromId" | "field" | "locale" | "toTarget" | "toId" | "via" | "broken" | "checkedAt"
+>;
 
 export type ReferencesError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT" | "INTERNAL">;
 
@@ -118,7 +136,11 @@ export interface Replaced {
 
 export interface References {
   /** The `ref` fields of `data` that name no existing document or file. With `replaced`, an id that document already holds in the same field and language is not among them. */
-  missing(type: string, data: Record<string, unknown>, replaced?: Replaced): Promise<Result<Missing[], ReferencesError>>;
+  missing(
+    type: string,
+    data: Record<string, unknown>,
+    replaced?: Replaced,
+  ): Promise<Result<Missing[], ReferencesError>>;
   /**
    * The media references in `data` whose file `media@1` reports as ready and whose type matches none of the
    * patterns the field accepts: the `accept` config for a `ref` field, `x-kestrel-accept` next to the marker for
@@ -137,7 +159,12 @@ export interface References {
    * optional `ref` field, is `null` in the answer where `data` holds it. Every id in `ids` must be a lower-case UUID,
    * else the answer is `VALIDATION`.
    */
-  remap(type: string, data: Record<string, unknown>, ids: Readonly<Record<string, string>>, defer?: readonly string[]): Promise<Result<{ data: Record<string, unknown>; found: FoundRef[] }, ReferencesError>>;
+  remap(
+    type: string,
+    data: Record<string, unknown>,
+    ids: Readonly<Record<string, string>>,
+    defer?: readonly string[],
+  ): Promise<Result<{ data: Record<string, unknown>; found: FoundRef[] }, ReferencesError>>;
   /** Removes the rows of the document and marks those that refer to it as broken. */
   unindex(type: string, id: string): Promise<Result<number, ReferencesError>>;
   /** Marks the references to each of `ids` as broken or not, by whether it exists. Answers how many rows changed. */
@@ -183,7 +210,11 @@ const PAGE = 100;
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (!isRecord(value)) return value;
-  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, canonical(value[key])]),
+  );
 }
 
 /** The sha256 of everything that decides which rows the index holds for a document: targets, `ref` and `json` fields, locales and what the walk reads of each schema. */
@@ -193,15 +224,44 @@ export function extractionHash(config: Config, model: ContentModel): string {
     .flatMap((type) =>
       Object.entries(model.types[type]?.fields ?? {})
         .map(([field, raw]) => ({ type, field, def: contentFieldDefinition(raw) }))
-        .filter(({ def }) => def.type === "ref" || def.type === "json" || (config.richtextLinks === true && def.type === "richtext"))
-        .map(({ type: owner, field, def }) => ({ type: owner, field, kind: def.type, to: def.to ?? null, localized: def.localized === true })),
+        .filter(
+          ({ def }) =>
+            def.type === "ref" || def.type === "json" || (config.richtextLinks === true && def.type === "richtext"),
+        )
+        .map(({ type: owner, field, def }) => ({
+          type: owner,
+          field,
+          kind: def.type,
+          to: def.to ?? null,
+          localized: def.localized === true,
+        })),
     );
-  const schemas = Object.fromEntries(Object.entries(config.schemas ?? {}).map(([key, source]) => [key, walkedProjection(source.schema)]));
-  const input = { version: EXTRACTOR_VERSION, targets: Object.keys(config.targets).sort(), fields, locales: model.locales ?? [], schemas, ...(config.richtextLinks === true ? { richtextLinks: true } : {}) };
-  return createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
+  const schemas = Object.fromEntries(
+    Object.entries(config.schemas ?? {}).map(([key, source]) => [key, walkedProjection(source.schema)]),
+  );
+  const input = {
+    version: EXTRACTOR_VERSION,
+    targets: Object.keys(config.targets).sort(),
+    fields,
+    locales: model.locales ?? [],
+    schemas,
+    ...(config.richtextLinks === true ? { richtextLinks: true } : {}),
+  };
+  return createHash("sha256")
+    .update(JSON.stringify(canonical(input)))
+    .digest("hex");
 }
 
-export function createReferencesDefault(config: Config, content: Content, db: Store, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}, migrations?: Pick<Migrations, "list">, mediaView?: MediaView): References {
+export function createReferencesDefault(
+  config: Config,
+  content: Content,
+  db: Store,
+  now: () => number = Date.now,
+  media?: MediaFiles,
+  warn: Warn = () => {},
+  migrations?: Pick<Migrations, "list">,
+  mediaView?: MediaView,
+): References {
   const model = content.model();
   const locales = model.locales ?? [];
   const fieldsOfType = (type: string, kind: FieldType): Array<[string, FieldDefinition]> =>
@@ -209,11 +269,17 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
       .filter(([, def]) => def.type === kind);
   const refFields = (type: string): Array<[string, FieldDefinition]> => fieldsOfType(type, "ref");
-  const bodyFields = (type: string): Array<[string, FieldDefinition]> => [...fieldsOfType(type, "json"), ...(config.richtextLinks === true ? fieldsOfType(type, "richtext") : [])];
+  const bodyFields = (type: string): Array<[string, FieldDefinition]> => [
+    ...fieldsOfType(type, "json"),
+    ...(config.richtextLinks === true ? fieldsOfType(type, "richtext") : []),
+  ];
 
   for (const type of Object.keys(model.types)) {
     for (const [field, def] of refFields(type)) {
-      if (def.to === undefined || !(def.to in config.targets)) throw new Error(`references/default: "${type}.${field}" points to "${def.to ?? ""}" which is not a configured target`);
+      if (def.to === undefined || !(def.to in config.targets))
+        throw new Error(
+          `references/default: "${type}.${field}" points to "${def.to ?? ""}" which is not a configured target`,
+        );
     }
   }
   const fieldAt = (key: string): FieldDefinition | undefined => {
@@ -225,24 +291,36 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     const target = Object.hasOwn(config.targets, name) ? config.targets[name] : undefined;
     return target === undefined ? undefined : "media" in target;
   };
-  const schemaProblems = (schema: Record<string, unknown>): string[] => [...markProblems(schema), ...acceptProblems(schema, mediaTarget)];
+  const schemaProblems = (schema: Record<string, unknown>): string[] => [
+    ...markProblems(schema),
+    ...acceptProblems(schema, mediaTarget),
+  ];
   const schemas = new Map<string, SchemaReader>();
   for (const [key, source] of Object.entries(config.schemas ?? {})) {
-    if (fieldAt(key)?.type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
+    if (fieldAt(key)?.type !== "json")
+      throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
     const problems = schemaProblems(source.schema);
     if (problems.length > 0) throw new Error(`references/default: schema "${key}": ${problems.join("; ")}`);
     schemas.set(key, schemaReader(key, source, config.watch === true, schemaProblems, warn));
   }
   for (const [name, target] of Object.entries(config.targets)) {
-    if ("media" in target && media === undefined) throw new Error(`references/default: target "${name}" reads media@1, but no module provides it`);
+    if ("media" in target && media === undefined)
+      throw new Error(`references/default: target "${name}" reads media@1, but no module provides it`);
   }
   const accepted = new Map<string, readonly string[]>();
   for (const [key, patterns] of Object.entries(config.accept ?? {})) {
     const def = fieldAt(key);
-    if (def?.type !== "ref") throw new Error(`references/default: accept "${key}" must name a ref field of the content model`);
-    if (mediaTarget(def.to ?? "") !== true) throw new Error(`references/default: accept "${key}" needs a ref field to a media target, and "${def.to ?? ""}" is not one`);
+    if (def?.type !== "ref")
+      throw new Error(`references/default: accept "${key}" must name a ref field of the content model`);
+    if (mediaTarget(def.to ?? "") !== true)
+      throw new Error(
+        `references/default: accept "${key}" needs a ref field to a media target, and "${def.to ?? ""}" is not one`,
+      );
     const bad = patterns.filter((pattern) => !isAcceptPattern(pattern));
-    if (patterns.length === 0 || bad.length > 0) throw new Error(`references/default: accept "${key}" must list media type patterns such as "video/*" or "video/mp4"${bad.length > 0 ? `, not ${bad.map((pattern) => JSON.stringify(pattern)).join(", ")}` : ""}`);
+    if (patterns.length === 0 || bad.length > 0)
+      throw new Error(
+        `references/default: accept "${key}" must list media type patterns such as "video/*" or "video/mp4"${bad.length > 0 ? `, not ${bad.map((pattern) => JSON.stringify(pattern)).join(", ")}` : ""}`,
+      );
     accepted.set(key, [...patterns]);
   }
   const knownType = (type: string): void => {
@@ -256,9 +334,16 @@ export function createReferencesDefault(config: Config, content: Content, db: St
 
   const { existing, existingOf } = createExistence({ content, db, media, mediaView, target: knownTarget });
 
-  const targetsOf = (type: string): string[] => Object.entries(config.targets).flatMap(([name, target]) => ("content" in target && target.content === type ? [name] : []));
+  const targetsOf = (type: string): string[] =>
+    Object.entries(config.targets).flatMap(([name, target]) =>
+      "content" in target && target.content === type ? [name] : [],
+    );
 
-  const mark = async (targets: readonly string[], ids: readonly string[], broken: boolean): Promise<Result<number, ReferencesError>> => {
+  const mark = async (
+    targets: readonly string[],
+    ids: readonly string[],
+    broken: boolean,
+  ): Promise<Result<number, ReferencesError>> => {
     let changed = 0;
     for (let from = 0; targets.length > 0 && from < ids.length; from += PAGE) {
       const due = { toTarget: { in: [...targets] }, toId: { in: ids.slice(from, from + PAGE) }, broken: !broken };
@@ -285,10 +370,16 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     const reader = schemas.get(`${type}.${field}`);
     return reader === undefined ? undefined : reader();
   };
-  const ofTargets = (def: FieldDefinition, refs: FieldRef[]): FieldRef[] => refs.filter((ref) => def.type === "ref" || ref.target in config.targets);
-  const walkRefs = (def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] => ofTargets(def, fieldWalk.refs(def, value, schema));
+  const ofTargets = (def: FieldDefinition, refs: FieldRef[]): FieldRef[] =>
+    refs.filter((ref) => def.type === "ref" || ref.target in config.targets);
+  const walkRefs = (def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] =>
+    ofTargets(def, fieldWalk.refs(def, value, schema));
 
-  const entriesOf = async (type: string, id: string, checkedAt: number): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
+  const entriesOf = async (
+    type: string,
+    id: string,
+    checkedAt: number,
+  ): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
     const refs = refFields(type);
     const bodies = bodyFields(type);
     if (refs.length === 0 && bodies.length === 0) return ok([]);
@@ -315,7 +406,18 @@ export function createReferencesDefault(config: Config, content: Content, db: St
         } catch (thrown) {
           return err(unreadableDepth("references/default", type, doc.value, thrown));
         }
-        for (const ref of found) out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via, broken: false, checkedAt: null });
+        for (const ref of found)
+          out.push({
+            fromType: type,
+            fromId: id,
+            field,
+            locale: locale ?? "",
+            toTarget: ref.target,
+            toId: ref.id,
+            via,
+            broken: false,
+            checkedAt: null,
+          });
       }
     }
     const known = out.filter(({ toTarget }) => !("collection" in knownTarget(toTarget)));
@@ -328,17 +430,45 @@ export function createReferencesDefault(config: Config, content: Content, db: St
   const extraction = extractionHash(config, model);
   const owner = createIndexOwner(db, extraction);
   const ready = (async () => {
-    const prepared = await db.ensureCollection(INDEX, { fromType: "string", fromId: "string", field: "string", locale: "string", toTarget: "string", toId: "string", via: "string", broken: "boolean", checkedAt: "number" }, { indexes: [["fromType", "fromId"], ["toTarget", "toId"]] });
-    if (isErr(prepared)) throw new Error(`references/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
+    const prepared = await db.ensureCollection(
+      INDEX,
+      {
+        fromType: "string",
+        fromId: "string",
+        field: "string",
+        locale: "string",
+        toTarget: "string",
+        toId: "string",
+        via: "string",
+        broken: "boolean",
+        checkedAt: "number",
+      },
+      {
+        indexes: [
+          ["fromType", "fromId"],
+          ["toTarget", "toId"],
+        ],
+      },
+    );
+    if (isErr(prepared))
+      throw new Error(`references/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
     const state = await owner.prepare();
-    if (isErr(state)) throw new Error(`references/default: cannot prepare the collections of the state of the index: ${state.error.message}`);
+    if (isErr(state))
+      throw new Error(
+        `references/default: cannot prepare the collections of the state of the index: ${state.error.message}`,
+      );
   })();
 
   const withVia = (row: IndexEntry): IndexEntry => (row.via === "body" ? row : { ...row, via: "field" });
 
   const write = async (type: string, id: string): Promise<Result<Written, ReferencesError>> => {
     const checkedAt = now();
-    const written = await replaceRows<IndexEntry, ReferencesError>(db, INDEX, { type, id, read: () => entriesOf(type, id, checkedAt), owned: () => owner.isOwn() });
+    const written = await replaceRows<IndexEntry, ReferencesError>(db, INDEX, {
+      type,
+      id,
+      read: () => entriesOf(type, id, checkedAt),
+      owned: () => owner.isOwn(),
+    });
     if (isErr(written) || written.value.own) return written;
     const noted = await owner.note(type, id);
     return isErr(noted) ? noted : written;
@@ -348,14 +478,31 @@ export function createReferencesDefault(config: Config, content: Content, db: St
   const basisNow = async (): Promise<Result<IndexBasis, ReferencesError>> => {
     const listed = await migrations?.list();
     if (listed === undefined) return ok({ hash: extraction, pending: [] });
-    if (isErr(listed)) return err(failure("TRANSIENT", `references/default: the applied migrations could not be read: ${listed.error.message}`, { cause: listed.error }));
+    if (isErr(listed))
+      return err(
+        failure("TRANSIENT", `references/default: the applied migrations could not be read: ${listed.error.message}`, {
+          cause: listed.error,
+        }),
+      );
     const applied = listed.value.applied.map(({ id }) => id).sort();
-    return ok({ hash: applied.length === 0 ? extraction : createHash("sha256").update(JSON.stringify([extraction, applied])).digest("hex"), pending: listed.value.pending });
+    return ok({
+      hash:
+        applied.length === 0
+          ? extraction
+          : createHash("sha256")
+              .update(JSON.stringify([extraction, applied]))
+              .digest("hex"),
+      pending: listed.value.pending,
+    });
   };
   const whole = createRebuild({ db, content, basisNow, types, ready, owner, write });
 
   const referrersOf = async (target: string, id: string): Promise<Result<Referrer[], ReferencesError>> => {
-    const page = await db.findMany<IndexEntry>(INDEX, { toTarget: target, toId: id }, { sort: { fromType: "asc", fromId: "asc" } });
+    const page = await db.findMany<IndexEntry>(
+      INDEX,
+      { toTarget: target, toId: id },
+      { sort: { fromType: "asc", fromId: "asc" } },
+    );
     if (isErr(page)) return page;
     const found = referrerRows();
     for (const row of page.value.items.map(withVia)) {
@@ -391,9 +538,20 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       if (isErr(exists)) return exists;
       const missing = named.filter((ref) => !exists.value(ref));
       const single = model.types[type]?.kind === "single";
-      const stored = missing.length === 0 || replaced === undefined || (replaced.id === undefined && !single) ? ok(null) : await content.get(type, single ? undefined : replaced.id, replaced.locale === undefined ? {} : { locale: replaced.locale });
+      const stored =
+        missing.length === 0 || replaced === undefined || (replaced.id === undefined && !single)
+          ? ok(null)
+          : await content.get(
+              type,
+              single ? undefined : replaced.id,
+              replaced.locale === undefined ? {} : { locale: replaced.locale },
+            );
       if (isErr(stored)) return stored;
-      return ok(missing.filter(({ field, toId }) => stored.value?.[field] !== toId).map(({ field, toTarget, toId }) => ({ field, to: toTarget, id: toId })));
+      return ok(
+        missing
+          .filter(({ field, toId }) => stored.value?.[field] !== toId)
+          .map(({ field, toTarget, toId }) => ({ field, to: toTarget, id: toId })),
+      );
     },
     async refused(type, data) {
       knownType(type);
@@ -405,7 +563,8 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       for (const [field, def] of refFields(type)) {
         const accept = accepted.get(`${type}.${field}`);
         const id = data[field];
-        if (accept !== undefined && typeof id === "string" && id !== "") want({ field, path: [], to: def.to ?? "", id, accept });
+        if (accept !== undefined && typeof id === "string" && id !== "")
+          want({ field, path: [], to: def.to ?? "", id, accept });
       }
       for (const [field] of fieldsOfType(type, "json")) {
         if (!Object.hasOwn(data, field)) continue;
@@ -415,11 +574,15 @@ export function createReferencesDefault(config: Config, content: Content, db: St
         try {
           positions = schemaRefPositions(schema, data[field], false);
         } catch (thrown) {
-          const tooDeep = thrown instanceof RangeError ? depthRefusal("references/default", type, { [field]: data[field] }) : undefined;
+          const tooDeep =
+            thrown instanceof RangeError
+              ? depthRefusal("references/default", type, { [field]: data[field] })
+              : undefined;
           if (tooDeep === undefined) throw thrown;
           return err(tooDeep);
         }
-        for (const { target, id, path, accept } of positions) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
+        for (const { target, id, path, accept } of positions)
+          if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
       }
       if (wanted.size === 0 || media === undefined) return ok([]);
       const files = await media.files([...new Set([...wanted.values()].map((ref) => ref.id))]);
@@ -428,18 +591,36 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       const out: Refused[] = [];
       for (const ref of wanted.values()) {
         const contentType = typeOf.get(ref.id);
-        if (contentType !== undefined && !ref.accept.some((pattern) => mediaTypeMatches(pattern, contentType))) out.push({ ...ref, contentType });
+        if (contentType !== undefined && !ref.accept.some((pattern) => mediaTypeMatches(pattern, contentType)))
+          out.push({ ...ref, contentType });
       }
       return ok(out);
     },
     async remap(type, data, ids, defer = []) {
       knownType(type);
       const fields = [...refFields(type), ...bodyFields(type)];
-      const wrongDefer = defer.filter((field) => !refFields(type).some(([name, def]) => name === field && def.required !== true));
-      if (wrongDefer.length > 0) return err(failure("VALIDATION", `references/default: only an optional ref field of ${type} can be written empty, not ${wrongDefer.join(", ")}`));
-      const badIds = Object.entries(ids).filter(([, next]) => !isGeneratedId(next)).map(([key]) => key);
-      if (badIds.length > 0) return err(failure("VALIDATION", `references/default: a new id must be a lower-case UUID, which the one for ${badIds.slice(0, 5).join(", ")} is not`));
-      const lookup = (target: string, id: string): string | undefined => (target in config.targets ? ids[`${target}:${id}`] : undefined);
+      const wrongDefer = defer.filter(
+        (field) => !refFields(type).some(([name, def]) => name === field && def.required !== true),
+      );
+      if (wrongDefer.length > 0)
+        return err(
+          failure(
+            "VALIDATION",
+            `references/default: only an optional ref field of ${type} can be written empty, not ${wrongDefer.join(", ")}`,
+          ),
+        );
+      const badIds = Object.entries(ids)
+        .filter(([, next]) => !isGeneratedId(next))
+        .map(([key]) => key);
+      if (badIds.length > 0)
+        return err(
+          failure(
+            "VALIDATION",
+            `references/default: a new id must be a lower-case UUID, which the one for ${badIds.slice(0, 5).join(", ")} is not`,
+          ),
+        );
+      const lookup = (target: string, id: string): string | undefined =>
+        target in config.targets ? ids[`${target}:${id}`] : undefined;
       const rewritten: Record<string, unknown> = { ...data };
       const found: FoundRef[] = [];
       for (const [field, def] of fields) {
@@ -447,7 +628,14 @@ export function createReferencesDefault(config: Config, content: Content, db: St
         const schema = await schemaOf(type, field);
         const via: Via = def.type === "ref" ? "field" : "body";
         const walked = fieldWalk.remap(def, data[field], schema, lookup);
-        for (const ref of ofTargets(def, walked.refs)) found.push({ target: ref.target, id: ref.id, field, via, required: def.type === "ref" && def.required === true });
+        for (const ref of ofTargets(def, walked.refs))
+          found.push({
+            target: ref.target,
+            id: ref.id,
+            field,
+            via,
+            required: def.type === "ref" && def.required === true,
+          });
         rewritten[field] = walked.value;
       }
       for (const field of defer) if (Object.hasOwn(data, field)) rewritten[field] = null;
@@ -474,9 +662,17 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       if (isErr(found)) return found;
       await ready;
       const wanted = [...new Set(ids)];
-      const healed = await mark([target], wanted.filter((id) => found.value.has(id)), false);
+      const healed = await mark(
+        [target],
+        wanted.filter((id) => found.value.has(id)),
+        false,
+      );
       if (isErr(healed)) return healed;
-      const broken = await mark([target], wanted.filter((id) => !found.value.has(id)), true);
+      const broken = await mark(
+        [target],
+        wanted.filter((id) => !found.value.has(id)),
+        true,
+      );
       return isErr(broken) ? broken : ok(healed.value + broken.value);
     },
     existing,
@@ -489,11 +685,22 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       const rows = await db.findMany<IndexEntry>(INDEX, { fromType: type, fromId: id, broken: true });
       if (isErr(rows)) return rows;
       const found = new Map(rows.value.items.map((row) => [JSON.stringify([row.field, row.toTarget, row.toId]), row]));
-      const files = [...found.values()].filter(({ toTarget }) => mediaTarget(toTarget) === true).map(({ toId }) => toId);
+      const files = [...found.values()]
+        .filter(({ toTarget }) => mediaTarget(toTarget) === true)
+        .map(({ toId }) => toId);
       const trashed = files.length === 0 || mediaView === undefined ? ok([]) : await media!.files(files);
       if (isErr(trashed)) return trashed;
       const inTrash = new Set(trashed.value.map((file) => file.id));
-      return ok([...found.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, { field, toTarget, toId }]) => ({ field, to: toTarget, id: toId, inTrash: mediaTarget(toTarget) === true && inTrash.has(toId) })));
+      return ok(
+        [...found.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([, { field, toTarget, toId }]) => ({
+            field,
+            to: toTarget,
+            id: toId,
+            inTrash: mediaTarget(toTarget) === true && inTrash.has(toId),
+          })),
+      );
     },
 
     async scan() {
@@ -529,9 +736,14 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       });
     },
     async report(target) {
-      if (target !== undefined && !Object.hasOwn(config.targets, target)) return err(failure("VALIDATION", `references/default: unknown target "${target}"`));
+      if (target !== undefined && !Object.hasOwn(config.targets, target))
+        return err(failure("VALIDATION", `references/default: unknown target "${target}"`));
       await ready;
-      const page = await whole.reading(() => db.findMany<IndexEntry>(INDEX, target === undefined ? { broken: true } : { broken: true, toTarget: target }, { sort: { fromType: "asc", fromId: "asc" } }));
+      const page = await whole.reading(() =>
+        db.findMany<IndexEntry>(INDEX, target === undefined ? { broken: true } : { broken: true, toTarget: target }, {
+          sort: { fromType: "asc", fromId: "asc" },
+        }),
+      );
       return isErr(page) ? page : ok(page.value.items.map(withVia));
     },
     rebuild: whole.rebuild,
@@ -571,7 +783,11 @@ function referrerRows() {
   };
 }
 
-export async function referrersLive(content: Content, target: string, id: string): Promise<Result<Referrer[], ReferencesError>> {
+export async function referrersLive(
+  content: Content,
+  target: string,
+  id: string,
+): Promise<Result<Referrer[], ReferencesError>> {
   const model = content.model();
   const found = referrerRows();
   for (const type of Object.keys(model.types)) {
@@ -580,7 +796,11 @@ export async function referrersLive(content: Content, target: string, id: string
       if (def.type !== "ref" || def.to !== target) continue;
       const fieldLocales = def.localized ? (model.locales ?? []) : [undefined];
       for (const locale of fieldLocales) {
-        const page = await content.list(type, { [field]: id }, { limit: PAGE, ...(locale === undefined ? {} : { locale }) });
+        const page = await content.list(
+          type,
+          { [field]: id },
+          { limit: PAGE, ...(locale === undefined ? {} : { locale }) },
+        );
         if (isErr(page)) return page;
         for (const doc of page.value.items) found.add(type, doc.id, "field", field, locale ?? "");
       }

@@ -10,7 +10,12 @@ atomicScopeTests(async () => {
   const db = createFakePersistence();
   db.scopeTimeoutMs = 500;
   db.acquireTimeoutMs = 50;
-  return { db, scope: (info, body) => db.scope(info, body), close: async () => {}, acquireTimeoutMs: db.acquireTimeoutMs };
+  return {
+    db,
+    scope: (info, body) => db.scope(info, body),
+    close: async () => {},
+    acquireTimeoutMs: db.acquireTimeoutMs,
+  };
 });
 
 it("fakePersistence: a rollback undoes a write of undeclared fields, and a commit keeps it", async () => {
@@ -18,7 +23,10 @@ it("fakePersistence: a rollback undoes a write of undeclared fields, and a commi
   expectOk(await db.ensureCollection("rows", { name: "string", note: "string" }));
   expectOk(await db.createOne("rows", { id: "a", name: "alpha", note: "before" }));
   expectOk(await db.ensureCollection("rows", { name: "string" }));
-  for (const [verdict, note] of [["rollback", "before"], ["commit", "after"]] as const) {
+  for (const [verdict, note] of [
+    ["rollback", "before"],
+    ["commit", "after"],
+  ] as const) {
     const outcome = await db.scope({ pipeline: "p", group: 1 }, async () => {
       expectOk(await db.writeUndeclared("rows", "a", { note: "after" }));
       expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note: "after" });

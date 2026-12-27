@@ -16,7 +16,11 @@ export interface AccountGuard extends Accounts {
   /** {@link Accounts.mayChange} for accounts at hand, in their order; none for a caller without an active account. */
   changeable(identity: Identity | undefined, users: readonly Judged[]): Promise<Result<boolean[], AccountsError>>;
   /** Those of `roles` with rights the caller does not have, so that it may not give them to an account; roles the account `id` holds already are no gift. The caller counts as {@link Accounts.mayChange} says. */
-  rolesBeyond(identity: Identity | undefined, roles: readonly string[], id?: string): Promise<Result<string[], AuthnMultiError>>;
+  rolesBeyond(
+    identity: Identity | undefined,
+    roles: readonly string[],
+    id?: string,
+  ): Promise<Result<string[], AuthnMultiError>>;
   /** Whether `user` is active and holds `adminPermission`. */
   isAdmin: (user: User) => Promise<Result<boolean, AuthnError>>;
   /** Refuses to make `user` into `next` when that takes the last admin away (`LAST_ADMIN`), or the last one that may give some role to an account (`LAST_GRANTOR`). */
@@ -40,7 +44,12 @@ function holderOf(roles: readonly string[]): Identity {
  * the account or of the roles it gives. An `authz` without that comparison leaves `adminPermission` as the only measure, and
  * without either there are no rights to compare.
  */
-export function accountGuard(adminPermission: string, db: Persistence, authz: Authz | undefined, rights: Rights | undefined): AccountGuard {
+export function accountGuard(
+  adminPermission: string,
+  db: Persistence,
+  authz: Authz | undefined,
+  rights: Rights | undefined,
+): AccountGuard {
   const covers = async (identity: Identity | undefined, other: Identity): Promise<Result<boolean, AuthnError>> => {
     if (rights !== undefined) return rights.covers(identity, other);
     if (authz === undefined) return ok(true);
@@ -52,7 +61,13 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
     const found = await db.findOne<User>(USERS, { id: identity.id });
     if (isErr(found)) return err(transientOnly(found.error));
     if (found.value?.active === true) return ok(identityOf(found.value));
-    return err(failure("UNAUTHENTICATED", "authn/multi: the caller has no active account any more, so it changes no account and gives no role", { hint: "sign in with an active account" }));
+    return err(
+      failure(
+        "UNAUTHENTICATED",
+        "authn/multi: the caller has no active account any more, so it changes no account and gives no role",
+        { hint: "sign in with an active account" },
+      ),
+    );
   };
 
   const changeable: AccountGuard["changeable"] = async (identity, users) => {
@@ -74,7 +89,8 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
     return ok(verdicts);
   };
 
-  const isAdmin: AccountGuard["isAdmin"] = async (user) => (authz === undefined || !user.active ? ok(false) : authz.can(identityOf(user), adminPermission));
+  const isAdmin: AccountGuard["isAdmin"] = async (user) =>
+    authz === undefined || !user.active ? ok(false) : authz.can(identityOf(user), adminPermission);
 
   const activeUsers = async (): Promise<Result<User[], AuthnMultiError>> => {
     const active = await db.findMany<User>(USERS, { active: true });
@@ -93,7 +109,10 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
     return ok(granted);
   };
 
-  const withoutGrantor = async (roles: readonly string[], users: readonly User[]): Promise<Result<string[], AuthnError>> => {
+  const withoutGrantor = async (
+    roles: readonly string[],
+    users: readonly User[],
+  ): Promise<Result<string[], AuthnError>> => {
     let left = [...roles];
     for (const user of users) {
       const granted = await grantedBy(user, left);
@@ -110,7 +129,13 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
       if (isErr(admin)) return admin;
       if (admin.value) return ok();
     }
-    return err(customFailure("LAST_ADMIN", LAST_ADMIN_STATUS, `authn/multi: "${user.username}" is the last active user with "${adminPermission}"`));
+    return err(
+      customFailure(
+        "LAST_ADMIN",
+        LAST_ADMIN_STATUS,
+        `authn/multi: "${user.username}" is the last active user with "${adminPermission}"`,
+      ),
+    );
   };
 
   const keepLastGrantor = async (user: User, users: readonly User[]): Promise<Result<void, AuthnMultiError>> => {
@@ -122,10 +147,15 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
     if (lost.value.length === 0) return ok();
     const named = lost.value.map((role) => `"${role}"`).join(", ");
     return err(
-      customFailure("LAST_GRANTOR", LAST_ADMIN_STATUS, `authn/multi: "${user.username}" is the last active user that may give ${lost.value.length === 1 ? `the role ${named}` : `the roles ${named}`} to an account, so nobody could give ${lost.value.length === 1 ? "it" : "them"} afterwards`, {
-        details: { roles: lost.value },
-        hint: `first give another active account "${adminPermission}" and every right of ${named}`,
-      }),
+      customFailure(
+        "LAST_GRANTOR",
+        LAST_ADMIN_STATUS,
+        `authn/multi: "${user.username}" is the last active user that may give ${lost.value.length === 1 ? `the role ${named}` : `the roles ${named}`} to an account, so nobody could give ${lost.value.length === 1 ? "it" : "them"} afterwards`,
+        {
+          details: { roles: lost.value },
+          hint: `first give another active account "${adminPermission}" and every right of ${named}`,
+        },
+      ),
     );
   };
 

@@ -29,7 +29,11 @@ function comparesAs(columnType: string): "text" | "number" | null {
  * SQLite's affinity rules: values of both types would mix in one column, compare and sort by type first. A column
  * without a type, and a different type of the same class, such as `INTEGER` for `REAL`, is not listed.
  */
-export function incompatibleColumns(definitions: Record<string, FieldDefinition>, existing: TableColumn[], columnType: Record<FieldType, string>): IncompatibleColumn[] {
+export function incompatibleColumns(
+  definitions: Record<string, FieldDefinition>,
+  existing: TableColumn[],
+  columnType: Record<FieldType, string>,
+): IncompatibleColumn[] {
   const stored = new Map(existing.map((column) => [column.name, column.type]));
   return Object.entries(definitions).flatMap(([field, { type }]) => {
     const storedType = stored.get(field);
@@ -43,8 +47,14 @@ export function incompatibleColumns(definitions: Record<string, FieldDefinition>
 
 /** The `CONFLICT` that `ensureCollection` answers for the columns {@link incompatibleColumns} lists. */
 export function incompatibleError(collection: string, columns: IncompatibleColumn[]): PersistenceError {
-  const named = columns.map((c) => `"${collection}.${c.field}" is declared as ${c.declared} but stored as ${c.stored}`).join("; ");
-  return failure("CONFLICT", `persistence/sqlite: ${named}. SQLite compares and sorts text and numbers in one column by type first, so the collection is not opened and the table is left as it is. Declare the field with its stored type again; to change the type, add a new field, move the values over with a migration and only then remove the old one`, { details: { collection, columns } });
+  const named = columns
+    .map((c) => `"${collection}.${c.field}" is declared as ${c.declared} but stored as ${c.stored}`)
+    .join("; ");
+  return failure(
+    "CONFLICT",
+    `persistence/sqlite: ${named}. SQLite compares and sorts text and numbers in one column by type first, so the collection is not opened and the table is left as it is. Declare the field with its stored type again; to change the type, add a new field, move the values over with a migration and only then remove the old one`,
+    { details: { collection, columns } },
+  );
 }
 
 /** `identifier` in double quotes for a statement, whatever characters it has; for a name that was read from the table. */
@@ -72,27 +82,41 @@ export function warnSchemaDrift(
     const storedType = stored.get(field);
     const declared = columnType[type];
     if (storedType === undefined || storedType.toUpperCase() === declared) continue;
-    logWarn(logger, `persistence/sqlite: "${collection}.${field}" is declared as ${declared} but stored as ${storedType || "an untyped column"}; the column is not converted, so existing values keep their stored type. To change a field's type, add a new field and move the values over`, {
-      collection,
-      field,
-      stored: storedType,
-      declared,
-    });
+    logWarn(
+      logger,
+      `persistence/sqlite: "${collection}.${field}" is declared as ${declared} but stored as ${storedType || "an untyped column"}; the column is not converted, so existing values keep their stored type. To change a field's type, add a new field and move the values over`,
+      {
+        collection,
+        field,
+        stored: storedType,
+        declared,
+      },
+    );
   }
 
-  const orphans = existing.map((column) => column.name).filter((name) => name !== "id" && !(name in definitions) && !retired.has(name));
+  const orphans = existing
+    .map((column) => column.name)
+    .filter((name) => name !== "id" && !(name in definitions) && !retired.has(name));
   if (orphans.length === 0) return;
   const counts = boundaryCast<Record<string, number>>(
-    db.prepare(`SELECT ${orphans.map((name, i) => `COUNT(${quoteExisting(name)}) AS "c${i}"`).join(", ")} FROM ${table}`).get(),
+    db
+      .prepare(
+        `SELECT ${orphans.map((name, i) => `COUNT(${quoteExisting(name)}) AS "c${i}"`).join(", ")} FROM ${table}`,
+      )
+      .get(),
     "host",
   );
   orphans.forEach((column, i) => {
     const values = counts[`c${i}`] ?? 0;
     if (values === 0) return;
-    logWarn(logger, `persistence/sqlite: column "${collection}.${column}" is not part of the schema but holds ${values} value${values === 1 ? "" : "s"}; it is left untouched and its data stays available for a rollback. If the field was renamed, add the new field, copy the values over and only then remove the old one`, {
-      collection,
-      column,
-      values,
-    });
+    logWarn(
+      logger,
+      `persistence/sqlite: column "${collection}.${column}" is not part of the schema but holds ${values} value${values === 1 ? "" : "s"}; it is left untouched and its data stays available for a rollback. If the field was renamed, add the new field, copy the values over and only then remove the old one`,
+      {
+        collection,
+        column,
+        values,
+      },
+    );
   });
 }

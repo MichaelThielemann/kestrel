@@ -30,7 +30,13 @@ describe("secrets", () => {
     const commandSecret = "cmd-secret-9f8e7d-from-a-password-manager";
     try {
       const envFile = join(h.root, "kestrel.environments.json");
-      writeFileSync(envFile, readFileSync(envFile, "utf8").replace('"secretAccessKey": {\n            "env": "OPS_SECRET_KEY"\n          }', '"secretAccessKey": { "command": ["pass", "show", "kestrel/ops"] }'));
+      writeFileSync(
+        envFile,
+        readFileSync(envFile, "utf8").replace(
+          '"secretAccessKey": {\n            "env": "OPS_SECRET_KEY"\n          }',
+          '"secretAccessKey": { "command": ["pass", "show", "kestrel/ops"] }',
+        ),
+      );
       expect(readFileSync(envFile, "utf8")).toContain('"command"');
       const runCommand = async () => `${commandSecret}\n`;
       let failing = false;
@@ -44,7 +50,19 @@ describe("secrets", () => {
       await h.app.sync();
       const backup = await h.run(["backup", "create", "--freeze", "--json", "--keep"], { runCommand, stores });
       expect(backup.code).toBe(0);
-      const restore = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json", "--keep"], { runCommand, stores });
+      const restore = await h.run(
+        [
+          "restore",
+          "--backup",
+          String(backup.json.id),
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+          "--json",
+          "--keep",
+        ],
+        { runCommand, stores },
+      );
       expect(restore.code).toBe(0);
       failing = true;
       const failed = await h.run(["status", "--json"], { runCommand, stores });
@@ -52,8 +70,11 @@ describe("secrets", () => {
       expect(failed.stderr).toContain("connection refused for key [redacted] with secret [redacted]");
 
       const texts = [...h.outputs];
-      for (const [key, object] of bucket.objects) if (key.startsWith(LOCATION) && !key.endsWith(".sqlite") && !key.startsWith(`${LOCATION}objects/`)) texts.push(new TextDecoder().decode(object.data));
-      for (const file of filesUnder(join(h.root, "state"))) if (!file.endsWith(".db")) texts.push(readFileSync(file, "utf8"));
+      for (const [key, object] of bucket.objects)
+        if (key.startsWith(LOCATION) && !key.endsWith(".sqlite") && !key.startsWith(`${LOCATION}objects/`))
+          texts.push(new TextDecoder().decode(object.data));
+      for (const file of filesUnder(join(h.root, "state")))
+        if (!file.endsWith(".db")) texts.push(readFileSync(file, "utf8"));
       expect(texts.length).toBeGreaterThan(20);
       for (const text of texts) {
         expect(text).not.toContain(SECRETS.accessKeyId);
@@ -79,7 +100,13 @@ describe("secrets", () => {
     const h = createHarness({ store });
     try {
       const envFile = join(h.root, "kestrel.environments.json");
-      writeFileSync(envFile, readFileSync(envFile, "utf8").replace('"secretAccessKey": {\n            "env": "OPS_SECRET_KEY"\n          }', '"secretAccessKey": { "command": ["pass", "show", "kestrel/ops"] }'));
+      writeFileSync(
+        envFile,
+        readFileSync(envFile, "utf8").replace(
+          '"secretAccessKey": {\n            "env": "OPS_SECRET_KEY"\n          }',
+          '"secretAccessKey": { "command": ["pass", "show", "kestrel/ops"] }',
+        ),
+      );
       const runCommand = async () => `${commandSecret}\n`;
       await h.app.start();
       await h.app.seed();
@@ -88,8 +115,10 @@ describe("secrets", () => {
       expect(failed.code).toBe(1);
       expect(String(failed.json.message)).toContain("listing refused for [redacted]");
       const texts = [...h.outputs];
-      for (const [key, object] of bucket.objects) if (key.startsWith(`${LOCATION}runs/`)) texts.push(new TextDecoder().decode(object.data));
-      for (const file of filesUnder(join(h.root, "state"))) if (!file.endsWith(".db")) texts.push(readFileSync(file, "utf8"));
+      for (const [key, object] of bucket.objects)
+        if (key.startsWith(`${LOCATION}runs/`)) texts.push(new TextDecoder().decode(object.data));
+      for (const file of filesUnder(join(h.root, "state")))
+        if (!file.endsWith(".db")) texts.push(readFileSync(file, "utf8"));
       expect(texts.some((text) => text.includes("listing refused for [redacted]"))).toBe(true);
       for (const text of texts) {
         expect(text).not.toContain(commandSecret);
@@ -104,11 +133,25 @@ describe("secrets", () => {
   it("writes a document verbatim and masks only the free text of its messages, also where a credential is part of fixed text", () => {
     const redactor = new Redactor();
     redactor.add("kestrel");
-    const document = { schema: "kestrel-ops/backup@1", tool: { name: "@michaelthielemann/kestrel-ops" }, data: { key: "kestrel-backups/runs/a", error: "denied for kestrel", checks: [{ name: "ready", detail: "kestrel answered 503" }], problems: ["kestrel is gone", { element: "kestrel-backups/x", message: "kestrel" }] } };
+    const document = {
+      schema: "kestrel-ops/backup@1",
+      tool: { name: "@michaelthielemann/kestrel-ops" },
+      data: {
+        key: "kestrel-backups/runs/a",
+        error: "denied for kestrel",
+        checks: [{ name: "ready", detail: "kestrel answered 503" }],
+        problems: ["kestrel is gone", { element: "kestrel-backups/x", message: "kestrel" }],
+      },
+    };
     expect(JSON.parse(redactor.document(document, 2))).toEqual({
       schema: "kestrel-ops/backup@1",
       tool: { name: "@michaelthielemann/kestrel-ops" },
-      data: { key: "kestrel-backups/runs/a", error: "denied for [redacted]", checks: [{ name: "ready", detail: "[redacted] answered 503" }], problems: ["[redacted] is gone", { element: "kestrel-backups/x", message: "[redacted]" }] },
+      data: {
+        key: "kestrel-backups/runs/a",
+        error: "denied for [redacted]",
+        checks: [{ name: "ready", detail: "[redacted] answered 503" }],
+        problems: ["[redacted] is gone", { element: "kestrel-backups/x", message: "[redacted]" }],
+      },
     });
   });
 
@@ -142,7 +185,18 @@ describe("secrets", () => {
       "prefix-long-secret-0123456789abcdef-suffix",
     ];
     for (const value of held) expect(redactor.holds(value), value).toBe(true);
-    for (const value of ["kestrel-media", "kestrel_media", "kestrels", "kestrel-ops/backup@1", "https://kestrel.example.net/kestrel", "bucket=kestrel-media", "site-media", "xminioadmin", "Sh0rtPass!2"]) expect(redactor.holds(value), value).toBe(false);
+    for (const value of [
+      "kestrel-media",
+      "kestrel_media",
+      "kestrels",
+      "kestrel-ops/backup@1",
+      "https://kestrel.example.net/kestrel",
+      "bucket=kestrel-media",
+      "site-media",
+      "xminioadmin",
+      "Sh0rtPass!2",
+    ])
+      expect(redactor.holds(value), value).toBe(false);
   });
 
   it("counts a dot or a slash next to a short credential as part of a name only when a name character lies beyond it", () => {
@@ -150,8 +204,29 @@ describe("secrets", () => {
     redactor.add("kestrel");
     redactor.add("Sh0rtPass!");
     redactor.add("minioadmin");
-    for (const value of ["minioadmin.", "token=minioadmin.", "Sh0rtPass!.", "minioadmin/", "s3://minioadmin", "s3://kestrel", "/kestrel", "kestrel./"]) expect(redactor.holds(value), value).toBe(true);
-    for (const value of ["kestrel.example.net", "https://kestrel.example.net/kestrel", "kestrel/media", "media/kestrel", "media./kestrel", "s3://kestrel.example.net", "kestrel-media", "x-minioadmin", "minioadmin_"]) expect(redactor.holds(value), value).toBe(false);
+    for (const value of [
+      "minioadmin.",
+      "token=minioadmin.",
+      "Sh0rtPass!.",
+      "minioadmin/",
+      "s3://minioadmin",
+      "s3://kestrel",
+      "/kestrel",
+      "kestrel./",
+    ])
+      expect(redactor.holds(value), value).toBe(true);
+    for (const value of [
+      "kestrel.example.net",
+      "https://kestrel.example.net/kestrel",
+      "kestrel/media",
+      "media/kestrel",
+      "media./kestrel",
+      "s3://kestrel.example.net",
+      "kestrel-media",
+      "x-minioadmin",
+      "minioadmin_",
+    ])
+      expect(redactor.holds(value), value).toBe(false);
   });
 
   it("masks a known credential in the text of a question asked at the terminal", async () => {
@@ -181,24 +256,59 @@ describe("secrets", () => {
     redactor.add("a/b+c==secret");
     redactor.add("a/b");
     redactor.add("xyz");
-    expect(redactor.apply("raw a/b+c==secret, encoded a%2Fb%2Bc%3D%3Dsecret, short xyz")).toBe("raw [redacted], encoded [redacted], short xyz");
+    expect(redactor.apply("raw a/b+c==secret, encoded a%2Fb%2Bc%3D%3Dsecret, short xyz")).toBe(
+      "raw [redacted], encoded [redacted], short xyz",
+    );
   });
 
   it("resolves a credential from the environment or a command, and names neither the value nor the output when it fails", async () => {
     const redactor = new Redactor();
-    expect(await resolveCredential({ env: "KEY" }, "prod.key", redactor, { KEY: "value-from-env" })).toBe("value-from-env");
-    expect(await resolveCredential({ command: ["pass", "show", "x"] }, "prod.secret", redactor, {}, async () => "from-command-123\n")).toBe("from-command-123");
+    expect(await resolveCredential({ env: "KEY" }, "prod.key", redactor, { KEY: "value-from-env" })).toBe(
+      "value-from-env",
+    );
+    expect(
+      await resolveCredential(
+        { command: ["pass", "show", "x"] },
+        "prod.secret",
+        redactor,
+        {},
+        async () => "from-command-123\n",
+      ),
+    ).toBe("from-command-123");
     expect(redactor.apply("from-command-123 value-from-env")).toBe("[redacted] [redacted]");
-    await expect(resolveCredential({ env: "MISSING" }, "prod.key", redactor, {})).rejects.toThrow("prod.key: environment variable MISSING is not set");
-    await expect(resolveCredential({ command: ["false"] }, "prod.secret", redactor, {})).rejects.toThrow(/prod\.secret: the command false failed \(exited with 1\)/);
+    await expect(resolveCredential({ env: "MISSING" }, "prod.key", redactor, {})).rejects.toThrow(
+      "prod.key: environment variable MISSING is not set",
+    );
+    await expect(resolveCredential({ command: ["false"] }, "prod.secret", redactor, {})).rejects.toThrow(
+      /prod\.secret: the command false failed \(exited with 1\)/,
+    );
   });
 
   it("names why a credential command failed: not found, too slow, too much output or its exit code", async () => {
     const redactor = new Redactor();
-    await expect(resolveCredential({ command: ["kestrel-no-such-password-manager"] }, "prod.secret", redactor, {})).rejects.toThrow("prod.secret: the command kestrel-no-such-password-manager failed (not found on PATH)");
-    await expect(resolveCredential({ command: [process.execPath, "-e", "setTimeout(() => {}, 5000)"] }, "prod.secret", redactor, {}, commandRunner({ timeoutMs: 200 }))).rejects.toThrow(/failed \(did not finish within 0\.2 s\)/);
-    await expect(resolveCredential({ command: [process.execPath, "-e", "process.stdout.write('x'.repeat(2 * 1024 * 1024))"] }, "prod.secret", redactor, {})).rejects.toThrow(/failed \(printed more than 1 MiB\)/);
-    await expect(resolveCredential({ command: [process.execPath, "-e", "process.exit(3)"] }, "prod.secret", redactor, {})).rejects.toThrow(/failed \(exited with 3\)/);
+    await expect(
+      resolveCredential({ command: ["kestrel-no-such-password-manager"] }, "prod.secret", redactor, {}),
+    ).rejects.toThrow("prod.secret: the command kestrel-no-such-password-manager failed (not found on PATH)");
+    await expect(
+      resolveCredential(
+        { command: [process.execPath, "-e", "setTimeout(() => {}, 5000)"] },
+        "prod.secret",
+        redactor,
+        {},
+        commandRunner({ timeoutMs: 200 }),
+      ),
+    ).rejects.toThrow(/failed \(did not finish within 0\.2 s\)/);
+    await expect(
+      resolveCredential(
+        { command: [process.execPath, "-e", "process.stdout.write('x'.repeat(2 * 1024 * 1024))"] },
+        "prod.secret",
+        redactor,
+        {},
+      ),
+    ).rejects.toThrow(/failed \(printed more than 1 MiB\)/);
+    await expect(
+      resolveCredential({ command: [process.execPath, "-e", "process.exit(3)"] }, "prod.secret", redactor, {}),
+    ).rejects.toThrow(/failed \(exited with 3\)/);
   });
 
   it("hands a secret to a child process only as a 0600 file that is removed afterwards, also when the use fails", async () => {
@@ -225,17 +335,27 @@ describe("source", () => {
     const sources = productionSources();
     expect(sources.length).toBeGreaterThan(40);
     expect(sources).toContain("update/contentMigrations.ts");
-    const hits = sources.flatMap((f) => forbidden.filter((term) => readFileSync(join(SRC, f), "utf8").includes(term)).map((term) => `${f}: ${term}`));
+    const hits = sources.flatMap((f) =>
+      forbidden.filter((term) => readFileSync(join(SRC, f), "utf8").includes(term)).map((term) => `${f}: ${term}`),
+    );
     expect(hits).toEqual([]);
   });
 
   it("spawns no external binary besides the configured app command, ps for a local app's start time, credential commands and the configured local start of a release", () => {
-    const spawning = productionSources().filter((f) => readFileSync(join(SRC, f), "utf8").includes('from "node:child_process"'));
+    const spawning = productionSources().filter((f) =>
+      readFileSync(join(SRC, f), "utf8").includes('from "node:child_process"'),
+    );
     expect(spawning.sort()).toEqual(["credentials.ts", "target.ts", "update/contentMigrations.ts"]);
-    const calls = (file: string): string[] => [...readFileSync(join(SRC, file), "utf8").matchAll(/\b(spawn|execFileSync|execFile|exec|execSync|spawnSync|fork)\(([^,]+),/g)].map((m) => `${m[1] ?? ""}(${m[2] ?? ""})`);
+    const calls = (file: string): string[] =>
+      [
+        ...readFileSync(join(SRC, file), "utf8").matchAll(
+          /\b(spawn|execFileSync|execFile|exec|execSync|spawnSync|fork)\(([^,]+),/g,
+        ),
+      ].map((m) => `${m[1] ?? ""}(${(m[2] ?? "").trim()})`);
     expect(calls("target.ts")).toEqual(['execFileSync("ps")', "spawn(file)"]);
     expect(calls("update/contentMigrations.ts")).toEqual(["spawn(process.execPath)"]);
     expect(calls("update/localStartHolder.ts")).toEqual(["spawn(command)"]);
-    for (const file of ["contentMigrations.ts", "localStartHolder.ts"]) expect(readFileSync(join(SRC, "update", file), "utf8")).not.toMatch(/process\.env(?!\.PATH)/);
+    for (const file of ["contentMigrations.ts", "localStartHolder.ts"])
+      expect(readFileSync(join(SRC, "update", file), "utf8")).not.toMatch(/process\.env(?!\.PATH)/);
   });
 });

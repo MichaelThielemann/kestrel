@@ -16,19 +16,29 @@ const RESTORES: ReadonlySet<string> = new Set(["content.createWithId", "content.
  */
 export function restoreStep(content: ContentDefault, step: string, type: string, kind: TrashEntry["kind"]): Step {
   const { trash } = content;
-  if (trash === undefined) throw new KestrelBootError("content/default", `${step}: the module has no trash; set trashRetentionDays in its config`, "step-argument");
+  if (trash === undefined)
+    throw new KestrelBootError(
+      "content/default",
+      `${step}: the module has no trash; set trashRetentionDays in its config`,
+      "step-argument",
+    );
   return async (ctx: Context) => {
     const entryId = ctx.params.entry;
     if (!entryId) return ctx.fail("VALIDATION", "missing entry");
     const read = await trash.read(entryId);
     if (isErr(read)) return ctx.fail(read.error);
     const entry = read.value;
-    if (entry === null || entry.type !== type || entry.kind !== kind) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind} "${entryId}"`);
+    if (entry === null || entry.type !== type || entry.kind !== kind)
+      return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind} "${entryId}"`);
     const expected = expectedOf(ctx);
     if (isErr(expected)) return expected;
     const consent = kind === "translation" ? consentOf(ctx) : ok({});
     if (isErr(consent)) return consent;
-    const written = await content.restoreEntry(entry, payloadOf(ctx), { ...expected.value, ...consent.value, keptFields: ctx.keptFields });
+    const written = await content.restoreEntry(entry, payloadOf(ctx), {
+      ...expected.value,
+      ...consent.value,
+      keptFields: ctx.keptFields,
+    });
     if (isErr(written)) return ctx.fail(written.error);
     return answered(ctx, type, written.value);
   };
@@ -40,8 +50,18 @@ export function checkRestoreWiring(manifest: Manifest): void {
     steps.flatMap(({ name: step, spec }, index) => {
       const { target, raw } = parseStepArgument(spec.slice(spec.indexOf(":") + 1));
       if (!RESTORES.has(step) || raw.origin !== "trash") return [];
-      const loaded = steps.slice(0, index).some((other) => other.name === "content.loadTrash" && parseStepArgument(other.spec.slice(other.spec.indexOf(":") + 1)).target === target);
-      return loaded ? [] : [`pipeline "${name}" runs ${spec} without content.loadTrash:${target} before it, so it has no entry to bring back; add it in a restore, and leave origin=trash out in a save`];
+      const loaded = steps
+        .slice(0, index)
+        .some(
+          (other) =>
+            other.name === "content.loadTrash" &&
+            parseStepArgument(other.spec.slice(other.spec.indexOf(":") + 1)).target === target,
+        );
+      return loaded
+        ? []
+        : [
+            `pipeline "${name}" runs ${spec} without content.loadTrash:${target} before it, so it has no entry to bring back; add it in a restore, and leave origin=trash out in a save`,
+          ];
     }),
   );
   if (problems.length > 0) throw new Error(`content/default: ${problems.join("; ")}`);

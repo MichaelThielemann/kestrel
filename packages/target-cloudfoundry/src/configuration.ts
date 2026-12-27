@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { fingerprintOf as fingerprint, type ConfigurationRestore, type RecordedConfiguration, type SecretComparison } from "@michaelthielemann/kestrel-ops";
+import {
+  fingerprintOf as fingerprint,
+  type ConfigurationRestore,
+  type RecordedConfiguration,
+  type SecretComparison,
+} from "@michaelthielemann/kestrel-ops";
 import { curlWithBody } from "./droplets.ts";
 import { appManifest, manifestEnv } from "./manifest.ts";
 import { get, reads } from "./reads.ts";
@@ -18,7 +23,11 @@ async function variables(session: CfSession): Promise<Record<string, string>> {
 function manifestVarNames(session: CfSession): Set<string> {
   if (session.config.manifest === undefined) return new Set();
   const { text } = appManifest(resolve(session.deps.root, session.config.manifest), session.app);
-  return new Set(Object.entries(manifestEnv(text)).filter(([, value]) => PLACEHOLDER.test(asText(value))).map(([name]) => name));
+  return new Set(
+    Object.entries(manifestEnv(text))
+      .filter(([, value]) => PLACEHOLDER.test(asText(value)))
+      .map(([name]) => name),
+  );
 }
 
 /**
@@ -26,12 +35,16 @@ function manifestVarNames(session: CfSession): Set<string> {
  * manifest entry fills from `vars` only as salted fingerprints), the web process's health check, memory, disk, command
  * and instances, the current droplet and the newest revision.
  */
-export async function readConfiguration(session: CfSession, secretNames: ReadonlySet<string>): Promise<RecordedConfiguration> {
+export async function readConfiguration(
+  session: CfSession,
+  secretNames: ReadonlySet<string>,
+): Promise<RecordedConfiguration> {
   const guid = await session.appGuid();
   const vaulted = manifestVarNames(session);
   const salt = randomBytes(16).toString("hex");
   const env: RecordedConfiguration["env"] = {};
-  for (const [name, value] of Object.entries(await variables(session))) env[name] = secretNames.has(name) || vaulted.has(name) ? { fingerprint: fingerprint(salt, value) } : { value };
+  for (const [name, value] of Object.entries(await variables(session)))
+    env[name] = secretNames.has(name) || vaulted.has(name) ? { fingerprint: fingerprint(salt, value) } : { value };
   const web = await get(session, reads.webProcessConfiguration(guid));
   const droplet = await get(session, reads.currentDroplet(guid)).catch((error: unknown) => {
     if (error instanceof CfApiError && error.titles.includes("CF-ResourceNotFound")) return null;
@@ -46,7 +59,12 @@ export async function readConfiguration(session: CfSession, secretNames: Readonl
     revision: revision === undefined ? null : { guid: revision.guid, version: revision.version },
     salt,
     env,
-    healthCheck: { type: web.health_check.type, endpoint: data?.endpoint ?? null, timeoutSeconds: data?.timeout ?? null, invocationTimeoutSeconds: data?.invocation_timeout ?? null },
+    healthCheck: {
+      type: web.health_check.type,
+      endpoint: data?.endpoint ?? null,
+      timeoutSeconds: data?.timeout ?? null,
+      invocationTimeoutSeconds: data?.invocation_timeout ?? null,
+    },
     memoryMb: web.memory_in_mb ?? null,
     diskMb: web.disk_in_mb ?? null,
     command: web.command ?? null,
@@ -55,7 +73,11 @@ export async function readConfiguration(session: CfSession, secretNames: Readonl
 }
 
 /** Compares the current variables with salted fingerprints without changing the app; a variable the app no longer has differs. */
-export async function compareSecrets(session: CfSession, salt: string, fingerprints: Readonly<Record<string, string>>): Promise<SecretComparison> {
+export async function compareSecrets(
+  session: CfSession,
+  salt: string,
+  fingerprints: Readonly<Record<string, string>>,
+): Promise<SecretComparison> {
   const current = await variables(session);
   const result: SecretComparison = { unchanged: [], differing: [] };
   for (const [name, expected] of Object.entries(fingerprints)) {
@@ -71,7 +93,10 @@ export async function compareSecrets(session: CfSession, salt: string, fingerpri
  * line; the health check, command, memory and disk of the web process. A secret variable whose current value
  * does not match its fingerprint is reported, not changed.
  */
-export async function restoreConfiguration(session: CfSession, recorded: RecordedConfiguration): Promise<ConfigurationRestore> {
+export async function restoreConfiguration(
+  session: CfSession,
+  recorded: RecordedConfiguration,
+): Promise<ConfigurationRestore> {
   await session.requireStopped("restore the configuration");
   const guid = await session.appGuid();
   const current = await variables(session);
@@ -84,7 +109,10 @@ export async function restoreConfiguration(session: CfSession, recorded: Recorde
       continue;
     }
     const now = current[name];
-    (now !== undefined && fingerprint(recorded.salt, now) === value.fingerprint ? result.unchanged : result.unrestorable).push(name);
+    (now !== undefined && fingerprint(recorded.salt, now) === value.fingerprint
+      ? result.unchanged
+      : result.unrestorable
+    ).push(name);
   }
   for (const name of Object.keys(current)) {
     if (recorded.env[name] !== undefined) continue;
@@ -99,10 +127,17 @@ export async function restoreConfiguration(session: CfSession, recorded: Recorde
   if (hc.timeoutSeconds !== null) data.timeout = hc.timeoutSeconds;
   if (hc.invocationTimeoutSeconds !== null) data.invocation_timeout = hc.invocationTimeoutSeconds;
   if (hc.type === "http") data.endpoint = hc.endpoint;
-  await curlWithBody(session, `/v3/processes/${web.guid}`, "PATCH", JSON.stringify({ command: recorded.command, health_check: { type: hc.type, data } }), json);
+  await curlWithBody(
+    session,
+    `/v3/processes/${web.guid}`,
+    "PATCH",
+    JSON.stringify({ command: recorded.command, health_check: { type: hc.type, data } }),
+    json,
+  );
   const scale: Record<string, number> = {};
   if (recorded.memoryMb !== null) scale.memory_in_mb = recorded.memoryMb;
   if (recorded.diskMb !== null) scale.disk_in_mb = recorded.diskMb;
-  if (Object.keys(scale).length > 0) await curlWithBody(session, `/v3/processes/${web.guid}/actions/scale`, "POST", JSON.stringify(scale), json);
+  if (Object.keys(scale).length > 0)
+    await curlWithBody(session, `/v3/processes/${web.guid}/actions/scale`, "POST", JSON.stringify(scale), json);
   return result;
 }

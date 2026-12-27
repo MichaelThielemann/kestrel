@@ -51,7 +51,10 @@ interface Named {
 const noneNamed = (): Named => ({ count: 0, texts: [], reasons: new Set() });
 
 function fixesOf({ reasons }: Named): string {
-  return [...reasons].sort().map((reason) => `for ${reason} ${MARKUP_FIXES[reason]}`).join("; ");
+  return [...reasons]
+    .sort()
+    .map((reason) => `for ${reason} ${MARKUP_FIXES[reason]}`)
+    .join("; ");
 }
 
 function listed({ count, texts }: Named): string {
@@ -69,8 +72,16 @@ function declaredUnclean(schema: SchemaNode, value: unknown): UncleanText[] {
   return texts.filter(({ path }) => !undeclared.some((place) => place.path.every((key, index) => key === path[index])));
 }
 
-function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boolean, schema: SchemaNode): Generator<StoredText> {
-  const rows = db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`).iterate();
+function* uncleanIn(
+  db: DatabaseSync,
+  table: string,
+  column: string,
+  isJson: boolean,
+  schema: SchemaNode,
+): Generator<StoredText> {
+  const rows = db
+    .prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`)
+    .iterate();
   for (const row of rows) {
     const { id, value } = boundaryCast<{ id: unknown; value: string }>(row, "host");
     for (const { path, removed, refused } of declaredUnclean(schema, isJson ? parsed(value) : value)) {
@@ -81,14 +92,26 @@ function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boo
   }
 }
 
-function* deepInTrash(db: DatabaseSync, type: string, field: string, isLocalized: boolean, schema: SchemaNode): Generator<StoredText> {
-  const rows = db.prepare(`SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? ORDER BY documentId, locale, id`).iterate(type);
+function* deepInTrash(
+  db: DatabaseSync,
+  type: string,
+  field: string,
+  isLocalized: boolean,
+  schema: SchemaNode,
+): Generator<StoredText> {
+  const rows = db
+    .prepare(`SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? ORDER BY documentId, locale, id`)
+    .iterate(type);
   for (const row of rows) {
-    const { documentId, locale, fields } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(row, "host");
+    const { documentId, locale, fields } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(
+      row,
+      "host",
+    );
     const kept = parsed(fields);
     if (!isRecord(kept)) continue;
     const column = isLocalized ? localizedColumn(field, String(locale)) : field;
-    for (const { path, refused } of declaredUnclean(schema, kept[field])) if (refused !== undefined) yield { refused, named: `${placeOf(documentId, column, path)}: ${refused})` };
+    for (const { path, refused } of declaredUnclean(schema, kept[field]))
+      if (refused !== undefined) yield { refused, named: `${placeOf(documentId, column, path)}: ${refused})` };
   }
 }
 
@@ -108,14 +131,23 @@ interface HtmlSource {
 
 function htmlSources(config: unknown, model: DataContentModel | undefined): HtmlSource[] {
   const { schemas, rawHtml } = isRecord(config) ? config : {};
-  const found = new Map((isRecord(schemas) ? Object.entries(schemas) : []).map(([target, source]) => [target, { target, source, step: `validate.sanitize:${target}` }]));
+  const found = new Map(
+    (isRecord(schemas) ? Object.entries(schemas) : []).map(([target, source]) => [
+      target,
+      { target, source, step: `validate.sanitize:${target}` },
+    ]),
+  );
   for (const [type, { fields }] of Object.entries(model?.types ?? {})) {
     for (const [field, declared] of Object.entries(fields)) {
       const target = `${type}.${field}`;
-      if (declared.richtext === true) found.set(target, { target, source: RICHTEXT, step: `validate.sanitizeHtml:${field}` });
+      if (declared.richtext === true)
+        found.set(target, { target, source: RICHTEXT, step: `validate.sanitizeHtml:${field}` });
     }
   }
-  return [...found.values()].map((source) => ({ ...source, isRaw: isRecord(rawHtml) && Object.hasOwn(rawHtml, source.target) }));
+  return [...found.values()].map((source) => ({
+    ...source,
+    isRaw: isRecord(rawHtml) && Object.hasOwn(rawHtml, source.target),
+  }));
 }
 
 /**
@@ -130,7 +162,13 @@ function htmlSources(config: unknown, model: DataContentModel | undefined): Html
  * cannot be brought back with them. A field in `rawHtml` is looked at as well: a write stores such a text there, but a site
  * may leave it out.
  */
-export function uncleanHtmlFindings(file: string, root: string, config: unknown, model: DataContentModel | undefined, isComplete = false): Finding[] {
+export function uncleanHtmlFindings(
+  file: string,
+  root: string,
+  config: unknown,
+  model: DataContentModel | undefined,
+  isComplete = false,
+): Finding[] {
   const findings: Finding[] = [];
   const db = new DatabaseSync(file, { readOnly: true });
   const add = (group: Named, { refused, named }: StoredText): void => {
@@ -145,26 +183,70 @@ export function uncleanHtmlFindings(file: string, root: string, config: unknown,
       const declared = model?.types[typeName]?.fields[field];
       const locales = declared?.localized === true ? (model?.locales ?? []) : undefined;
       const existing = existingColumns(file, typeName);
-      const columns = (locales === undefined ? [field] : locales.map((locale) => localizedColumn(field, locale))).filter((column) => IDENTIFIER.test(column) && existing?.has(column) === true);
+      const columns = (
+        locales === undefined ? [field] : locales.map((locale) => localizedColumn(field, locale))
+      ).filter((column) => IDENTIFIER.test(column) && existing?.has(column) === true);
       if (columns.length === 0 || existing?.has("id") !== true) continue;
       const report = ({ rule, docs }: typeof UNCLEAN, id: string, message: string, suggestion: string): void => {
-        findings.push({ id: `${rule}:${id}`, rule, severity: "warning", tier: "data", where: { path: target }, message, suggestion, fix: { kind: "none" }, docs });
+        findings.push({
+          id: `${rule}:${id}`,
+          rule,
+          severity: "warning",
+          tier: "data",
+          where: { path: target },
+          message,
+          suggestion,
+          fix: { kind: "none" },
+          docs,
+        });
       };
       try {
         const schema = schemaOf(root, source);
         const [unclean, deep, trashed] = [noneNamed(), noneNamed(), noneNamed()];
         for (const column of columns) {
-          for (const text of uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema)) add(text.refused === undefined ? unclean : deep, text);
+          for (const text of uncleanIn(
+            db,
+            typeName,
+            column,
+            declared?.type === undefined || declared.type === "json",
+            schema,
+          ))
+            add(text.refused === undefined ? unclean : deep, text);
         }
-        if (keepsTrash && !isRaw) for (const text of deepInTrash(db, typeName, field, locales !== undefined, schema)) add(trashed, text);
-        if (unclean.count > 0 && !isRaw) report(UNCLEAN, target, `${unclean.count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${listed(unclean)}`, `look at each text, then save the entry through a pipeline that runs ${step}, which stores the cleaned text`);
+        if (keepsTrash && !isRaw)
+          for (const text of deepInTrash(db, typeName, field, locales !== undefined, schema)) add(trashed, text);
+        if (unclean.count > 0 && !isRaw)
+          report(
+            UNCLEAN,
+            target,
+            `${unclean.count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${listed(unclean)}`,
+            `look at each text, then save the entry through a pipeline that runs ${step}, which stores the cleaned text`,
+          );
         if (deep.count > 0) {
-          const written = isRaw ? "a write still stores them, since the config names the field in rawHtml" : "a write of the field is refused with the reason named here";
-          report(DEEP, target, `${deep.count} stored text(s) of "${target}" are over a limit on HTML: ${LEFT_OUT}, and ${written}: ${listed(deep)}`, `change each text ${isRaw ? "where it comes from" : "before its entry is saved"}: ${fixesOf(deep)}`);
+          const written = isRaw
+            ? "a write still stores them, since the config names the field in rawHtml"
+            : "a write of the field is refused with the reason named here";
+          report(
+            DEEP,
+            target,
+            `${deep.count} stored text(s) of "${target}" are over a limit on HTML: ${LEFT_OUT}, and ${written}: ${listed(deep)}`,
+            `change each text ${isRaw ? "where it comes from" : "before its entry is saved"}: ${fixesOf(deep)}`,
+          );
         }
-        if (trashed.count > 0) report(DEEP, `${target}:trash`, `${trashed.count} text(s) of "${target}" in the trash are over a limit on HTML, so their entries cannot be brought back: ${listed(trashed)}`, "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
+        if (trashed.count > 0)
+          report(
+            DEEP,
+            `${target}:trash`,
+            `${trashed.count} text(s) of "${target}" in the trash are over a limit on HTML, so their entries cannot be brought back: ${listed(trashed)}`,
+            "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends",
+          );
       } catch (thrown) {
-        report(isRaw ? DEEP : UNCLEAN, `${target}:unread`, `the stored HTML of "${target}" was not checked, because its schema cannot be used: ${errorText(thrown)}`, "correct the schema, then run data again");
+        report(
+          isRaw ? DEEP : UNCLEAN,
+          `${target}:unread`,
+          `the stored HTML of "${target}" was not checked, because its schema cannot be used: ${errorText(thrown)}`,
+          "correct the schema, then run data again",
+        );
       }
     }
   } finally {

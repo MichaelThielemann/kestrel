@@ -11,12 +11,24 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { checksumDocument, checksumKey, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
+import {
+  checksumDocument,
+  checksumKey,
+  createReplicationSqlite,
+  listReplica,
+  listSealedReplica,
+  restoreFromBlobs,
+  restoreMarker,
+  type Replication,
+} from "./impl.ts";
 import module from "./module.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
-function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
+function fakeBlobs(): Blobstore & {
+  blobs: Map<string, { data: Uint8Array; contentType: string }>;
+  failNext(code: "TRANSIENT"): void;
+} {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   let pending: "TRANSIENT" | null = null;
   const injected = (): BlobstoreError | null => {
@@ -88,10 +100,18 @@ type Clock = { now: () => number; advance: (ms: number) => void };
 
 function manualClock(start = Date.UTC(2026, 0, 1)): Clock {
   let t = start;
-  return { now: () => t, advance: (ms: number) => { t += ms; } };
+  return {
+    now: () => t,
+    advance: (ms: number) => {
+      t += ms;
+    },
+  };
 }
 
-function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]> = {}, shared: { blobs?: ReturnType<typeof fakeBlobs>; clock?: Clock; logger?: Logger } = {}) {
+function setup(
+  overrides: Partial<Parameters<typeof createReplicationSqlite>[0]> = {},
+  shared: { blobs?: ReturnType<typeof fakeBlobs>; clock?: Clock; logger?: Logger } = {},
+) {
   const dir = tempDir("kestrel-repl-");
   dirs.push(dir);
   const file = join(dir, "live.db");
@@ -99,18 +119,33 @@ function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]>
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   const clock = shared.clock ?? manualClock();
   const blobs = shared.blobs ?? fakeBlobs();
-  const config = { file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, ...overrides };
+  const config = {
+    file,
+    prefix: "replica/",
+    checkpointBytes: 4 * 1024 * 1024,
+    checkpointSeconds: 300,
+    snapshotSeconds: 24 * 3600,
+    retentionSeconds: 48 * 3600,
+    restoreOnStart: true,
+    ...overrides,
+  };
   const repl = createReplicationSqlite(config, blobs, clock.now, shared.logger ? { logger: shared.logger } : {});
   open.push(repl);
-  const insert = (n: number) => { for (let i = 0; i < n; i++) app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`); };
+  const insert = (n: number) => {
+    for (let i = 0; i < n; i++) app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
+  };
   const count = () => boundaryCast<{ n: number }>(app.prepare("SELECT count(*) AS n FROM t").get(), "host").n;
-  const restoreResult = (target: { generation?: string; at?: number }) => restoreFromBlobs(blobs, "replica/", target, join(dir, `restore-${Math.random().toString(36).slice(2)}.db`));
+  const restoreResult = (target: { generation?: string; at?: number }) =>
+    restoreFromBlobs(blobs, "replica/", target, join(dir, `restore-${Math.random().toString(36).slice(2)}.db`));
   const restoredCount = async (target: { generation?: string; at?: number }) => {
     const out = join(dir, `restore-${Math.random().toString(36).slice(2)}.db`);
     const result = expectOk(await restoreFromBlobs(blobs, "replica/", target, out));
     const db = new DatabaseSync(out);
     const n = boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t").get(), "host").n;
-    const ok = boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host").integrity_check;
+    const ok = boundaryCast<{ integrity_check: string }>(
+      db.prepare("PRAGMA integrity_check").get(),
+      "host",
+    ).integrity_check;
     db.close();
     return { n, ok, ...result };
   };
@@ -144,7 +179,14 @@ describe("replication/sqlite", () => {
     const second = expectOk(await repl.snapshot()).generation;
     expect(first.slice(0, 16)).toBe(second.slice(0, 16));
     expect(first).not.toBe(second);
-    expect([...blobs.blobs.keys()].sort()).toEqual([`replica/gen/${first}/snapshot.db`, `replica/gen/${first}/snapshot.db.sha256`, `replica/gen/${second}/snapshot.db`, `replica/gen/${second}/snapshot.db.sha256`].sort());
+    expect([...blobs.blobs.keys()].sort()).toEqual(
+      [
+        `replica/gen/${first}/snapshot.db`,
+        `replica/gen/${first}/snapshot.db.sha256`,
+        `replica/gen/${second}/snapshot.db`,
+        `replica/gen/${second}/snapshot.db.sha256`,
+      ].sort(),
+    );
     const points = expectOk(await repl.points());
     expect(points).toHaveLength(2);
     expect(points.every((point) => Number.isFinite(point.at))).toBe(true);
@@ -167,9 +209,19 @@ describe("replication/sqlite", () => {
     if (!snapshot) throw new Error("snapshot missing");
     blobs.blobs.delete(`replica/gen/${current}/snapshot.db`);
     blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", snapshot);
-    blobs.blobs.set(checksumKey("replica/gen/20260101T000000Z/snapshot.db"), { data: checksumDocument(snapshot.data), contentType: "application/json" });
+    blobs.blobs.set(checksumKey("replica/gen/20260101T000000Z/snapshot.db"), {
+      data: checksumDocument(snapshot.data),
+      contentType: "application/json",
+    });
     const points = expectOk(await repl.points());
-    expect(points).toEqual([{ generation: "20260101T000000Z", at: Date.parse("2026-01-01T00:00:00Z"), kind: "snapshot", key: "replica/gen/20260101T000000Z/snapshot.db" }]);
+    expect(points).toEqual([
+      {
+        generation: "20260101T000000Z",
+        at: Date.parse("2026-01-01T00:00:00Z"),
+        kind: "snapshot",
+        key: "replica/gen/20260101T000000Z/snapshot.db",
+      },
+    ]);
     expect(await restoredCount({ generation: "20260101T000000Z" })).toMatchObject({ n: 4, ok: "ok" });
   });
 
@@ -198,8 +250,17 @@ describe("replication/sqlite", () => {
     snapshot.data.fill(0xff, 100);
     blobs.blobs.set(checksumKey(key), { data: checksumDocument(snapshot.data), contentType: "application/json" });
     const error = expectErr(await restoreResult({}), "TRANSIENT");
-    expect(error.message).toMatch(new RegExp(`^replication/sqlite: the database rebuilt from generation ${gen} up to \\S+ fails SQLite's quick_check, so nothing was restored: the replica holds a change the database rolled back, as 6\\.x shipped it after a full disk, or damaged pages$`));
-    expect(error).toMatchObject({ retryable: false, details: { reason: "restored-image-damaged" }, cause: { message: expect.stringMatching(/^quick_check: ./) as unknown }, hint: expect.stringContaining("kestrel restore --at <time>") as unknown });
+    expect(error.message).toMatch(
+      new RegExp(
+        `^replication/sqlite: the database rebuilt from generation ${gen} up to \\S+ fails SQLite's quick_check, so nothing was restored: the replica holds a change the database rolled back, as 6\\.x shipped it after a full disk, or damaged pages$`,
+      ),
+    );
+    expect(error).toMatchObject({
+      retryable: false,
+      details: { reason: "restored-image-damaged" },
+      cause: { message: expect.stringMatching(/^quick_check: ./) as unknown },
+      hint: expect.stringContaining("kestrel restore --at <time>") as unknown,
+    });
     expect(readdirSync(dir).filter((f) => f.startsWith("restore-"))).toEqual([]);
   });
 
@@ -210,14 +271,24 @@ describe("replication/sqlite", () => {
     const snap = expectOk(await repl.snapshot());
     expect(snap.generation).toMatch(/^\d{8}T\d{6}Z-[0-9a-f]{44}$/);
     expect([...blobs.blobs.keys()].filter((k) => k.includes("/gen/null/"))).toEqual([]);
-    expect([...blobs.blobs.keys()]).toEqual([`replica/gen/${snap.generation}/snapshot.db.sha256`, `replica/gen/${snap.generation}/snapshot.db`]);
+    expect([...blobs.blobs.keys()]).toEqual([
+      `replica/gen/${snap.generation}/snapshot.db.sha256`,
+      `replica/gen/${snap.generation}/snapshot.db`,
+    ]);
     clock.advance(30_000);
     insert(2);
     expectOk(await repl.sync());
-    expect([...blobs.blobs.keys()].filter((k) => k.endsWith(".wal")).every((k) => k.startsWith(`replica/gen/${snap.generation}/wal/`))).toBe(true);
+    expect(
+      [...blobs.blobs.keys()]
+        .filter((k) => k.endsWith(".wal"))
+        .every((k) => k.startsWith(`replica/gen/${snap.generation}/wal/`)),
+    ).toBe(true);
     expect((await restoreResult({})).ok).toBe(true);
 
-    blobs.blobs.set("replica/gen/null/wal/000001-000000-20260101T000000Z.wal", { data: new Uint8Array([1]), contentType: "application/octet-stream" });
+    blobs.blobs.set("replica/gen/null/wal/000001-000000-20260101T000000Z.wal", {
+      data: new Uint8Array([1]),
+      contentType: "application/octet-stream",
+    });
     expect(expectOk(await repl.points()).some((p) => p.generation === "null")).toBe(false);
   });
 
@@ -303,8 +374,12 @@ describe("replication/sqlite", () => {
     const put = blobs.put.bind(blobs);
     let reached!: () => void;
     let proceed!: () => void;
-    const atSegment = new Promise<void>((resolve) => { reached = resolve; });
-    const gate = new Promise<void>((resolve) => { proceed = resolve; });
+    const atSegment = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
     blobs.put = async (key, data, options) => {
       if (key.endsWith(".wal")) {
         reached();
@@ -332,8 +407,12 @@ describe("replication/sqlite", () => {
     const list = blobs.list.bind(blobs);
     let reached!: () => void;
     let proceed!: () => void;
-    const atListing = new Promise<void>((resolve) => { reached = resolve; });
-    const gate = new Promise<void>((resolve) => { proceed = resolve; });
+    const atListing = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
     blobs.list = async (prefix) => {
       reached();
       await gate;
@@ -393,15 +472,40 @@ describe("replication/sqlite", () => {
     const logger1 = { step() {}, info() {}, error: (m: string) => errors1.push(m) };
     const logger2 = { step() {}, info() {}, error: (m: string) => errors2.push(m) };
     const failingBlobs: Blobstore = {
-      async put() { return err(failure("TRANSIENT", "no blobstore")); },
-      async get(key) { return ok(key.endsWith("replica.json") ? new TextEncoder().encode(JSON.stringify({ siteId: "test-site" })) : null); },
-      async remove() { return ok(); },
-      async move() { return ok(); },
-      async list() { return ok([]); },
+      async put() {
+        return err(failure("TRANSIENT", "no blobstore"));
+      },
+      async get(key) {
+        return ok(
+          key.endsWith("replica.json") ? new TextEncoder().encode(JSON.stringify({ siteId: "test-site" })) : null,
+        );
+      },
+      async remove() {
+        return ok();
+      },
+      async move() {
+        return ok();
+      },
+      async list() {
+        return ok([]);
+      },
     };
-    const cfgBase = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false };
-    const first = await module.setup(module.configSchema.parse({ siteId: "test-site", ...cfgBase, file: file1 }), { ...moduleDeps(failingBlobs, dir1), logger: logger1 });
-    const second = await module.setup(module.configSchema.parse({ siteId: "test-site", ...cfgBase, file: file2 }), { ...moduleDeps(fakeBlobs(), dir2), logger: logger2 });
+    const cfgBase = {
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: false,
+    };
+    const first = await module.setup(module.configSchema.parse({ siteId: "test-site", ...cfgBase, file: file1 }), {
+      ...moduleDeps(failingBlobs, dir1),
+      logger: logger1,
+    });
+    const second = await module.setup(module.configSchema.parse({ siteId: "test-site", ...cfgBase, file: file2 }), {
+      ...moduleDeps(fakeBlobs(), dir2),
+      logger: logger2,
+    });
     await module.teardown!(first);
     await module.teardown!(second);
     app1.close();
@@ -415,11 +519,23 @@ describe("replication/sqlite", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
-    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file, siteId: "test-site" };
+    const cfg = {
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: false,
+      file,
+      siteId: "test-site",
+    };
     const instance = await module.setup(module.configSchema.parse(cfg), moduleDeps(blobs, dir));
     const sync = module.steps!(instance).sync;
     blobs.failNext("TRANSIENT");
-    const error = expectErr(await sync(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })), "TRANSIENT");
+    const error = expectErr(
+      await sync(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })),
+      "TRANSIENT",
+    );
     expect(error.status).toBe(503);
     expect(error.retryable).toBe(true);
     await module.teardown!(instance);
@@ -430,10 +546,22 @@ describe("replication/sqlite", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
-    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file, siteId: "test-site" };
+    const cfg = {
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: false,
+      file,
+      siteId: "test-site",
+    };
     const instance = await module.setup(module.configSchema.parse(cfg), moduleDeps(blobs, dir));
     const prepareRestore = module.steps!(instance).prepareRestore;
-    const error = expectErr(await prepareRestore(createContext({ trigger: { kind: "http", name: "t" }, payload: { at: "not-a-date" } })), "VALIDATION");
+    const error = expectErr(
+      await prepareRestore(createContext({ trigger: { kind: "http", name: "t" }, payload: { at: "not-a-date" } })),
+      "VALIDATION",
+    );
     expect(error.message).toMatch(/invalid "at" value/);
     await module.teardown!(instance);
   });
@@ -443,17 +571,33 @@ describe("replication/sqlite", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
-    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file, siteId: "test-site" };
+    const cfg = {
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: false,
+      file,
+      siteId: "test-site",
+    };
     const instance = await module.setup(module.configSchema.parse(cfg), moduleDeps(blobs, dir));
     const prepareRestore = module.steps!(instance).prepareRestore;
-    const error = expectErr(await prepareRestore(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })), "NOT_FOUND");
+    const error = expectErr(
+      await prepareRestore(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })),
+      "NOT_FOUND",
+    );
     expect(error.message).toMatch(/no snapshot/);
     await module.teardown!(instance);
   });
 });
 
 describe("replication/sqlite generation order, seal and other writers", () => {
-  const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const stampOf = (ms: number): string =>
+    new Date(ms)
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}Z$/, "Z");
   const orderKey = (ms: number): string => ms.toString(16).padStart(12, "0");
 
   function image(rows: number): Uint8Array {
@@ -469,7 +613,11 @@ describe("replication/sqlite generation order, seal and other writers", () => {
 
   function place(blobs: ReturnType<typeof fakeBlobs>, generation: string, data: Uint8Array, origin: boolean): void {
     blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, { data, contentType: "application/vnd.sqlite3" });
-    if (origin) blobs.blobs.set(`replica/gen/${generation}/origin.json`, { data: new TextEncoder().encode(JSON.stringify({ kind: "restore", source: "backup-1", nonce: "nonce-1" })), contentType: "application/json" });
+    if (origin)
+      blobs.blobs.set(`replica/gen/${generation}/origin.json`, {
+        data: new TextEncoder().encode(JSON.stringify({ kind: "restore", source: "backup-1", nonce: "nonce-1" })),
+        contentType: "application/json",
+      });
   }
 
   function readJson(blobs: ReturnType<typeof fakeBlobs>, key: string): unknown {
@@ -480,7 +628,13 @@ describe("replication/sqlite generation order, seal and other writers", () => {
 
   function warningLogger(): { warnings: Array<{ message: string; data?: Record<string, unknown> }>; logger: Logger } {
     const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
-    return { warnings, logger: { ...silentLogger, warn: (message, data) => warnings.push(data === undefined ? { message } : { message, data }) } };
+    return {
+      warnings,
+      logger: {
+        ...silentLogger,
+        warn: (message, data) => warnings.push(data === undefined ? { message } : { message, data }),
+      },
+    };
   }
 
   it("names its first generation after a generation placed with a stamp ten minutes ahead, so the next restore picks this process's data", async () => {
@@ -505,7 +659,10 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     insert(4);
     expectOk(await repl.sync());
     const points = expectOk(await repl.points()).filter((point) => point.generation === own);
-    expect(points.map((point) => [point.kind, point.at])).toEqual([["snapshot", takenAt], ["wal", clock.now()]]);
+    expect(points.map((point) => [point.kind, point.at])).toEqual([
+      ["snapshot", takenAt],
+      ["wal", clock.now()],
+    ]);
     expect(await restoredCount({ at: takenAt + 30_000 })).toMatchObject({ generation: own, n: 3, ok: "ok" });
     expect(await restoredCount({ at: clock.now() })).toMatchObject({ generation: own, n: 7, ok: "ok" });
   });
@@ -532,7 +689,11 @@ describe("replication/sqlite generation order, seal and other writers", () => {
   });
 
   it("seal ships the frames committed since the last sync, then writes sealed.json, and neither checkpoints, snapshots nor prunes although all three are due", async () => {
-    const { repl, blobs, insert, clock, restoredCount } = setup({ checkpointSeconds: 1, snapshotSeconds: 60, retentionSeconds: 60 });
+    const { repl, blobs, insert, clock, restoredCount } = setup({
+      checkpointSeconds: 1,
+      snapshotSeconds: 60,
+      retentionSeconds: 60,
+    });
     insert(2);
     const generation = expectOk(await repl.sync()).generation;
     const checkpointedAt = (await repl.status()).lastCheckpointAt;
@@ -549,8 +710,15 @@ describe("replication/sqlite generation order, seal and other writers", () => {
 
     const sealed = expectOk(await repl.seal());
 
-    const segments = [...blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${generation}/wal/`) && key.endsWith(".wal"));
-    const seal = { lineage: expect.any(Number) as unknown, lastFrame: (await repl.status()).shippedFrames, segments: segments.length, at: clock.now() };
+    const segments = [...blobs.blobs.keys()].filter(
+      (key) => key.startsWith(`replica/gen/${generation}/wal/`) && key.endsWith(".wal"),
+    );
+    const seal = {
+      lineage: expect.any(Number) as unknown,
+      lastFrame: (await repl.status()).shippedFrames,
+      segments: segments.length,
+      at: clock.now(),
+    };
     expect(readJson(blobs, `replica/gen/${generation}/sealed.json`)).toEqual(seal);
     expect(sealed).toEqual({ generation, ...seal });
     expect(puts.length).toBeGreaterThan(1);
@@ -565,10 +733,19 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     const { repl, blobs, insert, clock } = setup({ snapshotSeconds: 3600, retentionSeconds: 7200 });
     const placed = stampOf(clock.now() - 1000);
     place(blobs, placed, image(1), true);
-    blobs.blobs.set(`replica/gen/${placed}/applied.json`, { data: new TextEncoder().encode("{}"), contentType: "application/json" });
-    blobs.blobs.set(`replica/gen/${placed}/sealed.json`, { data: new TextEncoder().encode("{}"), contentType: "application/json" });
+    blobs.blobs.set(`replica/gen/${placed}/applied.json`, {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
+    blobs.blobs.set(`replica/gen/${placed}/sealed.json`, {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
     const markersOnly = stampOf(clock.now() - 60_000);
-    blobs.blobs.set(`replica/gen/${markersOnly}/sealed.json`, { data: new TextEncoder().encode("{}"), contentType: "application/json" });
+    blobs.blobs.set(`replica/gen/${markersOnly}/sealed.json`, {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
     insert(1);
     expectOk(await repl.sync());
     clock.advance(3 * 3600_000);
@@ -578,7 +755,9 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     insert(1);
     const third = expectOk(await repl.sync());
     expect(third.pruned).toBeGreaterThan(0);
-    expect([...new Set([...blobs.blobs.keys()].map((key) => key.split("/")[2]))].sort()).toEqual([second, third.generation].sort());
+    expect([...new Set([...blobs.blobs.keys()].map((key) => key.split("/")[2]))].sort()).toEqual(
+      [second, third.generation].sort(),
+    );
   });
 
   it("seal before any sync takes the first snapshot when frames were committed, and seals it", async () => {
@@ -586,7 +765,11 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     insert(2);
     const sealed = expectOk(await repl.seal());
     if (sealed === null) throw new Error("expected a seal");
-    expect([...blobs.blobs.keys()].sort()).toEqual([`replica/gen/${sealed.generation}/sealed.json`, `replica/gen/${sealed.generation}/snapshot.db`, `replica/gen/${sealed.generation}/snapshot.db.sha256`]);
+    expect([...blobs.blobs.keys()].sort()).toEqual([
+      `replica/gen/${sealed.generation}/sealed.json`,
+      `replica/gen/${sealed.generation}/snapshot.db`,
+      `replica/gen/${sealed.generation}/snapshot.db.sha256`,
+    ]);
     expect(sealed).toMatchObject({ segments: 0 });
     expect(await restoredCount({})).toMatchObject({ generation: sealed.generation, n: 2, ok: "ok" });
   });
@@ -596,10 +779,24 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
-    app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); PRAGMA wal_checkpoint(TRUNCATE)");
+    app.exec(
+      "PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); PRAGMA wal_checkpoint(TRUNCATE)",
+    );
     app.close();
     const blobs = fakeBlobs();
-    const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs, manualClock().now);
+    const repl = createReplicationSqlite(
+      {
+        file,
+        prefix: "replica/",
+        checkpointBytes: 4 * 1024 * 1024,
+        checkpointSeconds: 300,
+        snapshotSeconds: 24 * 3600,
+        retentionSeconds: 48 * 3600,
+        restoreOnStart: true,
+      },
+      blobs,
+      manualClock().now,
+    );
     open.push(repl);
     expect(expectOk(await repl.seal())).toBeNull();
     expect(blobs.blobs.size).toBe(0);
@@ -622,16 +819,34 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     clock.advance(5 * 60_000);
     first.insert(1);
     expectOk(await first.repl.sync());
-    expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
-    expect(first.repl.notes()).toEqual([{ code: "other-writer", text: expect.stringContaining("another process writes to this replica") as unknown }]);
+    expect(first.repl.health()).toEqual({
+      ok: true,
+      note: expect.stringContaining("another process writes to this replica") as unknown,
+    });
+    expect(first.repl.notes()).toEqual([
+      { code: "other-writer", text: expect.stringContaining("another process writes to this replica") as unknown },
+    ]);
     expect(second.repl.notes()).toEqual([]);
-    expect(firstLog.warnings).toEqual([{ message: expect.stringContaining("another process writes to this replica") as unknown, data: expect.objectContaining({ key: expect.stringContaining("/snapshot.db") as unknown }) as unknown }]);
+    expect(firstLog.warnings).toEqual([
+      {
+        message: expect.stringContaining("another process writes to this replica") as unknown,
+        data: expect.objectContaining({ key: expect.stringContaining("/snapshot.db") as unknown }) as unknown,
+      },
+    ]);
 
     clock.advance(5 * 60_000);
     second.insert(1);
     expectOk(await second.repl.sync());
-    expect(second.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
-    expect(secondLog.warnings).toEqual([{ message: expect.stringContaining("another process writes to this replica") as unknown, data: expect.objectContaining({ key: expect.stringContaining("/wal/") as unknown }) as unknown }]);
+    expect(second.repl.health()).toEqual({
+      ok: true,
+      note: expect.stringContaining("another process writes to this replica") as unknown,
+    });
+    expect(secondLog.warnings).toEqual([
+      {
+        message: expect.stringContaining("another process writes to this replica") as unknown,
+        data: expect.objectContaining({ key: expect.stringContaining("/wal/") as unknown }) as unknown,
+      },
+    ]);
 
     clock.advance(5 * 60_000);
     first.insert(1);
@@ -653,8 +868,16 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     expect(expectOk(await first.repl.seal())?.segments).toBe(1);
     second.insert(1);
     expectOk(await second.repl.sync());
-    expect(second.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
-    expect(log.warnings).toEqual([{ message: expect.stringContaining("another process writes to this replica") as unknown, data: expect.objectContaining({ key: expect.stringContaining("/wal/") as unknown }) as unknown }]);
+    expect(second.repl.health()).toEqual({
+      ok: true,
+      note: expect.stringContaining("another process writes to this replica") as unknown,
+    });
+    expect(log.warnings).toEqual([
+      {
+        message: expect.stringContaining("another process writes to this replica") as unknown,
+        data: expect.objectContaining({ key: expect.stringContaining("/wal/") as unknown }) as unknown,
+      },
+    ]);
   });
 
   it("notes a snapshot that turns up after a listing made before the instance was created, and nothing that listing showed", async () => {
@@ -672,8 +895,23 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
-    app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t (v) VALUES ('x')");
-    const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs, clock.now, { logger: log.logger, listedBefore: { keys, at: listedAt } });
+    app.exec(
+      "PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t (v) VALUES ('x')",
+    );
+    const repl = createReplicationSqlite(
+      {
+        file,
+        prefix: "replica/",
+        checkpointBytes: 4 * 1024 * 1024,
+        checkpointSeconds: 300,
+        snapshotSeconds: 24 * 3600,
+        retentionSeconds: 48 * 3600,
+        restoreOnStart: true,
+      },
+      blobs,
+      clock.now,
+      { logger: log.logger, listedBefore: { keys, at: listedAt } },
+    );
     open.push(repl);
     expectOk(await repl.sync());
     expect(repl.health()).toEqual({ ok: true, note: expect.stringContaining(`${other}/snapshot.db`) as unknown });
@@ -690,7 +928,10 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     const { repl, insert } = setup({}, { blobs, clock, logger: log.logger });
     insert(1);
     expectOk(await repl.sync());
-    blobs.blobs.set(`replica/gen/${earlier}/wal/000001-000000-${stampOf(clock.now() - 30_000)}.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
+    blobs.blobs.set(`replica/gen/${earlier}/wal/000001-000000-${stampOf(clock.now() - 30_000)}.wal`, {
+      data: new Uint8Array([1]),
+      contentType: "application/octet-stream",
+    });
     clock.advance(60_000);
     place(blobs, stampOf(clock.now() + 10 * 60_000), image(1), true);
     insert(1);
@@ -704,9 +945,21 @@ describe("replication/sqlite generation order, seal and other writers", () => {
 });
 
 describe("replication/sqlite acknowledgement of a placed restore", () => {
-  const placedRestore = { applied: { generation: "20260101T000000Z", nonce: "nonce-1", restoredAt: 7 }, origin: JSON.stringify({ kind: "restore", source: "backup-1", requestedAt: "2026-01-01T00:00:00Z", nonce: "nonce-1" }) };
+  const placedRestore = {
+    applied: { generation: "20260101T000000Z", nonce: "nonce-1", restoredAt: 7 },
+    origin: JSON.stringify({
+      kind: "restore",
+      source: "backup-1",
+      requestedAt: "2026-01-01T00:00:00Z",
+      nonce: "nonce-1",
+    }),
+  };
 
-  function start(blobs: ReturnType<typeof fakeBlobs>, clock: Clock, extra: { onAcknowledged?: () => void; logger?: Logger; kestrelVersion?: () => string | undefined } = {}): ReturnType<typeof setup> & { replication: Replication } {
+  function start(
+    blobs: ReturnType<typeof fakeBlobs>,
+    clock: Clock,
+    extra: { onAcknowledged?: () => void; logger?: Logger; kestrelVersion?: () => string | undefined } = {},
+  ): ReturnType<typeof setup> & { replication: Replication } {
     const base = setup({}, { blobs, clock });
     base.repl.close();
     open.splice(open.indexOf(base.repl), 1);
@@ -715,27 +968,46 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     return { ...base, replication };
   }
 
-  const jsonAt = (blobs: ReturnType<typeof fakeBlobs>, key: string): unknown => JSON.parse(new TextDecoder().decode(blobs.blobs.get(key)?.data));
-  const keysOf = (blobs: ReturnType<typeof fakeBlobs>, name: string): string[] => [...blobs.blobs.keys()].filter((key) => key.endsWith(`/${name}`)).sort();
+  const jsonAt = (blobs: ReturnType<typeof fakeBlobs>, key: string): unknown =>
+    JSON.parse(new TextDecoder().decode(blobs.blobs.get(key)?.data));
+  const keysOf = (blobs: ReturnType<typeof fakeBlobs>, name: string): string[] =>
+    [...blobs.blobs.keys()].filter((key) => key.endsWith(`/${name}`)).sort();
 
   it("copies origin.json into every generation it starts before the acknowledgement, writes applied.json into those and the placed generation, and copies nothing after it", async () => {
     const blobs = fakeBlobs();
     const clock = manualClock();
     let acknowledged = 0;
-    const { replication, insert } = start(blobs, clock, { onAcknowledged: () => { acknowledged += 1; } });
+    const { replication, insert } = start(blobs, clock, {
+      onAcknowledged: () => {
+        acknowledged += 1;
+      },
+    });
     insert(1);
     const first = expectOk(await replication.sync()).generation;
     clock.advance(1_000);
     const second = expectOk(await replication.snapshot()).generation;
-    expect(keysOf(blobs, "origin.json")).toEqual([`replica/gen/${first}/origin.json`, `replica/gen/${second}/origin.json`]);
-    expect(new TextDecoder().decode(blobs.blobs.get(`replica/gen/${first}/origin.json`)?.data)).toBe(placedRestore.origin);
+    expect(keysOf(blobs, "origin.json")).toEqual([
+      `replica/gen/${first}/origin.json`,
+      `replica/gen/${second}/origin.json`,
+    ]);
+    expect(new TextDecoder().decode(blobs.blobs.get(`replica/gen/${first}/origin.json`)?.data)).toBe(
+      placedRestore.origin,
+    );
     expect(keysOf(blobs, "applied.json")).toEqual([]);
 
     replication.restoreHandled();
     clock.advance(1_000);
     expectOk(await replication.sync());
-    expect(keysOf(blobs, "applied.json")).toEqual([`replica/gen/${first}/applied.json`, `replica/gen/${second}/applied.json`, "replica/gen/20260101T000000Z/applied.json"].sort());
-    expect(JSON.parse(new TextDecoder().decode(blobs.blobs.get("replica/gen/20260101T000000Z/applied.json")?.data))).toEqual(placedRestore.applied);
+    expect(keysOf(blobs, "applied.json")).toEqual(
+      [
+        `replica/gen/${first}/applied.json`,
+        `replica/gen/${second}/applied.json`,
+        "replica/gen/20260101T000000Z/applied.json",
+      ].sort(),
+    );
+    expect(
+      JSON.parse(new TextDecoder().decode(blobs.blobs.get("replica/gen/20260101T000000Z/applied.json")?.data)),
+    ).toEqual(placedRestore.applied);
     expect(acknowledged).toBe(1);
 
     clock.advance(1_000);
@@ -757,8 +1029,14 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     const sealed = expectOk(await replication.seal());
     if (sealed === null) throw new Error("expected a seal");
     expect(sealed.kestrelVersion).toBe("6.4.2");
-    expect(jsonAt(blobs, `replica/gen/${sealed.generation}/sealed.json`)).toMatchObject({ segments: sealed.segments, kestrelVersion: "6.4.2" });
-    expect(jsonAt(blobs, "replica/gen/20260101T000000Z/applied.json")).toEqual({ ...placedRestore.applied, kestrelVersion: "6.4.2" });
+    expect(jsonAt(blobs, `replica/gen/${sealed.generation}/sealed.json`)).toMatchObject({
+      segments: sealed.segments,
+      kestrelVersion: "6.4.2",
+    });
+    expect(jsonAt(blobs, "replica/gen/20260101T000000Z/applied.json")).toEqual({
+      ...placedRestore.applied,
+      kestrelVersion: "6.4.2",
+    });
   });
 
   it("leaves kestrelVersion out of sealed.json and applied.json while the option answers no version", async () => {
@@ -782,7 +1060,11 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
       if (handled) replication.restoreHandled();
       const sealed = expectOk(await replication.seal());
       if (sealed === null) throw new Error("expected a seal");
-      expect(keysOf(blobs, "applied.json")).toEqual(handled ? [`replica/gen/${sealed.generation}/applied.json`, "replica/gen/20260101T000000Z/applied.json"].sort() : []);
+      expect(keysOf(blobs, "applied.json")).toEqual(
+        handled
+          ? [`replica/gen/${sealed.generation}/applied.json`, "replica/gen/20260101T000000Z/applied.json"].sort()
+          : [],
+      );
     }
   });
 
@@ -818,7 +1100,10 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     const { replication, insert } = start(blobs, clock);
     insert(1);
     const put = blobs.put.bind(blobs);
-    blobs.put = async (key, data, options) => (key.endsWith("/origin.json") ? err(failure("TRANSIENT", "fakeBlobs: injected TRANSIENT")) : put(key, data, options));
+    blobs.put = async (key, data, options) =>
+      key.endsWith("/origin.json")
+        ? err(failure("TRANSIENT", "fakeBlobs: injected TRANSIENT"))
+        : put(key, data, options);
     expectErr(await replication.sync(), "TRANSIENT");
     expect(keysOf(blobs, "snapshot.db")).toEqual([]);
     expect((await replication.status()).generation).toBeNull();
@@ -865,7 +1150,10 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     clock.advance(5 * 60_000);
     first.insert(1);
     expectOk(await first.repl.sync());
-    expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
+    expect(first.repl.health()).toEqual({
+      ok: true,
+      note: expect.stringContaining("another process writes to this replica") as unknown,
+    });
     expect(first.repl.notes().map((note) => note.code)).toEqual(["restore-elsewhere"]);
     expect(log).toHaveLength(1);
   });
@@ -875,9 +1163,19 @@ describe("replication/sqlite listing against the seal", () => {
   function sealedReplica(): { blobs: ReturnType<typeof fakeBlobs>; generation: string } {
     const blobs = fakeBlobs();
     const generation = "20260101T000000Z";
-    blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, { data: new Uint8Array([1]), contentType: "application/vnd.sqlite3" });
-    for (let seq = 0; seq < 3; seq++) blobs.blobs.set(`replica/gen/${generation}/wal/000001-${String(seq).padStart(6, "0")}-20260101T000001Z.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
-    blobs.blobs.set(`replica/gen/${generation}/sealed.json`, { data: new TextEncoder().encode(JSON.stringify({ lineage: 1, lastFrame: 9, segments: 3, at: 0 })), contentType: "application/json" });
+    blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, {
+      data: new Uint8Array([1]),
+      contentType: "application/vnd.sqlite3",
+    });
+    for (let seq = 0; seq < 3; seq++)
+      blobs.blobs.set(`replica/gen/${generation}/wal/000001-${String(seq).padStart(6, "0")}-20260101T000001Z.wal`, {
+        data: new Uint8Array([1]),
+        contentType: "application/octet-stream",
+      });
+    blobs.blobs.set(`replica/gen/${generation}/sealed.json`, {
+      data: new TextEncoder().encode(JSON.stringify({ lineage: 1, lastFrame: 9, segments: 3, at: 0 })),
+      contentType: "application/json",
+    });
     return { blobs, generation };
   }
 
@@ -887,10 +1185,16 @@ describe("replication/sqlite listing against the seal", () => {
     const lagging = blobs.blobs.get(last);
     blobs.blobs.delete(last);
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 5, delayMs: 100, sleep: async (ms) => {
-      waits.push(ms);
-      if (lagging && waits.length === 2) blobs.blobs.set(last, lagging);
-    } }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", {
+        attempts: 5,
+        delayMs: 100,
+        sleep: async (ms) => {
+          waits.push(ms);
+          if (lagging && waits.length === 2) blobs.blobs.set(last, lagging);
+        },
+      }),
+    );
     expect(waits).toEqual([100, 100]);
     expect(listed.missing).toBe(0);
     expect(listed.listing.points.filter((p) => p.kind === "wal")).toHaveLength(3);
@@ -900,7 +1204,15 @@ describe("replication/sqlite listing against the seal", () => {
     const { blobs, generation } = sealedReplica();
     blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000001-20260101T000001Z.wal`);
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 3, delayMs: 50, sleep: async (ms) => { waits.push(ms); } }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", {
+        attempts: 3,
+        delayMs: 50,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    );
     expect(waits).toEqual([50, 50]);
     expect(listed).toMatchObject({ generation, segments: 3, missing: 1 });
   });
@@ -908,34 +1220,67 @@ describe("replication/sqlite listing against the seal", () => {
   it("counts a sequence number the listing lacks as missing although a segment uploaded twice under another time fills the count", async () => {
     const { blobs, generation } = sealedReplica();
     blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000002-20260101T000001Z.wal`);
-    blobs.blobs.set(`replica/gen/${generation}/wal/000001-000001-20260101T000003Z.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 2, delayMs: 1, sleep: async () => {} }));
+    blobs.blobs.set(`replica/gen/${generation}/wal/000001-000001-20260101T000003Z.wal`, {
+      data: new Uint8Array([1]),
+      contentType: "application/octet-stream",
+    });
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", { attempts: 2, delayMs: 1, sleep: async () => {} }),
+    );
     expect(listed).toMatchObject({ generation, segments: 3, missing: 1 });
   });
 
   it("lists once although a generation named with an order key after the newest snapshot shows origin.json alone", async () => {
     const { blobs } = sealedReplica();
     const orderKey = Date.UTC(2026, 0, 2).toString(16).padStart(12, "0");
-    blobs.blobs.set(`replica/gen/20260102T000000Z-${orderKey}${orderKey}${"5a".repeat(10)}/origin.json`, { data: new TextEncoder().encode("{}"), contentType: "application/json" });
+    blobs.blobs.set(`replica/gen/20260102T000000Z-${orderKey}${orderKey}${"5a".repeat(10)}/origin.json`, {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 3, delayMs: 50, sleep: async (ms) => { waits.push(ms); } }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", {
+        attempts: 3,
+        delayMs: 50,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    );
     expect(waits).toEqual([]);
     expect(listed).toMatchObject({ generation: "20260101T000000Z", missing: 0, withoutSnapshot: [] });
   });
 
   it("lists again while a generation named by its time alone after the newest snapshot shows origin.json alone, and names it once the attempts are used up", async () => {
     const { blobs } = sealedReplica();
-    blobs.blobs.set("replica/gen/20260102T000000Z/origin.json", { data: new TextEncoder().encode("{}"), contentType: "application/json" });
-    blobs.blobs.set("replica/gen/20251231T000000Z/origin.json", { data: new TextEncoder().encode("{}"), contentType: "application/json" });
+    blobs.blobs.set("replica/gen/20260102T000000Z/origin.json", {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
+    blobs.blobs.set("replica/gen/20251231T000000Z/origin.json", {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 3, delayMs: 50, sleep: async (ms) => { waits.push(ms); } }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", {
+        attempts: 3,
+        delayMs: 50,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    );
     expect(waits).toEqual([50, 50]);
     expect(listed).toMatchObject({ generation: "20260101T000000Z", missing: 0, withoutSnapshot: ["20260102T000000Z"] });
   });
 
   it("reads the seal of the newest generation although the listing shows neither it nor the last segment", async () => {
     const { blobs, generation } = sealedReplica();
-    const hidden = [`replica/gen/${generation}/sealed.json`, `replica/gen/${generation}/wal/000001-000002-20260101T000001Z.wal`];
+    const hidden = [
+      `replica/gen/${generation}/sealed.json`,
+      `replica/gen/${generation}/wal/000001-000002-20260101T000001Z.wal`,
+    ];
     const late: Blobstore = {
       ...blobs,
       async list(prefix) {
@@ -944,7 +1289,15 @@ describe("replication/sqlite listing against the seal", () => {
       },
     };
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(late, "replica/", { attempts: 3, delayMs: 50, sleep: async (ms) => { waits.push(ms); } }));
+    const listed = expectOk(
+      await listSealedReplica(late, "replica/", {
+        attempts: 3,
+        delayMs: 50,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    );
     expect(waits).toEqual([50, 50]);
     expect(listed).toMatchObject({ generation, segments: 3, missing: 1 });
   });
@@ -967,10 +1320,19 @@ describe("replication/sqlite listing against the seal", () => {
       },
     };
     blobs.blobs.delete(sealKey);
-    blobs.blobs.set(`replica/gen/20260102T000000Z/origin.json`, { data: new TextEncoder().encode("{}"), contentType: "application/json" });
-    const listed = expectOk(await listSealedReplica(stale, "replica/", { attempts: 3, delayMs: 50, sleep: async () => {
-      if (seal) blobs.blobs.set(sealKey, seal);
-    } }));
+    blobs.blobs.set(`replica/gen/20260102T000000Z/origin.json`, {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
+    const listed = expectOk(
+      await listSealedReplica(stale, "replica/", {
+        attempts: 3,
+        delayMs: 50,
+        sleep: async () => {
+          if (seal) blobs.blobs.set(sealKey, seal);
+        },
+      }),
+    );
     expect(reads).toBe(2);
     expect(listed).toMatchObject({ generation, segments: 3, missing: 1 });
   });
@@ -980,7 +1342,13 @@ describe("replication/sqlite listing against the seal", () => {
     blobs.blobs.delete(`replica/gen/${generation}/sealed.json`);
     blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000002-20260101T000001Z.wal`);
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { sleep: async (ms) => { waits.push(ms); } }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    );
     expect(waits).toEqual([]);
     expect(listed).toMatchObject({ generation, segments: null, missing: 0, gaps: [] });
   });
@@ -990,7 +1358,15 @@ describe("replication/sqlite listing against the seal", () => {
     blobs.blobs.delete(`replica/gen/${generation}/sealed.json`);
     blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000001-20260101T000001Z.wal`);
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 3, delayMs: 50, sleep: async (ms) => { waits.push(ms); } }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", {
+        attempts: 3,
+        delayMs: 50,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    );
     expect(waits).toEqual([50, 50]);
     expect(listed).toMatchObject({ generation, segments: null, missing: 0, gaps: [1] });
   });
@@ -998,7 +1374,9 @@ describe("replication/sqlite listing against the seal", () => {
   it("names no gap for a sealed generation, whose seal counts the segments it lacks", async () => {
     const { blobs, generation } = sealedReplica();
     blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000001-20260101T000001Z.wal`);
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 2, delayMs: 1, sleep: async () => {} }));
+    const listed = expectOk(
+      await listSealedReplica(blobs, "replica/", { attempts: 2, delayMs: 1, sleep: async () => {} }),
+    );
     expect(listed).toMatchObject({ generation, segments: 3, missing: 1, gaps: [] });
   });
 });
@@ -1016,16 +1394,33 @@ interface Observation {
   started: string[];
 }
 
-function observedBlobs(inner: ReturnType<typeof fakeBlobs>, options: { latency?: (index: number) => number; size?: (key: string, actual: number) => number; faults?: Map<number, Fault> } = {}): Blobstore & { seen: Observation } {
-  const seen: Observation = { inFlight: 0, maxInFlight: 0, maxOutstandingBytes: 0, outstandingWhenStarted: new Map(), startsAfterFailure: 0, started: [] };
+function observedBlobs(
+  inner: ReturnType<typeof fakeBlobs>,
+  options: {
+    latency?: (index: number) => number;
+    size?: (key: string, actual: number) => number;
+    faults?: Map<number, Fault>;
+  } = {},
+): Blobstore & { seen: Observation } {
+  const seen: Observation = {
+    inFlight: 0,
+    maxInFlight: 0,
+    maxOutstandingBytes: 0,
+    outstandingWhenStarted: new Map(),
+    startsAfterFailure: 0,
+    started: [],
+  };
   const segmentKeys = (): string[] => [...inner.blobs.keys()].filter((k) => k.endsWith(".wal")).sort();
-  const sizeOf = (key: string): number => options.size?.(key, inner.blobs.get(key)?.data.byteLength ?? 0) ?? inner.blobs.get(key)?.data.byteLength ?? 0;
+  const sizeOf = (key: string): number =>
+    options.size?.(key, inner.blobs.get(key)?.data.byteLength ?? 0) ?? inner.blobs.get(key)?.data.byteLength ?? 0;
   const delivered = new Set<string>();
   let failed = false;
   const outstanding = (): number => {
     const keys = segmentKeys();
     const firstUndelivered = keys.findIndex((k) => !delivered.has(k));
-    return seen.started.filter((k) => keys.indexOf(k) >= firstUndelivered).reduce((sum, k) => sum + (delivered.has(k) ? (inner.blobs.get(k)?.data.byteLength ?? 0) : sizeOf(k)), 0);
+    return seen.started
+      .filter((k) => keys.indexOf(k) >= firstUndelivered)
+      .reduce((sum, k) => sum + (delivered.has(k) ? (inner.blobs.get(k)?.data.byteLength ?? 0) : sizeOf(k)), 0);
   };
   return {
     seen,
@@ -1080,7 +1475,11 @@ async function replicaWithSegments(count: number, rows = 1) {
       db.close();
     }
   };
-  const restoreTo = (blobs: Blobstore, listed?: Parameters<typeof restoreFromBlobs>[4], sizes?: Parameters<typeof restoreFromBlobs>[5]) => {
+  const restoreTo = (
+    blobs: Blobstore,
+    listed?: Parameters<typeof restoreFromBlobs>[4],
+    sizes?: Parameters<typeof restoreFromBlobs>[5],
+  ) => {
     const out = join(s.dir, `preload-${Math.random().toString(36).slice(2)}.db`);
     return { out, run: () => restoreFromBlobs(blobs, "replica/", {}, out, listed, sizes) };
   };
@@ -1111,7 +1510,10 @@ describe("restoreFromBlobs with many segments", () => {
 
   it("keeps the segments it holds that are not applied yet under 64 MiB by their listed sizes", async () => {
     const s = await replicaWithSegments(24);
-    const store = observedBlobs(s.blobs, { size: (key) => (key.endsWith(".wal") ? 20 * MB : 1024), latency: (index) => 2 + ((index * 7) % 5) });
+    const store = observedBlobs(s.blobs, {
+      size: (key) => (key.endsWith(".wal") ? 20 * MB : 1024),
+      latency: (index) => 2 + ((index * 7) % 5),
+    });
     const { out, run } = s.restoreTo(store);
     expectOk(await run());
     expect(store.seen.maxOutstandingBytes).toBeLessThanOrEqual(64 * MB);
@@ -1123,12 +1525,17 @@ describe("restoreFromBlobs with many segments", () => {
   it("lets a segment above the limit through when nothing else is held, and starts nothing beside it", async () => {
     const s = await replicaWithSegments(12);
     const big = s.keys[5] ?? "";
-    const store = observedBlobs(s.blobs, { size: (key) => (key === big ? 100 * MB : key.endsWith(".wal") ? 1024 : 4096), latency: (index) => (index === 5 ? 20 : 2) });
+    const store = observedBlobs(s.blobs, {
+      size: (key) => (key === big ? 100 * MB : key.endsWith(".wal") ? 1024 : 4096),
+      latency: (index) => (index === 5 ? 20 : 2),
+    });
     const { out, run } = s.restoreTo(store);
     expectOk(await run());
     expect(store.seen.outstandingWhenStarted.get(big)).toBe(100 * MB);
     expect(store.seen.started.indexOf(big)).toBe(5);
-    expect([...store.seen.outstandingWhenStarted].filter(([k]) => k !== big).every(([, held]) => held <= 64 * MB)).toBe(true);
+    expect([...store.seen.outstandingWhenStarted].filter(([k]) => k !== big).every(([, held]) => held <= 64 * MB)).toBe(
+      true,
+    );
     expect(s.rowsOf(out)).toEqual(s.rowsOf(s.file));
   });
 
@@ -1162,7 +1569,13 @@ describe("restoreFromBlobs with many segments", () => {
 
   it("starts no read after the first failure, waits for the reads under way and answers the first failed segment in key order", async () => {
     const s = await replicaWithSegments(30);
-    const store = observedBlobs(s.blobs, { latency: (index) => (index === 3 ? 30 : 4), faults: new Map<number, Fault>([[3, "result"], [6, "result"]]) });
+    const store = observedBlobs(s.blobs, {
+      latency: (index) => (index === 3 ? 30 : 4),
+      faults: new Map<number, Fault>([
+        [3, "result"],
+        [6, "result"],
+      ]),
+    });
     const { out, run } = s.restoreTo(store);
     const failed = expectErr(await run(), "TRANSIENT");
     expect(failed.message).toContain("read of segment 3 failed");
@@ -1184,7 +1597,10 @@ describe("restoreFromBlobs with many segments", () => {
 
   it("rethrows what a read throws after the reads under way ended", async () => {
     const s = await replicaWithSegments(20);
-    const store = observedBlobs(s.blobs, { latency: (index) => (index === 2 ? 10 : 3), faults: new Map<number, Fault>([[2, "throw"]]) });
+    const store = observedBlobs(s.blobs, {
+      latency: (index) => (index === 2 ? 10 : 3),
+      faults: new Map<number, Fault>([[2, "throw"]]),
+    });
     const { run } = s.restoreTo(store);
     await expect(run()).rejects.toThrow("read of segment 2 interrupted");
     expect(store.seen.inFlight).toBe(0);
@@ -1205,7 +1621,8 @@ describe("replica listing", () => {
     const s = await replicaWithSegments(3);
     const listing = expectOk(await listReplica(s.blobs, "replica/"));
     expect(listing.sizes?.size).toBe(listing.points.length);
-    for (const point of listing.points) expect(listing.sizes?.get(point.key)).toBe(s.blobs.blobs.get(point.key)?.data.byteLength);
+    for (const point of listing.points)
+      expect(listing.sizes?.get(point.key)).toBe(s.blobs.blobs.get(point.key)?.data.byteLength);
     expect(Object.keys(listing.points[0] ?? {}).sort()).toEqual(["at", "generation", "key", "kind"]);
   });
 });
@@ -1219,7 +1636,8 @@ describe("prepareRestore answer", () => {
 });
 
 describe("status segmentsSinceSnapshot", () => {
-  const shipped = (blobs: ReturnType<typeof fakeBlobs>, generation: string): number => [...blobs.blobs.keys()].filter((k) => k.includes(`/${generation}/wal/`) && k.endsWith(".wal")).length;
+  const shipped = (blobs: ReturnType<typeof fakeBlobs>, generation: string): number =>
+    [...blobs.blobs.keys()].filter((k) => k.includes(`/${generation}/wal/`) && k.endsWith(".wal")).length;
 
   it("counts the segments of the current generation and starts over with every snapshot", async () => {
     const s = setup();
@@ -1271,20 +1689,39 @@ describe("restoreFromBlobs to a point in time", () => {
   it("applies the segments before a gap that lies after the first segment stamped after the time", async () => {
     const s = await timedReplica([10_000, 10_000, 10_000, 10_000]);
     s.blobs.blobs.delete(s.segments[3] ?? "");
-    expect(await s.restoredCount({ at: s.times[1] ?? 0 })).toMatchObject({ n: 3, ok: "ok", segments: 2, at: s.times[1] });
+    expect(await s.restoredCount({ at: s.times[1] ?? 0 })).toMatchObject({
+      n: 3,
+      ok: "ok",
+      segments: 2,
+      at: s.times[1],
+    });
   });
 
   it("stops at the first segment after the time, so a segment stamped earlier after the clock jumped back is not applied", async () => {
     const s = await timedReplica([10_000, 10_000, -15_000]);
     expect(s.times[2]).toBeLessThan(s.times[0] ?? 0);
-    expect(await s.restoredCount({ at: (s.times[0] ?? 0) + 1_000 })).toMatchObject({ n: 2, ok: "ok", segments: 1, at: s.times[0] });
+    expect(await s.restoredCount({ at: (s.times[0] ?? 0) + 1_000 })).toMatchObject({
+      n: 2,
+      ok: "ok",
+      segments: 1,
+      at: s.times[0],
+    });
   });
 
   it("applies the segments of a listing handed in out of order by their keys", async () => {
     const s = await timedReplica([10_000, 10_000, 10_000]);
     const listing = expectOk(await listReplica(s.blobs, "replica/"));
     const out = join(s.dir, "shuffled.db");
-    const restored = expectOk(await restoreFromBlobs(s.blobs, "replica/", { at: s.times[1] ?? 0 }, out, [...listing.points].reverse(), listing.sizes));
+    const restored = expectOk(
+      await restoreFromBlobs(
+        s.blobs,
+        "replica/",
+        { at: s.times[1] ?? 0 },
+        out,
+        [...listing.points].reverse(),
+        listing.sizes,
+      ),
+    );
     expect(restored).toMatchObject({ segments: 2, at: s.times[1] });
     const db = new DatabaseSync(out, { readOnly: true });
     expect(boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t").get(), "host").n).toBe(3);

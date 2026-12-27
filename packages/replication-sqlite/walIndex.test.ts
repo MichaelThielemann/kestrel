@@ -30,7 +30,9 @@ function database() {
 function signed(index: Uint8Array): Uint8Array {
   const view = new DataView(index.buffer, index.byteOffset);
   const little = endianness() === "LE";
-  walChecksum(little ? 0 : 1, index.subarray(0, COPY_CHECKSUM), [0, 0]).forEach((sum, i) => view.setUint32(COPY_CHECKSUM + 4 * i, sum, little));
+  walChecksum(little ? 0 : 1, index.subarray(0, COPY_CHECKSUM), [0, 0]).forEach((sum, i) =>
+    view.setUint32(COPY_CHECKSUM + 4 * i, sum, little),
+  );
   return index.copyWithin(COPY_BYTES, 0, COPY_BYTES);
 }
 
@@ -43,7 +45,10 @@ describe("replication/sqlite parseWalIndex", () => {
       const frames = Number(db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get()?.["log"]);
       const wal = log();
       const head = headOf(wal);
-      const last = new DataView(wal.buffer, wal.byteOffset + WAL_HEADER_SIZE + (frames - 1) * frameSize(head?.header.pageSize ?? 0));
+      const last = new DataView(
+        wal.buffer,
+        wal.byteOffset + WAL_HEADER_SIZE + (frames - 1) * frameSize(head?.header.pageSize ?? 0),
+      );
       const checksum: WalChecksum = [last.getUint32(16), last.getUint32(20)];
       expect(committed).toEqual({ frames, checksum, salt1: head?.header.salt1, salt2: head?.header.salt2 });
       expect(frames).toBeGreaterThan(0);
@@ -66,10 +71,12 @@ describe("replication/sqlite parseWalIndex", () => {
     expect(parseWalIndex(signed(whole.slice()))).toEqual(parseWalIndex(whole));
     expect(changed((index) => index.subarray(0, WAL_INDEX_HEADER_SIZE - 1))).toBe("it is shorter than its header");
     expect(changed((index) => index.fill(0))).toBe("it was never set up");
-    expect(changed((index) => {
-      index[12] = 0;
-      return signed(index);
-    })).toBe("it was never set up");
+    expect(
+      changed((index) => {
+        index[12] = 0;
+        return signed(index);
+      }),
+    ).toBe("it was never set up");
     expect(changed((index) => flip(index, 16))).toBe("the two copies of its header differ");
     expect(changed((index) => flip(index, COPY_BYTES + 16))).toBe("the two copies of its header differ");
     expect(changed((index) => flip(flip(index, 16), COPY_BYTES + 16))).toBe("the checksum of its header does not fit");

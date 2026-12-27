@@ -1,6 +1,11 @@
 import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import type { Document, Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type {
+  Document,
+  Filter,
+  Persistence,
+  PersistenceError,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 
 /** Error code of a requeue refused because the row's abandoned run still goes on in this process. */
 export const RUN_ALIVE = "RUN_ALIVE";
@@ -10,11 +15,23 @@ export type RunAliveError = KestrelError<typeof RUN_ALIVE>;
 const PAGE = 500;
 
 export function runAliveFailure(id: string): Result<never, RunAliveError> {
-  return err(customFailure(RUN_ALIVE, RUN_ALIVE_STATUS, `events/queue: the abandoned run of event "${id}" is still going, so it cannot be requeued yet`, { details: { reason: "run-alive", id } }));
+  return err(
+    customFailure(
+      RUN_ALIVE,
+      RUN_ALIVE_STATUS,
+      `events/queue: the abandoned run of event "${id}" is still going, so it cannot be requeued yet`,
+      { details: { reason: "run-alive", id } },
+    ),
+  );
 }
 
 /** Applies `patch` to every dead row of `collection` whose id is not in `live`; `skipped` counts the dead rows left out. */
-export async function requeueDeadExceptLive<T extends Document>(db: Persistence, collection: string, live: ReadonlySet<string>, patch: Partial<Omit<T, "id">>): Promise<Result<{ retried: number; skipped: number }, PersistenceError>> {
+export async function requeueDeadExceptLive<T extends Document>(
+  db: Persistence,
+  collection: string,
+  live: ReadonlySet<string>,
+  patch: Partial<Omit<T, "id">>,
+): Promise<Result<{ retried: number; skipped: number }, PersistenceError>> {
   if (live.size === 0) {
     const all = await db.updateMany<T>(collection, { state: "dead" }, patch);
     return isErr(all) ? all : ok({ retried: all.value, skipped: 0 });

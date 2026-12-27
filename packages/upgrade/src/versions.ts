@@ -45,7 +45,11 @@ export function installedVersions(root: string): InstalledVersions {
     const version = packageVersion(root, name);
     if (version !== undefined) installed[name] = version;
   }
-  const backendMajors = new Set(Object.entries(installed).filter(([name]) => BACKEND_PACKAGE_NAMES.includes(name)).map(([, version]) => majorOf(version)));
+  const backendMajors = new Set(
+    Object.entries(installed)
+      .filter(([name]) => BACKEND_PACKAGE_NAMES.includes(name))
+      .map(([, version]) => majorOf(version)),
+  );
   return { installed, mixedMajors: backendMajors.size > 1 };
 }
 

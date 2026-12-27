@@ -23,7 +23,10 @@ interface Started {
   startedAt: number;
 }
 
-async function startOnPromoted(release: Partial<FakeRelease> = {}, seed: (app: FakeApp) => void = () => undefined): Promise<Started> {
+async function startOnPromoted(
+  release: Partial<FakeRelease> = {},
+  seed: (app: FakeApp) => void = () => undefined,
+): Promise<Started> {
   const h = createUpdateHarness({ from: { runtime: "6.0.0", ...release } });
   harnesses.push(h);
   const ctx = await h.context();
@@ -39,21 +42,37 @@ async function startOnPromoted(release: Partial<FakeRelease> = {}, seed: (app: F
   const copy = join(h.root, "copy.db");
   await buildDatabase(h.store, PREFIXES.replica, newest, copy);
   const clock = await appClock(ctx);
-  const promoted = await promote({ store: h.store, prefix: PREFIXES.replica, target: h.target, database: copy, origin: { kind: "upgrade", source: "test" }, serverNow: clock.now, skewMs: clock.skewMs, clock: Date.now, poll: ctx.poll });
+  const promoted = await promote({
+    store: h.store,
+    prefix: PREFIXES.replica,
+    target: h.target,
+    database: copy,
+    origin: { kind: "upgrade", source: "test" },
+    serverNow: clock.now,
+    skewMs: clock.skewMs,
+    clock: Date.now,
+    poll: ctx.poll,
+  });
   while (Date.now() < promoted.at + 1000) await new Promise((done) => setTimeout(done, 20));
   const startedAt = Date.now();
   await h.target.start();
   return { h, ctx, promoted, startedAt };
 }
 
-const verify = ({ ctx, promoted, startedAt }: Started): Promise<VerifyResult> => verifyRelease(ctx, { promoted, startedAt });
-const render = (result: VerifyResult): VerifyCheck | undefined => result.checks.find((c) => c.name === "render-started");
+const verify = ({ ctx, promoted, startedAt }: Started): Promise<VerifyResult> =>
+  verifyRelease(ctx, { promoted, startedAt });
+const render = (result: VerifyResult): VerifyCheck | undefined =>
+  result.checks.find((c) => c.name === "render-started");
 const failed = (result: VerifyResult): string[] => result.checks.filter((c) => c.hard && !c.ok).map((c) => c.name);
 
 async function ownKeys(s: Started): Promise<string[]> {
   const own = (await listGenerations(s.h.store, PREFIXES.replica)).find((g) => g.name > s.promoted.generation);
   if (own === undefined) throw new Error("no own generation");
-  return [own.snapshot?.key ?? "", ...own.segments.map((i) => i.key), ...Object.values(own.files).map((i) => i.key)].filter((k) => k !== "");
+  return [
+    own.snapshot?.key ?? "",
+    ...own.segments.map((i) => i.key),
+    ...Object.values(own.files).map((i) => i.key),
+  ].filter((k) => k !== "");
 }
 
 describe("verifying a started release", { timeout: 120_000 }, () => {
@@ -78,7 +97,14 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
 
   it("passes a release that writes nothing to a database its first snapshot reads in several chunks, and its generation rebuilds byte for byte to that snapshot", async () => {
     const s = await startOnPromoted({ records: false }, (app) => {
-      for (let i = 0; i < 900; i++) app.run(`INSERT INTO audit_entries VALUES (?, ?, 'login', ?, 'u1', '127.0.0.1', ?)`, `bulk-${i}`, `bulk-event-${i}`, i, JSON.stringify({ note: `${i}-`.padEnd(3800, "n") }));
+      for (let i = 0; i < 900; i++)
+        app.run(
+          `INSERT INTO audit_entries VALUES (?, ?, 'login', ?, 'u1', '127.0.0.1', ?)`,
+          `bulk-${i}`,
+          `bulk-event-${i}`,
+          i,
+          JSON.stringify({ note: `${i}-`.padEnd(3800, "n") }),
+        );
     });
     const own = (await listGenerations(s.h.store, PREFIXES.replica)).find((g) => g.name > s.promoted.generation);
     if (own === undefined || own.snapshot === null) throw new Error("the release's generation holds no snapshot");
@@ -102,7 +128,11 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
     s.h.target.probeReady = async () => {
       if (!crashed) {
         crashed = true;
-        s.h.target.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 137 (out of memory)" });
+        s.h.target.crashes.push({
+          at: Date.now(),
+          type: "audit.app.process.crash",
+          reason: "APP/PROC/WEB: Exited with status 137 (out of memory)",
+        });
       }
       return probe();
     };
@@ -136,7 +166,9 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
     const result = await verify(s);
     expect(failed(result)).toEqual([]);
     expect(result.verdict).toBe("passed");
-    expect(s.h.output.warn).toEqual([expect.stringContaining("verify ready: the body of the readiness answer is not a JSON object")]);
+    expect(s.h.output.warn).toEqual([
+      expect.stringContaining("verify ready: the body of the readiness answer is not a JSON object"),
+    ]);
   });
 
   it("fails on 503", async () => {
@@ -212,7 +244,8 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
 
   it("fails when no segment reaches the own generation after its first snapshot, whatever marker files it holds", async () => {
     const s = await startOnPromoted();
-    for (const key of await ownKeys(s)) if (!key.endsWith("/snapshot.db") && !key.endsWith(".json")) await s.h.store.delete(key);
+    for (const key of await ownKeys(s))
+      if (!key.endsWith("/snapshot.db") && !key.endsWith(".json")) await s.h.store.delete(key);
     const own = (await listGenerations(s.h.store, PREFIXES.replica)).find((g) => g.name > s.promoted.generation);
     expect(own?.segments).toEqual([]);
     expect(Object.keys(own?.files ?? {}).length).toBeGreaterThan(0);
@@ -229,7 +262,16 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
 
   it("does not count public media copies, index files or an uploaded index image written since the start as a render", async () => {
     const s = await startOnPromoted({ renders: false });
-    for (const key of ["media/harbour.jpg", "sitemap.xml", "robots.txt", "llms.txt", "_nuxt/entry.js", "index.jpg", "about/index.jpg"]) await s.h.store.put(`${PREFIXES.delivery}${key}`, new TextEncoder().encode(key));
+    for (const key of [
+      "media/harbour.jpg",
+      "sitemap.xml",
+      "robots.txt",
+      "llms.txt",
+      "_nuxt/entry.js",
+      "index.jpg",
+      "about/index.jpg",
+    ])
+      await s.h.store.put(`${PREFIXES.delivery}${key}`, new TextEncoder().encode(key));
     const result = await verify(s);
     expect(result.verdict).toBe("failed");
     expect(render(result)).toMatchObject({ ok: false, detail: expect.stringContaining("no page under") as unknown });
@@ -255,7 +297,12 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
       const s = await startOnPromoted({ renders: false });
       await s.h.store.put(`${PREFIXES.delivery}${key}`, new TextEncoder().encode("<h1>Page</h1>"));
       const result = await verify(s);
-      expect(render(result), key).toEqual({ name: "render-started", hard: true, ok: true, detail: `1 page(s) under ${PREFIXES.delivery} written since the start` });
+      expect(render(result), key).toEqual({
+        name: "render-started",
+        hard: true,
+        ok: true,
+        detail: `1 page(s) under ${PREFIXES.delivery} written since the start`,
+      });
     }
   });
 
@@ -263,16 +310,29 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
     const s = await startOnPromoted({ renders: false });
     const id = "prod-20261001T000000Z-cutover-0001";
     const entry = (key: string) => ({ key, size: 1, etag: "e", object: `objects/${key}@e`, objectEtag: "e" });
-    await s.ctx.backups.put(s.ctx.location + keys.site(id), toJsonl([entry(`${PREFIXES.delivery}sitemap.xml`), entry(`${PREFIXES.delivery}media/harbour.jpg`)]));
+    await s.ctx.backups.put(
+      s.ctx.location + keys.site(id),
+      toJsonl([entry(`${PREFIXES.delivery}sitemap.xml`), entry(`${PREFIXES.delivery}media/harbour.jpg`)]),
+    );
     const result = await verifyRelease(s.ctx, { promoted: s.promoted, startedAt: s.startedAt, cutoverBackup: id });
     expect(failed(result)).not.toContain("render-started");
-    expect(render(result)).toEqual({ name: "render-started", hard: true, ok: true, detail: `skipped: the site.jsonl of cutover backup ${id} lists no page under ${PREFIXES.delivery}, so there is nothing to render` });
+    expect(render(result)).toEqual({
+      name: "render-started",
+      hard: true,
+      ok: true,
+      detail: `skipped: the site.jsonl of cutover backup ${id} lists no page under ${PREFIXES.delivery}, so there is nothing to render`,
+    });
   });
 
   it("keeps the render check when the cutover backup lists a page", async () => {
     const s = await startOnPromoted({ renders: false });
     const id = "prod-20261001T000000Z-cutover-0002";
-    await s.ctx.backups.put(s.ctx.location + keys.site(id), toJsonl([{ key: `${PREFIXES.delivery}home/index.html`, size: 1, etag: "e", object: "objects/x@e", objectEtag: "e" }]));
+    await s.ctx.backups.put(
+      s.ctx.location + keys.site(id),
+      toJsonl([
+        { key: `${PREFIXES.delivery}home/index.html`, size: 1, etag: "e", object: "objects/x@e", objectEtag: "e" },
+      ]),
+    );
     const result = await verifyRelease(s.ctx, { promoted: s.promoted, startedAt: s.startedAt, cutoverBackup: id });
     expect(render(result)?.ok).toBe(false);
   });
@@ -290,7 +350,10 @@ describe("verifying a started release", { timeout: 120_000 }, () => {
     };
     const result = await verify(s);
     expect(result.verdict).toBe("unverifiable");
-    expect(result.ready).toMatchObject({ outcome: "unverifiable", reason: expect.stringContaining("connect ETIMEDOUT") as unknown });
+    expect(result.ready).toMatchObject({
+      outcome: "unverifiable",
+      reason: expect.stringContaining("connect ETIMEDOUT") as unknown,
+    });
     expect(failed(result)).toContain("readable");
   });
 

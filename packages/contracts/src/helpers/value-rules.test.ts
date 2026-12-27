@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { VALUE_RULE_CASES } from "../testing/valueRuleCases.ts";
-import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleOfSentence, valueRuleSentence } from "./value-rules.ts";
+import {
+  brokenValueRules,
+  patternRuleSentence,
+  VALUE_RULES,
+  valueRuleOfSentence,
+  valueRuleSentence,
+} from "./value-rules.ts";
 
 describe("the built-in value rules", () => {
   it("are noEmptyContent, email and url", () => {
@@ -12,7 +18,11 @@ describe("the built-in value rules", () => {
   });
 
   it("names every broken rule in the order of the list", () => {
-    expect(brokenValueRules(" ", ["url", "noEmptyContent", "email"], "text")).toEqual(["url", "noEmptyContent", "email"]);
+    expect(brokenValueRules(" ", ["url", "noEmptyContent", "email"], "text")).toEqual([
+      "url",
+      "noEmptyContent",
+      "email",
+    ]);
     expect(brokenValueRules("a@example.org", ["url", "noEmptyContent", "email"], "text")).toEqual(["url"]);
     expect(brokenValueRules(" ", [], "text")).toEqual([]);
   });

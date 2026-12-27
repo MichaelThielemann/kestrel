@@ -25,12 +25,20 @@ const SETTLED = ["finished", "failed", "cancelled"];
 
 function progressLine(job: Record<string, unknown>): string {
   const progress = isRecord(job.progress) ? job.progress : {};
-  const counted = typeof progress.total === "number" && typeof progress.settled === "number" && progress.total > 0 ? ` ${progress.settled}/${progress.total}` : "";
+  const counted =
+    typeof progress.total === "number" && typeof progress.settled === "number" && progress.total > 0
+      ? ` ${progress.settled}/${progress.total}`
+      : "";
   return `${String(job.phase)}${counted}`;
 }
 
 /** Reads job `id` until it reaches one of `phases` or a phase it does not leave on its own, printing each change of its progress. */
-export async function waitFor(client: TransferClient, id: string, phases: readonly string[], reporter: Reporter): Promise<Record<string, unknown>> {
+export async function waitFor(
+  client: TransferClient,
+  id: string,
+  phases: readonly string[],
+  reporter: Reporter,
+): Promise<Record<string, unknown>> {
   let shown = "";
   for (;;) {
     const job = await client.call("transfer.job", { params: { id } });
@@ -40,7 +48,11 @@ export async function waitFor(client: TransferClient, id: string, phases: readon
       shown = line;
     }
     if (phases.includes(String(job.phase))) return job;
-    if (SETTLED.includes(String(job.phase))) throw new JobEnded(`the job ${id} ${job.phase === "cancelled" ? "was cancelled at the server" : `ended ${String(job.phase)}`}${failureText(job)}`, job);
+    if (SETTLED.includes(String(job.phase)))
+      throw new JobEnded(
+        `the job ${id} ${job.phase === "cancelled" ? "was cancelled at the server" : `ended ${String(job.phase)}`}${failureText(job)}`,
+        job,
+      );
     await sleep(reporter.pollMs);
   }
 }
@@ -55,7 +67,8 @@ export function failureText(job: Record<string, unknown>): string {
 
 /** The id of a job view. */
 export function idOf(job: Record<string, unknown>): string {
-  if (typeof job.id !== "string") throw new TransferError("the server answered a job without an id, so its progress cannot be read");
+  if (typeof job.id !== "string")
+    throw new TransferError("the server answered a job without an id, so its progress cannot be read");
   return job.id;
 }
 
@@ -65,7 +78,10 @@ const REPORT_PAGE = 500;
 export async function readReport(client: TransferClient, id: string): Promise<unknown[]> {
   const lines: unknown[] = [];
   for (let offset = 0; ; offset += REPORT_PAGE) {
-    const page = await client.call("transfer.report", { params: { id }, query: { limit: String(REPORT_PAGE), offset: String(offset) } });
+    const page = await client.call("transfer.report", {
+      params: { id },
+      query: { limit: String(REPORT_PAGE), offset: String(offset) },
+    });
     const items: unknown[] = Array.isArray(page.items) ? page.items : [];
     lines.push(...items);
     if (items.length < REPORT_PAGE) return lines;

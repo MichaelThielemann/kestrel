@@ -25,10 +25,22 @@ describe("a view of the store for the values of a module itself", () => {
   it("writes the two characters no text column holds as escapes and leaves every other value alone", async () => {
     const { store, db } = await rows();
     const data = { path: SENT, list: [SENT] };
-    expect(expectErr(await store.createOne<Row>("rows", { id: "raw", path: SENT, data, n: 1 }), "TRANSIENT").details).toMatchObject({ reason: "text-not-storable" });
+    expect(
+      expectErr(await store.createOne<Row>("rows", { id: "raw", path: SENT, data, n: 1 }), "TRANSIENT").details,
+    ).toMatchObject({ reason: "text-not-storable" });
 
-    expect(expectOk(await db.createOne<Row>("rows", { id: SENT, path: SENT, data, n: 1 }))).toEqual({ id: SHOWN, path: SHOWN, data, n: 1 });
-    expectOk(await db.createMany<Row>("rows", [{ id: "b", path: SENT, data, n: 2 }, { id: "c", path: null, data: null, n: 3 }]));
+    expect(expectOk(await db.createOne<Row>("rows", { id: SENT, path: SENT, data, n: 1 }))).toEqual({
+      id: SHOWN,
+      path: SHOWN,
+      data,
+      n: 1,
+    });
+    expectOk(
+      await db.createMany<Row>("rows", [
+        { id: "b", path: SENT, data, n: 2 },
+        { id: "c", path: null, data: null, n: 3 },
+      ]),
+    );
     expectOk(await db.updateOne<Row>("rows", "c", { path: `c${SENT}` }));
     expect(expectOk(await db.updateMany<Row>("rows", { n: { gte: 2 } }, { path: `d${SENT}`, n: 4 }))).toBe(2);
     expect(expectOk(await store.findMany<Row>("rows", {}, { sort: { id: "asc" } })).items).toEqual([

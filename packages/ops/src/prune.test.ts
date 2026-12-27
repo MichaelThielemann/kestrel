@@ -6,13 +6,27 @@ import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function writeFakeBackup(bucket: MemoryBucket, id: string, kestrel: string | { major: number }, verified: boolean | null = true, withDatabase = true): void {
+function writeFakeBackup(
+  bucket: MemoryBucket,
+  id: string,
+  kestrel: string | { major: number },
+  verified: boolean | null = true,
+  withDatabase = true,
+): void {
   const db = withDatabase ? { bytes: 1, sha256: "00", integrity: "ok", rows: {} } : null;
-  const manifest = { schema: "kestrel-ops/backup@1", id, db, ...(typeof kestrel === "string" ? { versions: { "@michaelthielemann/kestrel": kestrel } } : { versions: {}, major: kestrel.major }) };
+  const manifest = {
+    schema: "kestrel-ops/backup@1",
+    id,
+    db,
+    ...(typeof kestrel === "string"
+      ? { versions: { "@michaelthielemann/kestrel": kestrel } }
+      : { versions: {}, major: kestrel.major }),
+  };
   bucket.write(LOCATION + keys.manifest(id), jsonBytes(manifest), "put");
   bucket.write(LOCATION + keys.blobs(id), new Uint8Array(), "put");
   bucket.write(LOCATION + keys.site(id), new Uint8Array(), "put");
-  if (verified !== null) bucket.write(LOCATION + keys.verification(id, bucket.now()), jsonBytes({ ok: verified }), "put");
+  if (verified !== null)
+    bucket.write(LOCATION + keys.verification(id, bucket.now()), jsonBytes({ ok: verified }), "put");
 }
 
 describe("backup prune", () => {
@@ -40,14 +54,23 @@ describe("backup prune", () => {
       const dry = await h.run(["backup", "prune", "--dry-run", "--json"], { clock: () => now });
       expect(dry.stderr).toBe("");
       expect(dry.code).toBe(0);
-      const removed = [...(ids.cutover.slice(1, 2)), ...ids.scheduled.slice(0, 2), ...ids.manual.slice(1, 2), ...ids["pre-restore"].slice(0, 1)].sort();
+      const removed = [
+        ...ids.cutover.slice(1, 2),
+        ...ids.scheduled.slice(0, 2),
+        ...ids.manual.slice(1, 2),
+        ...ids["pre-restore"].slice(0, 1),
+      ].sort();
       expect([...boundaryCast<string[]>(dry.json.backups, "json")].sort()).toEqual(removed);
       expect(dry.json.objects).toEqual([`${LOCATION}objects/${PREFIXES.media}gone@abc`]);
       expect(bucket.objects.has(LOCATION + keys.manifest(removed[0] ?? ""))).toBe(true);
 
       const real = await h.run(["backup", "prune", "--yes"], { clock: () => now });
       expect(real.code).toBe(0);
-      for (const id of removed) expect([...bucket.objects.keys()].some((k) => k.startsWith(LOCATION + keys.backupDir(id))), id).toBe(false);
+      for (const id of removed)
+        expect(
+          [...bucket.objects.keys()].some((k) => k.startsWith(LOCATION + keys.backupDir(id))),
+          id,
+        ).toBe(false);
       expect(bucket.objects.has(LOCATION + keys.manifest(pinned))).toBe(true);
       expect(bucket.objects.has(LOCATION + keys.manifest(ids.cutover[0] ?? ""))).toBe(true);
       expect(bucket.objects.has(`${LOCATION}objects/${PREFIXES.media}gone@abc`)).toBe(false);
@@ -70,12 +93,22 @@ describe("backup prune", () => {
       h.app.run(`UPDATE pages SET "body" = 'changed after the backup' WHERE "id" = 'home'`);
       await h.app.sync();
       h.app.waitReady = async () => false;
-      const failed = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const failed = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       h.app.waitReady = waitReady;
       expect(failed.code).toBe(1);
       const safety = String(failed.json.backupId);
       const listed = await h.run(["backup", "list", "--json"]);
-      expect(listed.json.backups).toContainEqual(expect.objectContaining({ id: safety, pinnedBy: [expect.any(String)] }));
+      expect(listed.json.backups).toContainEqual(
+        expect.objectContaining({ id: safety, pinnedBy: [expect.any(String)] }),
+      );
 
       const newer: string[] = [];
       for (let i = 0; i < 5; i++) {
@@ -114,12 +147,20 @@ describe("backup prune", () => {
     const bucket = new MemoryBucket("refuse");
     const h = createHarness({ store: memoryStore(bucket) });
     try {
-      bucket.write(LOCATION + keys.journal("otherrun", 1, "run", "started"), jsonBytes({ data: { command: "restore" } }), "put");
+      bucket.write(
+        LOCATION + keys.journal("otherrun", 1, "run", "started"),
+        jsonBytes({ data: { command: "restore" } }),
+        "put",
+      );
       const open = await h.run(["backup", "prune", "--yes"]);
       expect(open.code).toBe(1);
       expect(open.stderr).toContain("run otherrun is still open");
       bucket.write(LOCATION + keys.journal("otherrun", 2, "run-done", "done"), jsonBytes({}), "put");
-      bucket.write(LOCATION + keys.lock("lockrun", Date.now(), "start"), jsonBytes({ runId: "lockrun", command: "backup-create", host: "build-1", pid: 42 }), "put");
+      bucket.write(
+        LOCATION + keys.lock("lockrun", Date.now(), "start"),
+        jsonBytes({ runId: "lockrun", command: "backup-create", host: "build-1", pid: 42 }),
+        "put",
+      );
       const locked = await h.run(["backup", "prune", "--yes"]);
       expect(locked.code).toBe(1);
       expect(locked.stderr).toContain("another run holds the lock: lockrun (backup-create) on build-1, pid 42");
@@ -136,13 +177,27 @@ describe("backup prune", () => {
     try {
       await h.app.start();
       await h.app.seed();
-      bucket.write(LOCATION + keys.lock("busy", Date.now(), "start"), jsonBytes({ runId: "busy", command: "restore", host: "laptop", pid: 7 }), "put");
+      bucket.write(
+        LOCATION + keys.lock("busy", Date.now(), "start"),
+        jsonBytes({ runId: "busy", command: "restore", host: "laptop", pid: 7 }),
+        "put",
+      );
       const result = await h.run(["backup", "create"]);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("another run holds the lock: busy (restore) on laptop, pid 7");
-      expect(result.stderr).toContain(`hint: wait until that process has ended; only when it no longer runs, run the command again with --break-lock and the answer "break-lock": "accept", since two runs at once can mix their states in the store`);
-      expect((await h.run(["backup", "create", "--break-lock", "--yes"])).stderr).toContain('"break-lock" needs an answer');
-      const broken = await h.run(["backup", "create", "--break-lock", "--answers", h.answers({ "break-lock": "accept" })]);
+      expect(result.stderr).toContain(
+        `hint: wait until that process has ended; only when it no longer runs, run the command again with --break-lock and the answer "break-lock": "accept", since two runs at once can mix their states in the store`,
+      );
+      expect((await h.run(["backup", "create", "--break-lock", "--yes"])).stderr).toContain(
+        '"break-lock" needs an answer',
+      );
+      const broken = await h.run([
+        "backup",
+        "create",
+        "--break-lock",
+        "--answers",
+        h.answers({ "break-lock": "accept" }),
+      ]);
       expect(broken.code).toBe(0);
       expect([...bucket.objects.keys()].some((k) => /locks\/busy\/\d{8}T\d{6}Z-released-/.test(k))).toBe(true);
       expect(stamp(0)).toBe("19700101T000000Z");
@@ -211,7 +266,12 @@ describe("backup prune at a location shared by environments", () => {
       h.editEnvironments((file) => {
         const stage = boundaryCast<Record<string, unknown>>(JSON.parse(JSON.stringify(file.environments.prod)), "json");
         stage.production = false;
-        stage.app = { replicaPrefix: "stage/database/", mediaPrefix: "stage/media/", deliveryPrefix: "stage/www/", derivedPrefixes: ["stage/media-variants/"] };
+        stage.app = {
+          replicaPrefix: "stage/database/",
+          mediaPrefix: "stage/media/",
+          deliveryPrefix: "stage/www/",
+          derivedPrefixes: ["stage/media-variants/"],
+        };
         file.environments.stage = stage;
       });
       const later = () => Date.now() + 3 * DAY;
@@ -236,7 +296,13 @@ describe("backup prune and verification", () => {
         writeFakeBackup(bucket, id, "6.0.0", ok);
         return id;
       });
-      for (let i = 0; i < 16; i++) writeFakeBackup(bucket, backupId("prod", now + (i + 10) * 60_000, "scheduled", (i + 16).toString(16).padStart(4, "0")), "6.0.0", i < 2);
+      for (let i = 0; i < 16; i++)
+        writeFakeBackup(
+          bucket,
+          backupId("prod", now + (i + 10) * 60_000, "scheduled", (i + 16).toString(16).padStart(4, "0")),
+          "6.0.0",
+          i < 2,
+        );
       now += 3 * DAY;
       const dry = await h.run(["backup", "prune", "--dry-run", "--json"], { clock: () => now });
       expect(dry.code).toBe(0);
@@ -254,7 +320,12 @@ describe("backup prune and verification", () => {
       writeFakeBackup(bucket, backupId("prod", now, "manual", "0010"), "5.8.1");
       const failed = backupId("prod", now + 60_000, "manual", "0011");
       writeFakeBackup(bucket, failed, "5.8.1", false);
-      for (let i = 0; i < 10; i++) writeFakeBackup(bucket, backupId("prod", now + (i + 2) * 60_000, "manual", (i + 32).toString(16).padStart(4, "0")), "6.0.0");
+      for (let i = 0; i < 10; i++)
+        writeFakeBackup(
+          bucket,
+          backupId("prod", now + (i + 2) * 60_000, "manual", (i + 32).toString(16).padStart(4, "0")),
+          "6.0.0",
+        );
       now += 3 * DAY;
       const dry = await h.run(["backup", "prune", "--dry-run", "--json"], { clock: () => now });
       expect(dry.code).toBe(0);
@@ -275,7 +346,12 @@ describe("backup prune and the major a manifest records without versions", () =>
       writeFakeBackup(bucket, older, { major: 5 });
       const hop = backupId("prod", now + 60_000, "manual", "0011");
       writeFakeBackup(bucket, hop, { major: 5 });
-      for (let i = 0; i < 10; i++) writeFakeBackup(bucket, backupId("prod", now + (i + 2) * 60_000, "manual", (i + 32).toString(16).padStart(4, "0")), "6.0.0");
+      for (let i = 0; i < 10; i++)
+        writeFakeBackup(
+          bucket,
+          backupId("prod", now + (i + 2) * 60_000, "manual", (i + 32).toString(16).padStart(4, "0")),
+          "6.0.0",
+        );
       now += 3 * DAY;
       const dry = await h.run(["backup", "prune", "--dry-run", "--json"], { clock: () => now });
       expect(dry.code).toBe(0);
@@ -289,7 +365,19 @@ describe("backup prune and the major a manifest records without versions", () =>
 describe("backup prune with backups.retention.maxAgeDays", () => {
   const PRESENT = Date.parse("2026-10-01T00:00:00Z");
 
-  function setup(maxAgeDays: number | undefined): { h: ReturnType<typeof createHarness>; bucket: MemoryBucket; at: (days: number) => number; write: (id: string, kestrel: string | { major: number }, verified?: boolean | null, writtenDaysAgo?: number, withDatabase?: boolean) => void; dry: () => Promise<{ code: number; backups: string[]; kept: string[] }> } {
+  function setup(maxAgeDays: number | undefined): {
+    h: ReturnType<typeof createHarness>;
+    bucket: MemoryBucket;
+    at: (days: number) => number;
+    write: (
+      id: string,
+      kestrel: string | { major: number },
+      verified?: boolean | null,
+      writtenDaysAgo?: number,
+      withDatabase?: boolean,
+    ) => void;
+    dry: () => Promise<{ code: number; backups: string[]; kept: string[] }>;
+  } {
     let now = PRESENT;
     const bucket = new MemoryBucket("max-age", { clock: () => now });
     const h = createHarness({ store: memoryStore(bucket) });
@@ -310,12 +398,17 @@ describe("backup prune with backups.retention.maxAgeDays", () => {
       },
       dry: async () => {
         const result = await h.run(["backup", "prune", "--dry-run", "--json"], { clock: () => now });
-        return { code: result.code, backups: boundaryCast<string[]>(result.json.backups, "json"), kept: boundaryCast<string[]>(result.json.kept, "json") };
+        return {
+          code: result.code,
+          backups: boundaryCast<string[]>(result.json.backups, "json"),
+          kept: boundaryCast<string[]>(result.json.kept, "json"),
+        };
       },
     };
   }
 
-  const id = (at: number, kind: BackupKind, n: number): string => backupId("prod", at, kind, n.toString(16).padStart(4, "0"));
+  const id = (at: number, kind: BackupKind, n: number): string =>
+    backupId("prod", at, kind, n.toString(16).padStart(4, "0"));
 
   it("removes older backups that the count of their kind or the newest of their major would keep, and nothing without the field", async () => {
     for (const limit of [undefined, 30]) {
@@ -326,7 +419,14 @@ describe("backup prune with backups.retention.maxAgeDays", () => {
         const old = id(s.at(40), "scheduled", 18);
         const older = id(s.at(60), "scheduled", 19);
         const lastOfOldMajor = id(s.at(100), "cutover", 20);
-        for (const [backup, version] of [[fresh, "6.0.0"], [recent, "6.0.0"], [old, "6.0.0"], [older, "6.0.0"], [lastOfOldMajor, "5.8.1"]] as const) s.write(backup, version, true, 5);
+        for (const [backup, version] of [
+          [fresh, "6.0.0"],
+          [recent, "6.0.0"],
+          [old, "6.0.0"],
+          [older, "6.0.0"],
+          [lastOfOldMajor, "5.8.1"],
+        ] as const)
+          s.write(backup, version, true, 5);
         const dry = await s.dry();
         expect(dry.code).toBe(0);
         expect(dry.backups.sort()).toEqual(limit === undefined ? [] : [old, older, lastOfOldMajor].sort());
@@ -430,7 +530,11 @@ describe("backup list", () => {
       const h = createHarness({ store: memoryStore(bucket), location });
       try {
         const id = backupId("prod", Date.parse("2026-11-14T12:00:00Z"), "manual", "00ab");
-        bucket.write(location + keys.manifest(id), jsonBytes({ schema: "kestrel-ops/backup@1", id, versions: {} }), "put");
+        bucket.write(
+          location + keys.manifest(id),
+          jsonBytes({ schema: "kestrel-ops/backup@1", id, versions: {} }),
+          "put",
+        );
         bucket.write(`${location}backups/${id}/verify/20261114T120100Z-0001.json`, jsonBytes({ ok: true }), "put");
         bucket.write(`${location}backups/${id}/verify/20261114T130000Z-0002.json`, jsonBytes({ ok: false }), "put");
         const list = await h.run(["backup", "list", "--json"]);
@@ -460,7 +564,9 @@ describe("copying originals into the backup", () => {
       const etag = bucket.objects.get(`${PREFIXES.delivery}sitemap.xml`)?.etag ?? "";
       expect(etag).not.toBe(before);
       expect(bucket.objects.has(LOCATION + keys.object(`${PREFIXES.delivery}sitemap.xml`, before))).toBe(false);
-      expect(new TextDecoder().decode(bucket.objects.get(LOCATION + keys.site(String(result.json.id)))?.data)).toContain(`"etag":"${etag}"`);
+      expect(
+        new TextDecoder().decode(bucket.objects.get(LOCATION + keys.site(String(result.json.id)))?.data),
+      ).toContain(`"etag":"${etag}"`);
     } finally {
       await h.dispose();
     }
@@ -522,7 +628,8 @@ describe("backup prune right after a backup the listing does not show yet", () =
     try {
       h.editEnvironments((file) => {
         const backups = file.environments.prod?.backups;
-        if (typeof backups === "object" && backups !== null) Reflect.set(backups, "retention", { cutover: 5, scheduled: 14, manual: 1, "pre-restore": 5 });
+        if (typeof backups === "object" && backups !== null)
+          Reflect.set(backups, "retention", { cutover: 5, scheduled: 14, manual: 1, "pre-restore": 5 });
       });
       await h.app.start();
       await h.app.seed();

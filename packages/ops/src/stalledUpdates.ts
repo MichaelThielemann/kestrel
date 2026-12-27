@@ -9,7 +9,10 @@ import { OPEN_STATES } from "./update/types.ts";
  * heartbeat: a process died or was cancelled midway. `liveRuns` holds the ids of the runs whose lock beats. Each entry
  * names the run, its state and the command it needs next.
  */
-export async function stalledUpdateRuns(ctx: Pick<OpsContext, "app" | "backups" | "env" | "envName" | "location" | "poll" | "target">, liveRuns: ReadonlySet<string>): Promise<string[]> {
+export async function stalledUpdateRuns(
+  ctx: Pick<OpsContext, "app" | "backups" | "env" | "envName" | "location" | "poll" | "target">,
+  liveRuns: ReadonlySet<string>,
+): Promise<string[]> {
   const stalled: string[] = [];
   for (const entry of await listUpdateRuns(ctx, ctx.envName)) {
     const run = await readUpdateRun(ctx, entry.runId);
@@ -21,7 +24,9 @@ export async function stalledUpdateRuns(ctx: Pick<OpsContext, "app" | "backups" 
     }
     if ([...processes].some((id) => liveRuns.has(id))) continue;
     const next = await nextCommandNow(ctx, run, entry.command);
-    stalled.push(fixedText`update run ${literal(run.runId)} is ${literal(run.state)} and no process of it is running${next === null ? literal("") : fixedText`; next: ${next}`}`);
+    stalled.push(
+      fixedText`update run ${literal(run.runId)} is ${literal(run.state)} and no process of it is running${next === null ? literal("") : fixedText`; next: ${next}`}`,
+    );
   }
   return stalled;
 }

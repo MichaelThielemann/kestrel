@@ -10,10 +10,28 @@ import { ROBOTS_KEY, SITEMAP_KEY } from "./constants.ts";
 import { isNoindex } from "./declared.ts";
 import { nextTurn, sha256InSlices } from "./encoding.ts";
 import { createLlmsFull } from "./llmsfull.ts";
-import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
+import {
+  createOwnedFiles,
+  filesDigest,
+  recordedDigest,
+  stoppedFailure,
+  WRITE_ROUNDS,
+  type OwnedFileRecord,
+  type OwnedFileRecords,
+  type OwnedFilesConfig,
+  type OwnedFilesDeps,
+} from "./ownedfiles.ts";
 import { pageUrl } from "./site-url.ts";
 import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
-import { buildLlmsTxt, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, type LlmsConfig, type LlmsHeader, type LlmsSection } from "./llms.ts";
+import {
+  buildLlmsTxt,
+  LLMS_CONTENT_TYPE,
+  LLMS_FULL_KEY,
+  LLMS_KEY,
+  type LlmsConfig,
+  type LlmsHeader,
+  type LlmsSection,
+} from "./llms.ts";
 import type { WithoutText } from "./withouttext.ts";
 import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { dedupeEntries, type IndexCandidate, type IndexEntry } from "./entries.ts";
@@ -27,11 +45,21 @@ export const SITEMAP_CONTENT_TYPE = "application/xml; charset=utf-8";
 export const ROBOTS_CONTENT_TYPE = "text/plain; charset=utf-8";
 
 /** The content type each index file is written with, keyed by its name under the prefix. */
-export const INDEX_FILE_TYPES = Object.freeze({ [SITEMAP_KEY]: SITEMAP_CONTENT_TYPE, [ROBOTS_KEY]: ROBOTS_CONTENT_TYPE, [LLMS_KEY]: LLMS_CONTENT_TYPE, [LLMS_FULL_KEY]: LLMS_CONTENT_TYPE } as const);
+export const INDEX_FILE_TYPES = Object.freeze({
+  [SITEMAP_KEY]: SITEMAP_CONTENT_TYPE,
+  [ROBOTS_KEY]: ROBOTS_CONTENT_TYPE,
+  [LLMS_KEY]: LLMS_CONTENT_TYPE,
+  [LLMS_FULL_KEY]: LLMS_CONTENT_TYPE,
+} as const);
 
 export type IndexFileName = keyof typeof INDEX_FILE_TYPES;
 
-export const INDEX_FILE_NAMES: readonly IndexFileName[] = Object.freeze([SITEMAP_KEY, ROBOTS_KEY, LLMS_KEY, LLMS_FULL_KEY]);
+export const INDEX_FILE_NAMES: readonly IndexFileName[] = Object.freeze([
+  SITEMAP_KEY,
+  ROBOTS_KEY,
+  LLMS_KEY,
+  LLMS_FULL_KEY,
+]);
 
 export function isIndexFileName(name: string): name is IndexFileName {
   return INDEX_FILE_NAMES.some((known) => known === name);
@@ -51,20 +79,31 @@ export interface IndexFile {
 export type SearchIndexFile = Omit<IndexFile, "name"> & { name: string };
 
 /** Reads `<prefix><name>` as an export stored it; `null` when there is none. Writes nothing and starts no export. */
-export async function readIndexFile(blobs: Blobstore, prefix: string, name: IndexFileName): Promise<Result<IndexFile | null, KestrelError>> {
+export async function readIndexFile(
+  blobs: Blobstore,
+  prefix: string,
+  name: IndexFileName,
+): Promise<Result<IndexFile | null, KestrelError>> {
   const stored = await readStored(blobs, `${prefix}${name}`);
   if (isErr(stored)) return stored;
   return ok(stored.value === null ? null : { name, contentType: INDEX_FILE_TYPES[name], ...stored.value });
 }
 
 /** Reads `<prefix>_search/<name>` as an export stored it; `null` when there is none. */
-export async function readSearchFile(blobs: Blobstore, prefix: string, name: string): Promise<Result<SearchIndexFile | null, KestrelError>> {
+export async function readSearchFile(
+  blobs: Blobstore,
+  prefix: string,
+  name: string,
+): Promise<Result<SearchIndexFile | null, KestrelError>> {
   const stored = await readStored(blobs, `${prefix}${SEARCH_DIRECTORY}${name}`);
   if (isErr(stored)) return stored;
   return ok(stored.value === null ? null : { name, contentType: SEARCH_CONTENT_TYPE, ...stored.value });
 }
 
-async function readStored(blobs: Blobstore, key: string): Promise<Result<Pick<IndexFile, "data" | "sha256"> | null, KestrelError>> {
+async function readStored(
+  blobs: Blobstore,
+  key: string,
+): Promise<Result<Pick<IndexFile, "data" | "sha256"> | null, KestrelError>> {
   const read = await blobs.get(key);
   if (isErr(read)) return read.error.code === "NOT_FOUND" ? ok(null) : read;
   return ok(read.value === null ? null : { data: read.value, sha256: await sha256InSlices(read.value) });
@@ -73,7 +112,9 @@ async function readStored(blobs: Blobstore, key: string): Promise<Result<Pick<In
 export type RobotsPolicy = "allow" | "disallow";
 
 export function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&apos;"));
+  return value.replace(/[&<>"']/g, (c) =>
+    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&apos;",
+  );
 }
 
 export interface SitemapAlternate {
@@ -89,18 +130,28 @@ export interface SitemapUrl {
 }
 
 export function buildSitemapXml(urls: readonly SitemapUrl[]): string {
-  const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'];
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+  ];
   for (const url of [...urls].sort((a, b) => (a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : 0))) {
     lines.push("  <url>", `    <loc>${escapeXml(url.loc)}</loc>`);
     if (url.lastmod !== undefined) lines.push(`    <lastmod>${new Date(url.lastmod).toISOString()}</lastmod>`);
-    for (const alt of url.alternates ?? []) lines.push(`    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}"/>`);
+    for (const alt of url.alternates ?? [])
+      lines.push(
+        `    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}"/>`,
+      );
     lines.push("  </url>");
   }
   lines.push("</urlset>");
   return `${lines.join("\n")}\n`;
 }
 
-export function buildRobotsTxt(opts: { policy: RobotsPolicy; extra: readonly string[]; sitemapUrl?: string | undefined }): string {
+export function buildRobotsTxt(opts: {
+  policy: RobotsPolicy;
+  extra: readonly string[];
+  sitemapUrl?: string | undefined;
+}): string {
   const lines = ["User-agent: *", opts.policy === "allow" ? "Allow: /" : "Disallow: /", ...opts.extra];
   if (opts.sitemapUrl !== undefined) lines.push("", `Sitemap: ${opts.sitemapUrl}`);
   return `${lines.join("\n")}\n`;
@@ -118,11 +169,16 @@ export function sitemapUrls(entries: readonly IndexEntry[], defaultLocale: strin
     const group = groups.get(`${entry.type}\u0000${entry.docId}`) ?? [];
     const alternates: SitemapAlternate[] = [];
     if (group.length > 1) {
-      for (const member of [...group].sort((a, b) => (a.locale < b.locale ? -1 : 1))) alternates.push({ hreflang: member.locale, href: member.url });
+      for (const member of [...group].sort((a, b) => (a.locale < b.locale ? -1 : 1)))
+        alternates.push({ hreflang: member.locale, href: member.url });
       const fallback = group.find((member) => member.locale === defaultLocale);
       if (fallback !== undefined) alternates.push({ hreflang: "x-default", href: fallback.url });
     }
-    return { loc: entry.url, ...(entry.state === "live" ? { lastmod: entry.updatedAt } : {}), ...(alternates.length > 0 ? { alternates } : {}) };
+    return {
+      loc: entry.url,
+      ...(entry.state === "live" ? { lastmod: entry.updatedAt } : {}),
+      ...(alternates.length > 0 ? { alternates } : {}),
+    };
   });
 }
 
@@ -157,7 +213,10 @@ export interface IndexFilesDeps {
   types: string[];
   filterFor(type: string): Filter;
   /** Starts one walk over the pages: what it answers visits every candidate of a type in pages, the ones that wait for their first render included. */
-  candidates(): (type: string, visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>) => Promise<Result<void, KestrelError>>;
+  candidates(): (
+    type: string,
+    visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>,
+  ) => Promise<Result<void, KestrelError>>;
   /** Whether a document of a delivered type is published in a delivered locale whose output is not withheld. */
   publishedExists(): Promise<Result<boolean, KestrelError>>;
   /** Whether an export has ever succeeded without being skipped. */
@@ -235,25 +294,53 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const { content, blobs, logger } = deps;
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
   const sitemapOn = config.sitemap && config.siteUrl !== undefined;
-  const owned: OwnedFilesConfig = { directory: config.prefix, contentType: (name) => (isIndexFileName(name) ? INDEX_FILE_TYPES[name] : ROBOTS_CONTENT_TYPE), precompress: config.precompress === true, claimTtlMs: config.claimTtlMs };
-  const ownedDeps: OwnedFilesDeps = { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, copiesLeft: () => deps.copiesLeft(), stopping: () => deps.stopping() };
+  const owned: OwnedFilesConfig = {
+    directory: config.prefix,
+    contentType: (name) => (isIndexFileName(name) ? INDEX_FILE_TYPES[name] : ROBOTS_CONTENT_TYPE),
+    precompress: config.precompress === true,
+    claimTtlMs: config.claimTtlMs,
+  };
+  const ownedDeps: OwnedFilesDeps = {
+    blobs,
+    logger,
+    records: deps.records,
+    now: () => deps.now(),
+    copiesReady: deps.copiesReady,
+    copiesLeft: () => deps.copiesLeft(),
+    stopping: () => deps.stopping(),
+  };
   const files = createOwnedFiles(owned, ownedDeps);
-  const listing = new Set<string>([...(sitemapOn ? [SITEMAP_KEY] : []), ...(config.robots === null ? [] : [ROBOTS_KEY]), LLMS_KEY]);
+  const listing = new Set<string>([
+    ...(sitemapOn ? [SITEMAP_KEY] : []),
+    ...(config.robots === null ? [] : [ROBOTS_KEY]),
+    LLMS_KEY,
+  ]);
 
   const header: IndexFiles["header"] = async () => {
     const settings = config.llms.settings;
     let doc: ContentDocument | null = null;
     if (settings.type in content.model().types) {
-      const read = await content.get(settings.type, undefined, deps.hasLocales && deps.defaultLocale !== undefined ? { locale: deps.defaultLocale, fallback: deps.fallback } : {});
+      const read = await content.get(
+        settings.type,
+        undefined,
+        deps.hasLocales && deps.defaultLocale !== undefined
+          ? { locale: deps.defaultLocale, fallback: deps.fallback }
+          : {},
+      );
       if (isErr(read)) return read;
       doc = read.value;
     }
-    const siteName = text(doc?.[settings.titleField]) ?? (config.siteUrl === undefined ? "Website" : new URL(config.siteUrl).host);
+    const siteName =
+      text(doc?.[settings.titleField]) ?? (config.siteUrl === undefined ? "Website" : new URL(config.siteUrl).host);
     const siteDescription = text(doc?.[settings.descriptionField]);
     return ok({ siteName, ...(siteDescription === undefined ? {} : { siteDescription }) });
   };
 
-  const entryOf = (candidate: IndexCandidate, own: ContentDocument, inherited: ContentDocument | undefined): IndexEntry | null => {
+  const entryOf = (
+    candidate: IndexCandidate,
+    own: ContentDocument,
+    inherited: ContentDocument | undefined,
+  ): IndexEntry | null => {
     const field = (name: string): unknown => own[name] ?? inherited?.[name];
     const seo = field(config.llms.seoField);
     const meta = isRecord(seo) ? seo : {};
@@ -268,18 +355,40 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     };
   };
 
-  const fallbackSource = (locale: string): string | undefined => (deps.fallback && locale !== "" && deps.defaultLocale !== undefined && locale !== deps.defaultLocale ? deps.defaultLocale : undefined);
+  const fallbackSource = (locale: string): string | undefined =>
+    deps.fallback && locale !== "" && deps.defaultLocale !== undefined && locale !== deps.defaultLocale
+      ? deps.defaultLocale
+      : undefined;
 
-  const publishedRows = async (type: string, locale: string, ids: string[]): Promise<Result<Map<string, ContentDocument>, KestrelError>> => {
-    const page = await content.list(type, { ...deps.filterFor(type), id: { in: ids } }, { ...(locale === "" ? {} : { locale }), limit: ids.length });
+  const publishedRows = async (
+    type: string,
+    locale: string,
+    ids: string[],
+  ): Promise<Result<Map<string, ContentDocument>, KestrelError>> => {
+    const page = await content.list(
+      type,
+      { ...deps.filterFor(type), id: { in: ids } },
+      { ...(locale === "" ? {} : { locale }), limit: ids.length },
+    );
     if (isErr(page)) return page;
     return ok(new Map(page.value.items.map((doc) => [doc.id, doc])));
   };
 
-  const readOneByOne = async (type: string, page: readonly IndexCandidate[], entries: IndexEntry[]): Promise<Result<void, KestrelError>> => {
+  const readOneByOne = async (
+    type: string,
+    page: readonly IndexCandidate[],
+    entries: IndexEntry[],
+  ): Promise<Result<void, KestrelError>> => {
     for (const candidate of page) {
       if (deps.stopping()) return err(stoppedFailure());
-      const read = await publishedLocale(content, type, candidate.docId, candidate.locale === "" ? undefined : candidate.locale, deps.filterFor(type), { fallback: deps.fallback, translations: false });
+      const read = await publishedLocale(
+        content,
+        type,
+        candidate.docId,
+        candidate.locale === "" ? undefined : candidate.locale,
+        deps.filterFor(type),
+        { fallback: deps.fallback, translations: false },
+      );
       if (isErr(read)) return read;
       const entry = read.value === null ? null : entryOf(candidate, read.value, undefined);
       if (entry !== null) entries.push(entry);
@@ -288,7 +397,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     return ok();
   };
 
-  const readInBatches = async (type: string, page: readonly IndexCandidate[], entries: IndexEntry[]): Promise<Result<void, KestrelError>> => {
+  const readInBatches = async (
+    type: string,
+    page: readonly IndexCandidate[],
+    entries: IndexEntry[],
+  ): Promise<Result<void, KestrelError>> => {
     const byDoc = new Map<string, IndexCandidate[]>();
     for (const candidate of page) byDoc.set(candidate.docId, [...(byDoc.get(candidate.docId) ?? []), candidate]);
     const docIds = [...byDoc.keys()];
@@ -317,7 +430,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         const own = rows.get(candidate.locale)?.get(candidate.docId);
         if (own === undefined) continue;
         const source = fallbackSource(candidate.locale);
-        const entry = entryOf(candidate, own, source === undefined ? undefined : rows.get(source)?.get(candidate.docId));
+        const entry = entryOf(
+          candidate,
+          own,
+          source === undefined ? undefined : rows.get(source)?.get(candidate.docId),
+        );
         if (entry !== null) entries.push(entry);
       }
     }
@@ -329,7 +446,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const logUnmatched = (): void => {
     if (unmatchedLogged || unmatched.size === 0) return;
     unmatchedLogged = true;
-    logWarn(logger, "delivery/static: entries of unlistedPaths match no delivered page, so they leave nothing out of sitemap.xml, the llms files and the search index; check that each is written as the page is delivered, upper and lower case and the locale prefix included", { unlistedPaths: [...unmatched] });
+    logWarn(
+      logger,
+      "delivery/static: entries of unlistedPaths match no delivered page, so they leave nothing out of sitemap.xml, the llms files and the search index; check that each is written as the page is delivered, upper and lower case and the locale prefix included",
+      { unlistedPaths: [...unmatched] },
+    );
   };
 
   const watchPages = (): { add: (type: string, page: readonly IndexCandidate[]) => void; seen: () => SeenPages } => {
@@ -346,7 +467,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
           html.update(JSON.stringify([rowId, state, path, source, version]));
         }
       },
-      seen: () => ({ list: list.digest("hex"), html: html.digest("hex"), paths: new Map([...paths].map(([type, hash]) => [type, hash.digest("hex")])) }),
+      seen: () => ({
+        list: list.digest("hex"),
+        html: html.digest("hex"),
+        paths: new Map([...paths].map(([type, hash]) => [type, hash.digest("hex")])),
+      }),
     };
   };
 
@@ -384,7 +509,9 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
         watched.add(type, page);
         if (namesPages) for (const { docId, locale, path } of page) delivered.push({ type, docId, locale, path });
         const listed = page.filter((candidate) => {
-          const covering = config.unlistedPaths.filter((path) => candidate.path === path || candidate.path.startsWith(`${path}/`));
+          const covering = config.unlistedPaths.filter(
+            (path) => candidate.path === path || candidate.path.startsWith(`${path}/`),
+          );
           for (const path of covering) unmatched.delete(path);
           return covering.length === 0;
         });
@@ -392,7 +519,13 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
       });
       if (isErr(visited)) return visited;
     }
-    return ok({ candidates, waiting, entries: dedupeEntries(entries), ...(namesPages ? { delivered } : {}), seen: watched.seen() });
+    return ok({
+      candidates,
+      waiting,
+      entries: dedupeEntries(entries),
+      ...(namesPages ? { delivered } : {}),
+      seen: watched.seen(),
+    });
   };
 
   const waitsForRender = async (writes: "indexes" | "search"): Promise<Result<boolean, KestrelError>> => {
@@ -402,7 +535,13 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   };
 
   const searchFiles = createSearchFiles(
-    { ...config.search, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress === true, claimTtlMs: config.claimTtlMs },
+    {
+      ...config.search,
+      unlistedPaths: config.unlistedPaths,
+      prefix: config.prefix,
+      precompress: config.precompress === true,
+      claimTtlMs: config.claimTtlMs,
+    },
     {
       blobs,
       logger,
@@ -419,10 +558,17 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     },
   );
 
-  const sectionsOf = <T>(entries: readonly IndexEntry[], map: (entry: IndexEntry) => T): Array<{ heading: string; items: T[] }> =>
-    deps.types.map((type) => ({ heading: config.llms.headings[type] ?? type, items: entries.filter((e) => e.type === type).map(map) }));
+  const sectionsOf = <T>(
+    entries: readonly IndexEntry[],
+    map: (entry: IndexEntry) => T,
+  ): Array<{ heading: string; items: T[] }> =>
+    deps.types.map((type) => ({
+      heading: config.llms.headings[type] ?? type,
+      items: entries.filter((e) => e.type === type).map(map),
+    }));
 
-  const kept = (name: string): boolean => listing.has(name) || name === ROBOTS_KEY || (name === LLMS_FULL_KEY && config.llms.full);
+  const kept = (name: string): boolean =>
+    listing.has(name) || name === ROBOTS_KEY || (name === LLMS_FULL_KEY && config.llms.full);
 
   const removeLeftovers: IndexFiles["removeLeftovers"] = async () => {
     const removed = await files.removeOthers(kept);
@@ -431,18 +577,31 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   };
 
   const written = new Set([...listing, ...(config.llms.full ? [LLMS_FULL_KEY] : [])]);
-  const compareOwn = createFileComparison(owned, ownedDeps, { isWritten: (name) => written.has(name), isOwn: () => false, names: async () => ok(written), writtenAtStart: false });
+  const compareOwn = createFileComparison(owned, ownedDeps, {
+    isWritten: (name) => written.has(name),
+    isOwn: () => false,
+    names: async () => ok(written),
+    writtenAtStart: false,
+  });
 
   const digests: IndexFiles["digests"] = async () => {
     const recorded = await deps.records.all();
     if (isErr(recorded)) return recorded;
     const search = config.search.enabled ? await searchFiles.digest() : ok(null);
     if (isErr(search)) return search;
-    const digestOf = (written: (name: string) => boolean): string | null => recordedDigest([...recorded.value].filter(([name]) => written(name)));
-    return ok({ indexes: digestOf((name) => listing.has(name)), llmsFull: digestOf((name) => name === LLMS_FULL_KEY), search: search.value });
+    const digestOf = (written: (name: string) => boolean): string | null =>
+      recordedDigest([...recorded.value].filter(([name]) => written(name)));
+    return ok({
+      indexes: digestOf((name) => listing.has(name)),
+      llmsFull: digestOf((name) => name === LLMS_FULL_KEY),
+      search: search.value,
+    });
   };
 
-  const writeIndexes = async ({ candidates, waiting, entries, seen: { list } }: IndexCollection, records: ReadonlyMap<string, OwnedFileRecord>): Promise<Result<ExportCount & { again: boolean }, KestrelError>> => {
+  const writeIndexes = async (
+    { candidates, waiting, entries, seen: { list } }: IndexCollection,
+    records: ReadonlyMap<string, OwnedFileRecord>,
+  ): Promise<Result<ExportCount & { again: boolean }, KestrelError>> => {
     const hashes = new Map<string, string>();
     let again = false;
     const basisOf = (name: string): OwnedFileRecord => records.get(name) ?? [];
@@ -465,28 +624,53 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const unrendered = candidates === 0 && waiting === 0 ? await waitsForRender("indexes") : ok(false);
     if (isErr(unrendered)) return unrendered;
     if (unrendered.value) {
-      logWarn(logger, "delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages", {
-        code: "no-page-rendered",
-        hint: "fix the error the publish status of the pages shows, or run delivery.checkBuild if they were never rendered",
-      });
+      logWarn(
+        logger,
+        "delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages",
+        {
+          code: "no-page-rendered",
+          hint: "fix the error the publish status of the pages shows, or run delivery.checkBuild if they were never rendered",
+        },
+      );
       const discarded = await discard(LLMS_KEY);
       if (isErr(discarded)) return discarded;
     } else {
       const head = await header();
       if (isErr(head)) return head;
-      const sections: LlmsSection[] = sectionsOf(entries, (e) => ({ title: e.title, url: e.url, ...(e.description === undefined ? {} : { description: e.description }) })).map((s) => ({ heading: s.heading, entries: s.items }));
+      const sections: LlmsSection[] = sectionsOf(entries, (e) => ({
+        title: e.title,
+        url: e.url,
+        ...(e.description === undefined ? {} : { description: e.description }),
+      })).map((s) => ({ heading: s.heading, entries: s.items }));
       const llms = await write(LLMS_KEY, buildLlmsTxt({ ...head.value, sections }));
       if (isErr(llms)) return llms;
     }
     if (sitemapOn) {
-      const sitemap = entries.length > 0 ? await write(SITEMAP_KEY, buildSitemapXml(sitemapUrls(entries, deps.defaultLocale))) : await discard(SITEMAP_KEY);
+      const sitemap =
+        entries.length > 0
+          ? await write(SITEMAP_KEY, buildSitemapXml(sitemapUrls(entries, deps.defaultLocale)))
+          : await discard(SITEMAP_KEY);
       if (isErr(sitemap)) return sitemap;
     }
     if (config.robots !== null) {
-      const robots = await write(ROBOTS_KEY, buildRobotsTxt({ policy: config.robots.policy, extra: config.robots.extra, sitemapUrl: hashes.has(SITEMAP_KEY) ? `${config.siteUrl}/${SITEMAP_KEY}` : undefined }));
+      const robots = await write(
+        ROBOTS_KEY,
+        buildRobotsTxt({
+          policy: config.robots.policy,
+          extra: config.robots.extra,
+          sitemapUrl: hashes.has(SITEMAP_KEY) ? `${config.siteUrl}/${SITEMAP_KEY}` : undefined,
+        }),
+      );
       if (isErr(robots)) return robots;
     }
-    return ok({ entries: entries.length, ...(unrendered.value ? { skipped: true } : {}), ...(waiting === 0 ? {} : { waiting: true }), seen: list, files: filesDigest(hashes), again });
+    return ok({
+      entries: entries.length,
+      ...(unrendered.value ? { skipped: true } : {}),
+      ...(waiting === 0 ? {} : { waiting: true }),
+      seen: list,
+      files: filesDigest(hashes),
+      again,
+    });
   };
 
   const exportIndexes: IndexFiles["exportIndexes"] = () =>
@@ -523,7 +707,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
 
   return {
     exportIndexes,
-    exportLlmsFull: async (alone) => (deps.stopping() ? err(stoppedFailure()) : config.llms.full ? exportLlmsFull(alone) : ok({ entries: 0 })),
+    exportLlmsFull: async (alone) =>
+      deps.stopping() ? err(stoppedFailure()) : config.llms.full ? exportLlmsFull(alone) : ok({ entries: 0 }),
     exportSearchIndex: (alone) => searchFiles.exportAll(alone),
     removeLeftovers,
     compare: async () => [await compareOwn(), await searchFiles.compare()],

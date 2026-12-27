@@ -6,7 +6,17 @@ import type { ObjectStore } from "../store.ts";
 import { abort } from "./abort.ts";
 import type { FakeRelease } from "./fakeUpdateTarget.fixture.ts";
 import { resume } from "./resume.ts";
-import { continueRun, CONVERTED_PREFIX, createScenario, deployUntil, guardStarts, rowsOf, runOf, scenarioContinue, type Scenario } from "./scenario.fixture.ts";
+import {
+  continueRun,
+  CONVERTED_PREFIX,
+  createScenario,
+  deployUntil,
+  guardStarts,
+  rowsOf,
+  runOf,
+  scenarioContinue,
+  type Scenario,
+} from "./scenario.fixture.ts";
 import { UPDATE_EXIT, type UpdateOutcome } from "./types.ts";
 
 const scenarios: Scenario[] = [];
@@ -41,7 +51,8 @@ async function expectRolledBack(s: Scenario, runId: string): Promise<void> {
   const file = `${s.h.target.options.dir}-cutover.db`;
   writeFileSync(file, (await s.h.store.get(LOCATION + keys.db(run.cutoverBackup ?? ""))) ?? new Uint8Array());
   const cutover = rowsOf(file);
-  for (const table of ["pages", "media_items", "authn_users", "mfa_factors", "audit_entries"]) expect(app.rows(table), table).toEqual(cutover[table]);
+  for (const table of ["pages", "media_items", "authn_users", "mfa_factors", "audit_entries"])
+    expect(app.rows(table), table).toEqual(cutover[table]);
 }
 
 const failingOnce = (store: ObjectStore, matches: (key: string) => boolean): ObjectStore => {
@@ -74,7 +85,10 @@ describe("an update with a failure injected at each point ends verified through 
     const { s, violations } = await scenario({ crashes: true });
     const deployed = await deployUntil(s, "verify");
     expect(deployed.end).toMatchObject({ last: "swap" });
-    await deployed.ctx.steps.rollback(deployed.ctx, await runOf(s, deployed.runId), { kind: "automatic", failure: deployed.end.failure?.message ?? "" });
+    await deployed.ctx.steps.rollback(deployed.ctx, await runOf(s, deployed.runId), {
+      kind: "automatic",
+      failure: deployed.end.failure?.message ?? "",
+    });
     await expectRolledBack(s, deployed.runId);
     expect(violations).toEqual([]);
   });
@@ -114,7 +128,9 @@ describe("an update with a failure injected at each point ends verified through 
     const deployed = await deployUntil(s, "cutover-backup");
     await s.h.store.put(`${CONVERTED_PREFIX}m1/harbour.jpg`, new TextEncoder().encode("half"));
     await expectVerified(s, deployed.runId, await resumeRun(s, deployed.runId));
-    expect(new TextDecoder().decode((await s.h.store.get(`${CONVERTED_PREFIX}m1/harbour.jpg`)) ?? new Uint8Array())).toBe("harbour image bytes");
+    expect(
+      new TextDecoder().decode((await s.h.store.get(`${CONVERTED_PREFIX}m1/harbour.jpg`)) ?? new Uint8Array()),
+    ).toBe("harbour image bytes");
     expect(violations).toEqual([]);
   });
 

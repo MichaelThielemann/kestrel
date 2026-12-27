@@ -18,7 +18,8 @@ export function renderMermaid(graph: ExplainGraph): string {
     for (const step of pipeline.steps) {
       if (step.atomic !== group) {
         if (group !== undefined) lines.push("    end");
-        if (step.atomic !== undefined) lines.push(`    subgraph p${p}a${step.atomic}[${label(`atomic ${step.atomic}`)}]`);
+        if (step.atomic !== undefined)
+          lines.push(`    subgraph p${p}a${step.atomic}[${label(`atomic ${step.atomic}`)}]`);
         group = step.atomic;
       }
       const id = `p${p}s${step.index}`;
@@ -36,7 +37,8 @@ export function renderMermaid(graph: ExplainGraph): string {
     const id = `e${e}`;
     lines.push(`  ${id}{{${label(event.name)}}}`);
     graph.pipelines.forEach((pipeline) => {
-      for (const step of pipeline.steps) if (step.emits === event.name) lines.push(`  ${stepIds.get(pipeline.name)?.get(step.index) ?? ""} --> ${id}`);
+      for (const step of pipeline.steps)
+        if (step.emits === event.name) lines.push(`  ${stepIds.get(pipeline.name)?.get(step.index) ?? ""} --> ${id}`);
     });
     for (const listener of event.listeners) {
       const target = firstStep.get(listener.pipeline);

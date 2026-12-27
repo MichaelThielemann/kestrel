@@ -4,7 +4,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { checkBoot, type BootCheck, type BootProblem } from "@michaelthielemann/kestrel";
 import { applyEdits } from "./apply.ts";
-import { askFindings, invalidClosedAnswers, readAnswersFile, resolveAnswer, staleAnswerIds, ttyPrompt, unknownAnswerIds, type PromptFn } from "./answers.ts";
+import {
+  askFindings,
+  invalidClosedAnswers,
+  readAnswersFile,
+  resolveAnswer,
+  staleAnswerIds,
+  ttyPrompt,
+  unknownAnswerIds,
+  type PromptFn,
+} from "./answers.ts";
 import { boolFlag, parseArgs, stringFlag, type ParsedArgs } from "./args.ts";
 import { flagWarnings } from "./flags.ts";
 import { unifiedDiff } from "./diff.ts";
@@ -15,13 +24,48 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import { errorText, isRecord, spaceHint } from "./guards.ts";
 import { mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.ts";
-import { loadBackendProject, loadIssuesAsFindings, unsetEnvFinding, type LoadIssue, type LoadResult } from "./project.ts";
-import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeCliOptions, SourceRuleContext, SwitchEditsResult, UpgradePlugin } from "./plugin.ts";
+import {
+  loadBackendProject,
+  loadIssuesAsFindings,
+  unsetEnvFinding,
+  type LoadIssue,
+  type LoadResult,
+} from "./project.ts";
+import type {
+  AskFix,
+  LoadedProject,
+  MediaWiring,
+  Rule,
+  RuleContext,
+  RunUpgradeCliOptions,
+  SourceRuleContext,
+  SwitchEditsResult,
+  UpgradePlugin,
+} from "./plugin.ts";
 import { detectPlugin, mergeRules, mergeSandboxEntries } from "./pluginRules.ts";
-import { everyLineReported, renderHuman, renderJson, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
+import {
+  everyLineReported,
+  renderHuman,
+  renderJson,
+  summarize,
+  whereOf,
+  type Edit,
+  type Finding,
+  type Severity,
+  type UpgradeReport,
+} from "./report.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
 import { fromWarningFinding, isFromVersion, type RuleRange } from "./ruleSince.ts";
-import { ENGINE_MAJOR, hookFailedFinding, KESTREL_RANGE, packageJsonPath, ruleCheckFailedFinding, upgradingDocs, verifyEditsWith, type VerifyEditsResult } from "./ruleHelpers.ts";
+import {
+  ENGINE_MAJOR,
+  hookFailedFinding,
+  KESTREL_RANGE,
+  packageJsonPath,
+  ruleCheckFailedFinding,
+  upgradingDocs,
+  verifyEditsWith,
+  type VerifyEditsResult,
+} from "./ruleHelpers.ts";
 import { sandboxBootInput, type SandboxTable } from "./sandbox.ts";
 import { createScratchCopy, removeScratchCopy, type ScratchCopy } from "./scratch.ts";
 import { verifiesAfterEdit } from "./verify.ts";
@@ -45,7 +89,9 @@ interface InternalRunOptions extends RunUpgradeCliOptions {
  */
 export interface InternalRuleContext extends RuleContext {
   pluginKind?: string;
-  previewDetails?: (edits: readonly Edit[]) => Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[]; failed?: LoadIssue } | undefined>;
+  previewDetails?: (
+    edits: readonly Edit[],
+  ) => Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[]; failed?: LoadIssue } | undefined>;
   /** The active plugin's own `idempotentPipelines(project)` result, when it supplies the hook; `offer/event-queue` skips asking `idempotent:<pipeline>` for a name listed here. */
   vouchedIdempotentPipelines?: readonly string[];
   /** The active plugin's own `mediaWiring(project)` result, when it supplies the hook; a rule uses it instead of its own heuristic. */
@@ -67,7 +113,11 @@ interface ResolvedProject {
   reload: (scratchDir: string) => Promise<LoadResult>;
 }
 
-async function withDerivedContentModel(project: LoadedProject | undefined, plugin: UpgradePlugin, root: string): Promise<{ project: LoadedProject | undefined; finding?: Finding }> {
+async function withDerivedContentModel(
+  project: LoadedProject | undefined,
+  plugin: UpgradePlugin,
+  root: string,
+): Promise<{ project: LoadedProject | undefined; finding?: Finding }> {
   if (project === undefined || project.contentModel !== undefined || plugin.dataModel === undefined) return { project };
   try {
     const derived = await plugin.dataModel(root);
@@ -77,12 +127,30 @@ async function withDerivedContentModel(project: LoadedProject | undefined, plugi
   }
 }
 
-async function resolveProject(root: string, entry: string | undefined, scratchDir: string, plugin: UpgradePlugin | undefined, cache: Map<string, unknown>, range: RuleRange): Promise<ResolvedProject> {
+async function resolveProject(
+  root: string,
+  entry: string | undefined,
+  scratchDir: string,
+  plugin: UpgradePlugin | undefined,
+  cache: Map<string, unknown>,
+  range: RuleRange,
+): Promise<ResolvedProject> {
   if (plugin === undefined) {
-    const { project, issues, unsetEnv } = await loadBackendProject(scratchDir, entry === undefined ? undefined : resolve(root, entry));
-    const reload = (dir: string): Promise<LoadResult> => loadBackendProject(dir, entry === undefined ? undefined : resolve(root, entry));
+    const { project, issues, unsetEnv } = await loadBackendProject(
+      scratchDir,
+      entry === undefined ? undefined : resolve(root, entry),
+    );
+    const reload = (dir: string): Promise<LoadResult> =>
+      loadBackendProject(dir, entry === undefined ? undefined : resolve(root, entry));
     const { rules, issues: ruleIssues, warnings } = mergeRules(DEFAULT_RULES, undefined, range);
-    return { ...(project === undefined ? {} : { project }), issues: [...ruleIssues, ...issues], unsetEnv: unsetEnv ?? [], findings: warnings.map(fromWarningFinding), rules, reload };
+    return {
+      ...(project === undefined ? {} : { project }),
+      issues: [...ruleIssues, ...issues],
+      unsetEnv: unsetEnv ?? [],
+      findings: warnings.map(fromWarningFinding),
+      rules,
+      reload,
+    };
   }
   const { rules, issues: ruleIssues, warnings } = mergeRules(DEFAULT_RULES, plugin, range);
   const fromFindings = warnings.map(fromWarningFinding);
@@ -93,7 +161,12 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
   const locators = {
     ...(plugin.locateSteps === undefined ? {} : { locateSteps: plugin.locateSteps }),
     ...(plugin.locateModelFields === undefined ? {} : { locateModelFields: plugin.locateModelFields }),
-    ...(switchEditsHook === undefined ? {} : { switchEdits: (ctx: RuleContext, relayPipelines: readonly string[]): Promise<SwitchEditsResult> => switchEditsHook(ctx, relayPipelines) }),
+    ...(switchEditsHook === undefined
+      ? {}
+      : {
+          switchEdits: (ctx: RuleContext, relayPipelines: readonly string[]): Promise<SwitchEditsResult> =>
+            switchEditsHook(ctx, relayPipelines),
+        }),
   };
   const reload = async (dir: string): Promise<LoadResult> => {
     try {
@@ -121,7 +194,15 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
       reload,
     };
   } catch (err) {
-    return { issues: [...mergeIssues, { message: err instanceof Error ? err.message : String(err) }], unsetEnv: recording.stop(), findings: fromFindings, rules, ...sandboxEntries, ...locators, reload };
+    return {
+      issues: [...mergeIssues, { message: err instanceof Error ? err.message : String(err) }],
+      unsetEnv: recording.stop(),
+      findings: fromFindings,
+      rules,
+      ...sandboxEntries,
+      ...locators,
+      reload,
+    };
   } finally {
     recording.stop();
   }
@@ -180,7 +261,9 @@ function pathEscapeReason(candidate: string, root: string): PathEscape | undefin
 }
 
 function escapeText(reason: PathEscape, copyLabel: string): string {
-  return reason === "symlink" ? `reaches outside its own ${copyLabel} through a symlink` : `resolves outside its own ${copyLabel}`;
+  return reason === "symlink"
+    ? `reaches outside its own ${copyLabel} through a symlink`
+    : `resolves outside its own ${copyLabel}`;
 }
 
 function stripTempDirs(raw: string, dirs: readonly (string | undefined)[]): string {
@@ -203,8 +286,14 @@ function remap(file: string, scratch: string, root: string): string {
 }
 
 function remapFinding(finding: Finding, scratch: string, root: string): Finding {
-  const where = finding.where.file === undefined ? finding.where : { ...finding.where, file: remap(finding.where.file, scratch, root) };
-  const fix = finding.fix.kind === "auto" ? { kind: "auto" as const, edits: finding.fix.edits.map((e) => ({ ...e, file: remap(e.file, scratch, root) })) } : finding.fix;
+  const where =
+    finding.where.file === undefined
+      ? finding.where
+      : { ...finding.where, file: remap(finding.where.file, scratch, root) };
+  const fix =
+    finding.fix.kind === "auto"
+      ? { kind: "auto" as const, edits: finding.fix.edits.map((e) => ({ ...e, file: remap(e.file, scratch, root) })) }
+      : finding.fix;
   return { ...finding, where, fix };
 }
 
@@ -245,7 +334,8 @@ interface BuildOptions {
 function versionFlag(args: ParsedArgs, name: string): string | undefined {
   const value = args.flags.get(name);
   if (value === undefined) return undefined;
-  if (typeof value !== "string" || !isFromVersion(value)) throw new Error(`--${name} needs a version such as 6.0.1, the one the project comes from`);
+  if (typeof value !== "string" || !isFromVersion(value))
+    throw new Error(`--${name} needs a version such as 6.0.1, the one the project comes from`);
   return value;
 }
 
@@ -319,32 +409,28 @@ interface BuildResult {
 }
 
 function hostFindings(hosts: HostScan): Finding[] {
-  const outdated = hosts.outdated.map(
-    (host): Finding => ({
-      id: `deps/host-outdated:${host.package}`,
-      rule: "deps/host-outdated",
-      severity: "error",
-      tier: "source",
-      where: { module: host.package },
-      message: host.message,
-      suggestion: `install the release of "${host.package}" built for this kestrel version, then run this again`,
-      fix: { kind: "manual" },
-      docs: upgradingDocs("deps-host-outdated"),
-    }),
-  );
-  const refused = hosts.refused.map(
-    (host): Finding => ({
-      id: `deps/host-refused:${host.package}`,
-      rule: "deps/host-refused",
-      severity: "error",
-      tier: "source",
-      where: { module: host.package },
-      message: refusalMessage(host),
-      suggestion: `fix or remove the kestrel field of "${host.package}"`,
-      fix: { kind: "manual" },
-      docs: upgradingDocs("deps-host-outdated"),
-    }),
-  );
+  const outdated = hosts.outdated.map((host): Finding => ({
+    id: `deps/host-outdated:${host.package}`,
+    rule: "deps/host-outdated",
+    severity: "error",
+    tier: "source",
+    where: { module: host.package },
+    message: host.message,
+    suggestion: `install the release of "${host.package}" built for this kestrel version, then run this again`,
+    fix: { kind: "manual" },
+    docs: upgradingDocs("deps-host-outdated"),
+  }));
+  const refused = hosts.refused.map((host): Finding => ({
+    id: `deps/host-refused:${host.package}`,
+    rule: "deps/host-refused",
+    severity: "error",
+    tier: "source",
+    where: { module: host.package },
+    message: refusalMessage(host),
+    suggestion: `fix or remove the kestrel field of "${host.package}"`,
+    fix: { kind: "manual" },
+    docs: upgradingDocs("deps-host-outdated"),
+  }));
   return [...outdated, ...refused];
 }
 
@@ -367,7 +453,8 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
   const { plugin, issues: detectIssues } = await detectPlugin(options.plugins ?? [], root);
   const versions = installedVersions(root);
   const kestrelVersion = versions.installed["@michaelthielemann/kestrel"];
-  const kestrelMajor = options.forceMajor ?? envForceMajor() ?? (kestrelVersion === undefined ? undefined : majorOf(kestrelVersion));
+  const kestrelMajor =
+    options.forceMajor ?? envForceMajor() ?? (kestrelVersion === undefined ? undefined : majorOf(kestrelVersion));
   const findings: Finding[] = [...loadIssuesAsFindings(detectIssues), ...hostFindings(hostsOf(root, options.hosts))];
   const scratch = await createScratchCopy(root);
   try {
@@ -399,12 +486,32 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
     }
 
     const pluginCache = options.pluginCache ?? new Map<string, unknown>();
-    const { project, issues, unsetEnv, findings: resolvedFindings, rules, sandboxEntries, locateSteps, locateModelFields, switchEdits, idempotentPipelines, mediaWiring, reload } = await resolveProject(root, entry, scratch.dir, plugin, pluginCache, options.range ?? {});
+    const {
+      project,
+      issues,
+      unsetEnv,
+      findings: resolvedFindings,
+      rules,
+      sandboxEntries,
+      locateSteps,
+      locateModelFields,
+      switchEdits,
+      idempotentPipelines,
+      mediaWiring,
+      reload,
+    } = await resolveProject(root, entry, scratch.dir, plugin, pluginCache, options.range ?? {});
     findings.push(...loadIssuesAsFindings(issues), ...(resolvedFindings ?? []));
     const unsetEnvWarning = unsetEnvFinding(unsetEnv);
     if (unsetEnvWarning !== undefined) findings.push(unsetEnvWarning);
 
-    const sourceCtx: SourceRuleContext & { pluginKind?: string } = { root: scratch.dir, scratch: scratch.dir, readFile: readFileOrUndefined, answers: options.answers, ...(options.range?.from === undefined ? {} : { from: options.range.from }), ...(plugin === undefined ? {} : { pluginKind: plugin.kind }) };
+    const sourceCtx: SourceRuleContext & { pluginKind?: string } = {
+      root: scratch.dir,
+      scratch: scratch.dir,
+      readFile: readFileOrUndefined,
+      answers: options.answers,
+      ...(options.range?.from === undefined ? {} : { from: options.range.from }),
+      ...(plugin === undefined ? {} : { pluginKind: plugin.kind }),
+    };
     for (const rule of rules) {
       if (rule.needs !== "source") continue;
       try {
@@ -414,21 +521,32 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
       }
     }
 
-    let tiers: UpgradeReport["tiers"] = { source: project ? "done" : "failed", load: "not-run", boot: "not-run", data: "not-run" };
+    let tiers: UpgradeReport["tiers"] = {
+      source: project ? "done" : "failed",
+      load: "not-run",
+      boot: "not-run",
+      data: "not-run",
+    };
     let bootCheck: Awaited<ReturnType<typeof checkBoot>> = { errors: [], warnings: [], notChecked: [] };
     let outside: readonly string[] = [];
-    let sandboxInfo: { rewritten: readonly string[]; consented: readonly string[]; outside: readonly string[] } | undefined;
+    let sandboxInfo:
+      { rewritten: readonly string[]; consented: readonly string[]; outside: readonly string[] } | undefined;
 
     let previewBootRaw: ((edits: readonly Edit[]) => Promise<BootPreview | undefined>) | undefined;
     let previewBoot: ((edits: readonly Edit[]) => Promise<BootCheck | undefined>) | undefined;
     const previewRefusals: LoadIssue[] = [];
     const previewCache = new Map<string, Promise<BootPreview | undefined>>();
-    const editsCacheKey = (edits: readonly Edit[]): string => JSON.stringify(edits.map((e) => [e.file, e.start, e.end, e.text, e.create === true]));
+    const editsCacheKey = (edits: readonly Edit[]): string =>
+      JSON.stringify(edits.map((e) => [e.file, e.start, e.end, e.text, e.create === true]));
 
     if (project) {
       if (kestrelMajor === ENGINE_MAJOR && !versions.mixedMajors) {
         tiers = { ...tiers, load: "done" };
-        const box = sandboxBootInput(project.input, { dir: scratch.dir, consent: options.runSetupUses, ...(sandboxEntries === undefined ? {} : { entries: sandboxEntries }) });
+        const box = sandboxBootInput(project.input, {
+          dir: scratch.dir,
+          consent: options.runSetupUses,
+          ...(sandboxEntries === undefined ? {} : { entries: sandboxEntries }),
+        });
         outside = box.outside;
         sandboxInfo = { rewritten: box.rewritten, consented: box.consented, outside: box.outside };
         bootCheck = await checkBoot({ ...box.input, logger: silentLogger }, { setup: box.setup });
@@ -454,7 +572,8 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
             tier: "boot",
             where: { module: use },
             message: "blobstore replaced by a local stand-in for the check",
-            suggestion: "the real module's own setup() never ran here; this only proves the modules requiring blobstore@1 boot",
+            suggestion:
+              "the real module's own setup() never ran here; this only proves the modules requiring blobstore@1 boot",
             fix: { kind: "none" },
             docs: upgradingDocs("sandbox-blobstore-standin"),
           });
@@ -469,14 +588,20 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
               for (const [file, fileEdits] of grouped) {
                 const fileEscape = pathEscapeReason(file, scratch.dir);
                 if (fileEscape !== undefined) {
-                  const issue: LoadIssue = { file, message: `an edit targeting "${displayPath(file, scratch.dir)}" ${escapeText(fileEscape, "scratch copy")}; refused, not applied to this preview` };
+                  const issue: LoadIssue = {
+                    file,
+                    message: `an edit targeting "${displayPath(file, scratch.dir)}" ${escapeText(fileEscape, "scratch copy")}; refused, not applied to this preview`,
+                  };
                   previewRefusals.push(issue);
                   return { bootCheck: { errors: [], warnings: [], notChecked: [] }, issues: [], refused: issue };
                 }
                 const target = resolve(preview.dir, relative(scratch.dir, file));
                 const targetEscape = pathEscapeReason(target, preview.dir);
                 if (targetEscape !== undefined) {
-                  const issue: LoadIssue = { file, message: `an edit targeting "${displayPath(file, scratch.dir)}" maps to a preview location that ${escapeText(targetEscape, "preview copy")}; refused, not applied to this preview` };
+                  const issue: LoadIssue = {
+                    file,
+                    message: `an edit targeting "${displayPath(file, scratch.dir)}" maps to a preview location that ${escapeText(targetEscape, "preview copy")}; refused, not applied to this preview`,
+                  };
                   previewRefusals.push(issue);
                   return { bootCheck: { errors: [], warnings: [], notChecked: [] }, issues: [], refused: issue };
                 }
@@ -488,11 +613,25 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
               const { project: reloadedProject, issues: reloadIssues } = await reload(preview.dir);
               if (!reloadedProject) {
                 const detail = reloadIssues.map((i) => i.message).join("; ") || "no reason was given";
-                return { bootCheck: { errors: [], warnings: [], notChecked: [] }, issues: [{ message: `the edited copy could not be reloaded: ${detail}` }] };
+                return {
+                  bootCheck: { errors: [], warnings: [], notChecked: [] },
+                  issues: [{ message: `the edited copy could not be reloaded: ${detail}` }],
+                };
               }
-              const previewSandbox = sandboxBootInput(reloadedProject.input, { dir: preview.dir, consent: options.runSetupUses, ...(sandboxEntries === undefined ? {} : { entries: sandboxEntries }) });
-              const bootCheck = await checkBoot({ ...previewSandbox.input, logger: silentLogger }, { setup: previewSandbox.setup });
-              return { bootCheck, issues: reloadIssues, moduleUses: reloadedProject.input.config.modules.map((m) => m.use) };
+              const previewSandbox = sandboxBootInput(reloadedProject.input, {
+                dir: preview.dir,
+                consent: options.runSetupUses,
+                ...(sandboxEntries === undefined ? {} : { entries: sandboxEntries }),
+              });
+              const bootCheck = await checkBoot(
+                { ...previewSandbox.input, logger: silentLogger },
+                { setup: previewSandbox.setup },
+              );
+              return {
+                bootCheck,
+                issues: reloadIssues,
+                moduleUses: reloadedProject.input.config.modules.map((m) => m.use),
+              };
             } catch (err) {
               const raw = err instanceof Error ? err.message : String(err);
               const message = stripTempDirs(raw, [preview?.dir, scratch.dir]);
@@ -513,25 +652,37 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
         };
         previewBoot = async (edits) => {
           const raw = await previewBootRaw!(edits);
-          return raw === undefined || raw.issues.length > 0 || raw.refused !== undefined || raw.failed !== undefined ? undefined : raw.bootCheck;
+          return raw === undefined || raw.issues.length > 0 || raw.refused !== undefined || raw.failed !== undefined
+            ? undefined
+            : raw.bootCheck;
         };
       }
 
-      const projectWithData = options.dataReport === undefined ? project : { ...project, dataReport: options.dataReport };
+      const projectWithData =
+        options.dataReport === undefined ? project : { ...project, dataReport: options.dataReport };
       const boundPreviewBoot = previewBoot;
       const verifyEdits =
         boundPreviewBoot === undefined
           ? undefined
-          : (edits: readonly Edit[], verifyOptions?: { pipelines?: readonly string[] }): Promise<VerifyEditsResult> => verifyEditsWith(boundPreviewBoot, bootCheck, edits, verifyOptions?.pipelines ?? []);
+          : (edits: readonly Edit[], verifyOptions?: { pipelines?: readonly string[] }): Promise<VerifyEditsResult> =>
+              verifyEditsWith(boundPreviewBoot, bootCheck, edits, verifyOptions?.pipelines ?? []);
       const boundPreviewBootRaw = previewBootRaw;
       const previewDetails =
         boundPreviewBootRaw === undefined
           ? undefined
-          : async (edits: readonly Edit[]): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[]; failed?: LoadIssue } | undefined> => {
+          : async (
+              edits: readonly Edit[],
+            ): Promise<
+              { moduleUses?: readonly string[]; issues: readonly LoadIssue[]; failed?: LoadIssue } | undefined
+            > => {
               const raw = await boundPreviewBootRaw(edits);
               if (raw === undefined) return undefined;
               const issues = raw.refused ? [raw.refused, ...raw.issues] : raw.issues;
-              return { ...(raw.moduleUses === undefined ? {} : { moduleUses: raw.moduleUses }), issues, ...(raw.failed === undefined ? {} : { failed: raw.failed }) };
+              return {
+                ...(raw.moduleUses === undefined ? {} : { moduleUses: raw.moduleUses }),
+                issues,
+                ...(raw.failed === undefined ? {} : { failed: raw.failed }),
+              };
             };
       const ctx = {
         root: scratch.dir,
@@ -561,7 +712,9 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
       }
       findings.push(...refusedEditFindings(previewRefusals));
 
-      const claimed = new Set(findings.map((f) => `${f.where.module ?? ""}|${f.where.pipeline ?? ""}|${f.where.step ?? ""}`));
+      const claimed = new Set(
+        findings.map((f) => `${f.where.module ?? ""}|${f.where.pipeline ?? ""}|${f.where.step ?? ""}`),
+      );
       for (const problem of bootCheck.errors) {
         const key = `${problem.module ?? ""}|${problem.pipeline ?? ""}|${problem.step ?? ""}`;
         if ((claimed.has(key) && key !== "||") || everyLineReported(findings, problem)) continue;
@@ -575,7 +728,9 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
           tier: "boot",
           where: item.kind === "module" ? { module: item.name } : { pipeline: item.name },
           message: `${item.kind} "${item.name}" was not checked: ${item.because}`,
-          suggestion: outside.includes(item.name) ? `run with --run-setup ${item.name} to include it` : "see docs/upgrading.md",
+          suggestion: outside.includes(item.name)
+            ? `run with --run-setup ${item.name} to include it`
+            : "see docs/upgrading.md",
           fix: { kind: "none" },
           docs: upgradingDocs("not-checked"),
         });
@@ -600,8 +755,13 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
             const mapped = edits.map((e) => ({ ...e, file: resolve(scratch.dir, relative(root, e.file)) }));
             const raw = await previewBootRaw(mapped);
             if (raw === undefined) return undefined;
-            const remapIssue = (issue: LoadIssue): LoadIssue => (issue.file === undefined ? issue : { ...issue, file: remap(issue.file, scratch.dir, root) });
-            return { ...raw, issues: raw.issues.map(remapIssue), ...(raw.refused === undefined ? {} : { refused: remapIssue(raw.refused) }) };
+            const remapIssue = (issue: LoadIssue): LoadIssue =>
+              issue.file === undefined ? issue : { ...issue, file: remap(issue.file, scratch.dir, root) };
+            return {
+              ...raw,
+              issues: raw.issues.map(remapIssue),
+              ...(raw.refused === undefined ? {} : { refused: remapIssue(raw.refused) }),
+            };
           };
     return { report, ...(boundPreviewBoot === undefined ? {} : { previewBoot: boundPreviewBoot }) };
   } finally {
@@ -614,14 +774,26 @@ function printReport(report: UpgradeReport, args: ParsedArgs, stdout: (line: str
   else stdout(renderHuman(report));
 }
 
-async function runCheck(args: ParsedArgs, stdout: (line: string) => void, options: InternalRunOptions): Promise<number> {
+async function runCheck(
+  args: ParsedArgs,
+  stdout: (line: string) => void,
+  options: InternalRunOptions,
+): Promise<number> {
   const root = resolve(stringFlag(args, "root") ?? ".");
   const entry = stringFlag(args, "entry");
   const failOn = failOnOf(args);
   const runSetupUses = args.repeated.get("run-setup") ?? [];
   const dataReport = readDataReport(stringFlag(args, "data-report"));
   const range = ruleRangeOf(args);
-  const { report } = await buildReport(root, entry, { runSetupUses, answers: new Map(), dataReport, forceMajor: options.forceInstalledMajor, plugins: options.plugins, hosts: options.hosts, range });
+  const { report } = await buildReport(root, entry, {
+    runSetupUses,
+    answers: new Map(),
+    dataReport,
+    forceMajor: options.forceInstalledMajor,
+    plugins: options.plugins,
+    hosts: options.hosts,
+    range,
+  });
   const { rejectedIds, conflictsWith, pathExists, unsafeTargets } = verifyAndApply(report.findings, root);
   const findings = downgradeRejected(report.findings, rejectedIds, conflictsWith, pathExists, unsafeTargets);
   const verifiedReport: UpgradeReport = { ...report, findings, summary: summarize(findings) };
@@ -630,7 +802,7 @@ async function runCheck(args: ParsedArgs, stdout: (line: string) => void, option
 }
 
 function isInsideGitTree(dir: string): boolean {
-  for (let current = resolve(dir); ; ) {
+  for (let current = resolve(dir); ;) {
     if (existsSync(join(current, ".git"))) return true;
     const parent = dirname(current);
     if (parent === current) return false;
@@ -659,7 +831,16 @@ function isUnsafeWriteTarget(file: string, root: string): boolean {
   return rel.split(sep).includes("node_modules");
 }
 
-function verifyAndApply(findings: readonly Finding[], root: string): { states: Map<string, FileState>; rejectedIds: Set<string>; conflictsWith: Map<string, string[]>; pathExists: Set<string>; unsafeTargets: Set<string> } {
+function verifyAndApply(
+  findings: readonly Finding[],
+  root: string,
+): {
+  states: Map<string, FileState>;
+  rejectedIds: Set<string>;
+  conflictsWith: Map<string, string[]>;
+  pathExists: Set<string>;
+  unsafeTargets: Set<string>;
+} {
   const sources = new Map<string, string>();
   const accepted = new Map<string, Edit[]>();
   const ownerOf = new Map<Edit, Finding>();
@@ -753,7 +934,13 @@ function verifyAndApply(findings: readonly Finding[], root: string): { states: M
   return { states, rejectedIds, conflictsWith, pathExists, unsafeTargets };
 }
 
-function downgradeRejected(findings: readonly Finding[], rejectedIds: ReadonlySet<string>, conflictsWith: ReadonlyMap<string, string[]>, pathExists: ReadonlySet<string>, unsafeTargets: ReadonlySet<string>): Finding[] {
+function downgradeRejected(
+  findings: readonly Finding[],
+  rejectedIds: ReadonlySet<string>,
+  conflictsWith: ReadonlyMap<string, string[]>,
+  pathExists: ReadonlySet<string>,
+  unsafeTargets: ReadonlySet<string>,
+): Finding[] {
   return findings.map((f) => {
     if (!rejectedIds.has(f.id)) return f;
     const conflicting = conflictsWith.get(f.id);
@@ -774,14 +961,39 @@ interface AskLoopResult {
   previewBoot?: (edits: readonly Edit[]) => Promise<BootPreview | undefined>;
 }
 
-async function resolveQuestions(root: string, entry: string | undefined, runSetupUses: readonly string[], dataReport: Record<string, unknown> | undefined, fromFile: ReadonlyMap<string, string> | undefined, yes: boolean, interactive: boolean, prompt: PromptFn, forceMajor: number | undefined, plugins: readonly UpgradePlugin[] | undefined, hosts: HostScan, range: RuleRange, known: ReadonlyMap<string, string> = new Map()): Promise<AskLoopResult & { unknownIds: string[]; staleIds: string[]; invalidAnswers: ReturnType<typeof invalidClosedAnswers> }> {
+async function resolveQuestions(
+  root: string,
+  entry: string | undefined,
+  runSetupUses: readonly string[],
+  dataReport: Record<string, unknown> | undefined,
+  fromFile: ReadonlyMap<string, string> | undefined,
+  yes: boolean,
+  interactive: boolean,
+  prompt: PromptFn,
+  forceMajor: number | undefined,
+  plugins: readonly UpgradePlugin[] | undefined,
+  hosts: HostScan,
+  range: RuleRange,
+  known: ReadonlyMap<string, string> = new Map(),
+): Promise<
+  AskLoopResult & { unknownIds: string[]; staleIds: string[]; invalidAnswers: ReturnType<typeof invalidClosedAnswers> }
+> {
   const answers = new Map<string, string>(known);
   const everAsked = new Set<string>();
   const askedFixes = new Map<string, AskFix>();
   const pluginCache = new Map<string, unknown>();
   let built: BuildResult | undefined;
   for (let round = 0; round < 8; round++) {
-    built = await buildReport(root, entry, { runSetupUses, answers, dataReport, forceMajor, plugins, pluginCache, hosts, range });
+    built = await buildReport(root, entry, {
+      runSetupUses,
+      answers,
+      dataReport,
+      forceMajor,
+      plugins,
+      pluginCache,
+      hosts,
+      range,
+    });
     const asks = askFindings(built.report.findings);
     for (const { fix } of asks) {
       everAsked.add(fix.question);
@@ -802,10 +1014,23 @@ async function resolveQuestions(root: string, entry: string | undefined, runSetu
   const unknownIds = fromFile === undefined ? [] : unknownAnswerIds(fromFile, everAsked);
   const staleIds = fromFile === undefined ? [] : staleAnswerIds(fromFile, everAsked);
   const invalidAnswers = fromFile === undefined ? [] : invalidClosedAnswers(fromFile, askedFixes);
-  return { report: built!.report, answers, ...(built!.previewBoot === undefined ? {} : { previewBoot: built!.previewBoot }), unknownIds, staleIds, invalidAnswers };
+  return {
+    report: built!.report,
+    answers,
+    ...(built!.previewBoot === undefined ? {} : { previewBoot: built!.previewBoot }),
+    unknownIds,
+    staleIds,
+    invalidAnswers,
+  };
 }
 
-async function confirmFile(file: string, root: string, before: string, after: string, prompt: PromptFn): Promise<boolean> {
+async function confirmFile(
+  file: string,
+  root: string,
+  before: string,
+  after: string,
+  prompt: PromptFn,
+): Promise<boolean> {
   for (;;) {
     const raw = await prompt(`write "${relative(root, file)}"?`, ["y", "n", "d"], "y");
     const answer = raw.trim().toLowerCase();
@@ -821,7 +1046,12 @@ async function confirmFile(file: string, root: string, before: string, after: st
 
 const MAX_FIX_PASSES = 5;
 
-async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: (line: string) => void, options: InternalRunOptions): Promise<number> {
+async function runFix(
+  args: ParsedArgs,
+  stdout: (line: string) => void,
+  stderr: (line: string) => void,
+  options: InternalRunOptions,
+): Promise<number> {
   const root = resolve(stringFlag(args, "root") ?? ".");
   const entry = stringFlag(args, "entry");
   const failOn = failOnOf(args);
@@ -844,7 +1074,9 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   const hosts = hostsOf(root, options.hosts);
   if (write && (hosts.outdated.length > 0 || hosts.refused.length > 0)) {
     for (const message of hostBlockers(hosts)) stderr(message);
-    stderr("fix --write refuses to run while a dependency is not built for this version or its kestrel field is refused; nothing was written");
+    stderr(
+      "fix --write refuses to run while a dependency is not built for this version or its kestrel field is refused; nothing was written",
+    );
     return 2;
   }
 
@@ -878,12 +1110,27 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     return 2;
   };
   for (let round = 0; round < (write ? MAX_FIX_PASSES : 1); round++) {
-    pass = await resolveQuestions(root, entry, runSetupUses, dataReport, fromFile, yes, interactive, prompt, options.forceInstalledMajor, options.plugins, hosts, range, answers);
+    pass = await resolveQuestions(
+      root,
+      entry,
+      runSetupUses,
+      dataReport,
+      fromFile,
+      yes,
+      interactive,
+      prompt,
+      options.forceInstalledMajor,
+      options.plugins,
+      hosts,
+      range,
+      answers,
+    );
     for (const [id, value] of pass.answers) answers.set(id, value);
     unknownIds = unknownIds === undefined ? pass.unknownIds : unknownIds.filter((id) => pass!.unknownIds.includes(id));
     staleIds = staleIds === undefined ? pass.staleIds : staleIds.filter((id) => pass!.staleIds.includes(id));
     if (pass.invalidAnswers.length > 0) {
-      for (const { id, value, choices } of pass.invalidAnswers) stderr(`--answers: "${id}" is "${value}", which is not one of its choices: ${choices.join(", ")}`);
+      for (const { id, value, choices } of pass.invalidAnswers)
+        stderr(`--answers: "${id}" is "${value}", which is not one of its choices: ${choices.join(", ")}`);
       return abort();
     }
     const fresh = pass.report.findings.filter((f) => !seen.has(f.id));
@@ -894,7 +1141,10 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     for (const f of fresh) seen.add(f.id);
     fixed = verifyAndApply(fresh, root);
     for (const id of fixed.rejectedIds) rejectedAll.add(id);
-    adjustedFindings = [...adjustedFindings, ...downgradeRejected(fresh, fixed.rejectedIds, fixed.conflictsWith, fixed.pathExists, fixed.unsafeTargets)];
+    adjustedFindings = [
+      ...adjustedFindings,
+      ...downgradeRejected(fresh, fixed.rejectedIds, fixed.conflictsWith, fixed.pathExists, fixed.unsafeTargets),
+    ];
     changed = [...fixed.states].filter(([, state]) => state.current !== state.source);
 
     if (write && !allowDirty) {
@@ -902,11 +1152,15 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
         if (writtenByUs.has(file)) continue;
         const dirty = await isDirty(file, root);
         if (typeof dirty === "object") {
-          stderr(`git status failed for "${relative(root, file)}", so uncommitted changes in it cannot be ruled out: ${dirty.unknown}\nhint: check the file by hand, then pass --allow-dirty`);
+          stderr(
+            `git status failed for "${relative(root, file)}", so uncommitted changes in it cannot be ruled out: ${dirty.unknown}\nhint: check the file by hand, then pass --allow-dirty`,
+          );
           return abort();
         }
         if (dirty) {
-          stderr(`"${relative(root, file)}" has uncommitted changes, which this run would mix with its own\nhint: commit them first, or pass --allow-dirty`);
+          stderr(
+            `"${relative(root, file)}" has uncommitted changes, which this run would mix with its own\nhint: commit them first, or pass --allow-dirty`,
+          );
           return abort();
         }
       }
@@ -932,8 +1186,10 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   const report = pass!.report;
   const rejectedIds = rejectedAll;
   const previewBoot = pass!.previewBoot;
-  if ((unknownIds ?? []).length > 0) stderr(`warning: --answers names an id this run never asked: ${(unknownIds ?? []).join(", ")}; ignored`);
-  for (const id of staleIds ?? []) humanLine(`--answers: "${id}" is not asked this run; ignored as a stale answer from an earlier pass`);
+  if ((unknownIds ?? []).length > 0)
+    stderr(`warning: --answers names an id this run never asked: ${(unknownIds ?? []).join(", ")}; ignored`);
+  for (const id of staleIds ?? [])
+    humanLine(`--answers: "${id}" is not asked this run; ignored as a stale answer from an earlier pass`);
   const adjustedReport: UpgradeReport = { ...report, findings: adjustedFindings, summary: summarize(adjustedFindings) };
 
   if (write) {
@@ -968,20 +1224,27 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     printReport(adjustedReport, args, stdout);
     if (refusedFinding !== undefined) {
       humanLine(`could not verify the boot result: ${refusedFinding.message}`);
-      for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
+      for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto"))
+        humanLine(`  not verified: ${f.id}`);
     } else if (preview?.failed !== undefined) {
       humanLine(`could not verify the boot result: ${preview.failed.message}`);
-      for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
+      for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto"))
+        humanLine(`  not verified: ${f.id}`);
     } else if (preview && preview.issues.length > 0) {
-      const missingPackages = [...new Set(preview.issues.map((i) => i.use).filter((use): use is string => use !== undefined))];
+      const missingPackages = [
+        ...new Set(preview.issues.map((i) => i.use).filter((use): use is string => use !== undefined)),
+      ];
       if (missingPackages.length > 0) {
         const plural = missingPackages.length > 1;
-        humanLine(`could not verify the boot result: ${missingPackages.join(", ")} ${plural ? "are" : "is"} added by these edits but not installed yet; install ${plural ? "them" : "it"}, then run \`fix\` again to verify`);
+        humanLine(
+          `could not verify the boot result: ${missingPackages.join(", ")} ${plural ? "are" : "is"} added by these edits but not installed yet; install ${plural ? "them" : "it"}, then run \`fix\` again to verify`,
+        );
       }
       for (const issue of preview.issues.filter((i) => i.use === undefined)) {
         humanLine(`could not verify the boot result: ${issue.file ?? "a file"} failed to load: ${issue.message}`);
       }
-      for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
+      for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto"))
+        humanLine(`  not verified: ${f.id}`);
     } else {
       const nonBootRemaining = adjustedFindings.filter((f) => f.fix.kind !== "auto" && !isRawBootError(f));
       if (preview) {
@@ -989,13 +1252,21 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
         const afterEdits = summarize([...nonBootRemaining, ...bootRemaining]);
         const notChecked = preview.bootCheck.notChecked.length;
         const notCheckedSuffix = notChecked > 0 ? ` (${notChecked} not checked)` : "";
-        humanLine(`after these edits: ${afterEdits.error} errors remain (${afterEdits.ask} need your answer, ${afterEdits.manual} manual)${notCheckedSuffix}`);
+        humanLine(
+          `after these edits: ${afterEdits.error} errors remain (${afterEdits.ask} need your answer, ${afterEdits.manual} manual)${notCheckedSuffix}`,
+        );
       } else if (adjustedReport.tiers.source === "failed") {
-        humanLine("could not verify the boot result: the project itself did not load; resolve the load failure above, then run `check` again once its own fix (a dependency range bump, say) is installed");
-        for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
+        humanLine(
+          "could not verify the boot result: the project itself did not load; resolve the load failure above, then run `check` again once its own fix (a dependency range bump, say) is installed",
+        );
+        for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto"))
+          humanLine(`  not verified: ${f.id}`);
       } else {
-        humanLine(`could not verify the boot result: no boot check ran; upgrade @michaelthielemann/kestrel to ${ENGINE_MAJOR} first, then run \`fix\` again to verify`);
-        for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
+        humanLine(
+          `could not verify the boot result: no boot check ran; upgrade @michaelthielemann/kestrel to ${ENGINE_MAJOR} first, then run \`fix\` again to verify`,
+        );
+        for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto"))
+          humanLine(`  not verified: ${f.id}`);
       }
     }
   }
@@ -1004,7 +1275,12 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   return exitCodeFor(adjustedReport.findings, failOn);
 }
 
-async function runData(args: ParsedArgs, stdout: (line: string) => void, stderr: (line: string) => void, options: InternalRunOptions): Promise<number> {
+async function runData(
+  args: ParsedArgs,
+  stdout: (line: string) => void,
+  stderr: (line: string) => void,
+  options: InternalRunOptions,
+): Promise<number> {
   const db = stringFlag(args, "db");
   if (db === undefined) {
     stderr("data requires --db <sqlite file>");
@@ -1031,7 +1307,12 @@ async function runData(args: ParsedArgs, stdout: (line: string) => void, stderr:
   return result.exitCode;
 }
 
-async function runMigrate(args: ParsedArgs, stdout: (line: string) => void, stderr: (line: string) => void, options: InternalRunOptions): Promise<number> {
+async function runMigrate(
+  args: ParsedArgs,
+  stdout: (line: string) => void,
+  stderr: (line: string) => void,
+  options: InternalRunOptions,
+): Promise<number> {
   const db = stringFlag(args, "db");
   const blobsDir = stringFlag(args, "blobs-dir");
   if (db === undefined || blobsDir === undefined) {
@@ -1049,10 +1330,21 @@ async function runMigrate(args: ParsedArgs, stdout: (line: string) => void, stde
   const answers = answersFile === undefined ? undefined : Object.fromEntries(readAnswersFile(answersFile));
   const mediaPrefix = stringFlag(args, "media-prefix");
   if (mediaPrefix !== undefined && !/^([A-Za-z0-9._-]+\/)+$/.test(mediaPrefix)) {
-    stderr(`--media-prefix must be one or more "<segment>/" parts, as media-default's prefix, e.g. "media/"; got "${mediaPrefix}"`);
+    stderr(
+      `--media-prefix must be one or more "<segment>/" parts, as media-default's prefix, e.g. "media/"; got "${mediaPrefix}"`,
+    );
     return 2;
   }
-  const result = await runMigrateStep({ dbFile: resolve(db), blobsDir: resolve(blobsDir), root, plan: boolFlag(args, "plan"), originalsGone: boolFlag(args, "originals-gone"), plugins: options.plugins ?? [], ...(answers === undefined ? {} : { answers }), ...(mediaPrefix === undefined ? {} : { mediaPrefix }) });
+  const result = await runMigrateStep({
+    dbFile: resolve(db),
+    blobsDir: resolve(blobsDir),
+    root,
+    plan: boolFlag(args, "plan"),
+    originalsGone: boolFlag(args, "originals-gone"),
+    plugins: options.plugins ?? [],
+    ...(answers === undefined ? {} : { answers }),
+    ...(mediaPrefix === undefined ? {} : { mediaPrefix }),
+  });
   if (result.error !== undefined) {
     stderr(result.error);
     return result.exitCode;
@@ -1073,7 +1365,9 @@ export async function runCli(argv: readonly string[], options: InternalRunOption
   const args = parseArgs(rest);
   for (const warning of flagWarnings(command ?? "", args)) stderr(warning);
   try {
-    const refusal = ["check", "fix", "data", "migrate"].includes(command ?? "") ? olderProjectRefusal(resolve(stringFlag(args, "root") ?? "."), stringFlag(args, "from")) : undefined;
+    const refusal = ["check", "fix", "data", "migrate"].includes(command ?? "")
+      ? olderProjectRefusal(resolve(stringFlag(args, "root") ?? "."), stringFlag(args, "from"))
+      : undefined;
     if (refusal !== undefined) {
       stderr(refusal);
       return 2;

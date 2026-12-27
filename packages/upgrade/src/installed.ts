@@ -12,7 +12,8 @@ function directDependencies(root: string): string[] {
     const pkg = boundaryCast<unknown>(JSON.parse(readFileSync(file, "utf8")), "json");
     if (!isRecord(pkg)) return [];
     const names = new Set<string>();
-    for (const block of [pkg.dependencies, pkg.devDependencies]) if (isRecord(block)) for (const name of Object.keys(block)) names.add(name);
+    for (const block of [pkg.dependencies, pkg.devDependencies])
+      if (isRecord(block)) for (const name of Object.keys(block)) names.add(name);
     return [...names];
   } catch {
     return [];

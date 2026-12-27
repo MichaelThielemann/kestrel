@@ -8,7 +8,10 @@ const NEGATING = ["not", "contains", "propertyNames"];
 
 /** The options of a choice: an `enum` of single values. */
 export function isChoice(values: unknown): values is unknown[] {
-  return Array.isArray(values) && values.every((value) => value === null || ["string", "number", "boolean"].includes(typeof value));
+  return (
+    Array.isArray(values) &&
+    values.every((value) => value === null || ["string", "number", "boolean"].includes(typeof value))
+  );
 }
 
 /** The JSON types of the options of a choice. */
@@ -31,8 +34,10 @@ function together(root: Node, node: unknown, seen = new Set<unknown>()): Node[] 
 }
 
 const NOTES = ["title", "description", "default", "examples", "$comment", "$schema", "$id", "$defs", "definitions"];
-const onlyHas = (node: Node, keys: readonly string[]): boolean => Object.keys(node).every((key) => keys.includes(key) || NOTES.includes(key));
-const isOptions = (node: unknown): node is Node => isNode(node) && isChoice(node.enum) && onlyHas(node, ["type", "enum", CHOICE_KEYWORD]);
+const onlyHas = (node: Node, keys: readonly string[]): boolean =>
+  Object.keys(node).every((key) => keys.includes(key) || NOTES.includes(key));
+const isOptions = (node: unknown): node is Node =>
+  isNode(node) && isChoice(node.enum) && onlyHas(node, ["type", "enum", CHOICE_KEYWORD]);
 
 /**
  * The options of a field that is a choice as a whole, a list of choices included, alone or beside `null`: nothing else
@@ -47,20 +52,40 @@ export function unmarkedChoices(root: Node): Node[] {
   const union = root.anyOf ?? root.oneOf;
   if (union === undefined) return whole(root);
   const filled = list(union).filter((branch) => !(isNode(branch) && branch.type === "null"));
-  return onlyHas(root, ["anyOf", "oneOf"]) && !(root.anyOf !== undefined && root.oneOf !== undefined) && filled.length === 1 ? whole(filled[0]) : [];
+  return onlyHas(root, ["anyOf", "oneOf"]) &&
+    !(root.anyOf !== undefined && root.oneOf !== undefined) &&
+    filled.length === 1
+    ? whole(filled[0])
+    : [];
 }
 
 const LIST_KEYWORDS = ["allOf", "anyOf", "oneOf", "prefixItems"];
 const NAME_KEYWORDS = ["properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions"];
-const ONE_SCHEMA = ["items", "additionalProperties", "unevaluatedItems", "unevaluatedProperties", "if", "then", "else", "not", "contains", "propertyNames", "contentSchema", "x-kestrel-filled-unless"];
+const ONE_SCHEMA = [
+  "items",
+  "additionalProperties",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+  "if",
+  "then",
+  "else",
+  "not",
+  "contains",
+  "propertyNames",
+  "contentSchema",
+  "x-kestrel-filled-unless",
+];
 
-const referred = (root: Node, node: Node): unknown => (typeof node.$ref !== "string" ? undefined : node.$ref === "#" ? root : targetOf(root, node.$ref));
+const referred = (root: Node, node: Node): unknown =>
+  typeof node.$ref !== "string" ? undefined : node.$ref === "#" ? root : targetOf(root, node.$ref);
 
 function schemasIn(root: Node, node: Node, place: string): Array<[string, unknown, string]> {
   const found: Array<[string, unknown, string]> = [];
   for (const [key, part] of Object.entries(node)) {
-    if (LIST_KEYWORDS.includes(key)) list(part).forEach((schema, index) => found.push([key, schema, `${place}/${key}/${index}`]));
-    else if (NAME_KEYWORDS.includes(key) && isNode(part)) for (const [name, schema] of Object.entries(part)) found.push([key, schema, `${place}/${key}/${name}`]);
+    if (LIST_KEYWORDS.includes(key))
+      list(part).forEach((schema, index) => found.push([key, schema, `${place}/${key}/${index}`]));
+    else if (NAME_KEYWORDS.includes(key) && isNode(part))
+      for (const [name, schema] of Object.entries(part)) found.push([key, schema, `${place}/${key}/${name}`]);
     else if (ONE_SCHEMA.includes(key)) found.push([key, part, `${place}/${key}`]);
   }
   const target = referred(root, node);
@@ -68,17 +93,30 @@ function schemasIn(root: Node, node: Node, place: string): Array<[string, unknow
   return found;
 }
 
-function holdsAnywhere(root: Node, schema: unknown, holds: (node: Node) => boolean, seen = new Set<unknown>()): boolean {
+function holdsAnywhere(
+  root: Node,
+  schema: unknown,
+  holds: (node: Node) => boolean,
+  seen = new Set<unknown>(),
+): boolean {
   if (!isNode(schema) || seen.has(schema)) return false;
   seen.add(schema);
   return holds(schema) || schemasIn(root, schema, "").some(([, inner]) => holdsAnywhere(root, inner, holds, seen));
 }
 
 function mixedBranches(root: Node, node: Node, union: "anyOf" | "oneOf", holds: (node: Node) => boolean): Node[] {
-  if (union === "anyOf" && list(node[union]).some((branch) => branch === true || (isNode(branch) && Object.keys(branch).length === 0))) return [];
+  if (
+    union === "anyOf" &&
+    list(node[union]).some((branch) => branch === true || (isNode(branch) && Object.keys(branch).length === 0))
+  )
+    return [];
   const filled = list(node[union]).filter((branch): branch is Node => isNode(branch) && branch.type !== "null");
   if (filled.length < 2) return [];
-  const tags = filled.map((branch) => together(root, branch).map(typeTag).find((tag) => tag !== undefined));
+  const tags = filled.map((branch) =>
+    together(root, branch)
+      .map(typeTag)
+      .find((tag) => tag !== undefined),
+  );
   if (union === "oneOf" && !tags.includes(undefined) && new Set(tags).size === tags.length) return [];
   const isApart = filled.every((one) => filled.every((other) => one === other || areApart(root, one, other)));
   return isApart || !filled.some((branch) => holdsAnywhere(root, branch, holds)) ? [] : filled;
@@ -95,7 +133,8 @@ export function mixedUnions(root: Node, holds: (node: Node) => boolean): Array<{
       const branches = mixedBranches(root, node, union, holds);
       if (branches.length > 0) found.push({ place: `${place}/${union}`, branches });
     }
-    for (const [key, schema, at] of schemasIn(root, node, place)) if (key !== "if" && !NEGATING.includes(key)) visit(schema, at);
+    for (const [key, schema, at] of schemasIn(root, node, place))
+      if (key !== "if" && !NEGATING.includes(key)) visit(schema, at);
   };
   visit(root, "#");
   return found;
@@ -127,15 +166,27 @@ interface Traits {
 const known = new WeakMap<Node, Traits>();
 
 function traitsOf(root: Node, branch: Node): Traits {
-  const found = known.get(branch) ?? { kinds: together(root, branch).map(typesOf).find((types) => types !== undefined), fixed: fixedMembers(root, branch) };
+  const found = known.get(branch) ?? {
+    kinds: together(root, branch)
+      .map(typesOf)
+      .find((types) => types !== undefined),
+    fixed: fixedMembers(root, branch),
+  };
   known.set(branch, found);
   return found;
 }
 
 function areApart(root: Node, one: Node, other: Node): boolean {
   const [first, second] = [traitsOf(root, one), traitsOf(root, other)];
-  if (first.kinds !== undefined && second.kinds !== undefined && !first.kinds.some((type) => second.kinds?.includes(type))) return true;
-  return [...first.fixed].some(([name, values]) => second.fixed.has(name) && !values.some((value) => second.fixed.get(name)?.includes(value)));
+  if (
+    first.kinds !== undefined &&
+    second.kinds !== undefined &&
+    !first.kinds.some((type) => second.kinds?.includes(type))
+  )
+    return true;
+  return [...first.fixed].some(
+    ([name, values]) => second.fixed.has(name) && !values.some((value) => second.fixed.get(name)?.includes(value)),
+  );
 }
 
 function markInside(root: Node, node: unknown, place: string, seen = new Set<unknown>()): string | undefined {
@@ -161,20 +212,33 @@ export function checkChoiceMarks(root: Node): void {
     visited.add(`${decides}${place}`);
     const mark = node[CHOICE_KEYWORD];
     if (mark !== undefined) {
-      if (mark !== true || !isChoice(node.enum)) throw new Error(`${CHOICE_KEYWORD} at ${place} must be true and stand beside an enum of single values; write it that way or remove it`);
-      if (decides) throw new Error(`${CHOICE_KEYWORD} at ${place} stands where its value decides which rule applies; remove the mark`);
+      if (mark !== true || !isChoice(node.enum))
+        throw new Error(
+          `${CHOICE_KEYWORD} at ${place} must be true and stand beside an enum of single values; write it that way or remove it`,
+        );
+      if (decides)
+        throw new Error(
+          `${CHOICE_KEYWORD} at ${place} stands where its value decides which rule applies; remove the mark`,
+        );
     }
     for (const union of ["anyOf", "oneOf"]) {
       const branches = list(node[union]);
       for (const [index, branch] of branches.entries()) {
         const at = markInside(root, branch, `${place}/${union}/${index}`);
         if (at === undefined || !isNode(branch)) continue;
-        if (branches.some((other) => other !== branch && isNode(other) && other.type !== "null" && !areApart(root, branch, other))) {
-          throw new Error(`${CHOICE_KEYWORD} at ${at} tells the alternatives of ${place}/${union} apart, or stands in one a value can match beside another; remove the mark, or tell them apart by a const under a member they require`);
+        if (
+          branches.some(
+            (other) => other !== branch && isNode(other) && other.type !== "null" && !areApart(root, branch, other),
+          )
+        ) {
+          throw new Error(
+            `${CHOICE_KEYWORD} at ${at} tells the alternatives of ${place}/${union} apart, or stands in one a value can match beside another; remove the mark, or tell them apart by a const under a member they require`,
+          );
         }
       }
     }
-    for (const [key, schema, at] of schemasIn(root, node, place)) visit(schema, at, decides || key === "if" || NEGATING.includes(key));
+    for (const [key, schema, at] of schemasIn(root, node, place))
+      visit(schema, at, decides || key === "if" || NEGATING.includes(key));
   };
   visit(root, "#", false);
 }
@@ -192,16 +256,26 @@ function mayOfferTypes(root: Node): boolean {
     const members = isNode(node.properties) ? Object.entries(node.properties) : [];
     return (
       members.some(([name, schema]) => visit(schema, name === "type")) ||
-      schemasIn(root, node, "").some(([key, schema]) => key !== "properties" && visit(schema, BESIDE.includes(key) ? isType : MAY_NAME_TYPE.includes(key)))
+      schemasIn(root, node, "").some(
+        ([key, schema]) =>
+          key !== "properties" && visit(schema, BESIDE.includes(key) ? isType : MAY_NAME_TYPE.includes(key)),
+      )
     );
   };
   return visit(root, false);
 }
 
 function readsTypeAlone(condition: unknown): boolean {
-  if (!isNode(condition) || !onlyHas(condition, ["properties", "required"]) || !isNode(condition.properties)) return false;
+  if (!isNode(condition) || !onlyHas(condition, ["properties", "required"]) || !isNode(condition.properties))
+    return false;
   const { type, ...others } = condition.properties;
-  return isNode(type) && typeof type.const === "string" && onlyHas(type, ["const"]) && Object.keys(others).length === 0 && list(condition.required).every((name) => name === "type");
+  return (
+    isNode(type) &&
+    typeof type.const === "string" &&
+    onlyHas(type, ["const"]) &&
+    Object.keys(others).length === 0 &&
+    list(condition.required).every((name) => name === "type")
+  );
 }
 
 /**
@@ -224,14 +298,24 @@ export function conditionOnChoices(root: Node, asksNothing: (schema: unknown) =>
       return isNode(named) && !Object.values(named).every((schema) => Array.isArray(schema) || asksNothing(schema));
     });
     const [unproven] = [
-      ...(node.if !== undefined && !(asksNothing(node.then) && asksNothing(node.else)) && (isTypeOffered || !readsTypeAlone(node.if)) ? ["if"] : []),
+      ...(node.if !== undefined &&
+      !(asksNothing(node.then) && asksNothing(node.else)) &&
+      (isTypeOffered || !readsTypeAlone(node.if))
+        ? ["if"]
+        : []),
       ...(node.not !== undefined ? ["not"] : []),
       ...dependent,
-      ...(["anyOf", "oneOf"] as const).filter((union) => mixedBranches(root, node, union, (part) => part.pattern !== undefined).length > 0),
-      ...[node.$ref !== undefined && referred(root, node) === undefined ? "$ref" : "", node.$dynamicRef !== undefined ? "$dynamicRef" : ""].filter((key) => key !== ""),
+      ...(["anyOf", "oneOf"] as const).filter(
+        (union) => mixedBranches(root, node, union, (part) => part.pattern !== undefined).length > 0,
+      ),
+      ...[
+        node.$ref !== undefined && referred(root, node) === undefined ? "$ref" : "",
+        node.$dynamicRef !== undefined ? "$dynamicRef" : "",
+      ].filter((key) => key !== ""),
     ];
     if (unproven !== undefined) found ??= `${place}/${unproven}`;
-    for (const [key, schema, at] of schemasIn(root, node, place)) if (key !== "if" && key !== "x-kestrel-filled-unless") visit(schema, at);
+    for (const [key, schema, at] of schemasIn(root, node, place))
+      if (key !== "if" && key !== "x-kestrel-filled-unless") visit(schema, at);
   };
   visit(root, "#");
   return isMarked ? found : undefined;
@@ -253,7 +337,12 @@ export function choiceNodes(root: Node, honoursMarks: boolean): ReadonlySet<unkn
 
 /** Whether `error` says that a value is none of the options of its choice, which a restore lets pass. `isWhole` says that the field itself is one, see {@link unmarkedChoices}. */
 export function isUnoffered(error: ErrorObject, isWhole: boolean): boolean {
-  if (error.keyword !== "enum" || error.propertyName !== undefined || !(isWhole || (isNode(error.parentSchema) && error.parentSchema[CHOICE_KEYWORD] === true))) return false;
+  if (
+    error.keyword !== "enum" ||
+    error.propertyName !== undefined ||
+    !(isWhole || (isNode(error.parentSchema) && error.parentSchema[CHOICE_KEYWORD] === true))
+  )
+    return false;
   const allowed = (error.params as { allowedValues?: unknown }).allowedValues;
   return isChoice(allowed) && typesOfChoice(allowed).includes(error.data === null ? "null" : typeof error.data);
 }

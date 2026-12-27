@@ -9,14 +9,30 @@ import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-c
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { observeReads } from "@michaelthielemann/kestrel/reads";
-import { CHANGES, DEPENDENCIES, DEPENDENCY_SETS, INDEXES_STALE, LLMS_STALE, OUTPUT_STALE, STATE, STATUS, createDeliveryStatic, keyFor, type Delivery, type StatusRow } from "./impl.ts";
+import {
+  CHANGES,
+  DEPENDENCIES,
+  DEPENDENCY_SETS,
+  INDEXES_STALE,
+  LLMS_STALE,
+  OUTPUT_STALE,
+  STATE,
+  STATUS,
+  createDeliveryStatic,
+  keyFor,
+  type Delivery,
+  type StatusRow,
+} from "./impl.ts";
 import { configSchema } from "./module.ts";
 
 const model: ContentModel = {
@@ -32,7 +48,14 @@ const model: ContentModel = {
         body: { type: "json", localized: true },
       },
     },
-    speakers: { kind: "multi", fields: { name: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, rank: { type: "number" } } },
+    speakers: {
+      kind: "multi",
+      fields: {
+        name: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+        rank: { type: "number" },
+      },
+    },
     lineups: { kind: "multi", fields: { title: { type: "text" }, speakers: { type: "json" } } },
     settings: { kind: "single", fields: { title: { type: "text", localized: true } } },
   },
@@ -82,8 +105,12 @@ function readingRenderer(content: Content) {
     formats: () => ["html"],
     async render(input) {
       calls.push(`${input.id}/${input.locale ?? ""}`);
-      const own = expectOk(await content.get("pages", input.id, input.locale === undefined ? {} : { locale: input.locale }));
-      const settings = expectOk(await content.get("settings", undefined, input.locale === undefined ? {} : { locale: input.locale }));
+      const own = expectOk(
+        await content.get("pages", input.id, input.locale === undefined ? {} : { locale: input.locale }),
+      );
+      const settings = expectOk(
+        await content.get("settings", undefined, input.locale === undefined ? {} : { locale: input.locale }),
+      );
       const names: string[] = [];
       for (const block of blocksOf(own?.body)) {
         if (block.type === "lineup" && block.id !== undefined) {
@@ -100,11 +127,18 @@ function readingRenderer(content: Content) {
           }
         }
         if (block.type === "page" && block.id !== undefined) {
-          const other = expectOk(await content.get("pages", block.id, input.locale === undefined ? {} : { locale: input.locale }));
+          const other = expectOk(
+            await content.get("pages", block.id, input.locale === undefined ? {} : { locale: input.locale }),
+          );
           names.push(typeof other?.title === "string" ? other.title : "");
         }
         if (block.type === "pages") {
-          const listed = expectOk(await content.list("pages", block.filter ?? {}, { sort: { slug: "asc" }, ...(input.locale === undefined ? {} : { locale: input.locale }) }));
+          const listed = expectOk(
+            await content.list("pages", block.filter ?? {}, {
+              sort: { slug: "asc" },
+              ...(input.locale === undefined ? {} : { locale: input.locale }),
+            }),
+          );
           names.push(...listed.items.map((page) => String(page.title)));
         }
         if (block.type === "speakers") {
@@ -115,7 +149,12 @@ function readingRenderer(content: Content) {
       await pause(input.id);
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       const links = JSON.stringify(input.document._links ?? {});
-      return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1><p>${typeof settings?.title === "string" ? settings.title : ""}</p><ul>${names.join(",")}</ul><nav>${links}</nav>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<h1>${String(input.document.title)}</h1><p>${typeof settings?.title === "string" ? settings.title : ""}</p><ul>${names.join(",")}</ul><nav>${links}</nav>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   return {
@@ -179,7 +218,9 @@ function failingRemoveOnce(blobs: ReturnType<typeof memoryBlobs>, key: string): 
   };
 }
 
-function switchableRemoves(blobs: ReturnType<typeof memoryBlobs>): ReturnType<typeof memoryBlobs> & { failing: boolean } {
+function switchableRemoves(
+  blobs: ReturnType<typeof memoryBlobs>,
+): ReturnType<typeof memoryBlobs> & { failing: boolean } {
   const switchable = {
     ...blobs,
     failing: false,
@@ -282,15 +323,33 @@ async function harness(options: HarnessOptions = {}) {
   const logger = recordingLogger();
   let offset = 0;
   const now = () => Date.now() + offset;
-  const config = configSchema.parse({ movedFilesSeconds: 0, types: options.types ?? { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, ...(options.formats ? { formats: options.formats } : {}), dependencies: { render: options.render ?? "events", rendererReadsDocument: true, ...options.dependencies } });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer: options.renderer ?? reading.renderer, blobs, db, logger, events }, now);
+  const config = configSchema.parse({
+    movedFilesSeconds: 0,
+    types: options.types ?? { pages: {} },
+    prefix: "site/",
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+    ...(options.formats ? { formats: options.formats } : {}),
+    dependencies: { render: options.render ?? "events", rendererReadsDocument: true, ...options.dependencies },
+  });
+  const delivery = await createDeliveryStatic(
+    config,
+    { content, site, renderer: options.renderer ?? reading.renderer, blobs, db, logger, events },
+    now,
+  );
   instances.push(delivery);
 
-  const page = async (fields: Record<string, unknown>, locale = "de"): Promise<string> => expectOk(await content.create("pages", fields, { locale })).id;
+  const page = async (fields: Record<string, unknown>, locale = "de"): Promise<string> =>
+    expectOk(await content.create("pages", fields, { locale })).id;
   const html = (path: string): string | null => blobs.files.get(keyFor("site/", path, "html")) ?? null;
-  const row = async (docId: string, locale = "de"): Promise<StatusRow | null> => expectOk(await db.findOne<StatusRow>(STATUS, { type: "pages", docId, locale }));
-  const marked = async (): Promise<string[]> => expectOk(await db.findMany<StatusRow>(STATUS, { staleToken: { ne: null } }, { sort: { docId: "asc", locale: "asc" } })).items.map((r) => `${r.docId}/${r.locale}`);
-  const jobs = () => emitted.filter((e) => e.name === OUTPUT_STALE).map((e) => `${String(e.data.docId)}/${String(e.data.locale)}`);
+  const row = async (docId: string, locale = "de"): Promise<StatusRow | null> =>
+    expectOk(await db.findOne<StatusRow>(STATUS, { type: "pages", docId, locale }));
+  const marked = async (): Promise<string[]> =>
+    expectOk(
+      await db.findMany<StatusRow>(STATUS, { staleToken: { ne: null } }, { sort: { docId: "asc", locale: "asc" } }),
+    ).items.map((r) => `${r.docId}/${r.locale}`);
+  const jobs = () =>
+    emitted.filter((e) => e.name === OUTPUT_STALE).map((e) => `${String(e.data.docId)}/${String(e.data.locale)}`);
   const settle = async (timeoutMs = 5000): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
@@ -331,11 +390,33 @@ async function seed(h: Harness) {
   const grace = expectOk(await content.create("speakers", { name: "Grace", status: "published", rank: 2 })).id;
   const linus = expectOk(await content.create("speakers", { name: "Linus", status: "draft", rank: 3 })).id;
   const lineup = expectOk(await content.create("lineups", { title: "Main", speakers: [ada, grace, linus] })).id;
-  const programm = await h.page({ slug: "programm", title: "Programm", status: "published", body: [{ type: "lineup", id: lineup }] });
-  expectOk(await content.update("pages", programm, { slug: "program", title: "Program", status: "published", body: [{ type: "lineup", id: lineup }] }, { locale: "en" }));
-  const info = await h.page({ slug: "info", title: "Info", status: "published", body: [{ type: "teaser", link: `kestrel:pages:${programm}` }] });
+  const programm = await h.page({
+    slug: "programm",
+    title: "Programm",
+    status: "published",
+    body: [{ type: "lineup", id: lineup }],
+  });
+  expectOk(
+    await content.update(
+      "pages",
+      programm,
+      { slug: "program", title: "Program", status: "published", body: [{ type: "lineup", id: lineup }] },
+      { locale: "en" },
+    ),
+  );
+  const info = await h.page({
+    slug: "info",
+    title: "Info",
+    status: "published",
+    body: [{ type: "teaser", link: `kestrel:pages:${programm}` }],
+  });
   const kontakt = await h.page({ slug: "kontakt", title: "Kontakt", status: "published", body: [] });
-  const entwurf = await h.page({ slug: "entwurf", title: "Entwurf", status: "draft", body: [{ type: "lineup", id: lineup }] });
+  const entwurf = await h.page({
+    slug: "entwurf",
+    title: "Entwurf",
+    status: "draft",
+    body: [{ type: "lineup", id: lineup }],
+  });
   for (const id of [programm, info, kontakt, entwurf]) expectOk(await h.delivery.publish("pages", id));
   return { ada, grace, linus, lineup, programm, info, kontakt, entwurf };
 }
@@ -346,13 +427,33 @@ describe("delivery/static dependencies: what a render records", () => {
     const ids = await seed(h);
     const programm = (await h.row(ids.programm))!;
     expect(programm.state).toBe("live");
-    const rows = expectOk(await h.db.findMany<{ id: string; kind: string; depType: string; depId: string | null }>(DEPENDENCIES, { output: programm.id }));
-    expect(rows.items.map((r) => `${r.kind} ${r.depType} ${r.depId ?? "-"}`).sort()).toEqual([`document lineups ${ids.lineup}`, `document speakers ${ids.ada}`, `document speakers ${ids.grace}`, `document speakers ${ids.linus}`, "type settings -"].sort());
+    const rows = expectOk(
+      await h.db.findMany<{ id: string; kind: string; depType: string; depId: string | null }>(DEPENDENCIES, {
+        output: programm.id,
+      }),
+    );
+    expect(rows.items.map((r) => `${r.kind} ${r.depType} ${r.depId ?? "-"}`).sort()).toEqual(
+      [
+        `document lineups ${ids.lineup}`,
+        `document speakers ${ids.ada}`,
+        `document speakers ${ids.grace}`,
+        `document speakers ${ids.linus}`,
+        "type settings -",
+      ].sort(),
+    );
     expect(programm.depCount).toBe(5);
     const info = (await h.row(ids.info))!;
-    const infoRows = expectOk(await h.db.findMany<{ id: string; kind: string; depId: string | null; path: string | null }>(DEPENDENCIES, { output: info.id }));
-    expect(infoRows.items.filter((r) => r.kind === "path").map((r) => [r.depId, r.path])).toEqual([[ids.programm, "/programm"]]);
-    expect(expectOk(await h.delivery.status("pages", ids.programm)).map((s) => [s.locale, s.state, s.dependencies, s.stale])).toEqual([
+    const infoRows = expectOk(
+      await h.db.findMany<{ id: string; kind: string; depId: string | null; path: string | null }>(DEPENDENCIES, {
+        output: info.id,
+      }),
+    );
+    expect(infoRows.items.filter((r) => r.kind === "path").map((r) => [r.depId, r.path])).toEqual([
+      [ids.programm, "/programm"],
+    ]);
+    expect(
+      expectOk(await h.delivery.status("pages", ids.programm)).map((s) => [s.locale, s.state, s.dependencies, s.stale]),
+    ).toEqual([
       ["de", "live", 5, false],
       ["en", "live", 5, false],
     ]);
@@ -361,7 +462,16 @@ describe("delivery/static dependencies: what a render records", () => {
   it("a render that did not read its own document through the instance is stored with unknown dependencies, with one warning per type", async () => {
     const db = createFakePersistence();
     const content = await createContentDefault(model, db);
-    const blind: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" }) };
+    const blind: Renderer = {
+      formats: () => ["html"],
+      render: async (input) =>
+        ok({
+          kind: "rendered",
+          data: `<h1>${String(input.document.title)}</h1>`,
+          contentType: "text/html",
+          extension: "html",
+        }),
+    };
     const h = await harness({ db, content, renderer: blind });
     const a = await h.page({ slug: "a", title: "A", status: "published" });
     const b = await h.page({ slug: "b", title: "B", status: "published" });
@@ -398,7 +508,9 @@ describe("delivery/static dependencies: marking", () => {
     const h = await harness();
     const ids = await seed(h);
     expectOk(await h.delivery.markDependents("settings", []));
-    expect(await h.marked()).toEqual([`${ids.programm}/de`, `${ids.programm}/en`, `${ids.info}/de`, `${ids.kontakt}/de`].sort());
+    expect(await h.marked()).toEqual(
+      [`${ids.programm}/de`, `${ids.programm}/en`, `${ids.info}/de`, `${ids.kontakt}/de`].sort(),
+    );
   });
 
   it("reads the changed ids from id and ids, without a null id", async () => {
@@ -424,21 +536,34 @@ describe("delivery/static dependencies: marking", () => {
   it.each([
     ["document it shows", "document", (shown: string) => ({ type: "page", id: shown })],
     ["document of a list it shows", "query", () => ({ type: "pages", filter: { status: "published" } })],
-  ])("a page that waits for a moved link target is marked for another %s, changed at the same time", async (_what, kind, block) => {
-    const h = await harness();
-    const ids = await seed(h);
-    const shown = await h.page({ slug: "gezeigt", title: "Gezeigt", status: "published", body: [] });
-    const both = await h.page({ slug: "beide", title: "Beide", status: "published", body: [block(shown), { type: "text", link: `kestrel:pages:${ids.programm}` }] });
-    for (const id of [shown, both]) expectOk(await h.delivery.publish("pages", id));
-    const read = expectOk(await h.db.findMany<{ id: string; kind: string }>(DEPENDENCIES, { output: (await h.row(both))!.id, depType: "pages" }));
-    expect(read.items.map((row) => row.kind)).toContain(kind);
-    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-2027" }, { locale: "de" }));
-    expectOk(await h.delivery.markDependents("pages", [ids.programm]));
-    expect(await h.marked()).toEqual([]);
-    expectOk(await h.content.update("pages", shown, { title: "Anders" }, { locale: "de" }));
-    expect(expectOk(await h.delivery.markDependents("pages", [ids.programm, shown]))).toEqual({ marked: 1 });
-    expect(await h.marked()).toEqual([`${both}/de`]);
-  });
+  ])(
+    "a page that waits for a moved link target is marked for another %s, changed at the same time",
+    async (_what, kind, block) => {
+      const h = await harness();
+      const ids = await seed(h);
+      const shown = await h.page({ slug: "gezeigt", title: "Gezeigt", status: "published", body: [] });
+      const both = await h.page({
+        slug: "beide",
+        title: "Beide",
+        status: "published",
+        body: [block(shown), { type: "text", link: `kestrel:pages:${ids.programm}` }],
+      });
+      for (const id of [shown, both]) expectOk(await h.delivery.publish("pages", id));
+      const read = expectOk(
+        await h.db.findMany<{ id: string; kind: string }>(DEPENDENCIES, {
+          output: (await h.row(both))!.id,
+          depType: "pages",
+        }),
+      );
+      expect(read.items.map((row) => row.kind)).toContain(kind);
+      expectOk(await h.content.update("pages", ids.programm, { slug: "programm-2027" }, { locale: "de" }));
+      expectOk(await h.delivery.markDependents("pages", [ids.programm]));
+      expect(await h.marked()).toEqual([]);
+      expectOk(await h.content.update("pages", shown, { title: "Anders" }, { locale: "de" }));
+      expect(expectOk(await h.delivery.markDependents("pages", [ids.programm, shown]))).toEqual({ marked: 1 });
+      expect(await h.marked()).toEqual([`${both}/de`]);
+    },
+  );
 
   it("a withdrawn link target marks its reader", async () => {
     const h = await harness();
@@ -510,7 +635,12 @@ describe("delivery/static dependencies: cycles and repeated build checks", () =>
 
 describe("delivery/static dependencies: the store decides list membership", () => {
   async function listing(h: Harness, filter: Record<string, unknown>) {
-    const id = await h.page({ slug: `list-${Math.random().toString(36).slice(2, 8)}`, title: "List", status: "published", body: [{ type: "speakers", filter }] });
+    const id = await h.page({
+      slug: `list-${Math.random().toString(36).slice(2, 8)}`,
+      title: "List",
+      status: "published",
+      body: [{ type: "speakers", filter }],
+    });
     expectOk(await h.delivery.publish("pages", id));
     return id;
   }
@@ -538,7 +668,9 @@ describe("delivery/static dependencies: the store decides list membership", () =
     try {
       expectOk(await h.delivery.markDependents("speakers", [draft]));
       expectOk(await h.delivery.markDependents("speakers", [joined]));
-      expect(prepared.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("COUNT(") && sql.includes('"speakers"'))).toEqual([]);
+      expect(
+        prepared.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("COUNT(") && sql.includes('"speakers"')),
+      ).toEqual([]);
     } finally {
       prepared.mockRestore();
     }
@@ -548,14 +680,21 @@ describe("delivery/static dependencies: the store decides list membership", () =
   it("agrees with content.list for like, ne and a numeric string", async () => {
     const h = await harness();
     await seed(h);
-    const cases: Array<Record<string, unknown>> = [{ name: { like: "Z%" } }, { status: { ne: "draft" } }, { rank: "7" }, { rank: { gte: 7 } }];
+    const cases: Array<Record<string, unknown>> = [
+      { name: { like: "Z%" } },
+      { status: { ne: "draft" } },
+      { rank: "7" },
+      { rank: { gte: 7 } },
+    ];
     const lists = new Map<string, Record<string, unknown>>();
     for (const filter of cases) lists.set(await listing(h, filter), filter);
     const candidate = expectOk(await h.content.create("speakers", { name: "Zoe", status: "draft", rank: 7 })).id;
     expectOk(await h.delivery.markDependents("speakers", [candidate]));
     const marked = await h.marked();
     for (const [list, filter] of lists) {
-      const member = expectOk(await h.content.list("speakers", { ...filter, id: candidate }, { locale: "de", limit: 1 })).items.length > 0;
+      const member =
+        expectOk(await h.content.list("speakers", { ...filter, id: candidate }, { locale: "de", limit: 1 })).items
+          .length > 0;
       expect(marked.includes(`${list}/de`), JSON.stringify(filter)).toBe(member);
     }
   });
@@ -574,7 +713,8 @@ describe("delivery/static dependencies: the store decides list membership", () =
     const ids = await seed(h);
     const list = await listing(h, { status: "published" });
     const listRow = (await h.row(list))!;
-    const query = expectOk(await h.db.findMany<{ id: string }>(DEPENDENCIES, { output: listRow.id, kind: "query" })).items[0]!;
+    const query = expectOk(await h.db.findMany<{ id: string }>(DEPENDENCIES, { output: listRow.id, kind: "query" }))
+      .items[0]!;
     expectOk(await h.db.updateMany(DEPENDENCIES, { id: query.id }, { filter: { vanished: "x" } }));
     expectOk(await h.delivery.markDependents("speakers", [ids.linus]));
     expect(await h.marked()).toContain(`${list}/de`);
@@ -587,7 +727,10 @@ describe("delivery/static dependencies: marks and renders", () => {
     const ids = await seed(h);
     expectOk(await h.content.update("speakers", ids.grace, { name: "Grace H." }));
     expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
-    expect(expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" }))).toEqual({ rendered: true, state: "live" });
+    expect(expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" }))).toEqual({
+      rendered: true,
+      state: "live",
+    });
     expect(h.html("/programm")).toContain("Ada,Grace H.");
     expect(await h.marked()).toEqual([`${ids.programm}/en`]);
     expect(h.emitted.filter((e) => e.name === LLMS_STALE || e.name === INDEXES_STALE)).toEqual([]);
@@ -615,7 +758,9 @@ describe("delivery/static dependencies: marks and renders", () => {
     const ids = await seed(h);
     const fresh = expectOk(await h.content.create("speakers", { name: "Hedy", status: "published" })).id;
     const lineup = expectOk(await h.content.create("lineups", { title: "Late", speakers: [fresh] })).id;
-    expectOk(await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }));
+    expectOk(
+      await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }),
+    );
     const held = h.reading.hold(ids.kontakt);
     const publishing = h.delivery.publish("pages", ids.kontakt);
     await held.reached;
@@ -647,7 +792,12 @@ describe("delivery/static dependencies: marks and renders", () => {
     await seed(h);
     const fresh = expectOk(await h.content.create("speakers", { name: "Hedy", status: "published" })).id;
     const lineup = expectOk(await h.content.create("lineups", { title: "Late", speakers: [fresh] })).id;
-    const neu = await h.page({ slug: "neu", title: "Neu", status: "published", body: [{ type: "lineup", id: lineup }] });
+    const neu = await h.page({
+      slug: "neu",
+      title: "Neu",
+      status: "published",
+      body: [{ type: "lineup", id: lineup }],
+    });
     const held = h.reading.hold(neu);
     const publishing = h.delivery.publish("pages", neu);
     await held.reached;
@@ -662,7 +812,10 @@ describe("delivery/static dependencies: marks and renders", () => {
     const h = await harness();
     const ids = await seed(h);
     const before = h.reading.calls.length;
-    expect(expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" }))).toEqual({ rendered: false, state: "live" });
+    expect(expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" }))).toEqual({
+      rendered: false,
+      state: "live",
+    });
     expect(h.reading.calls.length).toBe(before);
   });
 
@@ -686,11 +839,20 @@ describe("delivery/static dependencies: marks and renders", () => {
     const started = Date.now();
     expectErr(await h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" }), "TRANSIENT");
     const row = (await h.row(ids.programm))!;
-    expect(row).toMatchObject({ state: "error", path: "/programm", staleAttempts: 1, staleError: "a speaker made the block fail" });
+    expect(row).toMatchObject({
+      state: "error",
+      path: "/programm",
+      staleAttempts: 1,
+      staleError: "a speaker made the block fail",
+    });
     expect(row.staleRetryAt! - started).toBeGreaterThanOrEqual(30_000);
     expect(row.staleRetryAt! - started).toBeLessThan(31_000);
     expect(h.html("/programm")).toContain("Grace");
-    expect(expectOk(await h.delivery.status("pages", ids.programm))[0]).toMatchObject({ stale: true, staleFailed: false, staleError: "a speaker made the block fail" });
+    expect(expectOk(await h.delivery.status("pages", ids.programm))[0]).toMatchObject({
+      stale: true,
+      staleFailed: false,
+      staleError: "a speaker made the block fail",
+    });
   });
 
   it("a failed render keeps the reads it made: fixing the new dependency marks the output again", async () => {
@@ -698,12 +860,18 @@ describe("delivery/static dependencies: marks and renders", () => {
     const ids = await seed(h);
     const broken = expectOk(await h.content.create("speakers", { name: "FAIL", status: "published" })).id;
     const second = expectOk(await h.content.create("lineups", { title: "Late", speakers: [broken] })).id;
-    expectOk(await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: second }] }, { locale: "de" }));
+    expectOk(
+      await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: second }] }, { locale: "de" }),
+    );
     const [kontakt] = expectOk(await h.delivery.publish("pages", ids.kontakt));
     expect(kontakt).toMatchObject({ state: "error", error: "a speaker made the block fail" });
     const row = (await h.row(ids.kontakt))!;
     expect(row.depSet).not.toBeNull();
-    const recorded = expectOk(await h.db.findMany<{ id: string; kind: string; depType: string; depId: string | null }>(DEPENDENCIES, { output: row.id })).items.map((r) => `${r.kind} ${r.depType} ${r.depId ?? "-"}`);
+    const recorded = expectOk(
+      await h.db.findMany<{ id: string; kind: string; depType: string; depId: string | null }>(DEPENDENCIES, {
+        output: row.id,
+      }),
+    ).items.map((r) => `${r.kind} ${r.depType} ${r.depId ?? "-"}`);
     expect(recorded).toContain(`document speakers ${broken}`);
     expect(recorded).toContain("type settings -");
     const markOfTheFailure = row.staleToken;
@@ -724,7 +892,9 @@ describe("delivery/static dependencies: marks and renders", () => {
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: kontakt.id }, { depSet: null, depCount: null }));
     const broken = expectOk(await h.content.create("speakers", { name: "FAIL", status: "published" })).id;
     const lineup = expectOk(await h.content.create("lineups", { title: "Late", speakers: [broken] })).id;
-    expectOk(await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }));
+    expectOk(
+      await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }),
+    );
     expectOk(await h.delivery.publish("pages", ids.kontakt));
     expect((await h.row(ids.kontakt))?.depSet).toBeNull();
   });
@@ -740,8 +910,16 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     h.emitted.length = 0;
     const saved = Date.now();
     const [de] = expectOk(await h.delivery.publish("pages", ids.kontakt));
-    const denied = "could not write a file of the page: access denied; the render is repeated, the server log names the fix";
-    expect(de).toMatchObject({ state: "error", error: denied, path: "/kontakt", stale: true, staleFailed: false, staleError: denied });
+    const denied =
+      "could not write a file of the page: access denied; the render is repeated, the server log names the fix";
+    expect(de).toMatchObject({
+      state: "error",
+      error: denied,
+      path: "/kontakt",
+      stale: true,
+      staleFailed: false,
+      staleError: denied,
+    });
     const row = (await h.row(ids.kontakt))!;
     expect(row.staleAttempts).toBe(1);
     expect(row.staleRetryAt! - saved).toBeGreaterThanOrEqual(120_000);
@@ -757,7 +935,12 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.kontakt, locale: "de" }));
     expect(h.html("/kontakt")).toContain("Kontakt neu");
     expect(await h.marked()).toEqual([]);
-    expect(expectOk(await h.delivery.status("pages", ids.kontakt))[0]).toMatchObject({ state: "live", error: null, stale: false, staleError: null });
+    expect(expectOk(await h.delivery.status("pages", ids.kontakt))[0]).toMatchObject({
+      state: "live",
+      error: null,
+      stale: false,
+      staleError: null,
+    });
   });
 
   it("counts as failed after maxAttempts, and retryStale renders it again once the write succeeds", async () => {
@@ -771,7 +954,11 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     expect(expectOk(await h.delivery.resumeStale()).dispatched).toBe(1);
     expectErr(await h.delivery.republishOutput({ type: "pages", docId: ids.kontakt, locale: "de" }), "TRANSIENT");
     expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ stale: 0, failed: 1 });
-    expect(expectOk(await h.delivery.status("pages", ids.kontakt))[0]).toMatchObject({ state: "error", stale: true, staleFailed: true });
+    expect(expectOk(await h.delivery.status("pages", ids.kontakt))[0]).toMatchObject({
+      state: "error",
+      stale: true,
+      staleFailed: true,
+    });
     h.advance(3_600_000);
     expect(expectOk(await h.delivery.resumeStale()).dispatched).toBe(0);
     blobs.unlock();
@@ -823,7 +1010,13 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: marked.id }, { staleAttempts: 2 }));
     blobs.lock();
     expectOk(await h.delivery.publish("pages", ids.kontakt));
-    expect(await h.row(ids.kontakt)).toMatchObject({ state: "error", staleToken: marked.staleToken, staleAt: marked.staleAt, staleRetryAt: marked.staleRetryAt, staleAttempts: 2 });
+    expect(await h.row(ids.kontakt)).toMatchObject({
+      state: "error",
+      staleToken: marked.staleToken,
+      staleAt: marked.staleAt,
+      staleRetryAt: marked.staleRetryAt,
+      staleAttempts: 2,
+    });
   });
 
   it("leaves an output unmarked that an unpublish took over between the failed write and its mark", async () => {
@@ -882,12 +1075,19 @@ describe("delivery/static dependencies: a render that fails on save", () => {
     const ids = await seed(h);
     blobs.lock();
     expect(expectOk(await h.delivery.publishAll("pages"))).toMatchObject({ live: 0, errors: 4 });
-    expect(await h.marked()).toEqual([`${ids.programm}/de`, `${ids.programm}/en`, `${ids.info}/de`, `${ids.kontakt}/de`].sort());
+    expect(await h.marked()).toEqual(
+      [`${ids.programm}/de`, `${ids.programm}/en`, `${ids.info}/de`, `${ids.kontakt}/de`].sort(),
+    );
     expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ stale: 4, failed: 0 });
   });
 });
 
-function failingOnce(db: FakePersistence, method: "createOne" | "createMany" | "deleteMany" | "updateMany", collection: string, mode: "error" | "throw" = "error"): Persistence & { tripped: () => boolean } {
+function failingOnce(
+  db: FakePersistence,
+  method: "createOne" | "createMany" | "deleteMany" | "updateMany",
+  collection: string,
+  mode: "error" | "throw" = "error",
+): Persistence & { tripped: () => boolean } {
   let armed = true;
   const trip = <T>(real: () => Promise<T>, name: string, target: string): Promise<T> => {
     if (armed && name === method && target === collection) {
@@ -934,7 +1134,13 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
   it("an unpublish that lands before a re-render writes: the page's files are not written", async () => {
     const blobs = memoryBlobs();
     const puts: string[] = [];
-    const recording: typeof blobs = { ...blobs, async put(key, data, options) { puts.push(key); return blobs.put(key, data, options); } };
+    const recording: typeof blobs = {
+      ...blobs,
+      async put(key, data, options) {
+        puts.push(key);
+        return blobs.put(key, data, options);
+      },
+    };
     const h = await harness({ blobs: recording });
     const ids = await seed(h);
     expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
@@ -953,7 +1159,13 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
   it("an unpublish that lands before the first render of a new page writes: its files are not written", async () => {
     const blobs = memoryBlobs();
     const puts: string[] = [];
-    const recording: typeof blobs = { ...blobs, async put(key, data, options) { puts.push(key); return blobs.put(key, data, options); } };
+    const recording: typeof blobs = {
+      ...blobs,
+      async put(key, data, options) {
+        puts.push(key);
+        return blobs.put(key, data, options);
+      },
+    };
     const h = await harness({ blobs: recording });
     await seed(h);
     const fresh = await h.page({ slug: "neu", title: "Neu", status: "published", body: [] });
@@ -1027,7 +1239,7 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expectOk(await rendering);
     expect(h.html("/programm")).toBeNull();
     expect(h.html("/programm-neu")).toContain("Programm");
-    expect((await h.row(ids.programm))).toMatchObject({ state: "live", path: "/programm-neu" });
+    expect(await h.row(ids.programm)).toMatchObject({ state: "live", path: "/programm-neu" });
   });
 
   it("a loser whose file cannot be removed leaves it recorded: the next recovery pass removes it once a claim period has passed", async () => {
@@ -1067,13 +1279,24 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
   it("a render whose upload cannot be noted stores nothing and counts as a failed attempt", async () => {
     const fake = createFakePersistence();
     let refusing = false;
-    const db: Persistence = { ...fake, createOne: (c, d) => (refusing && c === STATE && String(d.id).startsWith("lost-render:") ? Promise.resolve(err(failure("TRANSIENT", "state unavailable"))) : fake.createOne(c, d)) };
+    const db: Persistence = {
+      ...fake,
+      createOne: (c, d) =>
+        refusing && c === STATE && String(d.id).startsWith("lost-render:")
+          ? Promise.resolve(err(failure("TRANSIENT", "state unavailable")))
+          : fake.createOne(c, d),
+    };
     const h = await harness({ db });
     const ids = await seed(h);
     const before = h.html("/programm");
     refusing = true;
     expectOk(await h.content.update("pages", ids.programm, { title: "Programm neu" }, { locale: "de" }));
-    expect(expectOk(await h.delivery.publish("pages", ids.programm))[0]).toMatchObject({ state: "error", path: "/programm", stale: true, error: "state unavailable" });
+    expect(expectOk(await h.delivery.publish("pages", ids.programm))[0]).toMatchObject({
+      state: "error",
+      path: "/programm",
+      stale: true,
+      error: "state unavailable",
+    });
     expect(h.html("/programm")).toBe(before);
   });
 
@@ -1196,7 +1419,9 @@ describe("delivery/static dependencies: dependency sets survive failures", () =>
     expect(expectOk(await fake.count(DEPENDENCY_SETS, { output: after.id }))).toBe(2);
     h.advance(121_000);
     expect(expectOk(await h.delivery.resumeStale()).swept).toBe(1);
-    expect(expectOk(await fake.findMany<{ id: string }>(DEPENDENCY_SETS, { output: after.id })).items.map((s) => s.id)).toEqual([after.depSet]);
+    expect(
+      expectOk(await fake.findMany<{ id: string }>(DEPENDENCY_SETS, { output: after.id })).items.map((s) => s.id),
+    ).toEqual([after.depSet]);
   });
 
   it("the previous set cannot be removed after the swap: the row has the new complete set, and the sweep removes the old one", async () => {
@@ -1213,7 +1438,9 @@ describe("delivery/static dependencies: dependency sets survive failures", () =>
     expect(await setKeysExist(fake, after.depSet!)).toBe(true);
     h.advance(121_000);
     expectOk(await h.delivery.resumeStale());
-    expect(expectOk(await fake.findMany<{ id: string }>(DEPENDENCY_SETS, { output: after.id })).items.map((s) => s.id)).toEqual([after.depSet]);
+    expect(
+      expectOk(await fake.findMany<{ id: string }>(DEPENDENCY_SETS, { output: after.id })).items.map((s) => s.id),
+    ).toEqual([after.depSet]);
     const set = expectOk(await fake.findOne<{ id: string; keys: string[] }>(DEPENDENCY_SETS, { id: after.depSet! }))!;
     expect(expectOk(await fake.count(DEPENDENCIES, { output: after.id }))).toBe(set.keys.length);
   });
@@ -1244,7 +1471,11 @@ describe("delivery/static dependencies: a failed render whose own rows cannot be
     const before = (await h0.row(ids.programm))!;
     const failing = failingOnce(fake, "createMany", DEPENDENCIES);
     const db = pausingSwaps(fake);
-    const h = await harness({ db: { ...db, createMany: (c, d) => failing.createMany(c, d) }, content, blobs: h0.blobs });
+    const h = await harness({
+      db: { ...db, createMany: (c, d) => failing.createMany(c, d) },
+      content,
+      blobs: h0.blobs,
+    });
     expectOk(await content.update("speakers", ids.grace, { name: "FAIL" }));
     const swap = db.pauseNextSwap();
     const publishing = h.delivery.publish("pages", ids.programm);
@@ -1259,16 +1490,25 @@ describe("delivery/static dependencies: a failed render whose own rows cannot be
 
 describe("delivery/static dependencies: the render timeout", () => {
   it("a render that never resolves fails at the timeout and the next marked output still renders", async () => {
-    const h = await harness({ render: "background", dependencies: { renderTimeoutSeconds: 1, claimTtlSeconds: 5, maxAttempts: 1 } });
+    const h = await harness({
+      render: "background",
+      dependencies: { renderTimeoutSeconds: 1, claimTtlSeconds: 5, maxAttempts: 1 },
+    });
     const ids = await seed(h);
     expectOk(await h.content.update("speakers", ids.grace, { name: "HANG" }));
     expectOk(await h.content.set("settings", { title: "Festival 2027" }, { locale: "de" }));
     expectOk(await h.delivery.markDependents("settings", []));
     const deadline = Date.now() + 5000;
-    while (!(h.html("/kontakt") ?? "").includes("Festival 2027") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    while (!(h.html("/kontakt") ?? "").includes("Festival 2027") && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20));
     expect(h.html("/kontakt")).toContain("Festival 2027");
-    while ((await h.row(ids.programm))?.staleError === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
-    expect(await h.row(ids.programm)).toMatchObject({ state: "error", path: "/programm", staleError: "render timed out after 1s" });
+    while ((await h.row(ids.programm))?.staleError === null && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20));
+    expect(await h.row(ids.programm)).toMatchObject({
+      state: "error",
+      path: "/programm",
+      staleError: "render timed out after 1s",
+    });
     expect(expectOk(await h.delivery.readStaleStatus()).abandoned).toBeGreaterThanOrEqual(1);
   }, 10_000);
 });
@@ -1310,7 +1550,13 @@ describe("delivery/static dependencies: the background loop", () => {
     await pause();
     const row = (await h.row(ids.kontakt))!;
     const at = Date.now();
-    expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: row.id }, { staleToken: "elsewhere", staleAt: at, staleRetryAt: at, staleAttempts: 0 }));
+    expectOk(
+      await h.db.updateMany<StatusRow>(
+        STATUS,
+        { id: row.id },
+        { staleToken: "elsewhere", staleAt: at, staleRetryAt: at, staleAttempts: 0 },
+      ),
+    );
     await pause();
     expect(await h.marked()).toEqual([`${ids.kontakt}/de`]);
     h.advance(61_000);
@@ -1333,11 +1579,17 @@ describe("delivery/static dependencies: the background loop", () => {
         expectOk(await content.get("settings", undefined, { locale: input.locale ?? "de" }));
         await new Promise((resolve) => setTimeout(resolve, 5));
         running -= 1;
-        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
+        return ok({
+          kind: "rendered",
+          data: `<h1>${String(input.document.title)}</h1>`,
+          contentType: "text/html",
+          extension: "html",
+        });
       },
     };
     const h = await harness({ render: "background", db, content, renderer: slow });
-    for (let i = 0; i < 6; i++) expectOk(await h.delivery.publish("pages", await h.page({ slug: `p${i}`, title: `P${i}`, status: "published" })));
+    for (let i = 0; i < 6; i++)
+      expectOk(await h.delivery.publish("pages", await h.page({ slug: `p${i}`, title: `P${i}`, status: "published" })));
     most = 0;
     for (let i = 0; i < 5; i++) expectOk(await h.delivery.markDependents("settings", []));
     await h.settle();
@@ -1352,10 +1604,15 @@ describe("delivery/static dependencies: the background loop", () => {
     const deadline = Date.now() + 5000;
     const calls = () => h.reading.calls.filter((c) => c === `${ids.programm}/de`).length;
     const initial = calls();
-    while (expectOk(await h.delivery.readStaleStatus()).failed < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    while (expectOk(await h.delivery.readStaleStatus()).failed < 2 && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20));
     expect(calls() - initial).toBe(2);
     expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ failed: 2, stale: 0 });
-    expect(expectOk(await h.delivery.status("pages", ids.programm))[0]).toMatchObject({ stale: true, staleFailed: true, state: "error" });
+    expect(expectOk(await h.delivery.status("pages", ids.programm))[0]).toMatchObject({
+      stale: true,
+      staleFailed: true,
+      state: "error",
+    });
     await new Promise((r) => setTimeout(r, 1200));
     expectOk(await h.delivery.requestIndexes());
     await new Promise((r) => setTimeout(r, 100));
@@ -1370,7 +1627,11 @@ describe("delivery/static dependencies: the background loop", () => {
       expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
       await held.reached;
     });
-    expect(reads.filter((r) => r.kind === "document" && (r.type === "speakers" || r.type === "lineups" || r.id === ids.programm))).toEqual([]);
+    expect(
+      reads.filter(
+        (r) => r.kind === "document" && (r.type === "speakers" || r.type === "lineups" || r.id === ids.programm),
+      ),
+    ).toEqual([]);
     held.release();
     await h.settle();
     expect((await h.row(ids.programm))?.depCount).toBe(5);
@@ -1388,12 +1649,20 @@ describe("delivery/static dependencies: the background loop", () => {
         expectOk(await content.get("pages", input.id, { locale: input.locale ?? "de" }));
         expectOk(await content.get("settings", undefined, { locale: input.locale ?? "de" }));
         await new Promise((resolve) => setTimeout(resolve, 3));
-        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
+        return ok({
+          kind: "rendered",
+          data: `<h1>${String(input.document.title)}</h1>`,
+          contentType: "text/html",
+          extension: "html",
+        });
       },
     };
     const one = await harness({ render: "background", db, content, blobs, renderer: counting });
     const two = await harness({ render: "background", db, content, blobs, renderer: counting });
-    for (let i = 0; i < 12; i++) expectOk(await one.delivery.publish("pages", await one.page({ slug: `p${i}`, title: `P${i}`, status: "published" })));
+    for (let i = 0; i < 12; i++)
+      expectOk(
+        await one.delivery.publish("pages", await one.page({ slug: `p${i}`, title: `P${i}`, status: "published" })),
+      );
     await one.settle();
     rendered.clear();
     expectOk(await one.delivery.markDependents("settings", []));
@@ -1461,9 +1730,22 @@ describe("delivery/static dependencies: jobs through events@1", () => {
     const site = createSiteDefault(content);
     const failingEvents: Events = { emit: () => Promise.reject(new Error("queue down")), on: () => () => {} };
     const reading = readingRenderer(content);
-    const delivery = await createDeliveryStatic(configSchema.parse({ types: { pages: {} }, prefix: "site/", dependencies: { render: "events" } }), { content, site, renderer: reading.renderer, blobs: memoryBlobs(), db, logger: recordingLogger(), events: failingEvents });
+    const delivery = await createDeliveryStatic(
+      configSchema.parse({ types: { pages: {} }, prefix: "site/", dependencies: { render: "events" } }),
+      {
+        content,
+        site,
+        renderer: reading.renderer,
+        blobs: memoryBlobs(),
+        db,
+        logger: recordingLogger(),
+        events: failingEvents,
+      },
+    );
     instances.push(delivery);
-    const id = expectOk(await content.create("pages", { slug: "a", title: "A", status: "published" }, { locale: "de" })).id;
+    const id = expectOk(
+      await content.create("pages", { slug: "a", title: "A", status: "published" }, { locale: "de" }),
+    ).id;
     expectOk(await delivery.publish("pages", id));
     expectErr(await delivery.markAll("pages"), "TRANSIENT");
   });
@@ -1489,7 +1771,12 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
     const renderer: Renderer = {
       formats: () => ["html", "json"],
       async render(input) {
-        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: input.format });
+        return ok({
+          kind: "rendered",
+          data: `<h1>${String(input.document.title)}</h1>`,
+          contentType: "text/html",
+          extension: input.format,
+        });
       },
     };
     const wide = await harness({ db: fake, content, renderer, formats: ["html", "json"], render: "background" });
@@ -1498,7 +1785,14 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
     expect(wide.blobs.files.has("site/seite/index.json")).toBe(true);
     await wide.delivery.close();
 
-    const narrow = await harness({ db: fake, content, blobs: wide.blobs, renderer, formats: ["html"], render: "background" });
+    const narrow = await harness({
+      db: fake,
+      content,
+      blobs: wide.blobs,
+      renderer,
+      formats: ["html"],
+      render: "background",
+    });
     expectOk(await narrow.delivery.markAll("pages"));
     await narrow.settle();
     expect(narrow.blobs.files.has("site/seite/index.json")).toBe(false);
@@ -1579,7 +1873,20 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
   it("readStaleStatus counts waiting, failed, rendering and unknown outputs and the oldest mark", async () => {
     const h = await harness();
     const ids = await seed(h);
-    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null, search: null, data: null }, undelivered: null, orphans: null, withheld: { redirected: 0, gone: 0, redirectedFiles: "keep" }, failures: { total: 0, retrying: 0, withoutType: 0 }, removals: 0 });
+    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({
+      stale: 0,
+      failed: 0,
+      rendering: 0,
+      unknown: 0,
+      oldestStaleAt: null,
+      abandoned: 0,
+      exports: { indexes: null, llmsFull: null, search: null, data: null },
+      undelivered: null,
+      orphans: null,
+      withheld: { redirected: 0, gone: 0, redirectedFiles: "keep" },
+      failures: { total: 0, retrying: 0, withoutType: 0 },
+      removals: 0,
+    });
     const kontakt = (await h.row(ids.kontakt))!;
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: kontakt.id }, { depSet: null }));
     const before = Date.now();
@@ -1624,7 +1931,9 @@ describe("delivery/static dependencies: a newer write that loses to an older ren
     const older = h.reading.hold(ids.programm);
     const rerender = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
     await older.reached;
-    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu", title: "Programm Neu" }, { locale: "de" }));
+    expectOk(
+      await h.content.update("pages", ids.programm, { slug: "programm-neu", title: "Programm Neu" }, { locale: "de" }),
+    );
     const newer = h.reading.hold(ids.programm);
     const own = h.delivery.publish("pages", ids.programm);
     await newer.reached;
@@ -1671,7 +1980,9 @@ describe("delivery/static dependencies: overlapping changes across processes", (
     const other = await harness({ db: h.db, content: h.content, blobs: h.blobs });
     const fresh = expectOk(await h.content.create("speakers", { name: "Hedy", status: "published" })).id;
     const lineup = expectOk(await h.content.create("lineups", { title: "Late", speakers: [fresh] })).id;
-    expectOk(await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }));
+    expectOk(
+      await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }),
+    );
     const held = h.reading.hold(ids.kontakt);
     const publishing = h.delivery.publish("pages", ids.kontakt);
     await held.reached;
@@ -1699,7 +2010,29 @@ describe("delivery/static dependencies: rows the loop cannot render", () => {
     const h = await harness({ render: "background" });
     const ids = await seed(h);
     const at = Date.now() - 1000;
-    expectOk(await h.db.createOne<StatusRow>(STATUS, { id: `pages/${ids.programm}/fr`, type: "pages", docId: ids.programm, locale: "fr", state: "live", path: "/fr/programm", error: null, publishedAt: at, updatedAt: at, version: 0, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null }));
+    expectOk(
+      await h.db.createOne<StatusRow>(STATUS, {
+        id: `pages/${ids.programm}/fr`,
+        type: "pages",
+        docId: ids.programm,
+        locale: "fr",
+        state: "live",
+        path: "/fr/programm",
+        error: null,
+        publishedAt: at,
+        updatedAt: at,
+        version: 0,
+        depSet: null,
+        depCount: null,
+        staleAt: null,
+        staleToken: null,
+        staleRetryAt: null,
+        staleAttempts: 0,
+        staleError: null,
+        claimedBy: null,
+        claimedAt: null,
+      }),
+    );
     expectOk(await h.content.update("speakers", ids.grace, { name: "Grace H." }));
     expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
     expect((await h.row(ids.programm, "fr"))?.staleToken).toBeNull();
@@ -1717,7 +2050,10 @@ describe("delivery/static dependencies: rows the loop cannot render", () => {
     let broken = "";
     const content: Content = {
       ...real,
-      get: (type, id, options) => (type === "pages" && id === broken ? Promise.resolve(err(failure("VALIDATION", "stored row no longer fits the model"))) : real.get(type, id, options)),
+      get: (type, id, options) =>
+        type === "pages" && id === broken
+          ? Promise.resolve(err(failure("VALIDATION", "stored row no longer fits the model")))
+          : real.get(type, id, options),
     };
     const h = await harness({ render: "background", db, content, dependencies: { maxAttempts: 1 } });
     const ids = await seed(h);
@@ -1737,7 +2073,29 @@ describe("delivery/static dependencies: rows the loop cannot render", () => {
     const h = await harness();
     const ids = await seed(h);
     const at = Date.now();
-    expectOk(await h.db.createOne<StatusRow>(STATUS, { id: `posts/${ids.programm}/de`, type: "posts", docId: ids.programm, locale: "de", state: "live", path: "/posts/x", error: null, publishedAt: at, updatedAt: at, version: 0, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null }));
+    expectOk(
+      await h.db.createOne<StatusRow>(STATUS, {
+        id: `posts/${ids.programm}/de`,
+        type: "posts",
+        docId: ids.programm,
+        locale: "de",
+        state: "live",
+        path: "/posts/x",
+        error: null,
+        publishedAt: at,
+        updatedAt: at,
+        version: 0,
+        depSet: null,
+        depCount: null,
+        staleAt: null,
+        staleToken: null,
+        staleRetryAt: null,
+        staleAttempts: 0,
+        staleError: null,
+        claimedBy: null,
+        claimedAt: null,
+      }),
+    );
     expectOk(await h.delivery.markDependents("lineups", ["nothing"]));
     expect(await h.marked()).toEqual([]);
   });
@@ -1745,7 +2103,28 @@ describe("delivery/static dependencies: rows the loop cannot render", () => {
 
 function liveRow(type: string, docId: string, locale: string, path: string): StatusRow {
   const at = Date.now() - 1000;
-  return { id: `${type}/${docId}/${locale}`, type, docId, locale, state: "live", path, writtenKeys: { html: keyFor("site/", path, "html") }, error: null, publishedAt: at, updatedAt: at, version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null };
+  return {
+    id: `${type}/${docId}/${locale}`,
+    type,
+    docId,
+    locale,
+    state: "live",
+    path,
+    writtenKeys: { html: keyFor("site/", path, "html") },
+    error: null,
+    publishedAt: at,
+    updatedAt: at,
+    version: 1,
+    depSet: null,
+    depCount: null,
+    staleAt: null,
+    staleToken: null,
+    staleRetryAt: null,
+    staleAttempts: 0,
+    staleError: null,
+    claimedBy: null,
+    claimedAt: null,
+  };
 }
 
 async function injectLive(h: Harness, row: StatusRow): Promise<void> {
@@ -1757,14 +2136,29 @@ const CLAIM_TTL_MS = 301_000;
 
 const withPosts: ContentModel = {
   ...model,
-  types: { ...model.types, posts: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] } } } },
+  types: {
+    ...model.types,
+    posts: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, unique: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
+  },
 };
 
-async function recordedSet(h: Harness): Promise<{ types: string[]; locales: string[]; struckTypes: string[]; struckLocales: string[] } | null> {
+async function recordedSet(
+  h: Harness,
+): Promise<{ types: string[]; locales: string[]; struckTypes: string[]; struckLocales: string[] } | null> {
   const row = expectOk(await h.db.findOne<{ id: string; value: string | null }>(STATE, { id: "delivered-config" }));
   if (row?.value === null || row?.value === undefined) return null;
   const parsed: unknown = JSON.parse(row.value);
-  return boundaryCast<{ types: string[]; locales: string[]; struckTypes: string[]; struckLocales: string[] }>(parsed, "json");
+  return boundaryCast<{ types: string[]; locales: string[]; struckTypes: string[]; struckLocales: string[] }>(
+    parsed,
+    "json",
+  );
 }
 
 async function postsStruckLater(db: Persistence = createFakePersistence()): Promise<Harness> {
@@ -1779,7 +2173,15 @@ async function postsStruckLater(db: Persistence = createFakePersistence()): Prom
 const unlocalized: ContentModel = {
   types: {
     ...model.types,
-    pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, body: { type: "json" } } },
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, unique: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+        body: { type: "json" },
+      },
+    },
     settings: { kind: "single", fields: { title: { type: "text" } } },
   },
 };
@@ -1804,11 +2206,27 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
 
     const h = await harness({ db, blobs, model: { ...model, locales: ["de"] } });
     expect(await recordedSet(h)).toBeNull();
-    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "en", count: english }, { type: "posts", locale: "de", count: 1 }]);
-    expect(await recordedSet(h)).toMatchObject({ types: ["pages"], locales: ["de"], struckTypes: ["posts"], struckLocales: ["en"], sweep: 1 });
-    expect(h.logger.warnings.some((w) => w.includes(`${english} output(s) of pages in locale en are no longer delivered`))).toBe(true);
-    expect(h.logger.warnings.some((w) => w.includes("1 output(s) of posts in locale de are no longer delivered"))).toBe(true);
-    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "pages", locale: "en", count: english }, { type: "posts", locale: "de", count: 1 }]);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([
+      { type: "pages", locale: "en", count: english },
+      { type: "posts", locale: "de", count: 1 },
+    ]);
+    expect(await recordedSet(h)).toMatchObject({
+      types: ["pages"],
+      locales: ["de"],
+      struckTypes: ["posts"],
+      struckLocales: ["en"],
+      sweep: 1,
+    });
+    expect(
+      h.logger.warnings.some((w) => w.includes(`${english} output(s) of pages in locale en are no longer delivered`)),
+    ).toBe(true);
+    expect(h.logger.warnings.some((w) => w.includes("1 output(s) of posts in locale de are no longer delivered"))).toBe(
+      true,
+    );
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([
+      { type: "pages", locale: "en", count: english },
+      { type: "posts", locale: "de", count: 1 },
+    ]);
     expect((await h.row(ids.programm, "en"))?.state).toBe("deleted");
     expect(h.html("/en/program")).not.toBeNull();
 
@@ -1819,7 +2237,10 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(expectOk(await db.count(STATUS, { type: "posts" }))).toBe(0);
     expect(h.html("/programm")).not.toBeNull();
     expect(h.html("/kontakt")).not.toBeNull();
-    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "pages", locale: "en", count: english }, { type: "posts", locale: "de", count: 1 }]);
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([
+      { type: "pages", locale: "en", count: english },
+      { type: "posts", locale: "de", count: 1 },
+    ]);
   });
 
   it("a recorded set from before the full sweep gets the sweep once, so an output of a type dropped before it went offline and delivered outputs stay", async () => {
@@ -1828,12 +2249,28 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     const before = await harness({ db, blobs });
     const ids = await seed(before);
     await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
-    expect(expectOk(await before.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
-    const recorded = expectOk(await db.findOne<{ id: string; value: string | null }>(STATE, { id: "delivered-config" }));
+    expect(expectOk(await before.delivery.resumeStale()).undelivered).toEqual([
+      { type: "posts", locale: "de", count: 1 },
+    ]);
+    const recorded = expectOk(
+      await db.findOne<{ id: string; value: string | null }>(STATE, { id: "delivered-config" }),
+    );
     const earlier = boundaryCast<Record<string, unknown>>(JSON.parse(recorded?.value ?? "{}"), "json");
     delete earlier.sweep;
-    expectOk(await db.updateMany(STATE, { id: "delivered-config" }, { value: JSON.stringify({ ...earlier, struckTypes: [], outputs: [] }) }));
-    expectOk(await db.updateMany<StatusRow>(STATUS, { id: "posts/p1/de" }, { ...liveRow("posts", "p1", "de", "/posts/eins"), version: 9 }));
+    expectOk(
+      await db.updateMany(
+        STATE,
+        { id: "delivered-config" },
+        { value: JSON.stringify({ ...earlier, struckTypes: [], outputs: [] }) },
+      ),
+    );
+    expectOk(
+      await db.updateMany<StatusRow>(
+        STATUS,
+        { id: "posts/p1/de" },
+        { ...liveRow("posts", "p1", "de", "/posts/eins"), version: 9 },
+      ),
+    );
     expect(await recordedSet(before)).not.toHaveProperty("sweep");
 
     const h = await harness({ db, blobs });
@@ -1898,7 +2335,11 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     const h = await harness({ db: fake, blobs });
     for (let pass = 0; pass < 3; pass++) expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
     expect(h.logger.infos.some((w) => w.includes("waits while delivered outputs are marked"))).toBe(true);
-    expect(findMany.mock.calls.filter(([collection, filter]) => collection === STATUS && Object.keys(filter).join() === "state")).toEqual([]);
+    expect(
+      findMany.mock.calls.filter(
+        ([collection, filter]) => collection === STATUS && Object.keys(filter).join() === "state",
+      ),
+    ).toEqual([]);
   });
 
   it("the sweep walks the status rows even when the two counts race to zero, so an output outside the delivered set does not stay online", async () => {
@@ -1938,13 +2379,20 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(before.html("/en/program")).not.toBeNull();
 
     const h = await harness({ db, blobs, model: { ...withPosts, locales: ["de"] }, types: delivered });
-    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "en", count: served }]);
-    expect(h.logger.warnings.some((w) => w.includes(`${served} output(s) of pages in locale en are no longer delivered`))).toBe(true);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([
+      { type: "pages", locale: "en", count: served },
+    ]);
+    expect(
+      h.logger.warnings.some((w) => w.includes(`${served} output(s) of pages in locale en are no longer delivered`)),
+    ).toBe(true);
     const reported = expectOk(await h.delivery.readStaleStatus()).undelivered;
     expect(reported?.outputs).toEqual([{ type: "pages", locale: "en", count: served }]);
     expect(reported?.at).toBeGreaterThan(0);
     expect((await h.row(ids.programm, "en"))?.state).toBe("deleted");
-    expect(expectOk(await h.delivery.status("pages", ids.programm))).toMatchObject([{ locale: "de", state: "live", stale: false }, { locale: "en", state: "live", path: "/en/program", stale: true }]);
+    expect(expectOk(await h.delivery.status("pages", ids.programm))).toMatchObject([
+      { locale: "de", state: "live", stale: false },
+      { locale: "en", state: "live", path: "/en/program", stale: true },
+    ]);
     expect(h.html("/en/program")).not.toBeNull();
 
     h.advance(CLAIM_TTL_MS);
@@ -1983,8 +2431,12 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
   it("unpublishes the outputs of a type dropped after the set was recorded and removes their files on the next sweep", async () => {
     const h = await postsStruckLater();
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
-    expect(h.logger.warnings.some((w) => w.includes("1 output(s) of posts in locale de are no longer delivered"))).toBe(true);
-    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(h.logger.warnings.some((w) => w.includes("1 output(s) of posts in locale de are no longer delivered"))).toBe(
+      true,
+    );
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([
+      { type: "posts", locale: "de", count: 1 },
+    ]);
     expect(h.html("/posts/eins")).not.toBeNull();
     h.advance(CLAIM_TTL_MS);
     expectOk(await h.delivery.resumeStale());
@@ -1998,7 +2450,9 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     const blobs = memoryBlobs();
     const earlier = await harness({ db, blobs, model: withPosts, types: { pages: {}, posts: {} } });
     await seed(earlier);
-    const post = expectOk(await earlier.content.create("posts", { slug: "eins", title: "Eins", status: "published" }, { locale: "de" })).id;
+    const post = expectOk(
+      await earlier.content.create("posts", { slug: "eins", title: "Eins", status: "published" }, { locale: "de" }),
+    ).id;
     expectOk(await earlier.delivery.publish("posts", post));
     expect(expectOk(await earlier.delivery.resumeStale()).undelivered).toEqual([]);
     const posts = expectOk(await db.count(STATUS, { type: "posts", state: "live" }));
@@ -2040,10 +2494,18 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     const h = await postsStruckLater();
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     const struck = expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))!;
-    expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: struck.id }, { ...liveRow("posts", "p1", "de", "/posts/eins"), version: (struck.version ?? 0) + 1 }));
+    expectOk(
+      await h.db.updateMany<StatusRow>(
+        STATUS,
+        { id: struck.id },
+        { ...liveRow("posts", "p1", "de", "/posts/eins"), version: (struck.version ?? 0) + 1 },
+      ),
+    );
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))?.state).toBe("deleted");
-    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 2 }]);
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([
+      { type: "posts", locale: "de", count: 2 },
+    ]);
   });
 
   it("waits while a published document of a delivered locale has no output yet, even without markAll", async () => {
@@ -2084,7 +2546,9 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(await recordedSet(h)).toMatchObject({ types: ["pages"], struckTypes: ["posts"] });
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p2/de" }))?.state).toBe("deleted");
-    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 2 }]);
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([
+      { type: "posts", locale: "de", count: 2 },
+    ]);
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
   });
 
@@ -2232,7 +2696,7 @@ describe("delivery/static dependencies: restores, sweeps and shared paths", () =
     expect(restored[0]).toMatchObject({ state: "live", path: "/kontakt" });
     removal.release();
     expectOk(await unpublishing);
-    expect((await h.row(ids.kontakt))).toMatchObject({ state: "live", path: "/kontakt" });
+    expect(await h.row(ids.kontakt)).toMatchObject({ state: "live", path: "/kontakt" });
     expect(await h.marked()).toEqual([`${ids.kontakt}/de`]);
     expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.kontakt, locale: "de" }));
     expect(h.html("/kontakt")).toContain("Kontakt");
@@ -2243,7 +2707,9 @@ describe("delivery/static dependencies: restores, sweeps and shared paths", () =
 async function newlyReadSpeakerDuringRender(marker: Harness, renderer: Harness, ids: Awaited<ReturnType<typeof seed>>) {
   const fresh = expectOk(await marker.content.create("speakers", { name: "Hedy", status: "published" })).id;
   const lineup = expectOk(await marker.content.create("lineups", { title: "Late", speakers: [fresh] })).id;
-  expectOk(await marker.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }));
+  expectOk(
+    await marker.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }),
+  );
   const held = renderer.reading.hold(ids.kontakt);
   const publishing = renderer.delivery.publish("pages", ids.kontakt);
   await held.reached;
@@ -2387,7 +2853,9 @@ describe("delivery/static dependencies: a burst of changes", () => {
     const newest = Math.ceil((start + 10_050) / 100) * 100;
     expectOk(await h.db.updateMany(STATE, { id: "changes" }, { seq: newest - 1 }));
     expectOk(await h.delivery.markDependents("lineups", ["unrelated"]));
-    const kept = expectOk(await h.db.findMany<{ id: string }>(CHANGES, {}, { sort: { id: "asc" } })).items.map((r) => Number(r.id));
+    const kept = expectOk(await h.db.findMany<{ id: string }>(CHANGES, {}, { sort: { id: "asc" } })).items.map((r) =>
+      Number(r.id),
+    );
     expect(kept).toEqual([newest]);
     held.release();
     expectOk(await publishing);
@@ -2423,7 +2891,9 @@ describe("delivery/static dependencies: a re-mark that cannot be written", () =>
     const before = (await h.row(ids.kontakt))!.staleToken;
     const fresh = expectOk(await h.content.create("speakers", { name: "Hedy", status: "published" })).id;
     const lineup = expectOk(await h.content.create("lineups", { title: "Late", speakers: [fresh] })).id;
-    expectOk(await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }));
+    expectOk(
+      await h.content.update("pages", ids.kontakt, { body: [{ type: "lineup", id: lineup }] }, { locale: "de" }),
+    );
     const held = h.reading.hold(ids.kontakt);
     const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.kontakt, locale: "de" });
     await held.reached;
@@ -2474,7 +2944,7 @@ describe("delivery/static dependencies: two outputs racing for one path", () => 
     expect(h.html("/kontakt")).toBeNull();
     swap.release();
     expectOk(await moving);
-    expect((await h.row(successor))).toMatchObject({ state: "live", path: "/kontakt" });
+    expect(await h.row(successor)).toMatchObject({ state: "live", path: "/kontakt" });
     expect(h.html("/kontakt") !== null || (await h.marked()).includes(`${successor}/de`)).toBe(true);
     expectOk(await h.delivery.republishOutput({ type: "pages", docId: successor, locale: "de" }));
     expect(h.html("/kontakt")).toContain("Neuer Kontakt");
@@ -2487,7 +2957,19 @@ describe("delivery/static dependencies: a failed render inherits the previous re
     const ids = await seed(h);
     const broken = expectOk(await h.content.create("speakers", { name: "FAIL", status: "published" })).id;
     const early = expectOk(await h.content.create("lineups", { title: "Early", speakers: [broken] })).id;
-    expectOk(await h.content.update("pages", ids.programm, { body: [{ type: "lineup", id: early }, { type: "lineup", id: ids.lineup }] }, { locale: "de" }));
+    expectOk(
+      await h.content.update(
+        "pages",
+        ids.programm,
+        {
+          body: [
+            { type: "lineup", id: early },
+            { type: "lineup", id: ids.lineup },
+          ],
+        },
+        { locale: "de" },
+      ),
+    );
     const [de] = expectOk(await h.delivery.publish("pages", ids.programm));
     expect(de).toMatchObject({ state: "error" });
     expectOk(await h.delivery.markDependents("speakers", [ids.ada]));
@@ -2515,7 +2997,9 @@ describe("delivery/static dependencies: the loop's claims", () => {
     await second.reached;
     const next = h.reading.calls.at(-1)!;
     const nextRow = claimed.find((r) => `${r.docId}/${r.locale}` === next)!;
-    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: nextRow.id }))!.claimedAt! - at).toBeGreaterThanOrEqual(100_000);
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: nextRow.id }))!.claimedAt! - at).toBeGreaterThanOrEqual(
+      100_000,
+    );
     second.release();
     await pollUntilOk(async () => expectOk(await h.db.count(STATUS, { claimedBy: { ne: null } })) === 1);
     expect(h.reading.calls.slice(callsBefore)).toHaveLength(3);
@@ -2530,8 +3014,30 @@ describe("delivery/static dependencies: markAll and rows with older ids", () => 
     await seed(h);
     const late = await h.page({ slug: "spaet", title: "Spät", status: "published" });
     const at = Date.now();
-    const row = (locale: string, id: string): StatusRow => ({ id, type: "pages", docId: late, locale, state: "draft", path: null, writtenKeys: {}, error: null, publishedAt: null, updatedAt: at, version: 0, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
-    for (const locale of ["fr", "it", "es", "nl", "pl", "pt", "sv", "da", "fi", "cs", "hu", "ro"]) expectOk(await h.db.createOne<StatusRow>(STATUS, row(locale, `old-${locale}`)));
+    const row = (locale: string, id: string): StatusRow => ({
+      id,
+      type: "pages",
+      docId: late,
+      locale,
+      state: "draft",
+      path: null,
+      writtenKeys: {},
+      error: null,
+      publishedAt: null,
+      updatedAt: at,
+      version: 0,
+      depSet: null,
+      depCount: null,
+      staleAt: null,
+      staleToken: null,
+      staleRetryAt: null,
+      staleAttempts: 0,
+      staleError: null,
+      claimedBy: null,
+      claimedAt: null,
+    });
+    for (const locale of ["fr", "it", "es", "nl", "pl", "pt", "sv", "da", "fi", "cs", "hu", "ro"])
+      expectOk(await h.db.createOne<StatusRow>(STATUS, row(locale, `old-${locale}`)));
     expectOk(await h.db.createOne<StatusRow>(STATUS, row("de", "zz-older-random-id")));
     expectOk(await h.delivery.markAll("pages"));
     expect(expectOk(await h.db.count(STATUS, { docId: late, locale: "de" }))).toBe(1);
@@ -2558,7 +3064,12 @@ describe("delivery/static dependencies: the orphan sweep", () => {
         return found;
       },
     };
-    const sweeper = await harness({ db: counting, content: h.content, blobs: h.blobs, dependencies: { claimTtlSeconds: 120 } });
+    const sweeper = await harness({
+      db: counting,
+      content: h.content,
+      blobs: h.blobs,
+      dependencies: { claimTtlSeconds: 120 },
+    });
     sweeper.advance(121_000);
     expectOk(await sweeper.delivery.resumeStale());
     expect(setsRead).toBe(0);
@@ -2580,13 +3091,20 @@ describe("delivery/static dependencies: the orphan sweep", () => {
         return fake.updateMany(c, f, p);
       },
     };
-    const h = await harness({ db: stopping, content: h0.content, blobs: h0.blobs, dependencies: { claimTtlSeconds: 120 } });
+    const h = await harness({
+      db: stopping,
+      content: h0.content,
+      blobs: h0.blobs,
+      dependencies: { claimTtlSeconds: 120 },
+    });
     await expect(h.delivery.publish("pages", ids.programm)).rejects.toThrow("process stopped");
     const after = (await h0.row(ids.programm))!;
     expect(after.depSet).not.toBe(before.depSet);
     h0.advance(121_000);
     expectOk(await h0.delivery.resumeStale());
-    expect(expectOk(await fake.findMany<{ id: string }>(DEPENDENCY_SETS, { output: after.id })).items.map((s) => s.id)).toEqual([after.depSet]);
+    expect(
+      expectOk(await fake.findMany<{ id: string }>(DEPENDENCY_SETS, { output: after.id })).items.map((s) => s.id),
+    ).toEqual([after.depSet]);
     expect(await setKeysExist(fake, after.depSet!)).toBe(true);
     h0.advance(121_000);
     expect(expectOk(await h0.delivery.resumeStale()).swept).toBe(0);
@@ -2599,8 +3117,22 @@ describe("delivery/static dependencies: links by internal object reference", () 
     const h = await harness();
     await seed(h);
     const targetId = "ziel_1";
-    expectOk(await h.db.createOne(pagesTable, { id: targetId, slug__de: "ziel", title__de: "Ziel", status__de: "draft", createdAt: 1, updatedAt: 1 }));
-    const linker = await h.page({ slug: "verweis", title: "Verweis", status: "published", body: [{ type: "teaser", link: { type: "internal", collection: "pages", id: targetId } }] });
+    expectOk(
+      await h.db.createOne(pagesTable, {
+        id: targetId,
+        slug__de: "ziel",
+        title__de: "Ziel",
+        status__de: "draft",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const linker = await h.page({
+      slug: "verweis",
+      title: "Verweis",
+      status: "published",
+      body: [{ type: "teaser", link: { type: "internal", collection: "pages", id: targetId } }],
+    });
     expectOk(await h.delivery.publish("pages", linker));
     expect(h.html("/verweis")).toContain('"broken":true');
     expectOk(await h.content.update("pages", targetId, { status: "published" }, { locale: "de" }));
@@ -2618,7 +3150,12 @@ describe("delivery/static dependencies: keys recorded before this version", () =
     const renderer: Renderer = {
       formats: () => ["html", "json"],
       async render(input) {
-        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: input.format });
+        return ok({
+          kind: "rendered",
+          data: `<h1>${String(input.document.title)}</h1>`,
+          contentType: "text/html",
+          extension: input.format,
+        });
       },
     };
     const h1 = await harness({ db: fake, content, renderer, formats: ["html", "json"] });
@@ -2639,9 +3176,16 @@ describe("delivery/static dependencies: keys recorded before this version", () =
     };
     const h2 = await harness({ db: fake, content, blobs: brokenBlobs, renderer, formats: ["html", "json"] });
     expectOk(await h2.delivery.unpublish("pages", page));
-    expect(recorded[0]).toEqual([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false, hashed: true }]);
-    expect(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.pendingRemoval).toMatchObject([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false }]);
-    expect([h1.blobs.files.has("site/seite/index.html"), h1.blobs.files.has("site/seite/index.json")]).toEqual([false, true]);
+    expect(recorded[0]).toEqual([
+      { path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false, hashed: true },
+    ]);
+    expect(expectOk(await fake.findOne<StatusRow>(STATUS, { id: row.id }))?.pendingRemoval).toMatchObject([
+      { path: "/seite", keys: ["site/seite/index.html", "site/seite/index.json"], own: false },
+    ]);
+    expect([h1.blobs.files.has("site/seite/index.html"), h1.blobs.files.has("site/seite/index.json")]).toEqual([
+      false,
+      true,
+    ]);
 
     const h3 = await harness({ db: fake, content, blobs: h1.blobs, renderer, formats: ["html"] });
     expectOk(await h3.delivery.unpublish("pages", page));

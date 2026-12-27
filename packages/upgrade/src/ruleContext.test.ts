@@ -1,7 +1,13 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRuleContext, PLUGIN_API_VERSION, type LoadedProject, type ProjectRule, type StepListLocator } from "./plugin.ts";
+import {
+  createRuleContext,
+  PLUGIN_API_VERSION,
+  type LoadedProject,
+  type ProjectRule,
+  type StepListLocator,
+} from "./plugin.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 let dir: string;
@@ -14,7 +20,11 @@ afterEach(async () => {
 
 function project(): LoadedProject {
   return {
-    input: { config: { modules: [{ use: "@acme/kestrel-archive", config: {} }], triggers: [] }, modules: {}, pipelines: [] },
+    input: {
+      config: { modules: [{ use: "@acme/kestrel-archive", config: {} }], triggers: [] },
+      modules: {},
+      pipelines: [],
+    },
     kind: "custom-host",
     configFile: join(dir, "host.config.ts"),
     moduleFiles: new Map(),
@@ -49,7 +59,11 @@ describe("createRuleContext", () => {
 
   it("takes an override for any other member", () => {
     const locateSteps: StepListLocator = () => [];
-    const ctx = createRuleContext(project(), { root: "/elsewhere", answers: new Map([["plugin/custom", "yes"]]), locateSteps });
+    const ctx = createRuleContext(project(), {
+      root: "/elsewhere",
+      answers: new Map([["plugin/custom", "yes"]]),
+      locateSteps,
+    });
     expect(ctx.root).toBe("/elsewhere");
     expect(ctx.answers.get("plugin/custom")).toBe("yes");
     expect(ctx.locateSteps).toBe(locateSteps);
@@ -58,7 +72,18 @@ describe("createRuleContext", () => {
   it("is what a plugin's rule check() runs against in a test", async () => {
     const rule: ProjectRule = {
       id: "plugin/archive-module",
-      check: (ctx) => ctx.project.input.config.modules.map((m) => ({ id: `plugin/archive-module:${m.use}`, rule: "plugin/archive-module", severity: "info", tier: "source", where: {}, message: m.use, suggestion: "n/a", fix: { kind: "none" }, docs: "n/a" })),
+      check: (ctx) =>
+        ctx.project.input.config.modules.map((m) => ({
+          id: `plugin/archive-module:${m.use}`,
+          rule: "plugin/archive-module",
+          severity: "info",
+          tier: "source",
+          where: {},
+          message: m.use,
+          suggestion: "n/a",
+          fix: { kind: "none" },
+          docs: "n/a",
+        })),
     };
     const findings = await rule.check(createRuleContext(project()));
     expect(findings.map((f) => f.message)).toEqual(["@acme/kestrel-archive"]);

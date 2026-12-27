@@ -33,7 +33,13 @@ interface Manifest {
   pages: Record<string, string>;
   movedPage?: string;
   imageSizes: string[];
-  config: { images: { sizes: Array<{ name: string; width: number; height: number; fit: string; format: string; quality: number }> }; httpTriggers: boolean; triggers: string };
+  config: {
+    images: {
+      sizes: Array<{ name: string; width: number; height: number; fit: string; format: string; quality: number }>;
+    };
+    httpTriggers: boolean;
+    triggers: string;
+  };
   collections: Record<string, number>;
   backup: { key: string; versions: string[] };
   blobs: string[];
@@ -109,7 +115,10 @@ const EXPECTATIONS: Record<string, Expectations> = {
       ["backup", /^backups\/kestrel\.db$/],
       ["backup version", BACKUP_VERSION],
       ["replica snapshot", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/snapshot\.db$/],
-      ["replica segment", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal$/],
+      [
+        "replica segment",
+        /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal$/,
+      ],
       ["sealed replica generation", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/sealed\.json$/],
     ],
     backupVersions: 1,
@@ -141,11 +150,20 @@ const EXPECTATIONS: Record<string, Expectations> = {
       ["backup", /^backups\/kestrel\.db$/],
       ["backup version", BACKUP_VERSION],
       ["backup checksum", /^backups\/kestrel\.db-sha256$/],
-      ["backup version checksum", /^backups\/kestrel\.db-sha256\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z$/],
+      [
+        "backup version checksum",
+        /^backups\/kestrel\.db-sha256\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z$/,
+      ],
       ["replica snapshot", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/snapshot\.db$/],
       ["replica snapshot checksum", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/snapshot\.db\.sha256$/],
-      ["replica segment", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal$/],
-      ["replica segment checksum", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal\.sha256$/],
+      [
+        "replica segment",
+        /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal$/,
+      ],
+      [
+        "replica segment checksum",
+        /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal\.sha256$/,
+      ],
       ["sealed replica generation", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/sealed\.json$/],
       ["part of a finished transfer export", new RegExp(`^transfer/uploads/${UUID}/${UUID}/0-${UUID}$`)],
       ["media file staged by a transfer import", new RegExp(`^transfer/jobs/${UUID}/files/[0-9]+/0$`)],
@@ -168,11 +186,18 @@ afterAll(() => {
 });
 
 function tree(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? tree(join(dir, entry.name), base) : [join(dir, entry.name).slice(base.length + 1)]));
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? tree(join(dir, entry.name), base) : [join(dir, entry.name).slice(base.length + 1)],
+  );
 }
 
 function tablesIn(file: DatabaseSync): string[] {
-  return boundaryCast<Array<{ name: string }>>(file.prepare("select name from sqlite_schema where type = 'table' and name not like 'sqlite_%' order by name").all(), "host").map((row) => row.name);
+  return boundaryCast<Array<{ name: string }>>(
+    file
+      .prepare("select name from sqlite_schema where type = 'table' and name not like 'sqlite_%' order by name")
+      .all(),
+    "host",
+  ).map((row) => row.name);
 }
 
 function count(file: DatabaseSync, table: string): number {
@@ -181,9 +206,15 @@ function count(file: DatabaseSync, table: string): number {
 
 describe("the upgrade fixture generator", () => {
   it("has a seed for every fixture directory and keeps 5.8.1 as its default version", async () => {
-    const generator = boundaryCast<{ DEFAULT_VERSION: string; VERSIONS: readonly string[] }>(await import(pathToFileURL(GENERATOR).href), "host");
+    const generator = boundaryCast<{ DEFAULT_VERSION: string; VERSIONS: readonly string[] }>(
+      await import(pathToFileURL(GENERATOR).href),
+      "host",
+    );
     expect(generator.DEFAULT_VERSION).toBe("5.8.1");
-    const directories = readdirSync(FIXTURES, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+    const directories = readdirSync(FIXTURES, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
     expect([...generator.VERSIONS].sort()).toEqual(directories);
     expect(directories).toEqual([...VERSIONS].sort());
   });
@@ -194,7 +225,14 @@ describe("the upgrade fixture generator", () => {
     const work = join(sandbox, "tmp");
     mkdirSync(work);
     const run = spawnSync(process.execPath, [GENERATOR, "--out", join(sandbox, "out")], {
-      env: { ...process.env, TMPDIR: work, npm_config_registry: "http://127.0.0.1:9/", npm_config_fetch_retries: "0", npm_config_fetch_retry_mintimeout: "100", npm_config_fetch_retry_maxtimeout: "100" },
+      env: {
+        ...process.env,
+        TMPDIR: work,
+        npm_config_registry: "http://127.0.0.1:9/",
+        npm_config_fetch_retries: "0",
+        npm_config_fetch_retry_mintimeout: "100",
+        npm_config_fetch_retry_maxtimeout: "100",
+      },
       encoding: "utf8",
     });
     expect(run.status).toBe(1);
@@ -205,7 +243,10 @@ describe("the upgrade fixture generator", () => {
   it("refuses a version it has no seed for before it creates a work directory", () => {
     const sandbox = tempDir("kestrel-fixture-version-");
     scratch.push(sandbox);
-    const run = spawnSync(process.execPath, [GENERATOR, "--version", "4.0.0", "--out", join(sandbox, "out")], { env: { ...process.env, TMPDIR: sandbox }, encoding: "utf8" });
+    const run = spawnSync(process.execPath, [GENERATOR, "--version", "4.0.0", "--out", join(sandbox, "out")], {
+      env: { ...process.env, TMPDIR: sandbox },
+      encoding: "utf8",
+    });
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("no seed for version 4.0.0; known: 5.8.1, 6.0.1, 6.1.0");
     expect(readdirSync(sandbox)).toEqual([]);
@@ -222,7 +263,15 @@ describe("the upgrade fixture generator", () => {
   });
 
   it("can be imported by a process whose entry path does not exist", () => {
-    const run = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(pathToFileURL(GENERATOR).href)}).then((m) => console.log(m.DEFAULT_VERSION))`, "no-such-entry"], { encoding: "utf8" });
+    const run = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `import(${JSON.stringify(pathToFileURL(GENERATOR).href)}).then((m) => console.log(m.DEFAULT_VERSION))`,
+        "no-such-entry",
+      ],
+      { encoding: "utf8" },
+    );
     expect(run.stderr).toBe("");
     expect(run.status).toBe(0);
     expect(run.stdout.trim()).toBe("5.8.1");
@@ -243,13 +292,16 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
   copyFileSync(join(FIXTURE, "kestrel.db"), join(dir, "kestrel.db"));
   const db = new DatabaseSync(join(dir, "kestrel.db"), { readOnly: true });
   opened.push(db);
-  const rows = <T>(sql: string, ...params: Array<string | number>): T[] => boundaryCast<T[]>(db.prepare(sql).all(...params), "host");
+  const rows = <T>(sql: string, ...params: Array<string | number>): T[] =>
+    boundaryCast<T[]>(db.prepare(sql).all(...params), "host");
   const keys = (prefix: string): string[] => manifest.blobs.filter((key) => key.startsWith(prefix));
 
   describe("provenance", () => {
     it("is generated from the published packages of exactly its release", () => {
       expect(manifest.version).toBe(version);
-      const kestrelPackages = Object.entries(manifest.packages).filter(([name]) => name.startsWith("@michaelthielemann/"));
+      const kestrelPackages = Object.entries(manifest.packages).filter(([name]) =>
+        name.startsWith("@michaelthielemann/"),
+      );
       expect(kestrelPackages.length).toBeGreaterThan(20);
       for (const [name, pinned] of kestrelPackages) expect(pinned, name).toBe(version);
     });
@@ -263,15 +315,23 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
 
     it("stays small and holds no file the generator does not list", () => {
       const files = tree(FIXTURE);
-      expect(files.filter((file) => file.startsWith("blobs/")).map((file) => file.slice("blobs/".length)).sort()).toEqual([...manifest.blobs].sort());
+      expect(
+        files
+          .filter((file) => file.startsWith("blobs/"))
+          .map((file) => file.slice("blobs/".length))
+          .sort(),
+      ).toEqual([...manifest.blobs].sort());
       const bytes = files.reduce((sum, file) => sum + statSync(join(FIXTURE, file)).size, 0);
       expect(bytes).toBeLessThan(expected.maxBytes);
-      for (const file of files.filter((name) => name.startsWith("blobs/media/") && /\.(png|pdf|svg)$/.test(name))) expect(statSync(join(FIXTURE, file)).size).toBeLessThan(64 * 1024);
+      for (const file of files.filter((name) => name.startsWith("blobs/media/") && /\.(png|pdf|svg)$/.test(name)))
+        expect(statSync(join(FIXTURE, file)).size).toBeLessThan(64 * 1024);
     });
 
     it("documents the demo credentials of its synthetic users", () => {
       expect(manifest.password).toEqual({ admin: "kestrel-demo", editor: "fixture-editor-pw" });
-      const users = rows<{ username: string }>("select username from authn_users order by username").map((row) => row.username);
+      const users = rows<{ username: string }>("select username from authn_users order by username").map(
+        (row) => row.username,
+      );
       expect(users).toEqual(["admin", "fixture-editor"]);
     });
   });
@@ -314,7 +374,13 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     it("records the sha256 of every original that is present", () => {
       const present = rows<MediaRow>("select * from media_items").filter((row) => existsSync(join(BLOBS, row.key)));
       expect(present.length).toBeGreaterThanOrEqual(6);
-      for (const row of present) expect(createHash("sha256").update(readFileSync(join(BLOBS, row.key))).digest("hex"), row.key).toBe(row.checksum);
+      for (const row of present)
+        expect(
+          createHash("sha256")
+            .update(readFileSync(join(BLOBS, row.key)))
+            .digest("hex"),
+          row.key,
+        ).toBe(row.checksum);
     });
 
     it("has variants in three sizes whose files exist", () => {
@@ -327,7 +393,12 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     it("records the image sizes and trigger setup the instance booted with", () => {
       expect(manifest.config.httpTriggers).toBe(false);
       expect(manifest.config.triggers).toBe("event-only");
-      const specs = new Map(manifest.config.images.sizes.map((size) => [size.name, `${size.width}x${size.height}:${size.fit}:${size.format}:${size.quality}`]));
+      const specs = new Map(
+        manifest.config.images.sizes.map((size) => [
+          size.name,
+          `${size.width}x${size.height}:${size.fit}:${size.format}:${size.quality}`,
+        ]),
+      );
       expect([...specs.keys()].sort()).toEqual([...manifest.imageSizes].sort());
       const stored = rows<{ size: string; spec: string }>("select distinct size, spec from images_variants");
       expect(stored).toHaveLength(specs.size);
@@ -335,21 +406,31 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     });
 
     it("has duplicate variant rows for one medium and size only where its release allowed them", () => {
-      const duplicated = rows<{ mediaId: string; size: string; n: number }>("select mediaId, size, count(*) as n from images_variants group by mediaId, size having n > 1");
+      const duplicated = rows<{ mediaId: string; size: string; n: number }>(
+        "select mediaId, size, count(*) as n from images_variants group by mediaId, size having n > 1",
+      );
       const { duplicatedVariant } = manifest;
       expect(duplicatedVariant !== undefined, "manifest.duplicatedVariant").toBe(expected.duplicatedVariant);
-      expect(duplicated).toEqual(duplicatedVariant === undefined ? [] : [{ mediaId: duplicatedVariant.mediaId, size: duplicatedVariant.size, n: duplicatedVariant.rows }]);
+      expect(duplicated).toEqual(
+        duplicatedVariant === undefined
+          ? []
+          : [{ mediaId: duplicatedVariant.mediaId, size: duplicatedVariant.size, n: duplicatedVariant.rows }],
+      );
     });
 
     it("has revisions whose snapshots refer to media", () => {
       const mediaIds = new Set(rows<{ id: string }>("select id from media_items").map((row) => row.id));
-      const withMedia = rows<{ snapshot: string }>("select snapshot from revisions_entries where snapshot is not null").filter((row) => [...mediaIds].some((id) => row.snapshot.includes(id)));
+      const withMedia = rows<{ snapshot: string }>(
+        "select snapshot from revisions_entries where snapshot is not null",
+      ).filter((row) => [...mediaIds].some((id) => row.snapshot.includes(id)));
       expect(withMedia.length).toBeGreaterThanOrEqual(3);
       expect(rows<{ label: string }>("select label from revisions_entries where label is not null")).toHaveLength(1);
     });
 
     it("has a published and a draft page in two languages", () => {
-      const statuses = rows<{ status__de: string | null; status__en: string | null }>("select status__de, status__en from pages");
+      const statuses = rows<{ status__de: string | null; status__en: string | null }>(
+        "select status__de, status__en from pages",
+      );
       expect(statuses.some((row) => row.status__de === "published")).toBe(true);
       expect(statuses.some((row) => row.status__de === "draft")).toBe(true);
       expect(statuses.some((row) => row.status__en === "published")).toBe(true);
@@ -358,7 +439,11 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
 
   describe("blob tree", () => {
     it("covers every key family an instance of its release writes", () => {
-      for (const [label, pattern] of expected.families) expect(keys("").some((key) => pattern.test(key)), label).toBe(true);
+      for (const [label, pattern] of expected.families)
+        expect(
+          keys("").some((key) => pattern.test(key)),
+          label,
+        ).toBe(true);
     });
 
     it("holds no other key family", () => {
@@ -379,7 +464,9 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     it("consists of one snapshot and the write-ahead-log segments of its release", () => {
       const replica = keys("replica/").filter((key) => key.endsWith(".wal") || key.endsWith("snapshot.db"));
       expect(replica.filter((key) => key.endsWith("snapshot.db"))).toHaveLength(1);
-      const segments = replica.filter((key) => key.endsWith(".wal")).map((key) => /\/(\d{6})-(\d{6})-/.exec(key)?.slice(1, 3));
+      const segments = replica
+        .filter((key) => key.endsWith(".wal"))
+        .map((key) => /\/(\d{6})-(\d{6})-/.exec(key)?.slice(1, 3));
       expect(segments.length).toBeGreaterThanOrEqual(expected.replica.segments);
       expect(new Set(segments.map((segment) => segment?.[0])).size).toBeGreaterThanOrEqual(expected.replica.lineages);
     });
@@ -388,14 +475,25 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
       const restoreDir = tempDir("kestrel-fixture-restore-");
       scratch.push(restoreDir);
       const out = join(restoreDir, "restored.db");
-      const restored = await restoreFromBlobs(createBlobstoreFilesystem({ root: BLOBS }), "replica/", {}, out, undefined, undefined, { acceptMissingChecksums: version !== "6.1.0" });
+      const restored = await restoreFromBlobs(
+        createBlobstoreFilesystem({ root: BLOBS }),
+        "replica/",
+        {},
+        out,
+        undefined,
+        undefined,
+        { acceptMissingChecksums: version !== "6.1.0" },
+      );
       expect(isErr(restored) ? restored.error.message : "ok").toBe("ok");
 
       const copy = new DatabaseSync(out, { readOnly: true });
       try {
-        expect(boundaryCast<Array<{ integrity_check: string }>>(copy.prepare("pragma integrity_check").all(), "host")).toEqual([{ integrity_check: "ok" }]);
+        expect(
+          boundaryCast<Array<{ integrity_check: string }>>(copy.prepare("pragma integrity_check").all(), "host"),
+        ).toEqual([{ integrity_check: "ok" }]);
         expect(tablesIn(copy)).toEqual(tablesIn(db));
-        const dump = (file: DatabaseSync, table: string): string => JSON.stringify(file.prepare(`select * from "${table}" order by rowid`).all());
+        const dump = (file: DatabaseSync, table: string): string =>
+          JSON.stringify(file.prepare(`select * from "${table}" order by rowid`).all());
         for (const table of tablesIn(db)) expect(dump(copy, table), table).toBe(dump(db, table));
       } finally {
         copy.close();
@@ -426,7 +524,9 @@ function describeStaticExportCopies(rows: Rows, keys: Keys, blobs: string): void
 
     it("copies every exported media file from the original or variant its key names", () => {
       const items = rows<MediaRow>("select * from media_items");
-      const variants = rows<{ mediaId: string; size: string; key: string }>("select mediaId, size, key from images_variants");
+      const variants = rows<{ mediaId: string; size: string; key: string }>(
+        "select mediaId, size, key from images_variants",
+      );
       const exported = keys("site/media/");
       expect(exported.length).toBeGreaterThanOrEqual(8);
       for (const key of exported) {
@@ -436,7 +536,13 @@ function describeStaticExportCopies(rows: Rows, keys: Keys, blobs: string): void
           expect(readFileSync(join(blobs, key)).equals(readFileSync(join(blobs, original.key))), key).toBe(true);
           continue;
         }
-        const variant = items.flatMap((row) => variants.filter((v) => v.mediaId === row.id && rest.startsWith(`${row.folder === "" ? "" : `${row.folder}/`}${row.filename}.${v.size}.`)));
+        const variant = items.flatMap((row) =>
+          variants.filter(
+            (v) =>
+              v.mediaId === row.id &&
+              rest.startsWith(`${row.folder === "" ? "" : `${row.folder}/`}${row.filename}.${v.size}.`),
+          ),
+        );
         expect(variant.length, key).toBeGreaterThan(0);
         expect(readFileSync(join(blobs, key)).equals(readFileSync(join(blobs, variant[0]?.key ?? ""))), key).toBe(true);
       }
@@ -446,7 +552,8 @@ function describeStaticExportCopies(rows: Rows, keys: Keys, blobs: string): void
       const html = readFileSync(join(blobs, "site", "about", "index.html"), "utf8");
       expect(html).toContain("/media/gallery/photo.png");
       expect(html).toContain("/media/team/photo.png");
-      for (const key of keys("site/").filter((name) => name.endsWith(".html"))) expect(readFileSync(join(blobs, key), "utf8"), key).not.toMatch(/\/media\/[0-9a-f-]{36}\//);
+      for (const key of keys("site/").filter((name) => name.endsWith(".html")))
+        expect(readFileSync(join(blobs, key), "utf8"), key).not.toMatch(/\/media\/[0-9a-f-]{36}\//);
     });
   });
 }
@@ -458,7 +565,8 @@ function describePublicCopies(rows: Rows, keys: Keys, blobs: string): void {
       for (const row of items) {
         const copy = `site/media/${row.id}/${row.filename}`;
         expect(keys(copy), copy).toEqual([copy]);
-        if (existsSync(join(blobs, row.key))) expect(readFileSync(join(blobs, copy)).equals(readFileSync(join(blobs, row.key))), copy).toBe(true);
+        if (existsSync(join(blobs, row.key)))
+          expect(readFileSync(join(blobs, copy)).equals(readFileSync(join(blobs, row.key))), copy).toBe(true);
       }
       const variants = rows<{ mediaId: string; key: string }>("select mediaId, key from images_variants");
       expect(variants.length).toBeGreaterThanOrEqual(15);
@@ -472,8 +580,14 @@ function describePublicCopies(rows: Rows, keys: Keys, blobs: string): void {
       const html = readFileSync(join(blobs, "site", "about", "index.html"), "utf8");
       const photos = rows<MediaRow>("select * from media_items where filename = ?", "photo.png");
       for (const row of photos) expect(html).toContain(`/media/${row.id}/photo.png`);
-      const text = (key: string): string => readFileSync(join(blobs, key), "utf8").replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll('\\"', '"');
-      const urls = keys("site/").filter((name) => name.endsWith(".html")).flatMap((key) => [...text(key).matchAll(/["'](\/media\/[^"'\s?#\\]+)/g)].map((m) => m[1] ?? ""));
+      const text = (key: string): string =>
+        readFileSync(join(blobs, key), "utf8")
+          .replaceAll("&quot;", '"')
+          .replaceAll("&amp;", "&")
+          .replaceAll('\\"', '"');
+      const urls = keys("site/")
+        .filter((name) => name.endsWith(".html"))
+        .flatMap((key) => [...text(key).matchAll(/["'](\/media\/[^"'\s?#\\]+)/g)].map((m) => m[1] ?? ""));
       expect(urls.some((url) => url.includes("/variants/"))).toBe(true);
       for (const url of urls) expect(keys(`site${url}`), url).toEqual([`site${url}`]);
     });
@@ -486,7 +600,11 @@ function describeStorageOf610(rows: Rows, keys: Keys, blobs: string, manifest: M
 
   describe("storage written by 6.1", () => {
     it("stores every password hash in the scrypt2 format and the idle clock of the open session", () => {
-      expect(rows<{ passwordHash: string }>("select passwordHash from authn_users").map((row) => row.passwordHash.split("$")[0])).toEqual(["scrypt2", "scrypt2"]);
+      expect(
+        rows<{ passwordHash: string }>("select passwordHash from authn_users").map(
+          (row) => row.passwordHash.split("$")[0],
+        ),
+      ).toEqual(["scrypt2", "scrypt2"]);
       const sessions = rows<{ lastSeenAt: number | null }>("select lastSeenAt from authn_sessions");
       expect(sessions.length).toBeGreaterThan(0);
       for (const session of sessions) expect(typeof session.lastSeenAt).toBe("number");
@@ -496,11 +614,22 @@ function describeStorageOf610(rows: Rows, keys: Keys, blobs: string, manifest: M
       expect(rows("select * from authn_recoveries")).toHaveLength(1);
       expect(rows("select * from mfa_recoveries")).toHaveLength(1);
       const admin = rows<{ id: string }>("select id from authn_users where username = 'admin'")[0]?.id ?? "";
-      expect(rows<{ secret: string; confirmed: number }>("select secret, confirmed from mfa_factors where userId = ?", admin)).toEqual([{ secret: "", confirmed: 0 }]);
+      expect(
+        rows<{ secret: string; confirmed: number }>(
+          "select secret, confirmed from mfa_factors where userId = ?",
+          admin,
+        ),
+      ).toEqual([{ secret: "", confirmed: 0 }]);
     });
 
     it("keeps a confirmed factor with a known device, its wrong codes and a lock of the known devices' path", () => {
-      const factors = rows<{ devices: string; knownFailures: number; knownLocks: number; knownLockedUntil: number; failures: number }>("select devices, knownFailures, knownLocks, knownLockedUntil, failures from mfa_factors where confirmed = 1");
+      const factors = rows<{
+        devices: string;
+        knownFailures: number;
+        knownLocks: number;
+        knownLockedUntil: number;
+        failures: number;
+      }>("select devices, knownFailures, knownLocks, knownLockedUntil, failures from mfa_factors where confirmed = 1");
       expect(factors).toHaveLength(1);
       const [factor] = factors;
       expect(boundaryCast<string[]>(parsed(factor?.devices), "json")).toHaveLength(1);
@@ -511,26 +640,50 @@ function describeStorageOf610(rows: Rows, keys: Keys, blobs: string, manifest: M
     });
 
     it("keeps the files a moved page left at its old path as pending removal, and the files themselves", () => {
-      const pending = rows<{ path: string; pendingRemoval: string }>("select path, pendingRemoval from delivery_publish_status where pendingRemoval is not null");
+      const pending = rows<{ path: string; pendingRemoval: string }>(
+        "select path, pendingRemoval from delivery_publish_status where pendingRemoval is not null",
+      );
       expect(pending.map((row) => row.path)).toEqual(["/umgezogen"]);
-      expect(rows("select id from delivery_publish_status where pendingRemoval is not null and docId = ?", manifest.movedPage ?? "")).toHaveLength(1);
-      const entries = boundaryCast<Array<{ path: string; keys: string[]; own: boolean }>>(parsed(pending[0]?.pendingRemoval), "json");
-      expect(entries).toEqual([{ path: "/umzug", keys: ["site/umzug/index.html", "site/umzug/index.html.gz"], own: false }]);
+      expect(
+        rows(
+          "select id from delivery_publish_status where pendingRemoval is not null and docId = ?",
+          manifest.movedPage ?? "",
+        ),
+      ).toHaveLength(1);
+      const entries = boundaryCast<Array<{ path: string; keys: string[]; own: boolean }>>(
+        parsed(pending[0]?.pendingRemoval),
+        "json",
+      );
+      expect(entries).toEqual([
+        { path: "/umzug", keys: ["site/umzug/index.html", "site/umzug/index.html.gz"], own: false },
+      ]);
       for (const key of entries[0]?.keys ?? []) expect(keys(key), key).toContain(key);
       expect(keys("site/umgezogen/")).toEqual(["site/umgezogen/index.html", "site/umgezogen/index.html.gz"]);
     });
 
     it("keeps the origin of a generated alt text with the checksum of that text", () => {
-      const origins = rows<{ textOrigin: string }>("select textOrigin from media_items where textOrigin like '%fixture-describer%'");
+      const origins = rows<{ textOrigin: string }>(
+        "select textOrigin from media_items where textOrigin like '%fixture-describer%'",
+      );
       expect(origins).toHaveLength(1);
-      const origin = boundaryCast<{ alt: { de: { kind: string; tool: string; model: string; textSha256: string } } }>(parsed(origins[0]?.textOrigin), "json").alt.de;
+      const origin = boundaryCast<{ alt: { de: { kind: string; tool: string; model: string; textSha256: string } } }>(
+        parsed(origins[0]?.textOrigin),
+        "json",
+      ).alt.de;
       expect(origin).toMatchObject({ kind: "ai", tool: "fixture-describer", model: "fixture-model-1" });
       expect(origin.textSha256).toMatch(/^[0-9a-f]{64}$/);
     });
 
     it("stores a hidden block that the rendered page and its precompressed copy leave out", () => {
-      const about = rows<{ body: string }>("select body__de as body from pages where id = ?", manifest.pages["about"] ?? "");
-      expect(boundaryCast<Array<{ hidden?: boolean }>>(parsed(about[0]?.body), "json").filter((block) => block.hidden === true)).toHaveLength(1);
+      const about = rows<{ body: string }>(
+        "select body__de as body from pages where id = ?",
+        manifest.pages["about"] ?? "",
+      );
+      expect(
+        boundaryCast<Array<{ hidden?: boolean }>>(parsed(about[0]?.body), "json").filter(
+          (block) => block.hidden === true,
+        ),
+      ).toHaveLength(1);
       expect(text("site/about/index.html")).not.toContain("verborgener");
       expect(text("site/about/index.html")).toContain("Das Team, erweitert.");
     });
@@ -538,29 +691,50 @@ function describeStorageOf610(rows: Rows, keys: Keys, blobs: string, manifest: M
     it("holds a gzip copy of every rendered text file, equal to its source", () => {
       const copies = keys("site/").filter((key) => key.endsWith(".gz"));
       expect(copies.length).toBeGreaterThanOrEqual(9);
-      for (const key of copies) expect(gunzipSync(readFileSync(join(blobs, key))).equals(readFileSync(join(blobs, key.slice(0, -3)))), key).toBe(true);
+      for (const key of copies)
+        expect(
+          gunzipSync(readFileSync(join(blobs, key))).equals(readFileSync(join(blobs, key.slice(0, -3)))),
+          key,
+        ).toBe(true);
       expect(rows("select id from delivery_state where id = 'precompress'")).toHaveLength(1);
     });
 
     it("has a workflow history with a planned transition that ran and two planned ones still pending", () => {
-      const history = rows<{ transition: string; actorName: string; scheduledByName: string | null }>("select transition, actorName, scheduledByName from workflow_history order by at");
+      const history = rows<{ transition: string; actorName: string; scheduledByName: string | null }>(
+        "select transition, actorName, scheduledByName from workflow_history order by at",
+      );
       expect(history).toContainEqual({ transition: "unpublish", actorName: "schedule", scheduledByName: "admin" });
       expect(history.filter((row) => row.transition === "publish")).toHaveLength(2);
-      expect(rows<{ transition: string; state: string }>("select transition, state from workflow_schedules order by transition")).toEqual([
+      expect(
+        rows<{ transition: string; state: string }>(
+          "select transition, state from workflow_schedules order by transition",
+        ),
+      ).toEqual([
         { transition: "publish", state: "pending" },
         { transition: "unpublish", state: "pending" },
       ]);
-      expect(rows("select id from revisions_entries where authorName = 'schedule' and authorId is null")).toHaveLength(1);
+      expect(rows("select id from revisions_entries where authorName = 'schedule' and authorId is null")).toHaveLength(
+        1,
+      );
     });
 
     it("keeps a finished export and a finished migration that skipped the page whose hidden blocks the file lacks", () => {
-      const jobs = rows<{ kind: string; phase: string; mode: string | null; summary: string | null }>("select kind, phase, mode, summary from transfer_jobs order by kind");
+      const jobs = rows<{ kind: string; phase: string; mode: string | null; summary: string | null }>(
+        "select kind, phase, mode, summary from transfer_jobs order by kind",
+      );
       expect(jobs.map((job) => [job.kind, job.phase, job.mode])).toEqual([
         ["export", "finished", null],
         ["import", "finished", "migration"],
       ]);
-      expect(parsed(jobs[1]?.summary)).toMatchObject({ "content.pages": { skipped: 1 }, "content.news": { unchanged: 3 }, media: { unchanged: 7 }, users: { unchanged: 2 } });
-      const entries = rows<{ state: string; outcome: string; reason: string | null; check: string }>('select state, outcome, reason, "check" from transfer_entries');
+      expect(parsed(jobs[1]?.summary)).toMatchObject({
+        "content.pages": { skipped: 1 },
+        "content.news": { unchanged: 3 },
+        media: { unchanged: 7 },
+        users: { unchanged: 2 },
+      });
+      const entries = rows<{ state: string; outcome: string; reason: string | null; check: string }>(
+        'select state, outcome, reason, "check" from transfer_entries',
+      );
       expect(entries.every((entry) => entry.state === "settled")).toBe(true);
       const skipped = entries.filter((entry) => entry.outcome === "skipped");
       expect(skipped).toHaveLength(1);

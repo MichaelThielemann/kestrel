@@ -61,7 +61,12 @@ describe("createScratchCopy, outside a git repository", () => {
   it("never copies a database's instance lock file or the lock's transient siblings into the scratch copy", async () => {
     await writeFile(join(dir, "kestrel.config.ts"), "export default {};\n");
     await mkdir(join(dir, "data"), { recursive: true });
-    const lockFiles = ["x.db.instance", "x.db.instance.takeover", "x.db.instance.0b5f2a64-7c1d-4e8f-9a3b-2d6c8e1f4a70.tmp", "x.db.instance.takeover.0b5f2a64-7c1d-4e8f-9a3b-2d6c8e1f4a70.stale"];
+    const lockFiles = [
+      "x.db.instance",
+      "x.db.instance.takeover",
+      "x.db.instance.0b5f2a64-7c1d-4e8f-9a3b-2d6c8e1f4a70.tmp",
+      "x.db.instance.takeover.0b5f2a64-7c1d-4e8f-9a3b-2d6c8e1f4a70.stale",
+    ];
     for (const name of lockFiles) await writeFile(join(dir, "data", name), "{}");
     await writeFile(join(dir, "data", "notes.json"), "{}");
 

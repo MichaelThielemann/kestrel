@@ -26,7 +26,10 @@ async function upgraded(): Promise<{ s: Scenario; runId: string; cutover: string
 }
 
 async function refusal(promise: Promise<unknown>): Promise<OpsError> {
-  const error: unknown = await promise.then(() => null, (cause: unknown) => cause);
+  const error: unknown = await promise.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
   if (!(error instanceof OpsError)) throw new Error(`expected a refusal, got ${String(error)}`);
   return error;
 }
@@ -34,7 +37,9 @@ async function refusal(promise: Promise<unknown>): Promise<OpsError> {
 describe("restore of a backup of another Kestrel major", () => {
   it("refuses a backup the release before the upgrade wrote while the new major runs, before it stops the app, and names update rollback", async () => {
     const { s, cutover } = await upgraded();
-    expect((await readManifest(await s.h.context({ command: "restore" }), cutover))?.versions["@michaelthielemann/kestrel"]).toBe("6.0.0");
+    expect(
+      (await readManifest(await s.h.context({ command: "restore" }), cutover))?.versions["@michaelthielemann/kestrel"],
+    ).toBe("6.0.0");
     const ctx = await s.h.context({ command: "restore" });
     const error = await refusal(restoreBackup(ctx, { backupId: cutover }));
     expect(error.exitCode).toBe(1);
@@ -66,7 +71,10 @@ describe("restore of a backup of another Kestrel major", () => {
 
   it("goes on with a backup of another major only with the answer other-major, which --yes does not give", async () => {
     const { s, cutover } = await upgraded();
-    const ctx = await s.h.context({ command: "restore", answers: { "unsealed-stop": "accept", "access-changes": "accept", "other-major": "accept" } });
+    const ctx = await s.h.context({
+      command: "restore",
+      answers: { "unsealed-stop": "accept", "access-changes": "accept", "other-major": "accept" },
+    });
     const result = await restoreBackup(ctx, { backupId: cutover });
     expect(result.backupId).toBe(cutover);
     expect(result.safetyBackup).not.toBeNull();
@@ -83,7 +91,10 @@ describe("restore of a backup of another Kestrel major", () => {
     const { s, runId } = await upgraded();
     const { ctx: rollbackCtx, run } = await continueRun(s, runId, "update rollback");
     expect(await rollbackCommand(rollbackCtx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
-    s.h.target.reported = { "@michaelthielemann/kestrel": "7.0.0", "@michaelthielemann/kestrel-replication-sqlite": "7.0.0" };
+    s.h.target.reported = {
+      "@michaelthielemann/kestrel": "7.0.0",
+      "@michaelthielemann/kestrel-replication-sqlite": "7.0.0",
+    };
     const ctx = await s.h.context({ command: "restore" });
     const newer = (await listBackups(ctx)).filter((b) => b.kind === "pre-restore").at(-1);
     if (newer === undefined) throw new Error("the rollback took no pre-restore backup");
@@ -97,9 +108,14 @@ describe("restore of a backup of another Kestrel major", () => {
     const backupCtx = await s.h.context({ command: "backup" });
     const backup = await createBackup(backupCtx, { kind: "manual", mode: { kind: "live" } });
     s.h.target.reported = {};
-    const ctx = await s.h.context({ command: "restore", answers: { "unsealed-stop": "accept", "access-changes": "accept" } });
+    const ctx = await s.h.context({
+      command: "restore",
+      answers: { "unsealed-stop": "accept", "access-changes": "accept" },
+    });
     const result = await restoreBackup(ctx, { backupId: backup.id });
     expect(result.backupId).toBe(backup.id);
-    expect(s.h.output.warn.join("\n")).toContain("cannot tell which Kestrel major the environment runs (no update run, and the target names no Kestrel version)");
+    expect(s.h.output.warn.join("\n")).toContain(
+      "cannot tell which Kestrel major the environment runs (no update run, and the target names no Kestrel version)",
+    );
   });
 });

@@ -17,7 +17,14 @@ export function parseStepArgument(arg: string): StepArgument {
   const fixed: Record<string, unknown> = {};
   const raw: Record<string, string> = {};
   for (const [key, value] of new URLSearchParams(query ?? "")) {
-    fixed[key] = value === "true" ? true : value === "false" ? false : value !== "" && Number.isFinite(Number(value)) ? Number(value) : value;
+    fixed[key] =
+      value === "true"
+        ? true
+        : value === "false"
+          ? false
+          : value !== "" && Number.isFinite(Number(value))
+            ? Number(value)
+            : value;
     raw[key] = value;
   }
   return { target: target ?? arg, fixed, raw };

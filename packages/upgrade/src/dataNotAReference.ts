@@ -13,7 +13,9 @@ const VALUE_LENGTH = 60;
 
 function shownValue(value: string): string {
   const shown = Array.from(value.slice(0, 2 * VALUE_LENGTH + 2));
-  return printable(JSON.stringify(shown.length > VALUE_LENGTH ? `${shown.slice(0, VALUE_LENGTH).join("")}\u2026` : value));
+  return printable(
+    JSON.stringify(shown.length > VALUE_LENGTH ? `${shown.slice(0, VALUE_LENGTH).join("")}\u2026` : value),
+  );
 }
 
 function wrongValues(file: string, table: string, columns: readonly string[]): string[] {
@@ -24,7 +26,11 @@ function wrongValues(file: string, table: string, columns: readonly string[]): s
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     return present.flatMap((column) => {
-      const rows = db.prepare(`SELECT id, CAST("${column}" AS TEXT) AS value FROM "${table}" WHERE "${column}" IS NOT NULL ORDER BY id`).all();
+      const rows = db
+        .prepare(
+          `SELECT id, CAST("${column}" AS TEXT) AS value FROM "${table}" WHERE "${column}" IS NOT NULL ORDER BY id`,
+        )
+        .all();
       return boundaryCast<Array<{ id: unknown; value: string }>>(rows, "host")
         .filter(({ value }) => !isGeneratedId(value))
         .map(({ id, value }) => `${printable(String(id))} (${column}, ${shownValue(value)})`);
@@ -45,7 +51,9 @@ export function notAReferenceFindings(file: string, model: DataContentModel | un
   for (const [typeName, type] of Object.entries(model.types)) {
     const columns = Object.entries(type.fields)
       .filter(([, field]) => field.reference === true)
-      .flatMap(([name, field]) => (field.localized === true ? locales.map((locale) => localizedColumn(name, locale)) : [name]));
+      .flatMap(([name, field]) =>
+        field.localized === true ? locales.map((locale) => localizedColumn(name, locale)) : [name],
+      );
     const wrong = wrongValues(file, typeName, columns);
     if (wrong.length === 0) continue;
     findings.push({
@@ -55,7 +63,8 @@ export function notAReferenceFindings(file: string, model: DataContentModel | un
       tier: "data",
       where: { path: typeName },
       message: `${wrong.length} stored value(s) in ref fields of "${typeName}" are not an id (a lower-case UUID): ${wrong.slice(0, SHOWN).join(", ")}${wrong.length > SHOWN ? `, and ${wrong.length - SHOWN} more` : ""}`,
-      suggestion: "choose the entry again in the admin or empty the field; until then every export with this entry fails (not-a-reference)",
+      suggestion:
+        "choose the entry again in the admin or empty the field; until then every export with this entry fails (not-a-reference)",
       fix: { kind: "none" },
       docs: upgradingDocs("data-not-a-reference"),
     });

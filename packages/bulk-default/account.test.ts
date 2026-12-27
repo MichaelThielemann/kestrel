@@ -4,7 +4,8 @@ import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts"
 
 afterEach(stopSites);
 
-const statuses = (site: Site, pages: ReadonlyArray<{ id: string }>): Promise<unknown[]> => Promise.all(pages.map(async ({ id }) => (await site.page(id))?.status));
+const statuses = (site: Site, pages: ReadonlyArray<{ id: string }>): Promise<unknown[]> =>
+  Promise.all(pages.map(async ({ id }) => (await site.page(id))?.status));
 
 describe.each(["direct", "queue"] as const)("the account behind a bulk job with events-%s", (delivery) => {
   it("acts with the rights it has when an entry runs: a right withdrawn meanwhile stops the job, and the rest stays as it was", async () => {
@@ -12,12 +13,23 @@ describe.each(["direct", "queue"] as const)("the account behind a bulk job with 
     const ada = await site.addUser("ada", ["editor"]);
     const pages = await site.addPages(["One", "Two", "Three"]);
     site.hooks.after = async (entry) => {
-      if (entry === pages[0]?.id) await site.answered("updateUser", "owner", { params: { id: ada }, body: { roles: ["reader"] } });
+      if (entry === pages[0]?.id)
+        await site.answered("updateUser", "owner", { params: { id: ada }, body: { roles: ["reader"] } });
     };
     const { id } = await site.start("startPublishPages", "ada", pages);
     const job = await site.until("ada", id, "stopped");
-    expect(job).toMatchObject({ done: 1, failed: 0, open: 2, left: { items: [pages[1]?.id, pages[2]?.id], total: 2 }, expiresAt: expect.any(Number) as unknown });
-    expect(job.stop).toEqual({ code: "right-withdrawn", message: expect.stringContaining("pages.publish") as unknown, fix: "give the account the right again, then continue the job" });
+    expect(job).toMatchObject({
+      done: 1,
+      failed: 0,
+      open: 2,
+      left: { items: [pages[1]?.id, pages[2]?.id], total: 2 },
+      expiresAt: expect.any(Number) as unknown,
+    });
+    expect(job.stop).toEqual({
+      code: "right-withdrawn",
+      message: expect.stringContaining("pages.publish") as unknown,
+      fix: "give the account the right again, then continue the job",
+    });
     expect(await statuses(site, pages)).toEqual(["published", "draft", "draft"]);
     const finished = () => site.delivered.filter(({ name }) => name === "bulk.finished").map(({ data }) => data);
     await expect.poll(finished).toMatchObject([{ jobId: id, userId: ada, state: "stopped", failed: 0 }]);
@@ -40,7 +52,10 @@ describe.each(["direct", "queue"] as const)("the account behind a bulk job with 
     await site.answered("activateUser", "owner", { params: { id: ada } });
     const job = await site.job("ada", id);
     expect(job).toMatchObject({ state: "stopped", stop: { code: "account-blocked" }, done: 1, failed: 0, open: 1 });
-    expect((await site.entryRows(id)).map((entry) => [entry.state, entry.attempts])).toEqual([["done", 1], ["pending", 0]]);
+    expect((await site.entryRows(id)).map((entry) => [entry.state, entry.attempts])).toEqual([
+      ["done", 1],
+      ["pending", 0],
+    ]);
     await site.answered("retryBulkJob", "ada", { params: { id } });
     expect(await site.until("ada", id, "finished")).toMatchObject({ done: 2 });
   });
@@ -85,7 +100,10 @@ describe("a bulk job of another user", () => {
       jobs.push(await site.start("startPublishPages", "owner", await site.addPages([title])));
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
-    const ids = async (query: Record<string, string>) => (await site.answered<{ items: Array<{ id: string }> }>("bulkJobs", "owner", { query })).items.map((job) => job.id);
+    const ids = async (query: Record<string, string>) =>
+      (await site.answered<{ items: Array<{ id: string }> }>("bulkJobs", "owner", { query })).items.map(
+        (job) => job.id,
+      );
     expect(await ids({})).toEqual([jobs[2]?.id, jobs[1]?.id, jobs[0]?.id]);
     expect(await ids({ limit: "1", offset: "1" })).toEqual([jobs[1]?.id]);
     expect(await site.answered("bulkJobs", "owner", { query: { limit: "1" } })).toMatchObject({ total: 3 });
@@ -99,13 +117,15 @@ describe("a bulk job of another user", () => {
     const started = await site.start("startPublishPages", "owner", pages);
     const job = await site.until("owner", started.id, "finished");
     const numbers = (value: unknown, path = ""): string[] => {
-      if (typeof value === "object" && value !== null) return Object.entries(value).flatMap(([key, member]) => numbers(member, `${path}.${key}`));
+      if (typeof value === "object" && value !== null)
+        return Object.entries(value).flatMap(([key, member]) => numbers(member, `${path}.${key}`));
       return typeof value === "number" && value > 1_000_000 ? [path] : [];
     };
     expect(job.failed).toBe(1);
     expect(numbers(started)).toEqual([]);
     expect(numbers(job).filter((path) => !path.startsWith(".failures.items.0.details."))).toEqual([".expiresAt"]);
     expect(numbers(await site.answered("bulkJobs", "owner"))).toEqual([".items.0.expiresAt"]);
-    for (const entry of await site.entryRows(started.id)) expect(numbers({ ...entry, version: null, failure: null })).toEqual([]);
+    for (const entry of await site.entryRows(started.id))
+      expect(numbers({ ...entry, version: null, failure: null })).toEqual([]);
   });
 });

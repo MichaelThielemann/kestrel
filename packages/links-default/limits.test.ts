@@ -7,21 +7,39 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { createLinksDefault, findUrls, INDEX, LINK_LIMIT_ERROR, MAX_URL_LENGTH, type Fetcher, type LinkEntry } from "./impl.ts";
+import {
+  createLinksDefault,
+  findUrls,
+  INDEX,
+  LINK_LIMIT_ERROR,
+  MAX_URL_LENGTH,
+  type Fetcher,
+  type LinkEntry,
+} from "./impl.ts";
 
-const model: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { title: { type: "text", localized: true }, body: "json" } } } };
+const model: ContentModel = {
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  types: { pages: { kind: "multi", fields: { title: { type: "text", localized: true }, body: "json" } } },
+};
 
 function contentOf(docs: Record<string, { title?: string; body?: unknown }>): Content {
   const notImplemented = () => Promise.reject(new Error("not needed"));
   const toDoc = (id: string): ContentDocument | null => {
     const doc = docs[id];
-    return doc ? boundaryCast<ContentDocument>({ id, createdAt: 1, updatedAt: 1, title: doc.title ?? null, body: doc.body ?? null }, "host") : null;
+    return doc
+      ? boundaryCast<ContentDocument>(
+          { id, createdAt: 1, updatedAt: 1, title: doc.title ?? null, body: doc.body ?? null },
+          "host",
+        )
+      : null;
   };
   return {
     model: () => model,
     validate: () => ({ ok: true, data: {} }),
     get: async (_type, id) => ok(id === undefined ? null : toDoc(id)),
-    list: async () => ok({ items: Object.keys(docs).flatMap((id) => toDoc(id) ?? []), total: Object.keys(docs).length }),
+    list: async () =>
+      ok({ items: Object.keys(docs).flatMap((id) => toDoc(id) ?? []), total: Object.keys(docs).length }),
     create: notImplemented,
     set: notImplemented,
     update: notImplemented,
@@ -32,7 +50,15 @@ function contentOf(docs: Record<string, { title?: string; body?: unknown }>): Co
 
 const publicResolver = async (): Promise<string[]> => ["93.184.215.14"];
 const answering: Fetcher = async () => ({ status: 200 });
-const base = { timeoutMs: 1000, concurrency: 4, recheckAfterSeconds: 3600, userAgent: "test", allowPrivate: false, maxLinksPerDocument: 1000, checkBudgetSeconds: 3600 };
+const base = {
+  timeoutMs: 1000,
+  concurrency: 4,
+  recheckAfterSeconds: 3600,
+  userAgent: "test",
+  allowPrivate: false,
+  maxLinksPerDocument: 1000,
+  checkBudgetSeconds: 3600,
+};
 
 function manyUrls(count: number, host = "a.example"): string {
   return Array.from({ length: count }, (_, i) => `https://${host}/${i.toString(36)}`).join(" ");
@@ -40,13 +66,20 @@ function manyUrls(count: number, host = "a.example"): string {
 
 describe("link index limits", () => {
   it("stops collecting urls at the given limit", () => {
-    expect([...findUrls(manyUrls(10), new Set(), 3)]).toEqual(["https://a.example/0", "https://a.example/1", "https://a.example/2"]);
+    expect([...findUrls(manyUrls(10), new Set(), 3)]).toEqual([
+      "https://a.example/0",
+      "https://a.example/1",
+      "https://a.example/2",
+    ]);
   });
 
   it("leaves out a url longer than the url length limit", () => {
     const longest = `https://a.example/${"x".repeat(MAX_URL_LENGTH - 18)}`;
     expect(longest).toHaveLength(MAX_URL_LENGTH);
-    expect([...findUrls(`${longest} ${longest}y https://b.example/ok http://a/${"z".repeat(5_000_000)}`)]).toEqual([longest, "https://b.example/ok"]);
+    expect([...findUrls(`${longest} ${longest}y https://b.example/ok http://a/${"z".repeat(5_000_000)}`)]).toEqual([
+      longest,
+      "https://b.example/ok",
+    ]);
   });
 
   it("stores at most the per-document limit and marks the document as truncated", async () => {
@@ -72,11 +105,20 @@ describe("link index limits", () => {
       calls.push(url);
       return { status: 200 };
     };
-    const links = await createLinksDefault({ ...base, maxLinksPerDocument: 3 }, content, db, fetcher, Date.now, publicResolver);
+    const links = await createLinksDefault(
+      { ...base, maxLinksPerDocument: 3 },
+      content,
+      db,
+      fetcher,
+      Date.now,
+      publicResolver,
+    );
     expect(expectOk(await links.extract("pages", id))).toBe(3);
     expect(expectOk(await links.check())).toEqual({ urls: 3, checked: 3, broken: 0, skipped: 0 });
     expect(calls.sort()).toEqual(["https://a.example/0", "https://a.example/1", "https://a.example/2"]);
-    expect(expectOk(await links.report()).map((row) => [row.url, row.error])).toEqual([["https://a.example/3", LINK_LIMIT_ERROR]]);
+    expect(expectOk(await links.report()).map((row) => [row.url, row.error])).toEqual([
+      ["https://a.example/3", LINK_LIMIT_ERROR],
+    ]);
   });
 
   it("keeps the event loop responsive while checking many unreachable urls", async () => {
@@ -91,7 +133,17 @@ describe("link index limits", () => {
     };
     const links = await createLinksDefault(base, contentOf({}), db, answering, Date.now, publicResolver);
     for (let doc = 0; doc < 40; doc++) {
-      const rows = Array.from({ length: 1000 }, (_, i) => ({ url: `http://10.${doc}.${i >> 8}.${i & 255}/p`, fromType: "pages", fromId: `d${doc}`, field: "body", locale: "", ok: null, status: null, error: null, checkedAt: null }));
+      const rows = Array.from({ length: 1000 }, (_, i) => ({
+        url: `http://10.${doc}.${i >> 8}.${i & 255}/p`,
+        fromType: "pages",
+        fromId: `d${doc}`,
+        field: "body",
+        locale: "",
+        ok: null,
+        status: null,
+        error: null,
+        checkedAt: null,
+      }));
       expectOk(await db.createMany<LinkEntry>(INDEX, rows));
     }
     const updatedAtTurn = [0];
@@ -121,7 +173,14 @@ describe("link index limits", () => {
       t += 1000;
       return { status: 200 };
     };
-    const links = await createLinksDefault({ ...base, concurrency: 1, checkBudgetSeconds: 5 }, content, createFakePersistence(), slow, () => t, publicResolver);
+    const links = await createLinksDefault(
+      { ...base, concurrency: 1, checkBudgetSeconds: 5 },
+      content,
+      createFakePersistence(),
+      slow,
+      () => t,
+      publicResolver,
+    );
     expectOk(await links.extract("pages", id));
     const first = expectOk(await links.check());
     expect(first.checked).toBeGreaterThanOrEqual(5);

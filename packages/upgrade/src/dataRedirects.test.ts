@@ -22,7 +22,10 @@ async function projectWithRedirects(config: Record<string, unknown>): Promise<st
   const root = tempDir(".tmp-data-redirects-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-  await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-redirects-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`);
+  await writeFile(
+    join(root, "kestrel.config.ts"),
+    `export default { modules: [{ use: "@michaelthielemann/kestrel-redirects-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`,
+  );
   return root;
 }
 
@@ -76,7 +79,14 @@ describe("runDataStep: data/redirect-reserved-paths", () => {
   it("follows the configured reserved paths and collection", async () => {
     const root = await projectWithRedirects({ type: "forwards", reservedPaths: ["/shop"] });
     const file = join(dir, "kestrel.db");
-    await storeRules(file, [{ from: "/shop/cart", to: "/x" }, { from: "/admin/x", to: "/y" }], "forwards");
+    await storeRules(
+      file,
+      [
+        { from: "/shop/cart", to: "/x" },
+        { from: "/admin/x", to: "/y" },
+      ],
+      "forwards",
+    );
     const result = await runDataStep(file, root);
     const found = result.report?.findings.filter((f) => f.rule === "data/redirect-reserved-paths") ?? [];
     expect(found).toHaveLength(1);
@@ -88,7 +98,13 @@ describe("runDataStep: data/redirect-reserved-paths", () => {
     const root = await projectWithRedirects({});
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("redirects_auto_paths", { kind: "string", type: "string", docId: "string", locale: "string", seq: "number" });
+    await db.ensureCollection("redirects_auto_paths", {
+      kind: "string",
+      type: "string",
+      docId: "string",
+      locale: "string",
+      seq: "number",
+    });
     const row = { type: "page", docId: "d1", locale: "de", seq: 1 };
     await db.createOne("redirects_auto_paths", { id: "/api/x", kind: "redirect", ...row });
     await db.createOne("redirects_auto_paths", { id: "/media", kind: "redirect", ...row });
@@ -116,7 +132,9 @@ describe("runDataStep: data/redirect-reserved-paths", () => {
     expect(result.exitCode).toBe(2);
 
     await storeRules(file, "not a list");
-    expect((await runDataStep(file, withModule)).report?.findings.filter((f) => f.rule === "data/redirect-reserved-paths")).toEqual([]);
+    expect(
+      (await runDataStep(file, withModule)).report?.findings.filter((f) => f.rule === "data/redirect-reserved-paths"),
+    ).toEqual([]);
 
     const bare = tempDir(".tmp-data-redirects-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(bare);
@@ -124,6 +142,8 @@ describe("runDataStep: data/redirect-reserved-paths", () => {
     await writeFile(join(bare, "kestrel.config.ts"), "export default { modules: [], triggers: [] };\n");
     const other = join(dir, "other.db");
     await storeRules(other, [{ from: "/admin/x", to: "/y" }]);
-    expect((await runDataStep(other, bare)).report?.findings.filter((f) => f.rule === "data/redirect-reserved-paths")).toEqual([]);
+    expect(
+      (await runDataStep(other, bare)).report?.findings.filter((f) => f.rule === "data/redirect-reserved-paths"),
+    ).toEqual([]);
   });
 });

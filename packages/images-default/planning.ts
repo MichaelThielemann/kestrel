@@ -17,33 +17,67 @@ export function createPlanning(rt: Runtime) {
   const { state } = rt;
 
   function planOne(mediaId: string): Promise<Result<{ changed: boolean }, KestrelError>> {
-    return rt.leases.withItem(mediaId, (lease) => planItem(mediaId, lease), async () => ok({ changed: false }));
+    return rt.leases.withItem(
+      mediaId,
+      (lease) => planItem(mediaId, lease),
+      async () => ok({ changed: false }),
+    );
   }
 
-  async function originalDimensions(item: MediaFile): Promise<Result<{ decodable: boolean; ow: number; oh: number; original: Original } | null, KestrelError>> {
+  async function originalDimensions(
+    item: MediaFile,
+  ): Promise<Result<{ decodable: boolean; ow: number; oh: number; original: Original } | null, KestrelError>> {
     const original = await rt.copies.loadOriginal(item.id);
     if (isErr(original)) return original;
     if (original.value === null) return ok(null);
-    const header = contentMatchesMediaType(original.value.data, item.contentType) ? await readHeader(item.id, original.value.data) : ok(null);
+    const header = contentMatchesMediaType(original.value.data, item.contentType)
+      ? await readHeader(item.id, original.value.data)
+      : ok(null);
     if (isErr(header)) return header;
     const oriented = header.value;
-    return ok(oriented ? { decodable: true, ow: oriented.width, oh: oriented.height, original: original.value } : { decodable: false, ow: 0, oh: 0, original: original.value });
+    return ok(
+      oriented
+        ? { decodable: true, ow: oriented.width, oh: oriented.height, original: original.value }
+        : { decodable: false, ow: 0, oh: 0, original: original.value },
+    );
   }
 
   async function missingOriginal(item: MediaFile): Promise<Result<void, KestrelError>> {
     const again = await rt.store.readMedia(item.id);
     if (isErr(again)) return again;
     if (again.value === null) return ok(undefined);
-    return err(failure("INTERNAL", `images: media/${item.id} is ready, but its original has no stored bytes, so none of its sizes can be placed or rendered`, { hint: "put the missing original back from a copy of the blob store" }));
+    return err(
+      failure(
+        "INTERNAL",
+        `images: media/${item.id} is ready, but its original has no stored bytes, so none of its sizes can be placed or rendered`,
+        { hint: "put the missing original back from a copy of the blob store" },
+      ),
+    );
   }
 
-  function plannedCrop(size: Size, decodable: boolean, ow: number, oh: number, framing: Framing | null): PixelCrop | null {
+  function plannedCrop(
+    size: Size,
+    decodable: boolean,
+    ow: number,
+    oh: number,
+    framing: Framing | null,
+  ): PixelCrop | null {
     return decodable && framing !== null ? effectiveCrop(framing, size, ow, oh) : null;
   }
 
-  function newRow(item: MediaFile, size: Size, decodable: boolean, ow: number, oh: number, framing: Framing | null, renders = 0): NewVariant {
+  function newRow(
+    item: MediaFile,
+    size: Size,
+    decodable: boolean,
+    ow: number,
+    oh: number,
+    framing: Framing | null,
+    renders = 0,
+  ): NewVariant {
     const crop = plannedCrop(size, decodable, ow, oh, framing);
-    const planned = decodable ? plannedDimensions(size, ow, oh, crop) : { width: item.width ?? 0, height: item.height ?? 0 };
+    const planned = decodable
+      ? plannedDimensions(size, ow, oh, crop)
+      : { width: item.width ?? 0, height: item.height ?? 0 };
     return {
       mediaId: item.id,
       size: size.name,
@@ -76,7 +110,14 @@ export function createPlanning(rt: Runtime) {
     return isErr(pruned) ? pruned : ok(pruned.value !== null);
   }
 
-  async function newRows(item: MediaFile, sizes: Size[], decodable: boolean, ow: number, oh: number, framing: Framing | null): Promise<Result<NewVariant[], KestrelError>> {
+  async function newRows(
+    item: MediaFile,
+    sizes: Size[],
+    decodable: boolean,
+    ow: number,
+    oh: number,
+    framing: Framing | null,
+  ): Promise<Result<NewVariant[], KestrelError>> {
     const rows: NewVariant[] = [];
     for (const size of sizes) {
       const row = newRow(item, size, decodable, ow, oh, framing);
@@ -101,7 +142,11 @@ export function createPlanning(rt: Runtime) {
     return rt.rendering.settleWrites(mediaId, outcome, { changed: false });
   }
 
-  async function placeItem(lease: Lease, item: MediaFile, touch: () => void): Promise<Result<{ changed: boolean }, KestrelError>> {
+  async function placeItem(
+    lease: Lease,
+    item: MediaFile,
+    touch: () => void,
+  ): Promise<Result<{ changed: boolean }, KestrelError>> {
     const stored = await rt.store.rowsOfItem(item.id);
     if (isErr(stored)) return stored;
     const framed = await rt.store.readFraming(item.id);
@@ -109,7 +154,13 @@ export function createPlanning(rt: Runtime) {
     return placeRows(lease, item, touch, stored.value, framed.value);
   }
 
-  async function placeRows(lease: Lease, item: MediaFile, touch: () => void, byName: Map<string, Variant>, framing: Framing | null): Promise<Result<{ changed: boolean }, KestrelError>> {
+  async function placeRows(
+    lease: Lease,
+    item: MediaFile,
+    touch: () => void,
+    byName: Map<string, Variant>,
+    framing: Framing | null,
+  ): Promise<Result<{ changed: boolean }, KestrelError>> {
     const mediaId = item.id;
     const cropsInPlay = framing !== null || [...byName.values()].some((row) => cropOf(row) !== "");
 
@@ -120,11 +171,13 @@ export function createPlanning(rt: Runtime) {
     for (const size of state.effective) {
       const row = byName.get(size.name);
       if (row === undefined) missing.push(size);
-      else if (row.spec !== spec(size)) (row.format === plannedFormat(size, item.contentType) ? respec : reformat).push({ size, row });
+      else if (row.spec !== spec(size))
+        (row.format === plannedFormat(size, item.contentType) ? respec : reformat).push({ size, row });
       else current.push({ size, row });
     }
     const unplaced = current.some(({ row }) => row.state === "planned");
-    if (missing.length === 0 && respec.length === 0 && reformat.length === 0 && !unplaced && !cropsInPlay) return ok({ changed: false });
+    if (missing.length === 0 && respec.length === 0 && reformat.length === 0 && !unplaced && !cropsInPlay)
+      return ok({ changed: false });
 
     const dims = await originalDimensions(item);
     if (isErr(dims)) return dims;
@@ -141,7 +194,14 @@ export function createPlanning(rt: Runtime) {
       if (cropOf(entry.row) !== formatCrop(plannedCrop(entry.size, decodable, ow, oh, framing))) recrop.push(entry);
       else if (entry.row.state === "planned") toPlace.push(entry.row);
     }
-    if (missing.length === 0 && respec.length === 0 && reformat.length === 0 && toPlace.length === 0 && recrop.length === 0) return ok({ changed: false });
+    if (
+      missing.length === 0 &&
+      respec.length === 0 &&
+      reformat.length === 0 &&
+      toPlace.length === 0 &&
+      recrop.length === 0
+    )
+      return ok({ changed: false });
     let changed = missing.length > 0 || respec.length > 0 || reformat.length > 0 || toPlace.length > 0;
 
     if (missing.length > 0) {
@@ -160,7 +220,12 @@ export function createPlanning(rt: Runtime) {
     for (const { size, row } of reformat) {
       touch();
       const oldFile = fileOf(row);
-      const retired = await db.createOne<Retired>(RETIRED, { mediaId, file: oldFile, slot: slotOf(mediaId, oldFile), retiredAt: now() });
+      const retired = await db.createOne<Retired>(RETIRED, {
+        mediaId,
+        file: oldFile,
+        slot: slotOf(mediaId, oldFile),
+        retiredAt: now(),
+      });
       if (isErr(retired) && retired.error.code !== "CONFLICT") return retired;
       const fresh = newRow(item, size, decodable, ow, oh, framing);
       const heldBefore = await heldBytes(mediaId, fileOf(fresh));
@@ -168,7 +233,24 @@ export function createPlanning(rt: Runtime) {
       const renders = (row.renders ?? 0) + (heldBefore.value ? 1 : 0);
       const may = await rt.leases.mayWrite(lease, false);
       if (isErr(may) || !may.value) return isErr(may) ? may : ok({ changed });
-      const replanned = await rt.leases.updateAsRead(row, { key: fresh.key, format: fresh.format, spec: fresh.spec, width: fresh.width, height: fresh.height, bytes: 0, state: "planned", error: fresh.error, errorCode: fresh.errorCode, attempts: 0, updatedAt: now(), crop: fresh.crop, renderedCrop: "", renders, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight });
+      const replanned = await rt.leases.updateAsRead(row, {
+        key: fresh.key,
+        format: fresh.format,
+        spec: fresh.spec,
+        width: fresh.width,
+        height: fresh.height,
+        bytes: 0,
+        state: "planned",
+        error: fresh.error,
+        errorCode: fresh.errorCode,
+        attempts: 0,
+        updatedAt: now(),
+        crop: fresh.crop,
+        renderedCrop: "",
+        renders,
+        originalWidth: fresh.originalWidth,
+        originalHeight: fresh.originalHeight,
+      });
       if (isErr(replanned)) return replanned;
       if (replanned.value === null) {
         const handed = await rt.leases.handBack(mediaId, false);
@@ -193,8 +275,21 @@ export function createPlanning(rt: Runtime) {
     for (const { size, row } of [...respec, ...recrop]) {
       touch();
       const fresh = newRow(item, size, decodable, ow, oh, framing);
-      const dimsPatch = { spec: fresh.spec, width: fresh.width, height: fresh.height, crop: fresh.crop, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight, updatedAt: now() };
-      const patch: Partial<Variant> = row.state === "planned" ? dimsPatch : decodable ? { ...dimsPatch, state: "pending", attempts: 0, error: null, errorCode: null } : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
+      const dimsPatch = {
+        spec: fresh.spec,
+        width: fresh.width,
+        height: fresh.height,
+        crop: fresh.crop,
+        originalWidth: fresh.originalWidth,
+        originalHeight: fresh.originalHeight,
+        updatedAt: now(),
+      };
+      const patch: Partial<Variant> =
+        row.state === "planned"
+          ? dimsPatch
+          : decodable
+            ? { ...dimsPatch, state: "pending", attempts: 0, error: null, errorCode: null }
+            : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
       const updated = await rt.leases.updateAsRead(row, patch);
       if (isErr(updated)) return updated;
       if (updated.value === null) {
@@ -210,7 +305,11 @@ export function createPlanning(rt: Runtime) {
     if (config.publicCopy === undefined) {
       for (const row of toPlace) {
         touch();
-        const advanced = await db.updateMany<Variant>(VARIANTS, { id: row.id, state: "planned" }, { state: settledState, updatedAt: now() });
+        const advanced = await db.updateMany<Variant>(
+          VARIANTS,
+          { id: row.id, state: "planned" },
+          { state: settledState, updatedAt: now() },
+        );
         if (isErr(advanced)) return advanced;
       }
       return ok({ changed });
@@ -221,7 +320,11 @@ export function createPlanning(rt: Runtime) {
         touch();
         const put = await rt.leases.putCopyHeld(lease, fileOf(row), original.data, original.publishedType);
         if (isErr(put) || put.value === "lost") return isErr(put) ? put : ok(undefined);
-        const advanced = await db.updateMany<Variant>(VARIANTS, { id: row.id, state: "planned" }, { state: settledState, updatedAt: now() });
+        const advanced = await db.updateMany<Variant>(
+          VARIANTS,
+          { id: row.id, state: "planned" },
+          { state: settledState, updatedAt: now() },
+        );
         return isErr(advanced) ? advanced : ok(undefined);
       }),
       PLACEMENT_CONCURRENCY,
@@ -249,8 +352,21 @@ export function createPlanning(rt: Runtime) {
       const row = stored.value.get(size.name);
       if (row === undefined) continue;
       const fresh = newRow(item, size, decodable, ow, oh, framed.value);
-      const dimsPatch = { spec: fresh.spec, width: fresh.width, height: fresh.height, crop: fresh.crop, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight, updatedAt: now() };
-      const patch: Partial<Variant> = row.state === "planned" ? dimsPatch : decodable ? { ...dimsPatch, state: "pending", attempts: 0, error: null, errorCode: null } : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
+      const dimsPatch = {
+        spec: fresh.spec,
+        width: fresh.width,
+        height: fresh.height,
+        crop: fresh.crop,
+        originalWidth: fresh.originalWidth,
+        originalHeight: fresh.originalHeight,
+        updatedAt: now(),
+      };
+      const patch: Partial<Variant> =
+        row.state === "planned"
+          ? dimsPatch
+          : decodable
+            ? { ...dimsPatch, state: "pending", attempts: 0, error: null, errorCode: null }
+            : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
       const updated = await rt.leases.updateAsRead(row, patch);
       if (isErr(updated)) return updated;
       touched = true;
@@ -288,18 +404,33 @@ export function createPlanning(rt: Runtime) {
     const item = media.value;
     let touched = false;
     let recropped = false;
-    const outcome = await rt.rendering.renderItem(lease, item, {
-      touch: () => {
-        touched = true;
+    const outcome = await rt.rendering.renderItem(
+      lease,
+      item,
+      {
+        touch: () => {
+          touched = true;
+        },
+        recrop: () => {
+          recropped = true;
+        },
       },
-      recrop: () => {
-        recropped = true;
-      },
-    }, slot);
+      slot,
+    );
     const settled = touched ? await rt.rendering.settleWrites(mediaId, outcome, []) : outcome;
     if (recropped) rt.store.raiseVariantsChanged([mediaId]);
     return settled;
   }
 
-  return { replanItem, planOne, originalDimensions, missingOriginal, plannedCrop, newRows, planItem, planIds, generateOnce };
+  return {
+    replanItem,
+    planOne,
+    originalDimensions,
+    missingOriginal,
+    plannedCrop,
+    newRows,
+    planItem,
+    planIds,
+    generateOnce,
+  };
 }

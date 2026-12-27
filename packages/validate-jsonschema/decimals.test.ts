@@ -14,9 +14,14 @@ describe("x-kestrel-decimals", () => {
     expect((await validator(twoPlaces)).check("items.price", value)).toEqual({ ok: true, problems: [] });
   });
 
-  it.each([1.239, 1.00000001, -0.001])("refuses %d with two decimal places and says how many are allowed", async (value) => {
-    expect((await validator(twoPlaces)).check("items.price", value).problems).toEqual([{ path: "/", message: "must have at most 2 decimal places" }]);
-  });
+  it.each([1.239, 1.00000001, -0.001])(
+    "refuses %d with two decimal places and says how many are allowed",
+    async (value) => {
+      expect((await validator(twoPlaces)).check("items.price", value).problems).toEqual([
+        { path: "/", message: "must have at most 2 decimal places" },
+      ]);
+    },
+  );
 
   it("allows whole numbers only with 0", async () => {
     const v = await validator({ type: "number", "x-kestrel-decimals": 0 });
@@ -25,8 +30,13 @@ describe("x-kestrel-decimals", () => {
   });
 
   it("leaves another type to the type and stands beside the other bounds", async () => {
-    const v = await validator({ type: "array", items: { type: "object", properties: { price: { type: "number", maximum: 10, "x-kestrel-decimals": 1 } } } });
-    expect(v.check("items.price", [{}, { price: "1.239" }]).problems).toEqual([{ path: "/1/price", message: "must be number" }]);
+    const v = await validator({
+      type: "array",
+      items: { type: "object", properties: { price: { type: "number", maximum: 10, "x-kestrel-decimals": 1 } } },
+    });
+    expect(v.check("items.price", [{}, { price: "1.239" }]).problems).toEqual([
+      { path: "/1/price", message: "must be number" },
+    ]);
     expect(v.check("items.price", [{ price: 10.55 }]).problems).toEqual([
       { path: "/0/price", message: decimalsSentence(1) },
       { path: "/0/price", message: "must be <= 10" },
@@ -34,27 +44,44 @@ describe("x-kestrel-decimals", () => {
   });
 
   it.each([-1, 1.5, 101, "2", null, { max: 2 }])("stops the boot for %j", async (decimals) => {
-    await expect(validator({ type: "object", properties: { price: { type: "number", "x-kestrel-decimals": decimals } } })).rejects.toThrow(
+    await expect(
+      validator({ type: "object", properties: { price: { type: "number", "x-kestrel-decimals": decimals } } }),
+    ).rejects.toThrow(
       `items.price: x-kestrel-decimals at #/properties/price must be a whole number from 0 to 100, not ${JSON.stringify(decimals)}`,
     );
   });
 
-  it.each([[{ type: "string" }], [{ type: ["string", "null"] }], [{}], [{ type: "integer" }]])("stops the boot on the node %j", async (node) => {
-    await expect(validator({ ...node, "x-kestrel-decimals": 2 })).rejects.toThrow('items.price: x-kestrel-decimals at # is on a node whose type is not "number"; put it on a node with "type": "number"');
-  });
+  it.each([[{ type: "string" }], [{ type: ["string", "null"] }], [{}], [{ type: "integer" }]])(
+    "stops the boot on the node %j",
+    async (node) => {
+      await expect(validator({ ...node, "x-kestrel-decimals": 2 })).rejects.toThrow(
+        'items.price: x-kestrel-decimals at # is on a node whose type is not "number"; put it on a node with "type": "number"',
+      );
+    },
+  );
 
   it("starts with a wrong value where nothing uses the schema, like the other keywords of the module", async () => {
-    const wrong = { "x-kestrel-ascending": [1], "x-kestrel-decimals": -1, "x-kestrel-filled": [], "x-kestrel-rules": ["phone"] };
+    const wrong = {
+      "x-kestrel-ascending": [1],
+      "x-kestrel-decimals": -1,
+      "x-kestrel-filled": [],
+      "x-kestrel-rules": ["phone"],
+    };
     for (const [keyword, value] of Object.entries(wrong)) {
       const $defs = { entry: { type: ["object", "number", "string"], [keyword]: value } };
       await expect(validator({ type: "object", $defs }), keyword).resolves.toBeDefined();
-      await expect(validator({ type: "object", properties: { price: { $ref: "#/$defs/entry" } }, $defs }), keyword).rejects.toThrow(keyword);
+      await expect(
+        validator({ type: "object", properties: { price: { $ref: "#/$defs/entry" } }, $defs }),
+        keyword,
+      ).rejects.toThrow(keyword);
     }
   });
 
   it("stops the boot beside a $ref", async () => {
     const schema = { $ref: "#/$defs/price", "x-kestrel-decimals": 2, $defs: { price: { type: "number" } } };
-    await expect(validator(schema)).rejects.toThrow("items.price: x-kestrel-decimals at # stands beside $ref; put it on the referenced node");
+    await expect(validator(schema)).rejects.toThrow(
+      "items.price: x-kestrel-decimals at # stands beside $ref; put it on the referenced node",
+    );
   });
 });
 
@@ -73,14 +100,28 @@ describe("a bound that judges no empty value", () => {
   it("reports the bound alone, not the condition around it", async () => {
     const tooFew = { path: "/", message: "must NOT have fewer than 3 items" };
     expect((await validator(rows)).check("items.price", [1]).problems).toEqual([tooFew]);
-    expect((await validator({ anyOf: [rows, { type: "string" }] })).check("items.price", [1]).problems).toEqual([tooFew, { path: "/", message: "must be string" }]);
-    expect((await validator({ type: "object", properties: { rows } })).check("items.price", { rows: [1] }).problems).toEqual([{ ...tooFew, path: "/rows" }]);
-    expect((await validator(text)).check("items.price", "ab").problems).toEqual([{ path: "/", message: "must NOT have fewer than 3 characters" }]);
+    expect((await validator({ anyOf: [rows, { type: "string" }] })).check("items.price", [1]).problems).toEqual([
+      tooFew,
+      { path: "/", message: "must be string" },
+    ]);
+    expect(
+      (await validator({ type: "object", properties: { rows } })).check("items.price", { rows: [1] }).problems,
+    ).toEqual([{ ...tooFew, path: "/rows" }]);
+    expect((await validator(text)).check("items.price", "ab").problems).toEqual([
+      { path: "/", message: "must NOT have fewer than 3 characters" },
+    ]);
   });
 
   it("reports what a condition asks for in then and in else", async () => {
-    const v = await validator({ type: "object", if: { required: ["a"] }, then: { required: ["b"] }, else: { required: ["c"] } });
-    expect(v.check("items.price", { a: 1 }).problems).toEqual([{ path: "/", message: "must have required property 'b'" }]);
+    const v = await validator({
+      type: "object",
+      if: { required: ["a"] },
+      then: { required: ["b"] },
+      else: { required: ["c"] },
+    });
+    expect(v.check("items.price", { a: 1 }).problems).toEqual([
+      { path: "/", message: "must have required property 'b'" },
+    ]);
     expect(v.check("items.price", {}).problems).toEqual([{ path: "/", message: "must have required property 'c'" }]);
   });
 
@@ -89,8 +130,11 @@ describe("a bound that judges no empty value", () => {
     expect(v.check("items.price", [1]).problems).toEqual([{ path: "/", message: "boolean schema is false" }]);
   });
 
-  it.each(["\u{1f600}\u{1f600}", "e\u0301", "a\ud83d", "\ude00\ud83d"])("counts %j as textLength does", async (value) => {
-    const exact = await validator({ type: "string", minLength: textLength(value), maxLength: textLength(value) });
-    expect(exact.check("items.price", value).problems).toEqual([]);
-  });
+  it.each(["\u{1f600}\u{1f600}", "e\u0301", "a\ud83d", "\ude00\ud83d"])(
+    "counts %j as textLength does",
+    async (value) => {
+      const exact = await validator({ type: "string", minLength: textLength(value), maxLength: textLength(value) });
+      expect(exact.check("items.price", value).problems).toEqual([]);
+    },
+  );
 });

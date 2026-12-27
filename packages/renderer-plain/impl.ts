@@ -7,7 +7,10 @@ export interface Config {
 }
 
 function escape(value: unknown): string {
-  return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+  return String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
+  );
 }
 
 export function renderHtml(config: Config, input: RenderInput): string {
@@ -28,7 +31,12 @@ export function createRendererPlain(config: Config): Renderer {
     formats: () => ["html"],
     async render(input) {
       if (input.format !== "html") throw new Error(`renderer/plain: unsupported format "${input.format}"`);
-      return ok<RenderOutcome>({ kind: "rendered", data: renderHtml(config, input), contentType: "text/html; charset=utf-8", extension: "html" });
+      return ok<RenderOutcome>({
+        kind: "rendered",
+        data: renderHtml(config, input),
+        contentType: "text/html; charset=utf-8",
+        extension: "html",
+      });
     },
   };
 }

@@ -50,13 +50,29 @@ export async function confirm(source: AnswerSource, id: QuestionId, text: string
   const name = literal(id);
   if (given !== undefined) {
     if (accepted(given)) return;
-    throw new OpsError(fixedText`stopped: the answers file answers "${name}" with "${given}", which does not accept it`, 1, id, { hint: fixedText`answer "accept" to go on` });
+    throw new OpsError(
+      fixedText`stopped: the answers file answers "${name}" with "${given}", which does not accept it`,
+      1,
+      id,
+      { hint: fixedText`answer "accept" to go on` },
+    );
   }
   if (!QUESTIONS[id].risky && source.yes) return;
   if (source.prompt) {
-    const answer = await source.prompt(fixedText`${text}\n${literal(hint === undefined ? "" : `hint: ${hint}\n`)}${QUESTIONS[id].risky ? literal('Type "accept" to continue') : literal("Continue? [y/N]")} (${name}): `);
+    const answer = await source.prompt(
+      fixedText`${text}\n${literal(hint === undefined ? "" : `hint: ${hint}\n`)}${QUESTIONS[id].risky ? literal('Type "accept" to continue') : literal("Continue? [y/N]")} (${name}): `,
+    );
     if (QUESTIONS[id].risky ? answer.trim().toLowerCase() === "accept" : accepted(answer)) return;
-    throw new OpsError(fixedText`stopped at "${name}": the question was not answered with ${literal(QUESTIONS[id].risky ? "accept" : "yes")}`, 1, id);
+    throw new OpsError(
+      fixedText`stopped at "${name}": the question was not answered with ${literal(QUESTIONS[id].risky ? "accept" : "yes")}`,
+      1,
+      id,
+    );
   }
-  throw new OpsError(fixedText`stopped: "${name}" needs an answer${QUESTIONS[id].risky ? fixedText` ("${name}": "accept" in --answers; --yes does not answer it)` : literal(" (--yes or --answers)")}. ${text}`, 1, id, hint === undefined ? {} : { hint });
+  throw new OpsError(
+    fixedText`stopped: "${name}" needs an answer${QUESTIONS[id].risky ? fixedText` ("${name}": "accept" in --answers; --yes does not answer it)` : literal(" (--yes or --answers)")}. ${text}`,
+    1,
+    id,
+    hint === undefined ? {} : { hint },
+  );
 }

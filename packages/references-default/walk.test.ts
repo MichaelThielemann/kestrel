@@ -7,7 +7,11 @@ async function allocatedBytes(work: () => unknown): Promise<number> {
   session.connect();
   try {
     await session.post("HeapProfiler.enable");
-    const sampling = { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
+    const sampling = {
+      samplingInterval: 16384,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    };
     await session.post("HeapProfiler.startSampling", sampling);
     work();
     const { profile } = await session.post("HeapProfiler.stopSampling");
@@ -38,7 +42,11 @@ describe("fieldWalk over a large json value without references", () => {
 });
 
 describe("fieldWalk over a large json value with a reference schema", () => {
-  const schema = { type: "array", items: { $ref: "#/$defs/row" }, $defs: { row: { type: "array", items: { type: "string", "x-kestrel-ref": "pages" } } } };
+  const schema = {
+    type: "array",
+    items: { $ref: "#/$defs/row" },
+    $defs: { row: { type: "array", items: { type: "string", "x-kestrel-ref": "pages" } } },
+  };
   const value = Array.from({ length: VALUES }, () => []);
 
   it("allocates little per value that holds nothing marked", async () => {

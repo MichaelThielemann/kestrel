@@ -1,8 +1,17 @@
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { ContentDocument, ContentError, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  ContentDocument,
+  ContentError,
+  FieldDefinition,
+  FieldType,
+} from "@michaelthielemann/kestrel-contracts/content";
 import type { Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { contentFieldDefinition, decisiveFields, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import {
+  contentFieldDefinition,
+  decisiveFields,
+  isTextField,
+} from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
 /** The system column that holds when the localized content of a locale last changed. */
 export const CHANGED = "_changed";
@@ -43,7 +52,9 @@ export function isTranslated(fields: Fields, valueOf: (field: string) => unknown
     return required !== true || isTextField(type);
   };
   const isStored = stored && hasContent(fields);
-  return decisive.length > 0 && decisive.every((name) => (valueOf(name) ?? null) !== null || (isStored && mayBeEmpty(name)));
+  return (
+    decisive.length > 0 && decisive.every((name) => (valueOf(name) ?? null) !== null || (isStored && mayBeEmpty(name)))
+  );
 }
 
 /** Whether `row` has a recorded time of change for `locale`, one that is not known ({@link TIME_UNKNOWN}) included. */
@@ -56,8 +67,17 @@ export function hasStamp(row: Readonly<Record<string, unknown>>, locale: string)
  * holds it: one column per locale, and the number column `stampColumn(CHANGED, locale)` for each of them, without which
  * a locale whose required text was emptied counts as missing.
  */
-export function translatedLocales(type: Typed, row: Readonly<Record<string, unknown>>, locales: readonly string[]): Record<string, boolean> {
-  return Object.fromEntries(locales.map((locale) => [locale, isTranslated(type.fields, (name) => row[localizedColumn(name, locale)], hasStamp(row, locale))]));
+export function translatedLocales(
+  type: Typed,
+  row: Readonly<Record<string, unknown>>,
+  locales: readonly string[],
+): Record<string, boolean> {
+  return Object.fromEntries(
+    locales.map((locale) => [
+      locale,
+      isTranslated(type.fields, (name) => row[localizedColumn(name, locale)], hasStamp(row, locale)),
+    ]),
+  );
 }
 
 /**
@@ -70,22 +90,38 @@ export function isStored(type: Typed, row: Readonly<Record<string, unknown>>, lo
     const field = contentFieldDefinition(type.fields[name] ?? "json");
     return field.required === true && isTextField(field.type);
   });
-  return texts.length === 0 ? translatedLocales(type, row, [locale])[locale] === true : texts.every((name) => (row[localizedColumn(name, locale)] ?? null) !== null);
+  return texts.length === 0
+    ? translatedLocales(type, row, [locale])[locale] === true
+    : texts.every((name) => (row[localizedColumn(name, locale)] ?? null) !== null);
 }
 
 /**
  * The stamps that a write of `patch` over `row` has to set beside its values, so that no locale of the row that
  * {@link isStored} is lost with a value that becomes `null`: {@link TIME_UNKNOWN} for each such locale.
  */
-export function keptStamps(type: Typed, row: Readonly<Record<string, unknown>>, patch: Readonly<Record<string, unknown>>, locales: readonly string[]): Record<string, number> {
+export function keptStamps(
+  type: Typed,
+  row: Readonly<Record<string, unknown>>,
+  patch: Readonly<Record<string, unknown>>,
+  locales: readonly string[],
+): Record<string, number> {
   if (!hasContent(type.fields)) return {};
   const after = { ...row, ...patch };
-  return Object.fromEntries(locales.flatMap((locale) => (isStored(type, row, locale) && !isStored(type, after, locale) ? [[stampColumn(CHANGED, locale), TIME_UNKNOWN]] : [])));
+  return Object.fromEntries(
+    locales.flatMap((locale) =>
+      isStored(type, row, locale) && !isStored(type, after, locale)
+        ? [[stampColumn(CHANGED, locale), TIME_UNKNOWN]]
+        : [],
+    ),
+  );
 }
 
 /** Whether `row` holds a value of `locale` in any localized field, one of a locale that {@link translatedLocales} does not count included. */
 export function holdsLocale(type: Typed, row: Readonly<Record<string, unknown>>, locale: string): boolean {
-  return Object.entries(type.fields).some(([name, raw]) => contentFieldDefinition(raw).localized === true && (row[localizedColumn(name, locale)] ?? null) !== null);
+  return Object.entries(type.fields).some(
+    ([name, raw]) =>
+      contentFieldDefinition(raw).localized === true && (row[localizedColumn(name, locale)] ?? null) !== null,
+  );
 }
 
 /** The column of `kind` (`CHANGED` or `BASED_ON`) for `locale`. */
@@ -139,7 +175,12 @@ export interface TranslationStates {
    * document's `updatedAt`. With `expectedUpdatedAt`, a document whose stored `updatedAt` differs answers the stale
    * `CONFLICT` of the guarded writes.
    */
-  markCurrent(type: string, id: string | undefined, locale: string, options?: { expectedUpdatedAt?: number }): Promise<Result<TranslationState, ContentError>>;
+  markCurrent(
+    type: string,
+    id: string | undefined,
+    locale: string,
+    options?: { expectedUpdatedAt?: number },
+  ): Promise<Result<TranslationState, ContentError>>;
 }
 
 /** What `removeTranslation` finds before it writes: a locale nothing was stored in, the last one the document has (where it has none, the last one that was begun), or one it removes. */
@@ -153,9 +194,15 @@ export interface StoredDocument {
 }
 
 /** The stamps a write sets when it changed the localized content of `locale`: the change time, and for a translation the default locale's change time it is based on. */
-export function stampsOf(existing: Document | null, locale: string, defaultLocale: string, at: number): Record<string, unknown> {
+export function stampsOf(
+  existing: Document | null,
+  locale: string,
+  defaultLocale: string,
+  at: number,
+): Record<string, unknown> {
   const patch: Record<string, unknown> = { [stampColumn(CHANGED, locale)]: at };
-  if (locale !== defaultLocale) patch[stampColumn(BASED_ON, locale)] = numberOrNull(existing?.[stampColumn(CHANGED, defaultLocale)]);
+  if (locale !== defaultLocale)
+    patch[stampColumn(BASED_ON, locale)] = numberOrNull(existing?.[stampColumn(CHANGED, defaultLocale)]);
   return patch;
 }
 

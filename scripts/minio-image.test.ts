@@ -14,7 +14,9 @@ describe("the MinIO image of the S3 test run", () => {
   it("builds one fixed MinIO release from its source without cgo", () => {
     const installs = dockerfile.split("\n").filter((line) => line.includes("go install"));
     expect(installs).toHaveLength(1);
-    expect(installs[0]).toMatch(/^RUN CGO_ENABLED=0 GOBIN=\/out go install github\.com\/minio\/minio@RELEASE\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/);
+    expect(installs[0]).toMatch(
+      /^RUN CGO_ENABLED=0 GOBIN=\/out go install github\.com\/minio\/minio@RELEASE\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/,
+    );
   });
 
   it("is built and started by the S3 script, which never pulls a MinIO image", () => {

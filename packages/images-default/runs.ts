@@ -36,7 +36,12 @@ export function createRuns(rt: Runtime) {
   const { state } = rt;
   const { slots, waitingRuns } = state;
 
-  async function work(lease: Lease, needs: Needs, slot: Slot, own: string | undefined): Promise<Result<Variant[], KestrelError>> {
+  async function work(
+    lease: Lease,
+    needs: Needs,
+    slot: Slot,
+    own: string | undefined,
+  ): Promise<Result<Variant[], KestrelError>> {
     const { mediaId } = lease;
     if (needs.replan) {
       const media = await rt.store.readMedia(mediaId);
@@ -61,12 +66,26 @@ export function createRuns(rt: Runtime) {
     return needs.render || needs.replan ? rt.store.currentVariants(mediaId) : ok([]);
   }
 
-  async function runIn(slot: Slot, mediaId: string, needs: Needs, left: Promise<Result<string | undefined, KestrelError>> | null): Promise<Result<Variant[], KestrelError>> {
+  async function runIn(
+    slot: Slot,
+    mediaId: string,
+    needs: Needs,
+    left: Promise<Result<string | undefined, KestrelError>> | null,
+  ): Promise<Result<Variant[], KestrelError>> {
     try {
       const mark = left === null ? undefined : await left;
-      if (mark !== undefined && isErr(mark)) logger.error(`images: could not leave a request on media/${mediaId} while its render waited`, { mediaId, ...errorData(mark.error) });
+      if (mark !== undefined && isErr(mark))
+        logger.error(`images: could not leave a request on media/${mediaId} while its render waited`, {
+          mediaId,
+          ...errorData(mark.error),
+        });
       const own = mark === undefined || isErr(mark) ? undefined : mark.value;
-      return await rt.leases.withItem(mediaId, (lease) => work(lease, needs, slot, own), () => handOver(mediaId, needs), { slot, asked: own, serves: needs.repair === true });
+      return await rt.leases.withItem(
+        mediaId,
+        (lease) => work(lease, needs, slot, own),
+        () => handOver(mediaId, needs),
+        { slot, asked: own, serves: needs.repair === true },
+      );
     } finally {
       slot.release();
     }
@@ -101,24 +120,42 @@ export function createRuns(rt: Runtime) {
     if (waited < RENDER_WAIT_WARNING_MS) return;
     nextWarningAt = performance.now() + RENDER_WAIT_WARNING_MS;
     const waitedSeconds = Math.round(waited / 1000);
-    logWarn(logger, `images: the render of media/${mediaId} has waited ${waitedSeconds} s for its turn, ${waitingRuns.size} pictures wait; events-queue counts the wait as run time`, { mediaId, waitedSeconds, waiting: waitingRuns.size, hint: "put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait" });
+    logWarn(
+      logger,
+      `images: the render of media/${mediaId} has waited ${waitedSeconds} s for its turn, ${waitingRuns.size} pictures wait; events-queue counts the wait as run time`,
+      {
+        mediaId,
+        waitedSeconds,
+        waiting: waitingRuns.size,
+        hint: "put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait",
+      },
+    );
   }
 
   function watchWaits(): void {
     const [longest] = waitingRuns.values();
     if (alarm !== undefined || longest === undefined) return;
-    alarm = setTimeout(() => {
-      alarm = undefined;
-      warnOfLongWait();
-      watchWaits();
-    }, Math.max(longest.since + RENDER_WAIT_WARNING_MS, nextWarningAt) - performance.now());
+    alarm = setTimeout(
+      () => {
+        alarm = undefined;
+        warnOfLongWait();
+        watchWaits();
+      },
+      Math.max(longest.since + RENDER_WAIT_WARNING_MS, nextWarningAt) - performance.now(),
+    );
     alarm.unref();
   }
 
   function wait(mediaId: string, needs: Needs, fromRequest: boolean): WaitingRun {
     let run = waitingRuns.get(mediaId);
     if (run === undefined) {
-      run = { since: performance.now(), needs: {}, place: slots.wait(mediaId, fromRequest), left: null, done: Promise.resolve(ok([])) };
+      run = {
+        since: performance.now(),
+        needs: {},
+        place: slots.wait(mediaId, fromRequest),
+        left: null,
+        done: Promise.resolve(ok([])),
+      };
       waitingRuns.set(mediaId, run);
       run.done = rt.leases.tracked(waitAndRun(mediaId, run));
       watchWaits();
@@ -129,18 +166,25 @@ export function createRuns(rt: Runtime) {
     return run;
   }
 
-  function runAtOnce(mediaId: string, needs: Needs, fromRequest: boolean): Promise<Result<Variant[], KestrelError>> | null {
+  function runAtOnce(
+    mediaId: string,
+    needs: Needs,
+    fromRequest: boolean,
+  ): Promise<Result<Variant[], KestrelError>> | null {
     const slot = waitingRuns.has(mediaId) ? null : slots.take(mediaId, fromRequest);
     return slot === null ? null : rt.leases.tracked(runIn(slot, mediaId, needs, null));
   }
 
-  async function look(mediaId: string): Promise<Result<{ rows: Variant[]; settled: boolean; placed: boolean }, KestrelError>> {
+  async function look(
+    mediaId: string,
+  ): Promise<Result<{ rows: Variant[]; settled: boolean; placed: boolean }, KestrelError>> {
     const item = await db.findOne<ItemLease>(ITEMS, { mediaId });
     if (isErr(item)) return item;
     const asked = item.value !== null && item.value.request !== "";
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
-    if (media.value === null || !eligible(media.value.contentType)) return ok({ rows: [], settled: !asked, placed: true });
+    if (media.value === null || !eligible(media.value.contentType))
+      return ok({ rows: [], settled: !asked, placed: true });
     const stored = await rt.store.rowsOfItem(mediaId);
     if (isErr(stored)) return stored;
     const rows = state.effective.flatMap((size) => stored.value.get(size.name) ?? []);
@@ -152,7 +196,11 @@ export function createRuns(rt: Runtime) {
     return ok({ rows, settled: !asked && placed && !open, placed });
   }
 
-  async function render(mediaId: string, needs: Needs, { fromRequest = false }: RunOptions): Promise<Result<Variant[], KestrelError>> {
+  async function render(
+    mediaId: string,
+    needs: Needs,
+    { fromRequest = false }: RunOptions,
+  ): Promise<Result<Variant[], KestrelError>> {
     const running = runAtOnce(mediaId, needs, fromRequest);
     if (running !== null) return running;
     const found = await look(mediaId);

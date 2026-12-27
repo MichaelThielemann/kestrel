@@ -11,7 +11,11 @@ const INVALID_FIXTURE = join(HERE, "..", "__fixtures__", "blobstore-s3-invalid-6
 
 async function runJson(argv: string[], forceInstalledMajor?: number): Promise<{ code: number; report: UpgradeReport }> {
   const lines: string[] = [];
-  const code = await runCli(argv, { stdout: (line) => lines.push(line), stderr: () => undefined, ...(forceInstalledMajor === undefined ? {} : { forceInstalledMajor }) });
+  const code = await runCli(argv, {
+    stdout: (line) => lines.push(line),
+    stderr: () => undefined,
+    ...(forceInstalledMajor === undefined ? {} : { forceInstalledMajor }),
+  });
   return { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json") };
 }
 
@@ -21,7 +25,13 @@ describe("kestrel-upgrade check against the blobstore-s3-6.0 fixture", () => {
     expect(report.tiers).toEqual({ source: "done", load: "done", boot: "done", data: "not-run" });
 
     const notChecked = report.findings.filter((f) => f.rule === "boot/not-checked").map((f) => f.where.module);
-    for (const name of ["media/default", "images/default", "delivery/static", "replication/sqlite", "backup/blobstore"]) {
+    for (const name of [
+      "media/default",
+      "images/default",
+      "delivery/static",
+      "replication/sqlite",
+      "backup/blobstore",
+    ]) {
       expect(notChecked).not.toContain(name);
     }
 
@@ -29,7 +39,11 @@ describe("kestrel-upgrade check against the blobstore-s3-6.0 fixture", () => {
     expect(standIn?.where.module).toBe("@michaelthielemann/kestrel-blobstore-s3");
     expect(standIn?.message).toBe("blobstore replaced by a local stand-in for the check");
 
-    expect(report.findings.some((f) => f.rule === "boot/not-checked" && f.where.module === "@michaelthielemann/kestrel-blobstore-s3")).toBe(false);
+    expect(
+      report.findings.some(
+        (f) => f.rule === "boot/not-checked" && f.where.module === "@michaelthielemann/kestrel-blobstore-s3",
+      ),
+    ).toBe(false);
   });
 });
 

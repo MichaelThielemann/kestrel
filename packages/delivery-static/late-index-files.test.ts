@@ -11,7 +11,16 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { createDeliveryStatic, DATA_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, STATE, STATUS, type Delivery } from "./impl.ts";
+import {
+  createDeliveryStatic,
+  DATA_STALE,
+  INDEXES_STALE,
+  LLMS_STALE,
+  SEARCH_STALE,
+  STATE,
+  STATUS,
+  type Delivery,
+} from "./impl.ts";
 import { configSchema } from "./module.ts";
 import { processOn, type Interruption, type Process } from "./process.fixture.ts";
 
@@ -72,7 +81,8 @@ function memoryBlobs(): Files {
     async move() {
       throw new Error("n/a");
     },
-    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
 }
 
@@ -98,16 +108,40 @@ async function harness(options: Options = {}) {
     formats: () => ["html"],
     render: async ({ document }) => {
       if (state.down) throw new Error("renderer unavailable");
-      return ok({ kind: "rendered", data: `<html><body><main><p>${typeof document.text === "string" ? document.text : ""}</p></main></body></html>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<html><body><main><p>${typeof document.text === "string" ? document.text : ""}</p></main></body></html>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const asked = new Set<string>();
   const events: Events = { emit: async (name) => void asked.add(name), on: () => () => {} };
   const lines: string[] = [];
-  const logger: Logger = { step() {}, info() {}, warn: (message) => void lines.push(message), error: (message) => void lines.push(message) };
+  const logger: Logger = {
+    step() {},
+    info() {},
+    warn: (message) => void lines.push(message),
+    error: (message) => void lines.push(message),
+  };
   let offset = 0;
-  const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...options.config });
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events, ...options.through }, () => Date.now() + offset);
+  const config = configSchema.parse({
+    types: { pages: {} },
+    prefix: "site/",
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+    precompress: true,
+    llms: { full: true },
+    search: { enabled: true },
+    dependencies: { render: "events" },
+    ...options.config,
+  });
+  const delivery = await createDeliveryStatic(
+    config,
+    { content, site: createSiteDefault(content), renderer, blobs, db, logger, events, ...options.through },
+    () => Date.now() + offset,
+  );
   instances.push(delivery);
   const text = (name: string): string | undefined => {
     const data = blobs.files.get(`site/${name}`);
@@ -122,11 +156,18 @@ async function harness(options: Options = {}) {
     lines,
     state,
     text,
-    stored: (): Record<string, string | undefined> => Object.fromEntries(FILES.flatMap((name) => [name, `${name}.gz`]).map((name) => [name, text(name)])),
+    stored: (): Record<string, string | undefined> =>
+      Object.fromEntries(FILES.flatMap((name) => [name, `${name}.gz`]).map((name) => [name, text(name)])),
     advance: (ms: number) => void (offset += ms),
     restart: (more: Options = {}) => harness({ ...options, db, blobs, ...more }),
     async page(slug: string, values: Record<string, unknown> = {}): Promise<string> {
-      const { id } = expectOk(await content.create("pages", { slug, title: `Titel ${slug}`, text: `Text ${slug}`, status: "published", ...values }, { locale: "de" }));
+      const { id } = expectOk(
+        await content.create(
+          "pages",
+          { slug, title: `Titel ${slug}`, text: `Text ${slug}`, status: "published", ...values },
+          { locale: "de" },
+        ),
+      );
       expectOk(await delivery.publish("pages", id));
       return id;
     },
@@ -163,7 +204,10 @@ describe("an index file another process writes late", () => {
     only?: boolean;
   }
 
-  async function overlap({ before, after, run, meanwhile, only = false }: Late, at: Interruption): Promise<{ newer: Site; writes: number; wanted: Record<string, string | undefined> }> {
+  async function overlap(
+    { before, after, run, meanwhile, only = false }: Late,
+    at: Interruption,
+  ): Promise<{ newer: Site; writes: number; wanted: Record<string, string | undefined> }> {
     const db = createFakePersistence();
     const blobs = memoryBlobs();
     const process = processOn(db, blobs);
@@ -189,16 +233,38 @@ describe("an index file another process writes late", () => {
 
   const withdraw = async (h: Site, id: string): Promise<void> => h.withdraw(id);
   const cases: Array<[string, Late]> = [
-    ["the index files, with an unlisted path it does not know", { after: { unlistedPaths: ["/intern"] }, run: "exportIndexes" }],
-    ["llms-full.txt, with an unlisted path it does not know", { after: { unlistedPaths: ["/intern"] }, run: "exportLlmsFull" }],
-    ["the index files, with another site address and robots policy", { before: { siteUrl: "https://old.example.org", robots: { policy: "allow" } }, after: { robots: { policy: "disallow" } }, run: "exportIndexes" }],
+    [
+      "the index files, with an unlisted path it does not know",
+      { after: { unlistedPaths: ["/intern"] }, run: "exportIndexes" },
+    ],
+    [
+      "llms-full.txt, with an unlisted path it does not know",
+      { after: { unlistedPaths: ["/intern"] }, run: "exportLlmsFull" },
+    ],
+    [
+      "the index files, with another site address and robots policy",
+      {
+        before: { siteUrl: "https://old.example.org", robots: { policy: "allow" } },
+        after: { robots: { policy: "disallow" } },
+        run: "exportIndexes",
+      },
+    ],
     ["the index files, with a sitemap that is turned off", { after: { sitemap: false }, run: "exportIndexes" }],
     ["llms-full.txt, which is turned off", { after: { llms: { full: false } }, run: "exportLlmsFull" }],
     ["the index files, with a page that was withdrawn meanwhile", { run: "exportIndexes", meanwhile: withdraw }],
     ["llms-full.txt, with a page that was withdrawn meanwhile", { run: "exportLlmsFull", meanwhile: withdraw }],
-    ["the index files, with the only page, which was withdrawn meanwhile", { run: "exportIndexes", meanwhile: withdraw, only: true }],
-    ["the index files, without a page that was published meanwhile", { run: "exportIndexes", meanwhile: async (h) => void (await h.page("neu")) }],
-    ["llms-full.txt, without a page that was published meanwhile", { run: "exportLlmsFull", meanwhile: async (h) => void (await h.page("neu")) }],
+    [
+      "the index files, with the only page, which was withdrawn meanwhile",
+      { run: "exportIndexes", meanwhile: withdraw, only: true },
+    ],
+    [
+      "the index files, without a page that was published meanwhile",
+      { run: "exportIndexes", meanwhile: async (h) => void (await h.page("neu")) },
+    ],
+    [
+      "llms-full.txt, without a page that was published meanwhile",
+      { run: "exportLlmsFull", meanwhile: async (h) => void (await h.page("neu")) },
+    ],
   ];
 
   describe.each(cases)("%s", (_name, late) => {
@@ -206,14 +272,22 @@ describe("an index file another process writes late", () => {
       const { writes } = await overlap(late, late.meanwhile === undefined ? {} : { holdBefore: 1 });
       expect(writes).toBeGreaterThan(3);
       const left: string[] = [];
-      const check = ({ newer, wanted }: { newer: Site; wanted: Record<string, string | undefined> }, at: Interruption, when: string): void => {
+      const check = (
+        { newer, wanted }: { newer: Site; wanted: Record<string, string | undefined> },
+        at: Interruption,
+        when: string,
+      ): void => {
         const stored = newer.stored();
-        for (const name of Object.keys(wanted)) if (stored[name] !== wanted[name]) left.push(`${JSON.stringify(at)} ${when}: ${name}`);
+        for (const name of Object.keys(wanted))
+          if (stored[name] !== wanted[name]) left.push(`${JSON.stringify(at)} ${when}: ${name}`);
       };
       for (let hold = late.meanwhile === undefined ? 0 : 1; hold <= writes; hold++) {
         const first = Math.max(1, hold);
         for (const last of new Set([first, first + 1, first + 2, first + 4, writes + 1])) {
-          const at: Interruption = { ...(hold === 0 ? {} : { holdBefore: hold }), ...(last > writes ? {} : { dieAfter: last }) };
+          const at: Interruption = {
+            ...(hold === 0 ? {} : { holdBefore: hold }),
+            ...(last > writes ? {} : { dieAfter: last }),
+          };
           const site = await overlap(late, at);
           await recover(site.newer);
           check(site, at, "after one pass");
@@ -233,7 +307,13 @@ describe("an index file another process writes late", () => {
 const collections = { pages: { liveWhen: {}, fields: ["title"] } };
 
 function kept(h: Site): Record<string, string | undefined> {
-  return Object.fromEntries([...h.blobs.files.keys()].map((key) => key.slice("site/".length)).filter((name) => !name.includes("index.html")).sort().map((name) => [name, h.text(name)]));
+  return Object.fromEntries(
+    [...h.blobs.files.keys()]
+      .map((key) => key.slice("site/".length))
+      .filter((name) => !name.includes("index.html"))
+      .sort()
+      .map((name) => [name, h.text(name)]),
+  );
 }
 
 async function recoverAll(h: Site): Promise<string[]> {
@@ -244,7 +324,9 @@ async function recoverAll(h: Site): Promise<string[]> {
 }
 
 describe("a file one process removes while another writes it", () => {
-  const live = { data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"], itemsPerFile: 1 } } } };
+  const live = {
+    data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"], itemsPerFile: 1 } } },
+  };
   type Removal = [name: string, older: Record<string, unknown>, remove: (h: Site) => Promise<unknown>];
   const removals: Removal[] = [
     ["sitemap.xml, from a list without a page", {}, (h) => h.delivery.exportIndexes()],
@@ -255,40 +337,51 @@ describe("a file one process removes while another writes it", () => {
     ["the data files, which it does not list", { data: { collections: {} } }, (h) => h.delivery.exportData()],
   ];
 
-  it.each(removals)("is there after the next recovery pass wherever the first one was closed: %s", async (_name, before, remove) => {
-    const removed = async (at: Interruption): Promise<{ left: string[]; writes: number }> => {
-      const db = createFakePersistence();
-      const blobs = memoryBlobs();
-      const process = processOn(db, blobs);
-      const older = await harness({ db, blobs, through: process, config: { ...live, ...before } });
-      const newer = await older.restart({ through: undefined, config: live });
-      const ids = [await newer.page("intern", { title: SECRET }), await newer.page("geheim", { title: SECRET })];
-      const exportAll = async (): Promise<void> => {
-        await newer.exportAll();
-        expectOk(await newer.delivery.exportData());
+  it.each(removals)(
+    "is there after the next recovery pass wherever the first one was closed: %s",
+    async (_name, before, remove) => {
+      const removed = async (at: Interruption): Promise<{ left: string[]; writes: number }> => {
+        const db = createFakePersistence();
+        const blobs = memoryBlobs();
+        const process = processOn(db, blobs);
+        const older = await harness({ db, blobs, through: process, config: { ...live, ...before } });
+        const newer = await older.restart({ through: undefined, config: live });
+        const ids = [await newer.page("intern", { title: SECRET }), await newer.page("geheim", { title: SECRET })];
+        const exportAll = async (): Promise<void> => {
+          await newer.exportAll();
+          expectOk(await newer.delivery.exportData());
+        };
+        await exportAll();
+        expectOk(await newer.delivery.resumeStale());
+        for (const id of ids) await newer.withdraw(id);
+        process.interrupt(at);
+        const removing = remove(older);
+        await Promise.race([process.held, removing]);
+        await newer.page("offen");
+        await newer.page("neu");
+        await exportAll();
+        const wanted = kept(newer);
+        process.resume();
+        await Promise.race([process.died, removing]);
+        await recoverAll(newer);
+        const found = kept(newer);
+        return {
+          left: Object.keys(wanted)
+            .filter((name) => found[name] !== wanted[name])
+            .map((name) => `${JSON.stringify(at)}: ${name}`),
+          writes: process.writes(),
+        };
       };
-      await exportAll();
-      expectOk(await newer.delivery.resumeStale());
-      for (const id of ids) await newer.withdraw(id);
-      process.interrupt(at);
-      const removing = remove(older);
-      await Promise.race([process.held, removing]);
-      await newer.page("offen");
-      await newer.page("neu");
-      await exportAll();
-      const wanted = kept(newer);
-      process.resume();
-      await Promise.race([process.died, removing]);
-      await recoverAll(newer);
-      const found = kept(newer);
-      return { left: Object.keys(wanted).filter((name) => found[name] !== wanted[name]).map((name) => `${JSON.stringify(at)}: ${name}`), writes: process.writes() };
-    };
-    const { writes } = await removed({ holdBefore: 1 });
-    expect(writes).toBeGreaterThan(2);
-    const left: string[] = [];
-    for (let hold = 1; hold <= writes; hold++) for (let last = hold; last <= Math.min(writes, hold + 5); last++) left.push(...(await removed({ holdBefore: hold, dieAfter: last })).left);
-    expect(left).toEqual([]);
-  }, 60_000);
+      const { writes } = await removed({ holdBefore: 1 });
+      expect(writes).toBeGreaterThan(2);
+      const left: string[] = [];
+      for (let hold = 1; hold <= writes; hold++)
+        for (let last = hold; last <= Math.min(writes, hold + 5); last++)
+          left.push(...(await removed({ holdBefore: hold, dieAfter: last })).left);
+      expect(left).toEqual([]);
+    },
+    60_000,
+  );
 });
 
 describe("a write that lands after its claim has run out", () => {
@@ -302,25 +395,37 @@ describe("a write that lands after its claim has run out", () => {
   }
 
   const late = new TextEncoder().encode(`spät ${SECRET}`);
-  const everyFile = ["sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt", "_search/de.json", "_search/en.json", "_data/pages/de.json", "_data/pages/en.json"];
+  const everyFile = [
+    "sitemap.xml",
+    "robots.txt",
+    "llms.txt",
+    "llms-full.txt",
+    "_search/de.json",
+    "_search/en.json",
+    "_data/pages/de.json",
+    "_data/pages/en.json",
+  ];
 
-  it.each([...everyFile, "_data/pages/de.7.json"])("is found once the process starts again, also in the gzip copy: %s", async (name) => {
-    const { h } = await settled();
-    const wanted = kept(h);
-    for (const damage of [
-      () => void h.blobs.files.set(`site/${name}`, late),
-      () => void h.blobs.files.set(`site/${name}.gz`, gzipSync(late)),
-      () => void h.blobs.files.delete(`site/${name}`),
-      () => void h.blobs.files.delete(`site/${name}.gz`),
-    ]) {
-      damage();
-      const next = await h.restart();
-      await recoverAll(next);
-      expect(kept(next)).toEqual(wanted);
-      await recoverAll(next);
-      expect(await recoverAll(next)).toEqual([]);
-    }
-  });
+  it.each([...everyFile, "_data/pages/de.7.json"])(
+    "is found once the process starts again, also in the gzip copy: %s",
+    async (name) => {
+      const { h } = await settled();
+      const wanted = kept(h);
+      for (const damage of [
+        () => void h.blobs.files.set(`site/${name}`, late),
+        () => void h.blobs.files.set(`site/${name}.gz`, gzipSync(late)),
+        () => void h.blobs.files.delete(`site/${name}`),
+        () => void h.blobs.files.delete(`site/${name}.gz`),
+      ]) {
+        damage();
+        const next = await h.restart();
+        await recoverAll(next);
+        expect(kept(next)).toEqual(wanted);
+        await recoverAll(next);
+        expect(await recoverAll(next)).toEqual([]);
+      }
+    },
+  );
 
   it("is found for the sitemap of a site without a page left", async () => {
     const { h } = await settled();
@@ -336,7 +441,14 @@ describe("a write that lands after its claim has run out", () => {
   it("is removed from a search index that is turned off and a collection that is not listed, recorded or not", async () => {
     const { h } = await settled();
     const before = new Map([...h.blobs.files].filter(([key]) => key.includes("/_")));
-    const older = new Map([...before].map(([key, body]) => [key, key.endsWith(".gz") ? gzipSync(gunzipSync(body).toString().replace("offen", "alt")) : new TextEncoder().encode(new TextDecoder().decode(body).replace("offen", "alt"))]));
+    const older = new Map(
+      [...before].map(([key, body]) => [
+        key,
+        key.endsWith(".gz")
+          ? gzipSync(gunzipSync(body).toString().replace("offen", "alt"))
+          : new TextEncoder().encode(new TextDecoder().decode(body).replace("offen", "alt")),
+      ]),
+    );
     const off = { search: {}, data: { collections: {} } };
     for (const body of [older, before]) {
       for (const [key, data] of body) h.blobs.files.set(key, data);
@@ -354,41 +466,49 @@ describe("a write that lands after its claim has run out", () => {
     const next = await h.restart({ config: { sitemap: false, search: {}, data: { collections } } });
     expectOk(await next.delivery.resumeStale());
     expect([next.text("sitemap.xml"), next.text("_search/de.json")]).toEqual([`spät ${SECRET}`, `spät ${SECRET}`]);
-    expect(next.lines.filter((line) => line.includes("no longer written")).map((line) => line.split(" ")[1]).sort()).toEqual(["site/_search/de.json", "site/sitemap.xml"]);
+    expect(
+      next.lines
+        .filter((line) => line.includes("no longer written"))
+        .map((line) => line.split(" ")[1])
+        .sort(),
+    ).toEqual(["site/_search/de.json", "site/sitemap.xml"]);
   });
 
   it.each([
     ["sitemap.xml", { sitemap: false }],
     ["llms-full.txt", { llms: {} }],
-  ])("is removed when the store had reported the write as failed and the file has been turned off since: %s", async (name, off) => {
-    const h = await harness();
-    await h.page("offen");
-    const id = await h.page("intern", { title: SECRET, text: SECRET });
-    const put = h.blobs.put.bind(h.blobs);
-    const failed: Uint8Array[] = [];
-    h.blobs.put = async (key, data, options) => {
-      if (key !== `site/${name}`) return put(key, data, options);
-      failed.push(data);
-      return err(failure("TRANSIENT", "the store did not answer in time"));
-    };
-    await h.delivery.exportIndexes();
-    await h.delivery.exportLlmsFull();
-    h.blobs.put = put;
-    const body = failed[0] ?? new Uint8Array();
-    expect(new TextDecoder().decode(body)).toContain("intern");
-    await h.withdraw(id);
-    await h.exportAll();
+  ])(
+    "is removed when the store had reported the write as failed and the file has been turned off since: %s",
+    async (name, off) => {
+      const h = await harness();
+      await h.page("offen");
+      const id = await h.page("intern", { title: SECRET, text: SECRET });
+      const put = h.blobs.put.bind(h.blobs);
+      const failed: Uint8Array[] = [];
+      h.blobs.put = async (key, data, options) => {
+        if (key !== `site/${name}`) return put(key, data, options);
+        failed.push(data);
+        return err(failure("TRANSIENT", "the store did not answer in time"));
+      };
+      await h.delivery.exportIndexes();
+      await h.delivery.exportLlmsFull();
+      h.blobs.put = put;
+      const body = failed[0] ?? new Uint8Array();
+      expect(new TextDecoder().decode(body)).toContain("intern");
+      await h.withdraw(id);
+      await h.exportAll();
 
-    const next = await h.restart({ config: off });
-    await recoverAll(next);
-    expect(next.text(name)).toBeUndefined();
-    h.blobs.files.set(`site/${name}`, body);
-    for (let hour = 0; hour < 27; hour += 1) {
-      next.advance(HOUR);
+      const next = await h.restart({ config: off });
       await recoverAll(next);
-    }
-    expect(next.text(name)).toBeUndefined();
-  });
+      expect(next.text(name)).toBeUndefined();
+      h.blobs.files.set(`site/${name}`, body);
+      for (let hour = 0; hour < 27; hour += 1) {
+        next.advance(HOUR);
+        await recoverAll(next);
+      }
+      expect(next.text(name)).toBeUndefined();
+    },
+  );
 
   it("is found without gzip copies too, where a copy of the site's own is left alone", async () => {
     const { h } = await settled({ precompress: false });
@@ -437,58 +557,66 @@ describe("a write that lands after its claim has run out", () => {
     ["llms-full.txt", "exportLlmsFull", { llms: { full: false } }],
     ["_search/de.json", "exportSearchIndex", { search: {} }],
     ["_data/pages/de.json", "exportData", { data: { collections: {} } }],
-  ])("is put right within a day when a process that has long compared the files is the only one left: %s, %s, then %j", async (name, run, after) => {
-    const live = { pages: { liveWhen: { status: "published" }, fields: ["title"] } };
-    for (const restarts of [false, true]) {
-      const db = createFakePersistence();
-      const blobs = memoryBlobs();
-      let land = (): void => {};
-      const landed = new Promise<void>((resolve) => (land = resolve));
-      let begun = (): void => {};
-      const started = new Promise<void>((resolve) => (begun = resolve));
-      const cut = { armed: false, dead: false };
-      const never = new Promise<never>(() => {});
-      const cutOff: Blobstore = {
-        ...blobs,
-        put: async (key, data, options) => {
-          if (cut.armed && key === `site/${name}`) {
-            begun();
-            await landed;
-            cut.dead = true;
-            await blobs.put(key, data, options);
-            return never;
-          }
-          return cut.dead ? never : blobs.put(key, data, options);
-        },
-      };
-      const older = await harness({ db, blobs, through: { db, blobs: cutOff }, config: { data: { collections: live } } });
-      await older.page("offen");
-      await older.exportAll();
-      expectOk(await older.delivery.exportData());
-      const id = await older.page("intern", { title: SECRET, text: SECRET });
-      cut.armed = true;
-      void older.delivery[run]();
-      await started;
-      let newer = await older.restart({ through: undefined, config: { data: { collections: live }, ...after } });
-      newer.advance(HOUR);
-      await newer.withdraw(id);
-      await newer.exportAll();
-      expectOk(await newer.delivery.exportData());
-      for (let pass = 0; pass < 3; pass++) {
-        await recoverAll(newer);
+  ])(
+    "is put right within a day when a process that has long compared the files is the only one left: %s, %s, then %j",
+    async (name, run, after) => {
+      const live = { pages: { liveWhen: { status: "published" }, fields: ["title"] } };
+      for (const restarts of [false, true]) {
+        const db = createFakePersistence();
+        const blobs = memoryBlobs();
+        let land = (): void => {};
+        const landed = new Promise<void>((resolve) => (land = resolve));
+        let begun = (): void => {};
+        const started = new Promise<void>((resolve) => (begun = resolve));
+        const cut = { armed: false, dead: false };
+        const never = new Promise<never>(() => {});
+        const cutOff: Blobstore = {
+          ...blobs,
+          put: async (key, data, options) => {
+            if (cut.armed && key === `site/${name}`) {
+              begun();
+              await landed;
+              cut.dead = true;
+              await blobs.put(key, data, options);
+              return never;
+            }
+            return cut.dead ? never : blobs.put(key, data, options);
+          },
+        };
+        const older = await harness({
+          db,
+          blobs,
+          through: { db, blobs: cutOff },
+          config: { data: { collections: live } },
+        });
+        await older.page("offen");
+        await older.exportAll();
+        expectOk(await older.delivery.exportData());
+        const id = await older.page("intern", { title: SECRET, text: SECRET });
+        cut.armed = true;
+        void older.delivery[run]();
+        await started;
+        let newer = await older.restart({ through: undefined, config: { data: { collections: live }, ...after } });
         newer.advance(HOUR);
+        await newer.withdraw(id);
+        await newer.exportAll();
+        expectOk(await newer.delivery.exportData());
+        for (let pass = 0; pass < 3; pass++) {
+          await recoverAll(newer);
+          newer.advance(HOUR);
+        }
+        const wanted = kept(newer);
+        land();
+        await expect.poll(() => cut.dead && newer.text(name) !== wanted[name]).toBe(true);
+        if (restarts) {
+          newer = await newer.restart();
+          newer.advance(4 * HOUR);
+          await recoverAll(newer);
+        } else await oneDay(newer);
+        expect(kept(newer)).toEqual(wanted);
       }
-      const wanted = kept(newer);
-      land();
-      await expect.poll(() => cut.dead && newer.text(name) !== wanted[name]).toBe(true);
-      if (restarts) {
-        newer = await newer.restart();
-        newer.advance(4 * HOUR);
-        await recoverAll(newer);
-      } else await oneDay(newer);
-      expect(kept(newer)).toEqual(wanted);
-    }
-  });
+    },
+  );
 
   it("is put right some minutes after the start for files a process of an earlier release wrote without a record", async () => {
     const { h } = await settled();
@@ -510,7 +638,9 @@ describe("a write that lands after its claim has run out", () => {
     let answer = (): void => {};
     h.blobs.waiting.set("site/robots.txt", new Promise((resolve) => (answer = resolve)));
     const pass = next.delivery.resumeStale();
-    await expect.poll(() => [...next.asked].sort()).toEqual([DATA_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort());
+    await expect
+      .poll(() => [...next.asked].sort())
+      .toEqual([DATA_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort());
     answer();
     expectOk(await pass);
   });
@@ -553,7 +683,15 @@ describe("a write that lands after its claim has run out", () => {
 
   it("is not looked for under a name the module does not write", async () => {
     const { h } = await settled();
-    const foreign = ["_search/index.wasm", "_search/fr.json", "_search/tool/de.json", "_data/pages/photos.json", "_data/pages/de.old.json", "_data/export/de.json", "_data/dump.json"];
+    const foreign = [
+      "_search/index.wasm",
+      "_search/fr.json",
+      "_search/tool/de.json",
+      "_data/pages/photos.json",
+      "_data/pages/de.old.json",
+      "_data/export/de.json",
+      "_data/dump.json",
+    ];
     for (const name of foreign) h.blobs.files.set(`site/${name}`, late);
     for (const config of [{ data: { collections } }, { search: {}, data: { collections: {} } }]) {
       const next = await h.restart({ config });
@@ -571,51 +709,70 @@ describe("a write that lands after its claim has run out", () => {
     ["exportData", {}],
     ["exportSearchIndex", { search: {} }],
     ["exportData", { data: { collections: {} } }],
-  ])("is put right after the next start wherever the other process was closed: %s, then %j", async (run, after) => {
-    const overtaken = async (at: Interruption): Promise<{ left: string[]; writes: number }> => {
-      const db = createFakePersistence();
-      const blobs = memoryBlobs();
-      const process = processOn(db, blobs);
-      const older = await harness({ db, blobs, through: process, config: { data: { collections } } });
-      await older.page("offen");
-      const id = await older.page("intern", { title: SECRET, text: SECRET });
-      const newer = await older.restart({ through: undefined, config: { data: { collections }, ...after } });
-      process.interrupt(at);
-      const writing = older.delivery[run]();
-      await Promise.race([process.held, writing]);
-      newer.advance(HOUR);
-      await newer.withdraw(id);
-      await newer.exportAll();
-      expectOk(await newer.delivery.exportData());
-      const wanted = kept(newer);
-      process.resume();
-      await Promise.race([process.died, writing]);
-      const next = await newer.restart();
-      next.advance(HOUR);
-      await recoverAll(next);
-      const found = kept(next);
-      return { left: [...new Set([...Object.keys(wanted), ...Object.keys(found)])].filter((name) => found[name] !== wanted[name]).map((name) => `${JSON.stringify(at)}: ${name}`), writes: process.writes() };
-    };
-    const { writes } = await overtaken({ holdBefore: 1 });
-    expect(writes).toBeGreaterThan(3);
-    const left: string[] = [];
-    for (let hold = 1; hold <= writes; hold++) for (const last of new Set([hold, hold + 1, hold + 2, writes + 1])) left.push(...(await overtaken({ holdBefore: hold, ...(last > writes ? {} : { dieAfter: last }) })).left);
-    expect(left).toEqual([]);
-  }, 60_000);
+  ])(
+    "is put right after the next start wherever the other process was closed: %s, then %j",
+    async (run, after) => {
+      const overtaken = async (at: Interruption): Promise<{ left: string[]; writes: number }> => {
+        const db = createFakePersistence();
+        const blobs = memoryBlobs();
+        const process = processOn(db, blobs);
+        const older = await harness({ db, blobs, through: process, config: { data: { collections } } });
+        await older.page("offen");
+        const id = await older.page("intern", { title: SECRET, text: SECRET });
+        const newer = await older.restart({ through: undefined, config: { data: { collections }, ...after } });
+        process.interrupt(at);
+        const writing = older.delivery[run]();
+        await Promise.race([process.held, writing]);
+        newer.advance(HOUR);
+        await newer.withdraw(id);
+        await newer.exportAll();
+        expectOk(await newer.delivery.exportData());
+        const wanted = kept(newer);
+        process.resume();
+        await Promise.race([process.died, writing]);
+        const next = await newer.restart();
+        next.advance(HOUR);
+        await recoverAll(next);
+        const found = kept(next);
+        return {
+          left: [...new Set([...Object.keys(wanted), ...Object.keys(found)])]
+            .filter((name) => found[name] !== wanted[name])
+            .map((name) => `${JSON.stringify(at)}: ${name}`),
+          writes: process.writes(),
+        };
+      };
+      const { writes } = await overtaken({ holdBefore: 1 });
+      expect(writes).toBeGreaterThan(3);
+      const left: string[] = [];
+      for (let hold = 1; hold <= writes; hold++)
+        for (const last of new Set([hold, hold + 1, hold + 2, writes + 1]))
+          left.push(...(await overtaken({ holdBefore: hold, ...(last > writes ? {} : { dieAfter: last }) })).left);
+      expect(left).toEqual([]);
+    },
+    60_000,
+  );
 });
 
 describe("an export that was lost with its process", () => {
   const every = [INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort();
   const lost: Array<[string, (h: Site, id: string) => Promise<void>, string]> = [
     ["a page that was published", async (h) => void (await h.page("neu")), "neu"],
-    ["a page that was changed", async (h, id) => {
-      expectOk(await h.content.update("pages", id, { title: "Anders", text: "Anders" }, { locale: "de" }));
-      expectOk(await h.delivery.publish("pages", id));
-    }, "Anders"],
-    ["a request after the settings were saved", async (h) => {
-      expectOk(await h.content.set("settings", { title: "Firma" }));
-      expectOk(await h.delivery.requestIndexes());
-    }, "Firma"],
+    [
+      "a page that was changed",
+      async (h, id) => {
+        expectOk(await h.content.update("pages", id, { title: "Anders", text: "Anders" }, { locale: "de" }));
+        expectOk(await h.delivery.publish("pages", id));
+      },
+      "Anders",
+    ],
+    [
+      "a request after the settings were saved",
+      async (h) => {
+        expectOk(await h.content.set("settings", { title: "Firma" }));
+        expectOk(await h.delivery.requestIndexes());
+      },
+      "Firma",
+    ],
   ];
 
   it.each(lost)("is asked for once by the next recovery pass: %s", async (_name, change, shown) => {
@@ -696,14 +853,24 @@ describe("index files recorded by an earlier release", () => {
     await h.exportAll();
     const hash = async (name: string): Promise<string> => {
       const { createHash } = await import("node:crypto");
-      return createHash("sha256").update(h.text(name) ?? "").digest("hex");
+      return createHash("sha256")
+        .update(h.text(name) ?? "")
+        .digest("hex");
     };
     for (const row of expectOk(await h.db.findMany(STATE, {})).items) expectOk(await h.db.deleteOne(STATE, row.id));
-    for (const [id, name] of [["sitemap", "sitemap.xml"], ["llmsFull", "llms-full.txt"]] as const) expectOk(await h.db.createOne(STATE, { id, value: await hash(name), seq: null, updatedAt: 0 }));
+    for (const [id, name] of [
+      ["sitemap", "sitemap.xml"],
+      ["llmsFull", "llms-full.txt"],
+    ] as const)
+      expectOk(await h.db.createOne(STATE, { id, value: await hash(name), seq: null, updatedAt: 0 }));
     const same = await h.restart();
     expect(await recover(same)).toContain(INDEXES_STALE);
     expect(await recover(same)).toEqual([]);
-    for (const [id, name] of [["sitemap", "sitemap.xml"], ["llmsFull", "llms-full.txt"]] as const) expectOk(await h.db.updateOne(STATE, id, { value: await hash(name) }));
+    for (const [id, name] of [
+      ["sitemap", "sitemap.xml"],
+      ["llmsFull", "llms-full.txt"],
+    ] as const)
+      expectOk(await h.db.updateOne(STATE, id, { value: await hash(name) }));
     const off = await h.restart({ config: { sitemap: false, llms: { full: false } } });
     expectOk(await off.delivery.exportIndexes());
     expect(off.text("sitemap.xml")).toBeUndefined();
@@ -718,7 +885,13 @@ describe("the index files of a site whose pages have no output yet", () => {
     await h.exportAll();
     const next = await harness({ blobs: h.blobs });
     next.state.down = true;
-    const { id } = expectOk(await next.content.create("pages", { slug: "offen", title: "Neuer Titel", text: "Neu", status: "published" }, { locale: "de" }));
+    const { id } = expectOk(
+      await next.content.create(
+        "pages",
+        { slug: "offen", title: "Neuer Titel", text: "Neu", status: "published" },
+        { locale: "de" },
+      ),
+    );
     await next.delivery.publish("pages", id);
     expect(await recover(next)).toEqual([INDEXES_STALE, LLMS_STALE, SEARCH_STALE].sort());
     const shown = next.stored();
@@ -726,7 +899,11 @@ describe("the index files of a site whose pages have no output yet", () => {
     expect(shown["llms.txt"]).toContain("[Neuer Titel](https://example.org/offen)");
     expect(shown["llms-full.txt"]).toBeUndefined();
     expect(shown["llms-full.txt.gz"]).toBeUndefined();
-    expect(expectOk(await next.delivery.readStaleStatus()).exports).toMatchObject({ indexes: { skipped: false }, llmsFull: { skipped: true }, search: { skipped: true } });
+    expect(expectOk(await next.delivery.readStaleStatus()).exports).toMatchObject({
+      indexes: { skipped: false },
+      llmsFull: { skipped: true },
+      search: { skipped: true },
+    });
     next.advance(HOUR);
     const again = await recover(next);
     expect([LLMS_STALE, SEARCH_STALE].filter((name) => again.includes(name))).toEqual([]);

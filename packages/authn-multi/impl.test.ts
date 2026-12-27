@@ -12,7 +12,12 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createAuthnMulti, hashPassword, tokenFromHeaders, RECOVERIES, SESSIONS, USERS } from "./impl.ts";
 import module from "./module.ts";
 
-const config = { identifier: "username" as const, minPasswordLength: 8, sessionTtlSeconds: 60, adminPermission: "users.manage" };
+const config = {
+  identifier: "username" as const,
+  minPasswordLength: 8,
+  sessionTtlSeconds: 60,
+  adminPermission: "users.manage",
+};
 
 const adminAuthz: Authz = {
   async can(identity, permission) {
@@ -44,10 +49,16 @@ describe("authn/multi", () => {
     expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
     expectErr(await a.createUser({ username: "bob", password: "long-enough" }), "CONFLICT");
     expectErr(await a.createUser({ username: "eve", password: "short" }), "VALIDATION");
-    const race = await Promise.all([a.createUser({ username: "race", password: "long-enough" }), a.createUser({ username: "race", password: "long-enough" })]);
+    const race = await Promise.all([
+      a.createUser({ username: "race", password: "long-enough" }),
+      a.createUser({ username: "race", password: "long-enough" }),
+    ]);
     expect(race.filter((r) => r.ok)).toHaveLength(1);
     const lost = race.find((r) => !r.ok);
-    expect(lost && !lost.ok ? lost.error : null).toMatchObject({ code: "CONFLICT", message: 'authn/multi: user "race" already exists' });
+    expect(lost && !lost.ok ? lost.error : null).toMatchObject({
+      code: "CONFLICT",
+      message: 'authn/multi: user "race" already exists',
+    });
   });
 
   it("never exposes password hashes", async () => {
@@ -171,10 +182,19 @@ describe("authn/multi login names", () => {
     const a = await createAuthnMulti({ ...config, identifier: "email" }, db);
     const ids: Record<string, string> = {};
     for (const row of rows) {
-      const created = expectOk(await db.createOne(USERS, { username: row.username, passwordHash: hashPassword(row.password), roles: [], active: true, createdAt: 0 }));
+      const created = expectOk(
+        await db.createOne(USERS, {
+          username: row.username,
+          passwordHash: hashPassword(row.password),
+          roles: [],
+          active: true,
+          createdAt: 0,
+        }),
+      );
       ids[row.username] = created.id;
     }
-    const who = async (email: string, password: string) => expectOk(await a.login({ email, password }))?.identity.id ?? null;
+    const who = async (email: string, password: string) =>
+      expectOk(await a.login({ email, password }))?.identity.id ?? null;
     return { a, db, ids, who };
   }
 
@@ -237,7 +257,10 @@ describe("authn/multi login names", () => {
     expectOk(await a.createUser({ username: "max@example.org", password: "long-enough" }));
     expectOk(await a.createUser({ username: nfc, password: "long-enough" }));
     for (const username of ["Max@example.org", "MAX@EXAMPLE.ORG", " max@example.org ", nfd, nfc.toUpperCase()]) {
-      expect(expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").message, username).toContain("already exists");
+      expect(
+        expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").message,
+        username,
+      ).toContain("already exists");
     }
     expect(expectOk(await a.listUsers())).toHaveLength(2);
   });
@@ -245,8 +268,12 @@ describe("authn/multi login names", () => {
   it("names the account that holds the name when only the letter case differs", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     expectOk(await a.createUser({ username: "max", password: "long-enough" }));
-    expect(expectErr(await a.createUser({ username: "Max", password: "long-enough" }), "CONFLICT").message).toContain('already exists as "max"');
-    expect(expectErr(await a.createUser({ username: "max", password: "long-enough" }), "CONFLICT").message).toBe('authn/multi: user "max" already exists');
+    expect(expectErr(await a.createUser({ username: "Max", password: "long-enough" }), "CONFLICT").message).toContain(
+      'already exists as "max"',
+    );
+    expect(expectErr(await a.createUser({ username: "max", password: "long-enough" }), "CONFLICT").message).toBe(
+      'authn/multi: user "max" already exists',
+    );
   });
 
   it("refuses to rename a user to a variant of another account's name but lets it change its own letter case", async () => {
@@ -269,7 +296,9 @@ describe("authn/multi login names", () => {
     ]);
     expectErr(await a.updateUser(ids["tom@example.org"] ?? "", { username: "MAX@example.org" }), "CONFLICT");
     expectErr(await a.updateUser(ids["Max@example.org"] ?? "", { username: "MAX@example.org" }), "CONFLICT");
-    expect(expectOk(await a.updateUser(ids["Max@example.org"] ?? "", { username: "Maxine@example.org" })).username).toBe("Maxine@example.org");
+    expect(
+      expectOk(await a.updateUser(ids["Max@example.org"] ?? "", { username: "Maxine@example.org" })).username,
+    ).toBe("Maxine@example.org");
     expect(await who("max@example.org", "lower-password")).toBe(ids["max@example.org"]);
     expect(await who("Maxine@example.org", "upper-password")).toBe(ids["Max@example.org"]);
   });
@@ -301,7 +330,11 @@ describe("authn/multi user administration", () => {
     const bob = expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
     expectOk(await a.createUser({ username: "eve", password: "long-enough" }));
     const session = expectOk(await a.login({ username: "bob", password: "long-enough" }));
-    expect(expectOk(await a.updateUser(bob.id, { username: "bobby" }))).toMatchObject({ id: bob.id, username: "bobby", roles: [] });
+    expect(expectOk(await a.updateUser(bob.id, { username: "bobby" }))).toMatchObject({
+      id: bob.id,
+      username: "bobby",
+      roles: [],
+    });
     expect(expectOk(await a.resolve(session?.token ?? ""))?.claims).toEqual({ username: "bobby", roles: [] });
     expectErr(await a.updateUser(bob.id, { username: "eve" }), "CONFLICT");
     expectErr(await a.updateUser(bob.id, { username: " " }), "VALIDATION");
@@ -361,7 +394,10 @@ describe("authn/multi user administration", () => {
   });
 });
 
-function recordingLogger(): Logger & { warnings: Array<{ message: string; data?: Record<string, unknown> }>; infos: string[] } {
+function recordingLogger(): Logger & {
+  warnings: Array<{ message: string; data?: Record<string, unknown> }>;
+  infos: string[];
+} {
   const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const infos: string[] = [];
   return {
@@ -431,7 +467,14 @@ describe("authn/multi single admin warning", () => {
   it("names the configured admin permission", async () => {
     const db = await seeded([["admin"]]);
     const logger = recordingLogger();
-    const custom: Authz = { can: async (identity, permission) => ok(permission === "site.owner" && Array.isArray(identity.claims.roles) && identity.claims.roles.includes("admin")) };
+    const custom: Authz = {
+      can: async (identity, permission) =>
+        ok(
+          permission === "site.owner" &&
+            Array.isArray(identity.claims.roles) &&
+            identity.claims.roles.includes("admin"),
+        ),
+    };
     await createAuthnMulti({ ...config, adminPermission: "site.owner" }, db, Date.now, custom, logger);
     expect(logger.warnings[0]?.message).toContain("site.owner");
   });
@@ -451,7 +494,11 @@ describe("authn/multi single admin warning", () => {
   it("falls back to info for a logger without warn", async () => {
     const db = await seeded([["admin"]]);
     const infos: string[] = [];
-    await createAuthnMulti(config, db, Date.now, adminAuthz, { step() {}, info: (message) => void infos.push(message), error() {} });
+    await createAuthnMulti(config, db, Date.now, adminAuthz, {
+      step() {},
+      info: (message) => void infos.push(message),
+      error() {},
+    });
     expect(infos).toHaveLength(1);
   });
 });
@@ -460,7 +507,9 @@ describe("authn/multi recovery at boot", () => {
   async function seededOwner() {
     const db = createFakePersistence();
     const seed = await createAuthnMulti(config, db);
-    const owner = expectOk(await seed.createUser({ username: "owner", password: "the old password", roles: ["admin"] }));
+    const owner = expectOk(
+      await seed.createUser({ username: "owner", password: "the old password", roles: ["admin"] }),
+    );
     const session = expectOk(await seed.login({ username: "owner", password: "the old password" }));
     return { db, owner, token: session?.token ?? "" };
   }
@@ -470,13 +519,21 @@ describe("authn/multi recovery at boot", () => {
   it("sets the hash of the named account, ends its sessions, keeps its roles and logs the change", async () => {
     const { db, owner, token } = await seededOwner();
     const logger = recordingLogger();
-    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db, Date.now, undefined, logger);
+    const a = await createAuthnMulti(
+      { ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } },
+      db,
+      Date.now,
+      undefined,
+      logger,
+    );
     expect(expectOk(await a.resolve(token))).toBeNull();
     expect(expectOk(await a.login({ username: "owner", password: "the old password" }))).toBeNull();
     const session = expectOk(await a.login({ username: "owner", password: "the new password" }));
     expect(session?.identity).toEqual({ id: owner.id, claims: { username: "owner", roles: ["admin"] } });
     expect(expectOk(await a.listUsers())).toEqual([owner]);
-    expect(messages(logger)).toEqual(['authn/multi: recovery set a new password for account "owner" and ended its sessions']);
+    expect(messages(logger)).toEqual([
+      'authn/multi: recovery set a new password for account "owner" and ended its sessions',
+    ]);
     expect(logger.warnings[0]?.data).toEqual({ userId: owner.id });
     expect(JSON.stringify(logger.warnings)).not.toContain("scrypt$");
   });
@@ -496,14 +553,22 @@ describe("authn/multi recovery at boot", () => {
     expect(expectOk(await restarted.login({ username: "owner", password: "the new password" }))).toBeNull();
     expect(messages(logger)).toEqual([]);
     expect(logger.infos).toHaveLength(1);
-    expect(logger.infos[0]).toMatch(/^authn\/multi: recovery for account "owner" was applied at \d{4}-\d\d-\d\dT.*; it applies again only with another passwordHash$/);
+    expect(logger.infos[0]).toMatch(
+      /^authn\/multi: recovery for account "owner" was applied at \d{4}-\d\d-\d\dT.*; it applies again only with another passwordHash$/,
+    );
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(1);
   });
 
   it("applies again with another hash", async () => {
     const { db } = await seededOwner();
-    await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db);
-    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("a third password") } }, db);
+    await createAuthnMulti(
+      { ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } },
+      db,
+    );
+    const a = await createAuthnMulti(
+      { ...config, recovery: { username: "owner", passwordHash: hashPassword("a third password") } },
+      db,
+    );
     expect(expectOk(await a.login({ username: "owner", password: "a third password" }))).not.toBeNull();
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(2);
   });
@@ -524,7 +589,9 @@ describe("authn/multi recovery at boot", () => {
     const recovery = { username: "nobody", passwordHash: hashPassword("the new password") };
     const a = await createAuthnMulti({ ...config, recovery }, db, Date.now, undefined, logger);
     expect(expectOk(await a.listUsers())).toEqual([]);
-    expect(messages(logger)[0]).toBe('authn/multi: recovery names no account "nobody" (names match as stored, letter case included); recovery creates no account, so nothing was changed');
+    expect(messages(logger)[0]).toBe(
+      'authn/multi: recovery names no account "nobody" (names match as stored, letter case included); recovery creates no account, so nothing was changed',
+    );
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
 
     expectOk(await a.createUser({ username: "nobody", password: "chosen by someone" }));
@@ -545,10 +612,20 @@ describe("authn/multi recovery at boot", () => {
     const written = "ow\u0007ner";
     const recovery = { username: written, passwordHash: hashPassword("the new password") };
     const { db, owner } = await seededOwner();
-    expect(expectOk(await (await createAuthnMulti({ ...config, recovery }, db)).login({ username: "owner", password: "the new password" }))).not.toBeNull();
+    expect(
+      expectOk(
+        await (
+          await createAuthnMulti({ ...config, recovery }, db)
+        ).login({ username: "owner", password: "the new password" }),
+      ),
+    ).not.toBeNull();
     const earlier = await seededOwner();
     expectOk(await earlier.db.updateOne("authn_users", earlier.owner.id, { username: written, usernameKey: written }));
-    expectOk(await (await createAuthnMulti(config, earlier.db)).createUser({ username: "owner", password: "the old password" }));
+    expectOk(
+      await (
+        await createAuthnMulti(config, earlier.db)
+      ).createUser({ username: "owner", password: "the old password" }),
+    );
     const recovered = await createAuthnMulti({ ...config, recovery }, earlier.db);
     expect(expectOk(await recovered.login({ username: written, password: "the new password" }))).not.toBeNull();
     expect(expectOk(await recovered.login({ username: "owner", password: "the new password" }))).toBeNull();
@@ -560,17 +637,33 @@ describe("authn/multi recovery at boot", () => {
     const seed = await createAuthnMulti(config, db);
     expectOk(await seed.setActive(owner.id, false));
     const logger = recordingLogger();
-    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db, Date.now, undefined, logger);
+    const a = await createAuthnMulti(
+      { ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } },
+      db,
+      Date.now,
+      undefined,
+      logger,
+    );
     expect(expectOk(await a.getUser(owner.id))?.active).toBe(false);
     expect(messages(logger)[1]).toBe('authn/multi: account "owner" is deactivated; recovery does not activate it');
   });
 
   it("checks the hash like bootstrap: a malformed one stops the start, one that checks no password changes nothing", async () => {
     const { db, token } = await seededOwner();
-    await expect(createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "plain text" } }, db)).rejects.toThrow(/^authn\/multi: passwordHash must look like .*recovery: not a scrypt hash$/);
+    await expect(
+      createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "plain text" } }, db),
+    ).rejects.toThrow(/^authn\/multi: passwordHash must look like .*recovery: not a scrypt hash$/);
     const logger = recordingLogger();
-    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "scrypt$zz$zz" } }, db, Date.now, undefined, logger);
-    expect(messages(logger)[0]).toMatch(/^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed; set it again with hashPassword\(\)$/);
+    const a = await createAuthnMulti(
+      { ...config, recovery: { username: "owner", passwordHash: "scrypt$zz$zz" } },
+      db,
+      Date.now,
+      undefined,
+      logger,
+    );
+    expect(messages(logger)[0]).toMatch(
+      /^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed; set it again with hashPassword\(\)$/,
+    );
     expect(expectOk(await a.resolve(token))).not.toBeNull();
     expect(expectOk(await a.login({ username: "owner", password: "the old password" }))).not.toBeNull();
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
@@ -585,15 +678,28 @@ describe("authn/multi recovery at boot", () => {
   });
 });
 
-const ctx = (overrides: { payload?: Record<string, unknown>; params?: Record<string, string>; headers?: Record<string, string> } = {}) =>
-  createContext({ trigger: { kind: "http", name: "t" }, payload: overrides.payload ?? {}, params: overrides.params ?? {}, headers: overrides.headers ?? {} });
+const ctx = (
+  overrides: {
+    payload?: Record<string, unknown>;
+    params?: Record<string, string>;
+    headers?: Record<string, string>;
+  } = {},
+) =>
+  createContext({
+    trigger: { kind: "http", name: "t" },
+    payload: overrides.payload ?? {},
+    params: overrides.params ?? {},
+    headers: overrides.headers ?? {},
+  });
 
 describe("authn/multi module steps", () => {
   it("login: UNAUTHENTICATED on wrong credentials, ok on right ones", async () => {
     const authn = await createAuthnMulti(config, createFakePersistence());
     expectOk(await authn.createUser({ username: "bob", password: "long-enough" }));
     const login = module.steps!(authn).login;
-    expect(expectErr(await login(ctx({ payload: { username: "bob", password: "wrong" } })), "UNAUTHENTICATED").details).toEqual({ username: "bob" });
+    expect(
+      expectErr(await login(ctx({ payload: { username: "bob", password: "wrong" } })), "UNAUTHENTICATED").details,
+    ).toEqual({ username: "bob" });
     const step = expectOk(await login(ctx({ payload: { username: "bob", password: "long-enough" } })));
     expect(typeof step.token).toBe("string");
     expect(step.identity).toMatchObject({ claims: { username: "bob" } });
@@ -643,7 +749,9 @@ describe("authn/multi module steps", () => {
     const updateUser = module.steps!(authn).updateUser;
     expectErr(await updateUser(ctx({ params: { id: user.id } })), "VALIDATION");
     expectErr(await updateUser(ctx({ params: { id: user.id }, payload: { username: "eve" } })), "CONFLICT");
-    const step = expectOk(await updateUser(ctx({ params: { id: user.id }, payload: { username: "bobby", roles: ["editor"] } })));
+    const step = expectOk(
+      await updateUser(ctx({ params: { id: user.id }, payload: { username: "bobby", roles: ["editor"] } })),
+    );
     expect(step.result).toMatchObject({ username: "bobby", roles: ["editor"] });
   });
 
@@ -670,7 +778,10 @@ describe("authn/multi module steps", () => {
     const authn = await createAuthnMulti(config, createFakePersistence());
     const user = expectOk(await authn.createUser({ username: "bob", password: "long-enough" }));
     const changePassword = module.steps!(authn).changePassword;
-    expectErr(await changePassword(ctx({ payload: { currentPassword: "long-enough", newPassword: "another-one" } })), "UNAUTHENTICATED");
+    expectErr(
+      await changePassword(ctx({ payload: { currentPassword: "long-enough", newPassword: "another-one" } })),
+      "UNAUTHENTICATED",
+    );
     const withIdentity = { ...ctx({ payload: {} }), identity: { id: user.id, claims: {} } };
     expectErr(await changePassword(withIdentity), "VALIDATION");
   });
@@ -701,7 +812,11 @@ describe("authn/multi module steps", () => {
       () => steps.listUsers(ctx()),
       () => steps.getUser(ctx({ params: { id: "someid" } })),
       () => steps.setPassword(ctx({ params: { id: "someid" }, payload: { password: "long-enough" } })),
-      () => steps.changePassword({ ...ctx({ payload: { currentPassword: "a", newPassword: "long-enough" } }), identity: { id: "someid", claims: {} } }),
+      () =>
+        steps.changePassword({
+          ...ctx({ payload: { currentPassword: "a", newPassword: "long-enough" } }),
+          identity: { id: "someid", claims: {} },
+        }),
       () => steps.deactivateUser(ctx({ params: { id: "someid" } })),
       () => steps.activateUser(ctx({ params: { id: "someid" } })),
       () => steps.cleanupSessions(ctx()),
@@ -718,7 +833,8 @@ describe("authn/multi module steps", () => {
 
 describe("authn/multi password hashes", () => {
   const BROKEN = "scrypt$abcd$zz";
-  const STORED_THREE_PART = "scrypt$00112233445566778899aabbccddeeff$8cc0de9218d3d6723ae203a934c046cf2bb9aa70723c2cf4b1cf06ca35c89adb2684deb3f9719277742dab52a6a46adf5831f07ae075229fca420a7bb68a8692";
+  const STORED_THREE_PART =
+    "scrypt$00112233445566778899aabbccddeeff$8cc0de9218d3d6723ae203a934c046cf2bb9aa70723c2cf4b1cf06ca35c89adb2684deb3f9719277742dab52a6a46adf5831f07ae075229fca420a7bb68a8692";
   const strong = { ...config, hashFormat: "scrypt2" as const };
 
   async function storedHashOf(db: ReturnType<typeof createFakePersistence>, username: string): Promise<string> {
@@ -729,7 +845,10 @@ describe("authn/multi password hashes", () => {
   it("fails setup for a bootstrap hash that checks no password, without repeating it, and creates the user once the hash is fixed", async () => {
     const db = createFakePersistence();
     for (const passwordHash of [BROKEN, `${STORED_THREE_PART}$extra`]) {
-      const failed = await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash, roles: ["admin"] } }, db).then(
+      const failed = await createAuthnMulti(
+        { ...config, bootstrap: { username: "admin", passwordHash, roles: ["admin"] } },
+        db,
+      ).then(
         () => "",
         (err: unknown) => (err instanceof Error ? err.message : String(err)),
       );
@@ -737,13 +856,22 @@ describe("authn/multi password hashes", () => {
       expect(failed).not.toContain(passwordHash);
     }
     expect(expectOk(await db.count(USERS, {}))).toBe(0);
-    const fixed = await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash: hashPassword("bootstrap-pw"), roles: ["admin"] } }, db);
+    const fixed = await createAuthnMulti(
+      { ...config, bootstrap: { username: "admin", passwordHash: hashPassword("bootstrap-pw"), roles: ["admin"] } },
+      db,
+    );
     expect(expectOk(await fixed.login({ username: "admin", password: "bootstrap-pw" }))).not.toBeNull();
   });
 
   it("still refuses a bootstrap hash that is no scrypt hash at all, or a scrypt2 hash outside the bounds", async () => {
     for (const passwordHash of ["plain", "scrypt$abcd", "scrypt2$65536$64$1$abcd$" + "ab".repeat(64)]) {
-      await expect(createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash, roles: [] } }, createFakePersistence()), passwordHash).rejects.toThrow(/passwordHash must look like/);
+      await expect(
+        createAuthnMulti(
+          { ...config, bootstrap: { username: "admin", passwordHash, roles: [] } },
+          createFakePersistence(),
+        ),
+        passwordHash,
+      ).rejects.toThrow(/passwordHash must look like/);
     }
   });
 
@@ -754,10 +882,13 @@ describe("authn/multi password hashes", () => {
     const bob = expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
     const session = expectOk(await a.login({ username: "bob", password: "long-enough" }));
     expectOk(await db.updateOne(USERS, bob.id, { passwordHash: BROKEN }));
-    for (const password of ["", "long-enough", "anything at all"]) expect(expectOk(await a.login({ username: "bob", password }))).toBeNull();
+    for (const password of ["", "long-enough", "anything at all"])
+      expect(expectOk(await a.login({ username: "bob", password }))).toBeNull();
     expectErr(await a.changePassword(bob.id, "anything at all", "a new password"), "VALIDATION");
     expect(expectOk(await a.confirmPassword(session?.token ?? "", "anything at all"))).toBe(false);
-    expect(logger.warnings.map((w) => w.message)).toEqual([expect.stringContaining(`user ${bob.id} checks no password`) as unknown]);
+    expect(logger.warnings.map((w) => w.message)).toEqual([
+      expect.stringContaining(`user ${bob.id} checks no password`) as unknown,
+    ]);
     expect(logger.warnings[0]?.message).not.toContain(BROKEN);
     expectOk(await a.setPassword(bob.id, "a new password"));
     expect(expectOk(await a.login({ username: "bob", password: "a new password" }))).not.toBeNull();
@@ -767,7 +898,15 @@ describe("authn/multi password hashes", () => {
     const db = createFakePersistence();
     const a = await createAuthnMulti({ ...config, hashFormat: "scrypt" as const }, db);
     expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
-    expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    expectOk(
+      await db.createOne(USERS, {
+        username: "old",
+        passwordHash: STORED_THREE_PART,
+        roles: [],
+        active: true,
+        createdAt: 0,
+      }),
+    );
     expect(await storedHashOf(db, "bob")).toMatch(/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
     expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))).not.toBeNull();
     expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
@@ -788,7 +927,15 @@ describe("authn/multi password hashes", () => {
     expectOk(await a.setPassword(bob.id, "another password"));
     expect(await storedHashOf(db, "bob")).toMatch(/^scrypt2\$/);
 
-    const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    const old = expectOk(
+      await db.createOne(USERS, {
+        username: "old",
+        passwordHash: STORED_THREE_PART,
+        roles: [],
+        active: true,
+        createdAt: 0,
+      }),
+    );
     expect(expectOk(await a.login({ username: "old", password: "wrong password" }))).toBeNull();
     expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
     const session = expectOk(await a.login({ username: "old", password: "correct horse battery" }));
@@ -806,7 +953,15 @@ describe("authn/multi password hashes", () => {
   it("with scrypt2, does not let a rehash overwrite a password that changed while the login was checked", async () => {
     const db = createFakePersistence();
     const a = await createAuthnMulti(strong, db);
-    const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    const old = expectOk(
+      await db.createOne(USERS, {
+        username: "old",
+        passwordHash: STORED_THREE_PART,
+        roles: [],
+        active: true,
+        createdAt: 0,
+      }),
+    );
     const login = a.login({ username: "old", password: "correct horse battery" });
     expectOk(await a.setPassword(old.id, "changed meanwhile"));
     await login;
@@ -816,11 +971,27 @@ describe("authn/multi password hashes", () => {
   it("with scrypt2, still signs in when the rehash cannot be stored, and warns without the hash", async () => {
     const db = createFakePersistence();
     const logger = recordingLogger();
-    const a = await createAuthnMulti(strong, { ...db, updateMany: async () => err(failure("TRANSIENT", "store unavailable")) }, Date.now, undefined, logger);
-    const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    const a = await createAuthnMulti(
+      strong,
+      { ...db, updateMany: async () => err(failure("TRANSIENT", "store unavailable")) },
+      Date.now,
+      undefined,
+      logger,
+    );
+    const old = expectOk(
+      await db.createOne(USERS, {
+        username: "old",
+        passwordHash: STORED_THREE_PART,
+        roles: [],
+        active: true,
+        createdAt: 0,
+      }),
+    );
     expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))?.identity.id).toBe(old.id);
     expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
-    expect(logger.warnings.map((w) => w.message)).toEqual([`authn/multi: could not store the rehashed password of user ${old.id} (TRANSIENT: store unavailable); the next successful login tries again`]);
+    expect(logger.warnings.map((w) => w.message)).toEqual([
+      `authn/multi: could not store the rehashed password of user ${old.id} (TRANSIENT: store unavailable); the next successful login tries again`,
+    ]);
   });
 
   it("with scrypt switched back on, still signs in accounts that got a scrypt2 hash", async () => {
@@ -849,7 +1020,13 @@ describe("authn/multi idle limit", () => {
     };
   }
 
-  async function signedIn(options: { config?: typeof idleConfig | typeof config; db?: Persistence } = {}): Promise<{ a: Awaited<ReturnType<typeof createAuthnMulti>>; token: string; clock: { t: number }; db: Persistence; writes: () => number }> {
+  async function signedIn(options: { config?: typeof idleConfig | typeof config; db?: Persistence } = {}): Promise<{
+    a: Awaited<ReturnType<typeof createAuthnMulti>>;
+    token: string;
+    clock: { t: number };
+    db: Persistence;
+    writes: () => number;
+  }> {
     const clock = { t: 1_000_000 };
     const counted = countingSessionWrites(options.db ?? createFakePersistence());
     const a = await createAuthnMulti(options.config ?? idleConfig, counted.db, () => clock.t);
@@ -921,7 +1098,11 @@ describe("authn/multi idle limit", () => {
     clock.t += 86_000_000;
     expect(expectOk(await a.resolve(token))).not.toBeNull();
     expect(writes()).toBe(0);
-    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 400, idleTimeoutSeconds: null, idleRemainingSeconds: null });
+    expect(expectOk(await a.sessionTimes(token))).toEqual({
+      remainingSeconds: 400,
+      idleTimeoutSeconds: null,
+      idleRemainingSeconds: null,
+    });
     clock.t += 400_000;
     expect(expectOk(await a.resolve(token))).toBeNull();
   });
@@ -929,11 +1110,23 @@ describe("authn/multi idle limit", () => {
   it("answers the session times, the idle end capped by the fixed end, without counting as activity", async () => {
     const { a, token, clock, writes } = await signedIn({ config: { ...idleConfig, sessionTtlSeconds: 1000 } });
     clock.t += 300_500;
-    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 699, idleTimeoutSeconds: 900, idleRemainingSeconds: 599 });
+    expect(expectOk(await a.sessionTimes(token))).toEqual({
+      remainingSeconds: 699,
+      idleTimeoutSeconds: 900,
+      idleRemainingSeconds: 599,
+    });
     clock.t += 300_000;
-    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 399, idleTimeoutSeconds: 900, idleRemainingSeconds: 299 });
+    expect(expectOk(await a.sessionTimes(token))).toEqual({
+      remainingSeconds: 399,
+      idleTimeoutSeconds: 900,
+      idleRemainingSeconds: 299,
+    });
     expect(expectOk(await a.resolve(token))).not.toBeNull();
-    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 399, idleTimeoutSeconds: 900, idleRemainingSeconds: 399 });
+    expect(expectOk(await a.sessionTimes(token))).toEqual({
+      remainingSeconds: 399,
+      idleTimeoutSeconds: 900,
+      idleRemainingSeconds: 399,
+    });
     expect(writes()).toBe(1);
     clock.t += 400_000;
     expect(expectOk(await a.sessionTimes(token))).toBeNull();
@@ -957,21 +1150,36 @@ describe("authn/multi structured refusals", () => {
   it("marks a wrong current password with the field current", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     const user = expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
-    expect(expectErr(await a.changePassword(user.id, "wrong", "another-one"), "VALIDATION").details).toEqual({ field: "current" });
+    expect(expectErr(await a.changePassword(user.id, "wrong", "another-one"), "VALIDATION").details).toEqual({
+      field: "current",
+    });
   });
 
   it("marks every taken name with the field username, on create and on rename", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     expectOk(await a.createUser({ username: "max", password: "long-enough" }));
     const eve = expectOk(await a.createUser({ username: "eve", password: "long-enough" }));
-    for (const username of ["max", "Max", " MAX "]) expect(expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").details, username).toEqual({ field: "username", reason: "username" });
-    expect(expectErr(await a.updateUser(eve.id, { username: "max" }), "CONFLICT").details).toEqual({ field: "username", reason: "username" });
-    expect(expectErr(await a.updateUser(eve.id, { username: "MAX" }), "CONFLICT").details).toEqual({ field: "username", reason: "username" });
+    for (const username of ["max", "Max", " MAX "])
+      expect(
+        expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").details,
+        username,
+      ).toEqual({ field: "username", reason: "username" });
+    expect(expectErr(await a.updateUser(eve.id, { username: "max" }), "CONFLICT").details).toEqual({
+      field: "username",
+      reason: "username",
+    });
+    expect(expectErr(await a.updateUser(eve.id, { username: "MAX" }), "CONFLICT").details).toEqual({
+      field: "username",
+      reason: "username",
+    });
   });
 
   it("marks a name the database refuses after the check with the field username", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
-    const race = await Promise.all([a.createUser({ username: "race", password: "long-enough" }), a.createUser({ username: "race", password: "long-enough" })]);
+    const race = await Promise.all([
+      a.createUser({ username: "race", password: "long-enough" }),
+      a.createUser({ username: "race", password: "long-enough" }),
+    ]);
     const lost = race.find((r) => !r.ok);
     expect(lost && !lost.ok ? lost.error.details : null).toEqual({ field: "username", reason: "username" });
   });
@@ -980,17 +1188,26 @@ describe("authn/multi structured refusals", () => {
 describe("authn/multi folded names", () => {
   it("lets only one of two parallel creations of names that differ in letter case through", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
-    const race = await Promise.all([a.createUser({ username: "max", password: "long-enough" }), a.createUser({ username: "Max", password: "long-enough" })]);
+    const race = await Promise.all([
+      a.createUser({ username: "max", password: "long-enough" }),
+      a.createUser({ username: "Max", password: "long-enough" }),
+    ]);
     expect(race.filter((r) => r.ok)).toHaveLength(1);
     const lost = race.find((r) => !r.ok);
-    expect(lost && !lost.ok ? lost.error : null).toMatchObject({ code: "CONFLICT", details: { field: "username", reason: "username" } });
+    expect(lost && !lost.ok ? lost.error : null).toMatchObject({
+      code: "CONFLICT",
+      details: { field: "username", reason: "username" },
+    });
     expect(expectOk(await a.listUsers())).toHaveLength(1);
   });
 
   it("refuses to import a user whose name differs from a stored one only in letter case", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     expectOk(await a.createUser({ username: "max", password: "long-enough" }));
-    const refused = expectErr(await a.importUser({ id: "6f1c2a4e-8d3b-4c5a-9e7f-0a1b2c3d4e5f", username: "MAX", roles: [] }), "CONFLICT");
+    const refused = expectErr(
+      await a.importUser({ id: "6f1c2a4e-8d3b-4c5a-9e7f-0a1b2c3d4e5f", username: "MAX", roles: [] }),
+      "CONFLICT",
+    );
     expect(refused.details).toEqual({ reason: "username" });
     expect(refused.message).toContain('already exists as "max"');
   });
@@ -1001,11 +1218,20 @@ describe("authn/multi steps without a session", () => {
     const authn = await createAuthnMulti(config, createFakePersistence());
     const steps = module.steps!(authn);
     const message = "authn: not authenticated, no valid session; sign in again";
-    for (const name of ["changePassword", "listSessions", "endOtherSessions", "loadSession", "confirmPassword"] as const) {
+    for (const name of [
+      "changePassword",
+      "listSessions",
+      "endOtherSessions",
+      "loadSession",
+      "confirmPassword",
+    ] as const) {
       const step = steps[name];
       if (typeof step !== "function") throw new Error(name);
       const result = await step(ctx());
-      expect(result.ok ? result : { code: result.error.code, message: result.error.message }, name).toEqual({ code: "UNAUTHENTICATED", message });
+      expect(result.ok ? result : { code: result.error.code, message: result.error.message }, name).toEqual({
+        code: "UNAUTHENTICATED",
+        message,
+      });
     }
   });
 });

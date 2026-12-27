@@ -24,7 +24,13 @@ async function loginInCwd(dir: string, username: string, password: string): Prom
   const modules = await loadModules(dir, config);
   const wanted = ["@michaelthielemann/kestrel-persistence-sqlite", "@michaelthielemann/kestrel-authn-multi"];
   const uses = config.modules.filter((m) => wanted.includes(m.use));
-  const kestrel = await boot({ config: { ...config, modules: uses, triggers: [], http: null }, modules, pipelines: [], root: dir, logger: silentLogger });
+  const kestrel = await boot({
+    config: { ...config, modules: uses, triggers: [], http: null },
+    modules,
+    pipelines: [],
+    root: dir,
+    logger: silentLogger,
+  });
   try {
     const authn: Authn = kestrel.contracts.get(AUTHN);
     const session = await authn.login({ username, password });
@@ -95,7 +101,13 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
       const config = await loadConfig(join(dir, "kestrel.config.ts"));
       const modules = await loadModules(dir, config);
       const wanted = ["@michaelthielemann/kestrel-persistence-sqlite", "@michaelthielemann/kestrel-authn-multi"];
-      const server = await boot({ config: { ...config, modules: config.modules.filter((m) => wanted.includes(m.use)), triggers: [], http: null }, modules, pipelines: [], root: dir, logger: silentLogger });
+      const server = await boot({
+        config: { ...config, modules: config.modules.filter((m) => wanted.includes(m.use)), triggers: [], http: null },
+        modules,
+        pipelines: [],
+        root: dir,
+        logger: silentLogger,
+      });
       try {
         const result = await runWithInput(["user", "set-password", "admin"], "Held-Lock-Password-1\n", dir);
         expect(result.code).toBe(1);
@@ -134,17 +146,41 @@ describe("kestrel user in a project whose configuration recovers an account", { 
       { use: STORE, config: { file: "./data/kestrel.db" } },
       {
         use: "@michaelthielemann/kestrel-authn-multi",
-        config: { minPasswordLength: 8, bootstrap: { username: "admin", passwordHash: hashPassword("The-First-Password-1"), roles: ["admin"] }, recovery: { username: "admin", passwordHash: hashPassword("The-Recovery-Password-1"), roles } },
+        config: {
+          minPasswordLength: 8,
+          bootstrap: { username: "admin", passwordHash: hashPassword("The-First-Password-1"), roles: ["admin"] },
+          recovery: { username: "admin", passwordHash: hashPassword("The-Recovery-Password-1"), roles },
+        },
       },
-      { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["*"], editor: ["pages.*"] }, publicWrites: ["login"], anonymousFields: { pages: ["id"] } } },
+      {
+        use: "@michaelthielemann/kestrel-authz-roles",
+        config: {
+          roles: { admin: ["*"], editor: ["pages.*"] },
+          publicWrites: ["login"],
+          anonymousFields: { pages: ["id"] },
+        },
+      },
     ];
-    writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
+    writeFileSync(
+      join(dir, "kestrel.config.ts"),
+      `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`,
+    );
     return dir;
   };
   const rolesIn = async (dir: string): Promise<unknown> => {
     const config = await loadConfig(join(dir, "kestrel.config.ts"));
     const modules = await loadModules(dir, config);
-    const kestrel = await boot({ config: { modules: [{ use: STORE, config: { file: join(dir, "data", "kestrel.db") } }], triggers: [], http: null }, modules, pipelines: [], root: dir, logger: silentLogger });
+    const kestrel = await boot({
+      config: {
+        modules: [{ use: STORE, config: { file: join(dir, "data", "kestrel.db") } }],
+        triggers: [],
+        http: null,
+      },
+      modules,
+      pipelines: [],
+      root: dir,
+      logger: silentLogger,
+    });
     try {
       const db = kestrel.contracts.get(PERSISTENCE);
       await db.ensureCollection("authn_users", { username: "string", roles: "json" });

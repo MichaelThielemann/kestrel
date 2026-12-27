@@ -15,8 +15,25 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { INDEXES_STALE, LLMS_STALE, PATHS_CHANGED, STATE, STATUS, createDeliveryStatic, type Delivery, type StatusRow } from "./impl.ts";
-import { buildRobotsTxt, buildSitemapXml, dedupeEntries, normalizeSiteUrl, pageUrl, sitemapUrls, type IndexEntry } from "./indexes.ts";
+import {
+  INDEXES_STALE,
+  LLMS_STALE,
+  PATHS_CHANGED,
+  STATE,
+  STATUS,
+  createDeliveryStatic,
+  type Delivery,
+  type StatusRow,
+} from "./impl.ts";
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  dedupeEntries,
+  normalizeSiteUrl,
+  pageUrl,
+  sitemapUrls,
+  type IndexEntry,
+} from "./indexes.ts";
 import { configSchema } from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -29,7 +46,15 @@ describe("site URL normalisation", () => {
   });
 
   it("refuses relative URLs, other schemes, credentials, queries and fragments", () => {
-    for (const bad of ["example.org", "/de", "ftp://example.org", "https://user:pw@example.org", "https://example.org/?a=1", "https://example.org/#top"]) expect(() => normalizeSiteUrl(bad), bad).toThrow();
+    for (const bad of [
+      "example.org",
+      "/de",
+      "ftp://example.org",
+      "https://user:pw@example.org",
+      "https://example.org/?a=1",
+      "https://example.org/#top",
+    ])
+      expect(() => normalizeSiteUrl(bad), bad).toThrow();
   });
 
   it("gives the home page a trailing slash and every other page none, so a sitemap loc equals the canonical URL", () => {
@@ -41,12 +66,26 @@ describe("site URL normalisation", () => {
 });
 
 function entry(fields: Partial<IndexEntry> & Pick<IndexEntry, "docId" | "locale" | "path">): IndexEntry {
-  return { rowId: `pages/${fields.docId}/${fields.locale}`, type: "pages", state: "live", version: "1", source: "1", url: `https://example.org${fields.path}`, title: fields.path, updatedAt: 0, html: async () => ok(null), ...fields };
+  return {
+    rowId: `pages/${fields.docId}/${fields.locale}`,
+    type: "pages",
+    state: "live",
+    version: "1",
+    source: "1",
+    url: `https://example.org${fields.path}`,
+    title: fields.path,
+    updatedAt: 0,
+    html: async () => ok(null),
+    ...fields,
+  };
 }
 
 describe("sitemap and robots builders", () => {
   it("writes absolute locs sorted, escapes XML, and gives lastmod only to live entries", () => {
-    const xml = buildSitemapXml([{ loc: "https://example.org/b?x=1&y=<2>" }, { loc: "https://example.org/a", lastmod: Date.UTC(2026, 10, 1, 12) }]);
+    const xml = buildSitemapXml([
+      { loc: "https://example.org/b?x=1&y=<2>" },
+      { loc: "https://example.org/a", lastmod: Date.UTC(2026, 10, 1, 12) },
+    ]);
     expect(xml).toBe(
       [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -62,11 +101,20 @@ describe("sitemap and robots builders", () => {
         "",
       ].join("\n"),
     );
-    expect(buildSitemapXml([])).toBe('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n</urlset>\n');
+    expect(buildSitemapXml([])).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n</urlset>\n',
+    );
   });
 
   it("lists every locale of a document as an alternate of each other, plus x-default for the default locale, and leaves lastmod out for error rows", () => {
-    const urls = sitemapUrls([entry({ docId: "a", locale: "de", path: "/kontakt", updatedAt: 5 }), entry({ docId: "a", locale: "en", path: "/en/contact", state: "error", updatedAt: 5 }), entry({ docId: "b", locale: "en", path: "/en/only", updatedAt: 7 })], "de");
+    const urls = sitemapUrls(
+      [
+        entry({ docId: "a", locale: "de", path: "/kontakt", updatedAt: 5 }),
+        entry({ docId: "a", locale: "en", path: "/en/contact", state: "error", updatedAt: 5 }),
+        entry({ docId: "b", locale: "en", path: "/en/only", updatedAt: 7 }),
+      ],
+      "de",
+    );
     const alternates = [
       { hreflang: "de", href: "https://example.org/kontakt" },
       { hreflang: "en", href: "https://example.org/en/contact" },
@@ -82,15 +130,24 @@ describe("sitemap and robots builders", () => {
   it("keeps one entry per URL, the live row first and then the lower row id", () => {
     const live = entry({ docId: "b", locale: "de", path: "/x", rowId: "z" });
     const failed = entry({ docId: "a", locale: "de", path: "/x", rowId: "a", state: "error" });
-    expect(dedupeEntries([failed, live, entry({ docId: "c", locale: "de", path: "/a" })]).map((e) => [e.path, e.docId])).toEqual([
+    expect(
+      dedupeEntries([failed, live, entry({ docId: "c", locale: "de", path: "/a" })]).map((e) => [e.path, e.docId]),
+    ).toEqual([
       ["/a", "c"],
       ["/x", "b"],
     ]);
-    expect(dedupeEntries([entry({ docId: "b", locale: "de", path: "/x", rowId: "b" }), entry({ docId: "a", locale: "de", path: "/x", rowId: "a" })]).map((e) => e.docId)).toEqual(["a"]);
+    expect(
+      dedupeEntries([
+        entry({ docId: "b", locale: "de", path: "/x", rowId: "b" }),
+        entry({ docId: "a", locale: "de", path: "/x", rowId: "a" }),
+      ]).map((e) => e.docId),
+    ).toEqual(["a"]);
   });
 
   it("writes robots.txt for both policies, with extra lines and a Sitemap line only when a sitemap is written", () => {
-    expect(buildRobotsTxt({ policy: "allow", extra: ["Disallow: /api/"], sitemapUrl: "https://example.org/sitemap.xml" })).toBe("User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: https://example.org/sitemap.xml\n");
+    expect(
+      buildRobotsTxt({ policy: "allow", extra: ["Disallow: /api/"], sitemapUrl: "https://example.org/sitemap.xml" }),
+    ).toBe("User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: https://example.org/sitemap.xml\n");
     expect(buildRobotsTxt({ policy: "disallow", extra: [] })).toBe("User-agent: *\nDisallow: /\n");
   });
 });
@@ -131,7 +188,10 @@ const model: ContentModel = {
         seo: { type: "json", localized: true },
       },
     },
-    settings: { kind: "single", fields: { title: { type: "text", localized: true }, description: { type: "text", localized: true } } },
+    settings: {
+      kind: "single",
+      fields: { title: { type: "text", localized: true }, description: { type: "text", localized: true } },
+    },
   },
 };
 
@@ -278,7 +338,12 @@ async function harness(options: Options = {}) {
       state.renders += 1;
       if (state.held !== undefined && input.path !== "/neu") await state.held;
       if (state.down) return err(renderFailed("renderer unavailable"));
-      return ok({ kind: "rendered", data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const emitted: Array<{ name: string; data: EventData }> = [];
@@ -290,9 +355,29 @@ async function harness(options: Options = {}) {
   };
   const logger = recordingLogger();
   let offset = 0;
-  const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, dependencies: { render: options.render ?? "events" }, ...options.config });
+  const config = configSchema.parse({
+    types: { pages: { home: "home" } },
+    prefix: "site/",
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+    dependencies: { render: options.render ?? "events" },
+    ...options.config,
+  });
   const clock = options.clock;
-  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger, events, ...(options.nodeEnv === undefined ? {} : { nodeEnv: options.nodeEnv }) }, clock === undefined ? () => Date.now() + offset : () => clock.t);
+  const delivery = await createDeliveryStatic(
+    config,
+    {
+      content,
+      site,
+      renderer,
+      blobs,
+      db,
+      logger,
+      events,
+      ...(options.nodeEnv === undefined ? {} : { nodeEnv: options.nodeEnv }),
+    },
+    clock === undefined ? () => Date.now() + offset : () => clock.t,
+  );
   instances.push(delivery);
   const page = async (de: Record<string, unknown>, en?: Record<string, unknown>): Promise<string> => {
     const id = expectOk(await content.create("pages", de, { locale: "de" })).id;
@@ -320,9 +405,21 @@ async function harness(options: Options = {}) {
 type Harness = Awaited<ReturnType<typeof harness>>;
 
 async function seed(h: Harness) {
-  expectOk(await h.content.set("settings", { title: "Meine Company GmbH & Co KG", description: "Alles über uns" }, { locale: "de" }));
-  const home = await h.page({ slug: "home", title: "Start", status: "published" }, { slug: "home", title: "Home", status: "published" });
-  const kontakt = await h.page({ slug: "kontakt", title: "Kontakt", status: "published", seo: { description: "So erreichen Sie uns" } }, { slug: "contact", title: "Contact", status: "published" });
+  expectOk(
+    await h.content.set(
+      "settings",
+      { title: "Meine Company GmbH & Co KG", description: "Alles über uns" },
+      { locale: "de" },
+    ),
+  );
+  const home = await h.page(
+    { slug: "home", title: "Start", status: "published" },
+    { slug: "home", title: "Home", status: "published" },
+  );
+  const kontakt = await h.page(
+    { slug: "kontakt", title: "Kontakt", status: "published", seo: { description: "So erreichen Sie uns" } },
+    { slug: "contact", title: "Contact", status: "published" },
+  );
   const intern = await h.page({ slug: "intern", title: "Intern", status: "published", seo: { noindex: true } });
   const entwurf = await h.page({ slug: "entwurf", title: "Entwurf", status: "draft" });
   return { home, kontakt, intern, entwurf };
@@ -374,15 +471,34 @@ describe("delivery.exportIndexes", () => {
     expect(expectOk(await h.delivery.exportIndexes())).toEqual({ entries: 4 });
     const xml = h.text("sitemap.xml");
     expect(h.blobs.files.get("site/sitemap.xml")?.contentType).toBe("application/xml; charset=utf-8");
-    expect(locs(xml)).toEqual(["https://example.org/", "https://example.org/en", "https://example.org/en/contact", "https://example.org/kontakt"]);
+    expect(locs(xml)).toEqual([
+      "https://example.org/",
+      "https://example.org/en",
+      "https://example.org/en/contact",
+      "https://example.org/kontakt",
+    ]);
     const kontakt = xml!.slice(xml!.indexOf("<loc>https://example.org/kontakt</loc>"));
-    expect(kontakt).toMatch(/^<loc>https:\/\/example\.org\/kontakt<\/loc>\n {4}<lastmod>\d{4}-\d\d-\d\dT[\d:.]+Z<\/lastmod>\n {4}<xhtml:link rel="alternate" hreflang="de" href="https:\/\/example\.org\/kontakt"\/>\n {4}<xhtml:link rel="alternate" hreflang="en" href="https:\/\/example\.org\/en\/contact"\/>\n {4}<xhtml:link rel="alternate" hreflang="x-default" href="https:\/\/example\.org\/kontakt"\/>/);
+    expect(kontakt).toMatch(
+      /^<loc>https:\/\/example\.org\/kontakt<\/loc>\n {4}<lastmod>\d{4}-\d\d-\d\dT[\d:.]+Z<\/lastmod>\n {4}<xhtml:link rel="alternate" hreflang="de" href="https:\/\/example\.org\/kontakt"\/>\n {4}<xhtml:link rel="alternate" hreflang="en" href="https:\/\/example\.org\/en\/contact"\/>\n {4}<xhtml:link rel="alternate" hreflang="x-default" href="https:\/\/example\.org\/kontakt"\/>/,
+    );
     expect(xml).not.toContain("intern");
     expect(xml).not.toContain("entwurf");
     expect(h.text("robots.txt")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://example.org/sitemap.xml\n");
     expect(h.blobs.files.get("site/robots.txt")?.contentType).toBe("text/plain; charset=utf-8");
     expect(h.text("llms.txt")).toBe(
-      ["# Meine Company GmbH & Co KG", "", "> Alles über uns", "", "## pages", "", "- [Start](https://example.org/)", "- [Home](https://example.org/en)", "- [Contact](https://example.org/en/contact)", "- [Kontakt](https://example.org/kontakt): So erreichen Sie uns", ""].join("\n"),
+      [
+        "# Meine Company GmbH & Co KG",
+        "",
+        "> Alles über uns",
+        "",
+        "## pages",
+        "",
+        "- [Start](https://example.org/)",
+        "- [Home](https://example.org/en)",
+        "- [Contact](https://example.org/en/contact)",
+        "- [Kontakt](https://example.org/kontakt): So erreichen Sie uns",
+        "",
+      ].join("\n"),
     );
   });
 
@@ -409,13 +525,20 @@ describe("delivery.exportIndexes", () => {
     expect(h.text("sitemap.xml")).toBeUndefined();
     expect(h.text("llms.txt")).toBeUndefined();
     expect(h.text("robots.txt")).toBe("User-agent: *\nAllow: /\n");
-    expect(h.logger.warnings).toContain("delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages");
-    expect(expectOk(await h.delivery.readStaleStatus()).exports.indexes).toMatchObject({ entries: 0, error: null, skipped: true });
+    expect(h.logger.warnings).toContain(
+      "delivery/static: published pages exist but none has a rendered output yet, so the export listed no pages",
+    );
+    expect(expectOk(await h.delivery.readStaleStatus()).exports.indexes).toMatchObject({
+      entries: 0,
+      error: null,
+      skipped: true,
+    });
   });
 
   it("removes a sitemap.xml and an llms.txt it finds while no published document has a file, and with sitemap: false leaves a sitemap.xml and an llms-full.txt it did not write alone", async () => {
     const blobs = memoryBlobs();
-    for (const name of ["sitemap.xml", "llms.txt", "llms-full.txt"]) blobs.files.set(`site/${name}`, { text: "old", contentType: "text/plain" });
+    for (const name of ["sitemap.xml", "llms.txt", "llms-full.txt"])
+      blobs.files.set(`site/${name}`, { text: "old", contentType: "text/plain" });
     const h = await harness({ blobs });
     h.state.down = true;
     await seed(h);
@@ -441,7 +564,11 @@ describe("delivery.exportIndexes", () => {
     const h = await harness();
     await seed(h);
     expectOk(await h.delivery.exportIndexes());
-    expect(expectOk(await h.delivery.readStaleStatus()).exports.indexes).toMatchObject({ entries: 4, error: null, skipped: false });
+    expect(expectOk(await h.delivery.readStaleStatus()).exports.indexes).toMatchObject({
+      entries: 4,
+      error: null,
+      skipped: false,
+    });
   });
 
   it("with robots: false neither writes nor removes robots.txt, and does not warn about a policy", async () => {
@@ -455,32 +582,39 @@ describe("delivery.exportIndexes", () => {
     expect(h.text("sitemap.xml")).toContain("<urlset");
   });
 
-  it.skipIf(spawnSync("xmllint", ["--version"]).error !== undefined)("writes only sitemap.xml files that the sitemap 0.9 schema with xhtml:link alternates accepts, and none for a site with no listed page", async () => {
-    const seeded = await harness();
-    await seed(seeded);
-    expectOk(await seeded.delivery.exportIndexes());
-    const noindex = await harness();
-    await noindex.page({ slug: "home", title: "Start", status: "published", seo: { noindex: true } });
-    expectOk(await noindex.delivery.exportIndexes());
-    const nothing = await harness();
-    expectOk(await nothing.delivery.exportIndexes());
-    const dir = tempDir("delivery-sitemap-");
-    try {
-      writeFileSync(join(dir, "xhtml-link.xsd"), XHTML_LINK_XSD);
-      writeFileSync(join(dir, "sitemap.xsd"), SITEMAP_XSD);
-      for (const h of [seeded, noindex, nothing]) {
-        const xml = h.text("sitemap.xml");
-        if (xml === undefined) continue;
-        writeFileSync(join(dir, "sitemap.xml"), xml);
-        expect(() => execFileSync("xmllint", ["--noout", "--schema", join(dir, "sitemap.xsd"), join(dir, "sitemap.xml")], { stdio: "pipe" })).not.toThrow();
+  it.skipIf(spawnSync("xmllint", ["--version"]).error !== undefined)(
+    "writes only sitemap.xml files that the sitemap 0.9 schema with xhtml:link alternates accepts, and none for a site with no listed page",
+    async () => {
+      const seeded = await harness();
+      await seed(seeded);
+      expectOk(await seeded.delivery.exportIndexes());
+      const noindex = await harness();
+      await noindex.page({ slug: "home", title: "Start", status: "published", seo: { noindex: true } });
+      expectOk(await noindex.delivery.exportIndexes());
+      const nothing = await harness();
+      expectOk(await nothing.delivery.exportIndexes());
+      const dir = tempDir("delivery-sitemap-");
+      try {
+        writeFileSync(join(dir, "xhtml-link.xsd"), XHTML_LINK_XSD);
+        writeFileSync(join(dir, "sitemap.xsd"), SITEMAP_XSD);
+        for (const h of [seeded, noindex, nothing]) {
+          const xml = h.text("sitemap.xml");
+          if (xml === undefined) continue;
+          writeFileSync(join(dir, "sitemap.xml"), xml);
+          expect(() =>
+            execFileSync("xmllint", ["--noout", "--schema", join(dir, "sitemap.xsd"), join(dir, "sitemap.xml")], {
+              stdio: "pipe",
+            }),
+          ).not.toThrow();
+        }
+        expect(seeded.text("sitemap.xml")).toBeDefined();
+        expect(noindex.text("sitemap.xml")).toBeUndefined();
+        expect(nothing.text("sitemap.xml")).toBeUndefined();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
-      expect(seeded.text("sitemap.xml")).toBeDefined();
-      expect(noindex.text("sitemap.xml")).toBeUndefined();
-      expect(nothing.text("sitemap.xml")).toBeUndefined();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it("removes sitemap.xml and leaves the Sitemap line out for a site whose every page is noindex, and still writes robots.txt", async () => {
     const blobs = memoryBlobs();
@@ -503,7 +637,9 @@ describe("delivery.exportIndexes", () => {
     const blobs = memoryBlobs();
     blobs.files.set("site/sitemap.xml", { text: "old", contentType: "application/xml" });
     const h = await harness({ blobs, config: { siteUrl: undefined } });
-    expect(h.logger.warnings).toEqual(["delivery/static: no siteUrl is set, so no sitemap.xml is written and llms.txt lists paths instead of URLs"]);
+    expect(h.logger.warnings).toEqual([
+      "delivery/static: no siteUrl is set, so no sitemap.xml is written and llms.txt lists paths instead of URLs",
+    ]);
     await seed(h);
     expectOk(await h.delivery.exportIndexes());
     expect(h.text("sitemap.xml")).toBe("old");
@@ -531,8 +667,12 @@ describe("delivery.exportIndexes", () => {
 
   it("warns at setup that a robots.txt under a base path of siteUrl is not read by crawlers", async () => {
     const h = await harness({ config: { siteUrl: "https://staging.example.org/firma" } });
-    expect(h.logger.warnings).toEqual(["delivery/static: siteUrl has the base path /firma, so robots.txt is served at https://staging.example.org/firma/robots.txt, where crawlers do not look; serve a robots.txt at the root of the host"]);
-    expect((await harness({ config: { siteUrl: "https://staging.example.org/firma", robots: false } })).logger.warnings).toEqual([]);
+    expect(h.logger.warnings).toEqual([
+      "delivery/static: siteUrl has the base path /firma, so robots.txt is served at https://staging.example.org/firma/robots.txt, where crawlers do not look; serve a robots.txt at the root of the host",
+    ]);
+    expect(
+      (await harness({ config: { siteUrl: "https://staging.example.org/firma", robots: false } })).logger.warnings,
+    ).toEqual([]);
   });
 
   it("keeps a base path of siteUrl in every URL and takes the llms.txt fallback name from its host", async () => {
@@ -548,16 +688,29 @@ describe("delivery.exportIndexes", () => {
     const db = createFakePersistence();
     const blobs = memoryBlobs();
     const production = await harness({ db, blobs, nodeEnv: "production", config: { robots: {} } });
-    expect(production.logger.warnings).toEqual(['delivery/static: robots.policy is not set, robots.txt uses "allow" because NODE_ENV is "production"']);
+    expect(production.logger.warnings).toEqual([
+      'delivery/static: robots.policy is not set, robots.txt uses "allow" because NODE_ENV is "production"',
+    ]);
     await production.page({ slug: "kontakt", title: "Kontakt", status: "published" });
     expectOk(await production.delivery.exportIndexes());
     expect(production.text("robots.txt")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://example.org/sitemap.xml\n");
     await production.delivery.close();
-    const staging = await harness({ db, blobs, content: production.content, nodeEnv: "staging", config: { robots: {} } });
-    expect(staging.logger.warnings).toEqual(['delivery/static: robots.policy is not set, robots.txt uses "disallow" because NODE_ENV is "staging"']);
+    const staging = await harness({
+      db,
+      blobs,
+      content: production.content,
+      nodeEnv: "staging",
+      config: { robots: {} },
+    });
+    expect(staging.logger.warnings).toEqual([
+      'delivery/static: robots.policy is not set, robots.txt uses "disallow" because NODE_ENV is "staging"',
+    ]);
     expectOk(await staging.delivery.exportIndexes());
     expect(staging.text("robots.txt")).toBe("User-agent: *\nDisallow: /\n\nSitemap: https://example.org/sitemap.xml\n");
-    expect((await harness({ nodeEnv: "production", config: { robots: { policy: "disallow", extra: ["Allow: /presse"] } } })).logger.warnings).toEqual([]);
+    expect(
+      (await harness({ nodeEnv: "production", config: { robots: { policy: "disallow", extra: ["Allow: /presse"] } } }))
+        .logger.warnings,
+    ).toEqual([]);
   });
 
   it("skips files whose content did not change since this process last wrote them", async () => {
@@ -639,7 +792,12 @@ describe("delivery.exportIndexes", () => {
   it("records each export's outcome for readStaleStatus, the error of a failed one included", async () => {
     const h = await harness({ config: { llms: { full: true } } });
     await seed(h);
-    expect(expectOk(await h.delivery.readStaleStatus()).exports).toEqual({ indexes: null, llmsFull: null, search: null, data: null });
+    expect(expectOk(await h.delivery.readStaleStatus()).exports).toEqual({
+      indexes: null,
+      llmsFull: null,
+      search: null,
+      data: null,
+    });
     expectOk(await h.delivery.exportIndexes());
     h.blobs.failPut.add("site/llms-full.txt");
     expectErr(await h.delivery.exportLlmsFull(), "TRANSIENT");
@@ -656,8 +814,14 @@ describe("delivery.exportIndexes", () => {
     expectOk(await h.delivery.publish("pages", ids.kontakt));
     expect(expectOk(await h.delivery.exportLlmsFull())).toEqual({ entries: 4 });
     const full = h.text("llms-full.txt")!;
-    expect(full.startsWith("# Meine Company GmbH & Co KG\n\n> Alles über uns\n\n## pages\n\n### Start\n\nSource: https://example.org/\n\n#### Start")).toBe(true);
-    expect(full).toContain("### Kontakt\n\nSource: https://example.org/kontakt\n\nSo erreichen Sie uns\n\n#### Kontakt");
+    expect(
+      full.startsWith(
+        "# Meine Company GmbH & Co KG\n\n> Alles über uns\n\n## pages\n\n### Start\n\nSource: https://example.org/\n\n#### Start",
+      ),
+    ).toBe(true);
+    expect(full).toContain(
+      "### Kontakt\n\nSource: https://example.org/kontakt\n\nSo erreichen Sie uns\n\n#### Kontakt",
+    );
   });
 
   it("reads and converts only the HTML of the pages saved since the last llms-full.txt export, and writes the same file a fresh start writes", async () => {
@@ -672,7 +836,12 @@ describe("delivery.exportIndexes", () => {
     const h = await harness({ db, blobs, config: { llms: { full: true } } });
     const ids = await seed(h);
     const fresh = async (): Promise<string | undefined> => {
-      const restarted = await harness({ db, content: h.content, blobs: memoryBlobs(), config: { llms: { full: true } } });
+      const restarted = await harness({
+        db,
+        content: h.content,
+        blobs: memoryBlobs(),
+        config: { llms: { full: true } },
+      });
       for (const [key, file] of blobs.files) if (key.endsWith(".html")) restarted.blobs.files.set(key, file);
       expectOk(await restarted.delivery.exportLlmsFull());
       return restarted.text("llms-full.txt");
@@ -714,7 +883,7 @@ describe("delivery.exportIndexes", () => {
   });
 });
 
-describe("index export requests with render \"events\"", () => {
+describe('index export requests with render "events"', () => {
   it("requestIndexes raises indexesStale and, with llms.full, llmsStale", async () => {
     const h = await harness({ config: { llms: { full: true } } });
     expectOk(await h.delivery.requestIndexes());
@@ -766,7 +935,12 @@ describe("index export requests with render \"events\"", () => {
   it("a recovery pass with nothing to do writes nothing and starts no export", async () => {
     const clock = { t: Date.now() };
     const db = countingDb(createFakePersistence());
-    const h = await harness({ db, clock, render: "background", config: { llms: { full: true }, dependencies: { render: "background", indexesDelayMs: 0 } } });
+    const h = await harness({
+      db,
+      clock,
+      render: "background",
+      config: { llms: { full: true }, dependencies: { render: "background", indexesDelayMs: 0 } },
+    });
     await seed(h);
     clock.t += 600_000;
     expectOk(await h.delivery.resumeStale());
@@ -838,7 +1012,14 @@ describe("index export requests with render \"events\"", () => {
     expectOk(await first.delivery.exportIndexes());
     expectOk(await first.delivery.unpublish("pages", ids.kontakt));
     clock.t += 600_000;
-    const sweeping = await harness({ db, clock, content: first.content, blobs: first.blobs, render: "background", config: { dependencies: { render: "background", indexesDelayMs: 3_600_000 } } });
+    const sweeping = await harness({
+      db,
+      clock,
+      content: first.content,
+      blobs: first.blobs,
+      render: "background",
+      config: { dependencies: { render: "background", indexesDelayMs: 3_600_000 } },
+    });
     expect(expectOk(await sweeping.delivery.resumeStale()).swept).toBeGreaterThan(0);
     await sweeping.delivery.close();
     clock.t += 600_000;
@@ -888,7 +1069,8 @@ describe("index exports in the background loop", () => {
     expect(marked).toBeGreaterThan(20);
     let staleAtExport = -1;
     h.blobs.onPut = async (key, text) => {
-      if (key === "site/sitemap.xml" && text.includes("https://example.org/neu")) staleAtExport = expectOk(await h.db.count(STATUS, { staleToken: { ne: null } }));
+      if (key === "site/sitemap.xml" && text.includes("https://example.org/neu"))
+        staleAtExport = expectOk(await h.db.count(STATUS, { staleToken: { ne: null } }));
     };
     h.advance(1000);
     h.state.held = undefined;
@@ -898,16 +1080,23 @@ describe("index exports in the background loop", () => {
   });
 
   it("an index export that keeps failing never stops marked outputs from rendering, and is retried with a backoff", async () => {
-    const h = await harness({ render: "background", config: { dependencies: { render: "background", indexesDelayMs: 0, backoffSeconds: [60] } } });
+    const h = await harness({
+      render: "background",
+      config: { dependencies: { render: "background", indexesDelayMs: 0, backoffSeconds: [60] } },
+    });
     await seed(h);
     h.blobs.failPut.add("site/llms.txt");
     expectOk(await h.delivery.requestIndexes());
     expectOk(await h.delivery.markAll("pages"));
     await until(async () => {
       const status = expectOk(await h.delivery.readStaleStatus());
-      return status.stale === 0 && status.rendering === 0 && status.exports.indexes?.error === "cannot write site/llms.txt";
+      return (
+        status.stale === 0 && status.rendering === 0 && status.exports.indexes?.error === "cannot write site/llms.txt"
+      );
     });
-    expect(h.logger.errors).toContain("delivery/static: the index export failed, the re-renders go on and the export is retried");
+    expect(h.logger.errors).toContain(
+      "delivery/static: the index export failed, the re-renders go on and the export is retried",
+    );
     h.blobs.failPut.clear();
     h.advance(61_000);
     expectOk(await h.delivery.markAll("pages"));
@@ -941,7 +1130,8 @@ function probeLoop(db: Persistence): LoopProbe {
   };
   db.findMany = findManyOf(async (collection, filter, options) => {
     const found = await findMany(collection, filter, options);
-    if (collection === STATUS && options?.limit === 1 && isRecord(filter.staleRetryAt) && "gt" in filter.staleRetryAt) endedStart = current;
+    if (collection === STATUS && options?.limit === 1 && isRecord(filter.staleRetryAt) && "gt" in filter.staleRetryAt)
+      endedStart = current;
     return found;
   });
   return {
@@ -962,10 +1152,21 @@ describe("index exports in the background loop, on a manual clock", () => {
     const clock = { t: Date.UTC(2026, 10, 2, 9) };
     const db = createFakePersistence();
     const probe = probeLoop(db);
-    const h = await harness({ db, clock, render: "background", config: { ...config, dependencies: { render: "background", ...(isRecord(config.dependencies) ? config.dependencies : {}) } } });
+    const h = await harness({
+      db,
+      clock,
+      render: "background",
+      config: {
+        ...config,
+        dependencies: { render: "background", ...(isRecord(config.dependencies) ? config.dependencies : {}) },
+      },
+    });
     await seed(h);
     const sitemapPuts = (): number => h.blobs.puts.filter((k) => k === "site/sitemap.xml").length;
-    const failures = (): number => h.logger.errors.filter((e) => e === "delivery/static: the index export failed, the re-renders go on and the export is retried").length;
+    const failures = (): number =>
+      h.logger.errors.filter(
+        (e) => e === "delivery/static: the index export failed, the re-renders go on and the export is retried",
+      ).length;
     const rendered = async (): Promise<void> => {
       await probe.settle(async () => expectOk(await h.delivery.markAll("pages")));
       await until(async () => expectOk(await h.delivery.readStaleStatus()).stale === 0);
@@ -1071,8 +1272,10 @@ describe("index exports in the background loop, on a manual clock", () => {
 const RESTORE_WARNING = "delivery/static: the database was restored from a backup, so every output is rendered again";
 
 describe("a database restored from a backup", () => {
-  const markedRows = async (db: Persistence): Promise<number> => expectOk(await db.count(STATUS, { staleToken: { ne: null } }));
-  const servingRows = async (db: Persistence): Promise<number> => expectOk(await db.count(STATUS, { state: { in: ["live", "error"] } }));
+  const markedRows = async (db: Persistence): Promise<number> =>
+    expectOk(await db.count(STATUS, { staleToken: { ne: null } }));
+  const servingRows = async (db: Persistence): Promise<number> =>
+    expectOk(await db.count(STATUS, { state: { in: ["live", "error"] } }));
 
   it("checkBuild renders every output again once for each prepared restore it is told of, even with the same build", async () => {
     const db = createFakePersistence();
@@ -1089,12 +1292,20 @@ describe("a database restored from a backup", () => {
     expect(expectOk(await db.count(STATUS, { state: { in: ["live", "error"] }, staleToken: null }))).toBe(0);
     expect(restored.emitted.filter((e) => e.name === "delivery.outputStale")).toHaveLength(checked.marked);
     expect(restored.logger.warnings).toContain(RESTORE_WARNING);
-    expect(expectOk(await restored.delivery.checkBuild("b1", 1_000))).toEqual({ changed: false, restored: false, marked: 0 });
+    expect(expectOk(await restored.delivery.checkBuild("b1", 1_000))).toEqual({
+      changed: false,
+      restored: false,
+      marked: 0,
+    });
     expect(restored.logger.warnings.filter((w) => w === RESTORE_WARNING)).toHaveLength(1);
     await restored.delivery.close();
 
     const later = await harness({ db, blobs, content: first.content });
-    expect(expectOk(await later.delivery.checkBuild("b1", 1_000))).toEqual({ changed: false, restored: false, marked: 0 });
+    expect(expectOk(await later.delivery.checkBuild("b1", 1_000))).toEqual({
+      changed: false,
+      restored: false,
+      marked: 0,
+    });
     expect(expectOk(await later.delivery.checkBuild("b1", 2_000))).toMatchObject({ changed: false, restored: true });
   });
 
@@ -1170,13 +1381,24 @@ describe("the one-time removal of orphaned output files", () => {
     expectOk(await first.db.deleteMany(STATE, { id: "orphans" }));
     expectOk(await first.db.createOne(STATE, { id: "build", value: "b1", seq: null, updatedAt: 0 }));
     const upgradedHarness = await harness({ ...options, db: first.db, content: first.content, blobs: first.blobs });
-    expect(expectOk(await upgradedHarness.delivery.checkBuild("b1"))).toEqual({ changed: false, restored: false, marked: 0 });
+    expect(expectOk(await upgradedHarness.delivery.checkBuild("b1"))).toEqual({
+      changed: false,
+      restored: false,
+      marked: 0,
+    });
     return upgradedHarness;
   }
 
   async function withOrphans() {
     const h = await upgraded({ config: { reservedPaths: ["/media"] } });
-    for (const key of ["site/alt/index.html", "site/en/old/index.html", "site/media/index.html", "site/alt/photo.jpg", "site/index.pdf"]) h.blobs.files.set(key, { text: "x", contentType: "text/html" });
+    for (const key of [
+      "site/alt/index.html",
+      "site/en/old/index.html",
+      "site/media/index.html",
+      "site/alt/photo.jpg",
+      "site/index.pdf",
+    ])
+      h.blobs.files.set(key, { text: "x", contentType: "text/html" });
     return h;
   }
 
@@ -1193,9 +1415,23 @@ describe("the one-time removal of orphaned output files", () => {
   it("removes index files at paths no status row has, logs each one, records that it ran and never runs again", async () => {
     const h = await withOrphans();
     expect(await sweep(h)).toBe(2);
-    expect([...h.blobs.files.keys()].filter((k) => k.endsWith("index.html") || k.endsWith("index.pdf")).sort()).toEqual(["site/en/contact/index.html", "site/en/index.html", "site/index.html", "site/index.pdf", "site/intern/index.html", "site/kontakt/index.html", "site/media/index.html"]);
+    expect([...h.blobs.files.keys()].filter((k) => k.endsWith("index.html") || k.endsWith("index.pdf")).sort()).toEqual(
+      [
+        "site/en/contact/index.html",
+        "site/en/index.html",
+        "site/index.html",
+        "site/index.pdf",
+        "site/intern/index.html",
+        "site/kontakt/index.html",
+        "site/media/index.html",
+      ],
+    );
     expect(h.blobs.files.has("site/alt/photo.jpg")).toBe(true);
-    expect(h.logger.infos.filter((i) => i.message === "delivery/static: removed an orphaned output file no status row owns").map((i) => i.data)).toEqual([
+    expect(
+      h.logger.infos
+        .filter((i) => i.message === "delivery/static: removed an orphaned output file no status row owns")
+        .map((i) => i.data),
+    ).toEqual([
       { path: "/alt", key: "site/alt/index.html" },
       { path: "/en/old", key: "site/en/old/index.html" },
     ]);
@@ -1209,7 +1445,8 @@ describe("the one-time removal of orphaned output files", () => {
     const h = await withOrphans();
     placed(h, "site/neu/index.html");
     expect(expectOk(await h.delivery.resumeStale()).orphans).toBe(0);
-    for (const key of ["site/alt/index.html", "site/en/old/index.html", "site/neu/index.html"]) expect(h.blobs.files.has(key), key).toBe(true);
+    for (const key of ["site/alt/index.html", "site/en/old/index.html", "site/neu/index.html"])
+      expect(h.blobs.files.has(key), key).toBe(true);
     await h.page({ slug: "neu", title: "Neu", status: "published" });
     h.advance(CLAIM_TTL_MS - 1000);
     expect(expectOk(await h.delivery.resumeStale()).orphans).toBe(0);
@@ -1228,12 +1465,17 @@ describe("the one-time removal of orphaned output files", () => {
     const remove = h.blobs.remove.bind(h.blobs);
     let neu: string | undefined;
     h.blobs.remove = async (key) => {
-      if (key === "site/alt/index.html" && neu === undefined) neu = await h.page({ slug: "neu", title: "Neu", status: "published" });
+      if (key === "site/alt/index.html" && neu === undefined)
+        neu = await h.page({ slug: "neu", title: "Neu", status: "published" });
       return remove(key);
     };
     expectOk(await h.delivery.resumeStale());
     expect(h.blobs.files.get("site/neu/index.html")?.text).toContain("Neu");
-    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { docId: neu!, locale: "de" }))).toMatchObject({ state: "live", path: "/neu", staleToken: null });
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { docId: neu!, locale: "de" }))).toMatchObject({
+      state: "live",
+      path: "/neu",
+      staleToken: null,
+    });
     expectOk(await h.delivery.resumeStale());
     expect(h.blobs.files.has("site/en/old/index.html")).toBe(false);
     expect(h.blobs.files.get("site/neu/index.html")?.text).toContain("Neu");
@@ -1255,10 +1497,17 @@ describe("the one-time removal of orphaned output files", () => {
 
   it("removes only page outputs of the configured formats, never media copies or renderer assets named index.<ext>", async () => {
     const h = await upgraded();
-    placed(h, "site/alt/index.html", "site/assets/index.css", "site/media/abc123/index.png", "site/downloads/index.pdf");
+    placed(
+      h,
+      "site/alt/index.html",
+      "site/assets/index.css",
+      "site/media/abc123/index.png",
+      "site/downloads/index.pdf",
+    );
     expect(await sweep(h)).toBe(1);
     expect(h.blobs.files.has("site/alt/index.html")).toBe(false);
-    for (const key of ["site/assets/index.css", "site/media/abc123/index.png", "site/downloads/index.pdf"]) expect(h.blobs.files.has(key), key).toBe(true);
+    for (const key of ["site/assets/index.css", "site/media/abc123/index.png", "site/downloads/index.pdf"])
+      expect(h.blobs.files.has(key), key).toBe(true);
   });
 
   it("never removes the page file at the root path, which reservedPaths cannot list", async () => {
@@ -1283,16 +1532,27 @@ describe("the one-time removal of orphaned output files", () => {
     const h = await upgraded();
     placed(h, "site/about/index.html", "site/about/team/index.html", "site/alt/index.html");
     expect(await sweep(h)).toBe(3);
-    for (const key of ["site/about/index.html", "site/about/team/index.html", "site/alt/index.html"]) expect(h.blobs.files.has(key), key).toBe(false);
+    for (const key of ["site/about/index.html", "site/about/team/index.html", "site/alt/index.html"])
+      expect(h.blobs.files.has(key), key).toBe(false);
   });
 
-  it.each(["robots.txt", "sitemap.xml", "llms.txt"])("leaves another site below this prefix alone when its path holds a %s, and removes the other orphans", async (name) => {
-    const h = await upgraded();
-    placed(h, "site/preview/index.html", "site/preview/about/index.html", `site/preview/${name}`, "site/alt/index.html");
-    expect(await sweep(h)).toBe(1);
-    for (const key of ["site/preview/index.html", "site/preview/about/index.html", `site/preview/${name}`]) expect(h.blobs.files.has(key), key).toBe(true);
-    expect(h.blobs.files.has("site/alt/index.html")).toBe(false);
-  });
+  it.each(["robots.txt", "sitemap.xml", "llms.txt"])(
+    "leaves another site below this prefix alone when its path holds a %s, and removes the other orphans",
+    async (name) => {
+      const h = await upgraded();
+      placed(
+        h,
+        "site/preview/index.html",
+        "site/preview/about/index.html",
+        `site/preview/${name}`,
+        "site/alt/index.html",
+      );
+      expect(await sweep(h)).toBe(1);
+      for (const key of ["site/preview/index.html", "site/preview/about/index.html", `site/preview/${name}`])
+        expect(h.blobs.files.has(key), key).toBe(true);
+      expect(h.blobs.files.has("site/alt/index.html")).toBe(false);
+    },
+  );
 
   it("waits until delivery.checkBuild ran in this process", async () => {
     const first = await harness();
@@ -1303,7 +1563,9 @@ describe("the one-time removal of orphaned output files", () => {
     placed(h, "site/alt/index.html");
     expect(await sweep(h)).toBe(0);
     expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
-    expect(h.logger.infos.map((i) => i.message)).toContain("delivery/static: the one-time removal of orphaned output files waits: delivery.checkBuild has not run in this process yet");
+    expect(h.logger.infos.map((i) => i.message)).toContain(
+      "delivery/static: the one-time removal of orphaned output files waits: delivery.checkBuild has not run in this process yet",
+    );
     expectOk(await h.delivery.checkBuild("b1"));
     expectOk(await h.delivery.publishAll("pages"));
     expect(await sweep(h)).toBe(1);
@@ -1312,7 +1574,8 @@ describe("the one-time removal of orphaned output files", () => {
 
   it("never runs with an empty prefix, where the whole blob store would be compared", async () => {
     const h = await upgraded({ config: { prefix: "" } });
-    for (const key of ["alt/index.html", "media/abc123/index.png"]) h.blobs.files.set(key, { text: "x", contentType: "application/octet-stream" });
+    for (const key of ["alt/index.html", "media/abc123/index.png"])
+      h.blobs.files.set(key, { text: "x", contentType: "application/octet-stream" });
     expect(await sweep(h)).toBe(0);
     expect(h.blobs.files.has("alt/index.html")).toBe(true);
     expect(h.blobs.files.has("media/abc123/index.png")).toBe(true);
@@ -1385,13 +1648,18 @@ describe("the one-time removal of orphaned output files", () => {
     let neu: string | undefined;
     h.db.count = async (collection, filter) => {
       const answer = await count(collection, filter);
-      if (neu === undefined && collection === STATUS && filter.path === "/neu") neu = await h.page({ slug: "neu", title: "Neu", status: "published" });
+      if (neu === undefined && collection === STATUS && filter.path === "/neu")
+        neu = await h.page({ slug: "neu", title: "Neu", status: "published" });
       return answer;
     };
     expectOk(await h.delivery.resumeStale());
     expect(neu).toBeDefined();
     expect(h.blobs.files.get("site/neu/index.html")?.text).toContain("Neu");
-    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { docId: neu!, locale: "de" }))).toMatchObject({ state: "live", path: "/neu", staleToken: null });
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { docId: neu!, locale: "de" }))).toMatchObject({
+      state: "live",
+      path: "/neu",
+      staleToken: null,
+    });
   });
 
   it("does not run after an unclean stop of a process that started on an empty database against a published site", async () => {
@@ -1406,7 +1674,8 @@ describe("the one-time removal of orphaned output files", () => {
     const db = createFakePersistence();
     const fresh = await harness({ blobs, db });
     expect(expectOk(await fresh.delivery.checkBuild("b1"))).toMatchObject({ changed: true, restored: false });
-    for (const slug of ["eins", "zwei", "drei", "vier", "fuenf", "sechs"]) await fresh.page({ slug, title: slug, status: "published" });
+    for (const slug of ["eins", "zwei", "drei", "vier", "fuenf", "sechs"])
+      await fresh.page({ slug, title: slug, status: "published" });
     expectOk(await fresh.delivery.resumeStale());
     await fresh.page({ slug: "sieben", title: "Sieben", status: "published" });
 
@@ -1419,7 +1688,8 @@ describe("the one-time removal of orphaned output files", () => {
 
   it("never runs on a database that held no status row when the process started, whatever files the prefix holds", async () => {
     const blobs = memoryBlobs();
-    for (const key of ["site/alt/index.html", "site/en/old/index.html"]) blobs.files.set(key, { text: "x", contentType: "text/html" });
+    for (const key of ["site/alt/index.html", "site/en/old/index.html"])
+      blobs.files.set(key, { text: "x", contentType: "text/html" });
     const h = await harness({ blobs });
     await seed(h);
     expect(await sweep(h)).toBe(0);
@@ -1447,7 +1717,8 @@ describe("the one-time removal of orphaned output files", () => {
 
   it("waits while no output is live", async () => {
     const h = await withOrphans();
-    for (const row of expectOk(await h.db.findMany<StatusRow>(STATUS, { state: "live" })).items) expectOk(await h.content.update("pages", row.docId, { status: "draft" }, { locale: row.locale }));
+    for (const row of expectOk(await h.db.findMany<StatusRow>(STATUS, { state: "live" })).items)
+      expectOk(await h.content.update("pages", row.docId, { status: "draft" }, { locale: row.locale }));
     expectOk(await h.db.updateMany(STATUS, { state: "live" }, { state: "error" }));
     expect(await sweep(h)).toBe(0);
     expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
@@ -1456,7 +1727,8 @@ describe("the one-time removal of orphaned output files", () => {
 
   it("gives up for good, removing nothing, when more paths look orphaned than status rows own", async () => {
     const h = await upgraded();
-    for (const name of ["a", "b", "c", "d", "e", "f"]) h.blobs.files.set(`site/${name}/index.html`, { text: "x", contentType: "text/html" });
+    for (const name of ["a", "b", "c", "d", "e", "f"])
+      h.blobs.files.set(`site/${name}/index.html`, { text: "x", contentType: "text/html" });
     expect(await sweep(h)).toBe(0);
     for (const name of ["a", "b", "c", "d", "e", "f"]) expect(h.blobs.files.has(`site/${name}/index.html`)).toBe(true);
     expect(h.logger.warnings.some((w) => w.includes("6 paths") && w.includes("removes nothing"))).toBe(true);
@@ -1469,14 +1741,19 @@ describe("the one-time removal of orphaned output files", () => {
     h.blobs.list = async (prefix) => (prefix === "site/" ? err(failure("TRANSIENT", "listing denied")) : list(prefix));
     const failed = expectOk(await h.delivery.resumeStale());
     expect(failed.orphans).toBe(0);
-    expect(h.logger.errors).toContain("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again");
+    expect(h.logger.errors).toContain(
+      "delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again",
+    );
     h.blobs.list = list;
     expectOk(await h.delivery.resumeStale());
     h.advance(CLAIM_TTL_MS + 1);
     const remove = h.blobs.remove.bind(h.blobs);
-    h.blobs.remove = async (key) => (key === "site/alt/index.html" ? err(failure("TRANSIENT", "object is locked")) : remove(key));
+    h.blobs.remove = async (key) =>
+      key === "site/alt/index.html" ? err(failure("TRANSIENT", "object is locked")) : remove(key);
     expect(expectOk(await h.delivery.resumeStale()).orphans).toBe(0);
-    expect(h.logger.errors.filter((e) => e === "delivery/static: could not remove an orphaned output file")).toHaveLength(1);
+    expect(
+      h.logger.errors.filter((e) => e === "delivery/static: could not remove an orphaned output file"),
+    ).toHaveLength(1);
     h.blobs.remove = remove;
     expect(expectOk(await h.delivery.resumeStale()).orphans).toBe(2);
   });
@@ -1489,7 +1766,6 @@ describe("the one-time removal of orphaned output files", () => {
     expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
   });
 });
-
 
 describe("the recurring scan for orphaned output files", () => {
   const DAY_MS = 86_400_000;
@@ -1521,7 +1797,12 @@ describe("the recurring scan for orphaned output files", () => {
     expect(lists()).toBe(1);
     const first = expectOk(await h.delivery.readStaleStatus()).orphans;
     expect(first).toEqual({ at: expect.any(Number) as unknown, count: 1 });
-    expect(h.logger.warned.at(-1)?.data).toEqual({ code: "orphaned-files", count: 1, paths: ["/alt"], hint: "delete the listed files that no page should serve" });
+    expect(h.logger.warned.at(-1)?.data).toEqual({
+      code: "orphaned-files",
+      count: 1,
+      paths: ["/alt"],
+      hint: "delete the listed files that no page should serve",
+    });
     expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
     expect(h.logger.warnings.filter((w) => w.includes("have no status row"))).toHaveLength(1);
     h.advance(DAY_MS + 1);
@@ -1597,6 +1878,7 @@ describe("the recurring scan for orphaned output files", () => {
   it("validates orphanScanSeconds as a positive integer or null with a default of one day", () => {
     expect(configSchema.parse({ types: {} }).orphanScanSeconds).toBe(86_400);
     expect(configSchema.parse({ types: {}, orphanScanSeconds: null }).orphanScanSeconds).toBeNull();
-    for (const bad of [0, -5, 1.5]) expect(configSchema.safeParse({ types: {}, orphanScanSeconds: bad }).success).toBe(false);
+    for (const bad of [0, -5, 1.5])
+      expect(configSchema.safeParse({ types: {}, orphanScanSeconds: bad }).success).toBe(false);
   });
 });

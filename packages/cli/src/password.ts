@@ -63,7 +63,9 @@ export function secretReader(input: TtyInput, output: Writable): (prompt: string
   let next = 0;
   return async (prompt) => {
     if (input.isTTY === true) return readHidden(input, output, prompt);
-    lines ??= readAll(input).then((text) => text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line)));
+    lines ??= readAll(input).then((text) =>
+      text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line)),
+    );
     return (await lines)[next++] ?? "";
   };
 }

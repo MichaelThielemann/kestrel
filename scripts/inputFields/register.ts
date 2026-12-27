@@ -1,6 +1,13 @@
 import { isRecord } from "../../packages/core/src/guards.ts";
 import type { JsonSchema } from "../../packages/core/src/index.ts";
-import { DATE_PROBES, INPUT_PROBES, MISSING, probeInputField, type InputField, type InputObservation } from "../../packages/contracts/src/testing/inputFields.ts";
+import {
+  DATE_PROBES,
+  INPUT_PROBES,
+  MISSING,
+  probeInputField,
+  type InputField,
+  type InputObservation,
+} from "../../packages/contracts/src/testing/inputFields.ts";
 import { isLongerThan, MAX_LENGTH_KEYWORD } from "../../packages/contracts/src/helpers/length-limits.ts";
 import { derivedKind, FIELD_KINDS, FIELD_SAMPLES, KINDS, LEFT_OUT, type Kind } from "./kinds.ts";
 import { schemaFields, unconditioned, type SchemaField } from "./schemaFields.ts";
@@ -37,10 +44,12 @@ const DATE_KINDS: ReadonlySet<string> = new Set<Kind>(["date", "point in time"])
 function without(value: unknown, path: readonly string[]): unknown {
   const [name, ...rest] = path;
   if (name === undefined || !isRecord(value)) return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([member, own]): Array<[string, unknown]> => {
-    if (name !== "*" && member !== name) return [[member, own]];
-    return rest.length === 0 ? [] : [[member, without(own, rest)]];
-  }));
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([member, own]): Array<[string, unknown]> => {
+      if (name !== "*" && member !== name) return [[member, own]];
+      return rest.length === 0 ? [] : [[member, without(own, rest)]];
+    }),
+  );
 }
 
 function rulesOf(schema: JsonSchema): string[] {
@@ -53,27 +62,38 @@ function contentTypeOf(input: InputSource, path: string) {
 }
 
 function sampleOfKind(kind: Kind | undefined, schema: JsonSchema): unknown {
-  if (kind === "choice") return Object.hasOwn(schema, "const") ? schema.const : Array.isArray(schema.enum) ? schema.enum[0] : undefined;
-  if (kind === "number") return typeof schema.minimum === "number" ? Math.max(KINDS.number.sample, schema.minimum) : KINDS.number.sample;
+  if (kind === "choice")
+    return Object.hasOwn(schema, "const") ? schema.const : Array.isArray(schema.enum) ? schema.enum[0] : undefined;
+  if (kind === "number")
+    return typeof schema.minimum === "number" ? Math.max(KINDS.number.sample, schema.minimum) : KINDS.number.sample;
   return kind === undefined ? "Text" : KINDS[kind].sample;
 }
 
 /** Reads the fields of every input and gives each its kind, from its declaration where that says it, else from the table. */
-export function inputRegister(inputs: readonly InputSource[], { kinds, samples: ownSamples, leftOut }: RegisterTables = TABLES): InputRegister {
+export function inputRegister(
+  inputs: readonly InputSource[],
+  { kinds, samples: ownSamples, leftOut }: RegisterTables = TABLES,
+): InputRegister {
   const fields: RegisteredField[] = [];
   const withoutKind: string[] = [];
-  const entries = new Set(Object.entries(kinds).flatMap(([step, paths]) => Object.keys(paths).map((path) => `${step} ${path}`)));
+  const entries = new Set(
+    Object.entries(kinds).flatMap(([step, paths]) => Object.keys(paths).map((path) => `${step} ${path}`)),
+  );
   const samples = new Set([...Object.keys(ownSamples), ...Object.keys(leftOut)]);
   const open: Array<{ step: string; what: string[] }> = [];
   const anyName: typeof open = [];
   for (const input of inputs) {
-    const kindOf = (path: string, schema: JsonSchema): Kind | undefined => derivedKind(schema, contentTypeOf(input, path)) ?? kinds[input.step]?.[unconditioned(path)];
+    const kindOf = (path: string, schema: JsonSchema): Kind | undefined =>
+      derivedKind(schema, contentTypeOf(input, path)) ?? kinds[input.step]?.[unconditioned(path)];
     const sampleOf = (path: string, schema: JsonSchema): unknown => {
       const id = `${input.step} ${unconditioned(path)}`;
       return Object.hasOwn(ownSamples, id) ? ownSamples[id] : sampleOfKind(kindOf(path, schema), schema);
     };
     const read = schemaFields(input.schema, sampleOf);
-    const named = (paths: readonly string[]) => ({ step: input.step, what: paths.map((path) => `${input.step.slice(input.step.indexOf(" ") + 1)} ${path}`) });
+    const named = (paths: readonly string[]) => ({
+      step: input.step,
+      what: paths.map((path) => `${input.step.slice(input.step.indexOf(" ") + 1)} ${path}`),
+    });
     open.push(named(read.open));
     anyName.push(named(read.named));
     for (const place of read.fields) {
@@ -117,14 +137,25 @@ export function inputRegister(inputs: readonly InputSource[], { kinds, samples: 
 export async function observeFields(register: InputRegister): Promise<InputObservation[]> {
   const observations: InputObservation[] = [];
   for (const { field, place, input } of register.fields) {
-    const found = await probeInputField(field, async (value) => {
-      if (value === MISSING && !place.named) return { notJudged: "an entry of a list or a member of any name, which has no place of its own" };
-      const checked = await input.check(place.whole(value));
-      if ("refused" in checked) return checked;
-      const judgedByStep = place.schema[MAX_LENGTH_KEYWORD];
-      if (input.source === "step" && typeof judgedByStep === "number" && typeof value === "string" && isLongerThan(value, judgedByStep)) return { notJudged: "the step judges the length, behind the declaration" };
-      return { ...checked, value: place.read(checked.value) };
-    }, { probes: DATE_KINDS.has(field.kind) ? [...INPUT_PROBES, ...DATE_PROBES] : INPUT_PROBES });
+    const found = await probeInputField(
+      field,
+      async (value) => {
+        if (value === MISSING && !place.named)
+          return { notJudged: "an entry of a list or a member of any name, which has no place of its own" };
+        const checked = await input.check(place.whole(value));
+        if ("refused" in checked) return checked;
+        const judgedByStep = place.schema[MAX_LENGTH_KEYWORD];
+        if (
+          input.source === "step" &&
+          typeof judgedByStep === "number" &&
+          typeof value === "string" &&
+          isLongerThan(value, judgedByStep)
+        )
+          return { notJudged: "the step judges the length, behind the declaration" };
+        return { ...checked, value: place.read(checked.value) };
+      },
+      { probes: DATE_KINDS.has(field.kind) ? [...INPUT_PROBES, ...DATE_PROBES] : INPUT_PROBES },
+    );
     observations.push(...found);
   }
   return observations;
@@ -139,8 +170,15 @@ export function registerText(observations: readonly InputObservation[]): string 
     byField.set(field, outcomes);
   }
   const lines = [...byField].map(([field, outcomes]) => {
-    const about = [field.kind, field.required ? "required" : "optional", ...(field.maxLength === undefined ? [] : [`at most ${field.maxLength}`])].join(", ");
-    return [`${field.id} (${about})`, ...[...outcomes].map(([outcome, probes]) => `  ${outcome}: ${probes.join(", ")}`)].join("\n");
+    const about = [
+      field.kind,
+      field.required ? "required" : "optional",
+      ...(field.maxLength === undefined ? [] : [`at most ${field.maxLength}`]),
+    ].join(", ");
+    return [
+      `${field.id} (${about})`,
+      ...[...outcomes].map(([outcome, probes]) => `  ${outcome}: ${probes.join(", ")}`),
+    ].join("\n");
   });
   return `${lines.sort((a, b) => (a < b ? -1 : 1)).join("\n")}\n`;
 }

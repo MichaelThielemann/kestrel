@@ -23,7 +23,10 @@ function directDependencies(root: string): string[] {
   const file = join(root, "package.json");
   if (!existsSync(file)) return [];
   try {
-    const pkg = boundaryCast<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>(JSON.parse(readFileSync(file, "utf8")), "json");
+    const pkg = boundaryCast<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>(
+      JSON.parse(readFileSync(file, "utf8")),
+      "json",
+    );
     return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
   } catch {
     return [];
@@ -68,7 +71,10 @@ export function packagesBroughtBy(root: string, prefix: string): Map<string, str
 export function packageVersion(name: string, from: string): string | null {
   const dir = packageDir(name, from);
   if (dir === null) return null;
-  const version = boundaryCast<{ version?: unknown }>(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")), "json").version;
+  const version = boundaryCast<{ version?: unknown }>(
+    JSON.parse(readFileSync(join(dir, "package.json"), "utf8")),
+    "json",
+  ).version;
   return typeof version === "string" ? version : null;
 }
 
@@ -86,7 +92,15 @@ function conditional(value: unknown): string | null {
 export function packageEntry(dir: string): string {
   const manifest: unknown = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   const exports: unknown = Reflect.get(Object(manifest), "exports");
-  const dot: unknown = typeof exports === "object" && exports !== null && !Array.isArray(exports) && Object.keys(exports).some((k) => k.startsWith(".")) ? Reflect.get(exports, ".") : exports;
-  const fallback = [Reflect.get(Object(manifest), "module"), Reflect.get(Object(manifest), "main")].find((v): v is string => typeof v === "string");
+  const dot: unknown =
+    typeof exports === "object" &&
+    exports !== null &&
+    !Array.isArray(exports) &&
+    Object.keys(exports).some((k) => k.startsWith("."))
+      ? Reflect.get(exports, ".")
+      : exports;
+  const fallback = [Reflect.get(Object(manifest), "module"), Reflect.get(Object(manifest), "main")].find(
+    (v): v is string => typeof v === "string",
+  );
   return join(dir, conditional(dot) ?? fallback ?? "index.js");
 }

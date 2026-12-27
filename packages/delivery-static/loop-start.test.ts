@@ -19,7 +19,18 @@ vi.mock("./loop.ts", async (importOriginal) => {
   return { ...actual, createBackgroundLoop: vi.fn(actual.createBackgroundLoop) };
 });
 
-const model: ContentModel = { types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] } } } } };
+const model: ContentModel = {
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
+  },
+};
 
 const blobs: Blobstore = {
   async put() {
@@ -48,10 +59,18 @@ const renderer: Renderer = {
 
 async function deps(): Promise<DeliveryDeps> {
   const content = await createContentDefault(model, createFakePersistence());
-  return { content, site: createSiteDefault(content), renderer, blobs, db: createFakePersistence(), logger: silentLogger };
+  return {
+    content,
+    site: createSiteDefault(content),
+    renderer,
+    blobs,
+    db: createFakePersistence(),
+    logger: silentLogger,
+  };
 }
 
-const config = (render: "background" | "events") => configSchema.parse({ types: { pages: {} }, dependencies: { render } });
+const config = (render: "background" | "events") =>
+  configSchema.parse({ types: { pages: {} }, dependencies: { render } });
 
 describe("starting the background loop", () => {
   it("does not start while the runtime is being built, only when asked", async () => {
@@ -75,7 +94,10 @@ describe("starting the background loop", () => {
     expect(create).toHaveBeenCalledTimes(1);
     await delivery.close();
     create.mockClear();
-    const queued = await createDeliveryStatic(config("events"), { ...(await deps()), events: { emit: async () => {}, on: () => () => {} } });
+    const queued = await createDeliveryStatic(config("events"), {
+      ...(await deps()),
+      events: { emit: async () => {}, on: () => () => {} },
+    });
     expect(create).not.toHaveBeenCalled();
     await queued.close();
   });

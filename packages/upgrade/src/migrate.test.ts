@@ -1,6 +1,17 @@
 import { createHash } from "node:crypto";
 import dns from "node:dns";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -28,10 +39,14 @@ const PROJECT = join(REPO, "examples", "minimal");
 const NOW = 1_800_000_000_000;
 const MISSING = "8146a3f1-ee9b-4fbb-a394-290634519fd9";
 const SVG_ITEM = "0a73541a-1b50-4492-af2f-8dff9ccf216c";
-const installedModule = async (name: string): Promise<unknown> => boundaryCast<{ default: unknown }>(await importInstalled(PROJECT, name), "host").default;
+const installedModule = async (name: string): Promise<unknown> =>
+  boundaryCast<{ default: unknown }>(await importInstalled(PROJECT, name), "host").default;
 const MEDIA_MODULE = await installedModule("@michaelthielemann/kestrel-media-default");
 const SANITIZE_MODULE = await installedModule("@michaelthielemann/kestrel-sanitize-svg");
-const { sanitizeSvg } = boundaryCast<{ sanitizeSvg: (svg: string) => string }>(await importInstalled(PROJECT, "@michaelthielemann/kestrel-sanitize-svg/impl"), "host");
+const { sanitizeSvg } = boundaryCast<{ sanitizeSvg: (svg: string) => string }>(
+  await importInstalled(PROJECT, "@michaelthielemann/kestrel-sanitize-svg/impl"),
+  "host",
+);
 const MISSING_ORIGINAL = "media-default:id-key-layout:missing-original";
 const KEEP = { [MISSING_ORIGINAL]: "keep" };
 
@@ -62,7 +77,9 @@ function keepFile(copy: Copy): string {
 }
 
 function tableRows(file: string, table: string): Array<Record<string, unknown>> {
-  return rows(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${table}'`).length === 0 ? [] : rows(file, `SELECT * FROM "${table}"`);
+  return rows(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${table}'`).length === 0
+    ? []
+    : rows(file, `SELECT * FROM "${table}"`);
 }
 
 function files(dir: string): Record<string, string> {
@@ -87,7 +104,13 @@ function rows(file: string, sql: string): Array<Record<string, unknown>> {
   }
 }
 
-function state(copy: Copy): { media: unknown; variants: unknown; legacy: unknown; versions: unknown; blobs: Record<string, string> } {
+function state(copy: Copy): {
+  media: unknown;
+  variants: unknown;
+  legacy: unknown;
+  versions: unknown;
+  blobs: Record<string, string>;
+} {
   return {
     media: rows(copy.db, "SELECT id, key, filename, location, size, checksum, status FROM media_items ORDER BY id"),
     variants: rows(copy.db, "SELECT id, mediaId, size, slot, state FROM images_variants ORDER BY id"),
@@ -97,7 +120,10 @@ function state(copy: Copy): { media: unknown; variants: unknown; legacy: unknown
   };
 }
 
-async function cli(argv: string[], plugins: readonly UpgradePlugin[] = []): Promise<{ code: number; out: string; errors: string }> {
+async function cli(
+  argv: string[],
+  plugins: readonly UpgradePlugin[] = [],
+): Promise<{ code: number; out: string; errors: string }> {
   const out: string[] = [];
   const errors: string[] = [];
   const code = await runCli(argv, { stdout: (l) => out.push(l), stderr: (l) => errors.push(l), plugins });
@@ -121,7 +147,12 @@ function failingAfter(limit: number, calls: { n: number }): (method: string) => 
   };
 }
 
-function interposed<T extends object>(real: T, methods: readonly string[], fails: (method: string) => boolean, answer: (method: string) => unknown = (method) => err(failure("TRANSIENT", `interrupted at ${method}`))): T {
+function interposed<T extends object>(
+  real: T,
+  methods: readonly string[],
+  fails: (method: string) => boolean,
+  answer: (method: string) => unknown = (method) => err(failure("TRANSIENT", `interrupted at ${method}`)),
+): T {
   return new Proxy(real, {
     get(target, prop) {
       const value: unknown = Reflect.get(target, prop, target);
@@ -211,8 +242,25 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
 }
 
 function filesPrefixPlugin(): UpgradePlugin {
-  const project = { kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "files/" } }], triggers: [] }, modules: { "@michaelthielemann/kestrel-media-default": MEDIA_MODULE }, pipelines: [] } };
-  return { kind: "test-host", detect: () => true, load: () => Promise.resolve({ project: boundaryCast<LoadedProject>(project, "host"), issues: [] }) };
+  const project = {
+    kind: "test-host",
+    configFile: "kestrel.config.ts",
+    moduleFiles: new Map(),
+    pipelineFiles: [],
+    input: {
+      config: {
+        modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "files/" } }],
+        triggers: [],
+      },
+      modules: { "@michaelthielemann/kestrel-media-default": MEDIA_MODULE },
+      pipelines: [],
+    },
+  };
+  return {
+    kind: "test-host",
+    detect: () => true,
+    load: () => Promise.resolve({ project: boundaryCast<LoadedProject>(project, "host"), issues: [] }),
+  };
 }
 
 function withoutSvg(copy: Copy): void {
@@ -225,7 +273,9 @@ function withoutSvg(copy: Copy): void {
 }
 
 function keysOf(copy: Copy): string[] {
-  return rows(copy.db, "SELECT id, key FROM media_items ORDER BY id").map((r) => String(r.key).replace(String(r.id), "<id>"));
+  return rows(copy.db, "SELECT id, key FROM media_items ORDER BY id").map((r) =>
+    String(r.key).replace(String(r.id), "<id>"),
+  );
 }
 
 describe("kestrel upgrade migrate: the module config it converts with", () => {
@@ -233,12 +283,24 @@ describe("kestrel upgrade migrate: the module config it converts with", () => {
     const copy = fixtureCopy();
     const pristine = fixtureCopy();
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      failingConfigProject(),
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain("KESTREL_MIGRATE_TEST_SETTING is not set");
     expect(run.errors).toContain("--media-prefix");
     expect(files(copy.blobs)).toEqual(before);
-    expect(rows(copy.db, "SELECT id, key FROM media_items ORDER BY id")).toEqual(rows(pristine.db, "SELECT id, key FROM media_items ORDER BY id"));
+    expect(rows(copy.db, "SELECT id, key FROM media_items ORDER BY id")).toEqual(
+      rows(pristine.db, "SELECT id, key FROM media_items ORDER BY id"),
+    );
   });
 
   it("takes the media prefix from kestrel.config.ts and names it in a note", async () => {
@@ -246,7 +308,17 @@ describe("kestrel upgrade migrate: the module config it converts with", () => {
     const root = projectWith(`import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";
 export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
 `);
-    const run = await cli(["migrate", "--root", root, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      root,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
     expect(run.out).toContain('note: media/default converts to the key prefix "files/" from kestrel.config.ts');
     expect(keysOf(copy).every((key) => key.startsWith("files/<id>/"))).toBe(true);
@@ -254,7 +326,20 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
 
   it("takes the module config from the host plugin when kestrel.config.ts does not load by itself", async () => {
     const copy = fixtureCopy();
-    const run = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)], [filesPrefixPlugin()]);
+    const run = await cli(
+      [
+        "migrate",
+        "--root",
+        failingConfigProject(),
+        "--db",
+        copy.db,
+        "--blobs-dir",
+        copy.blobs,
+        "--answers",
+        keepFile(copy),
+      ],
+      [filesPrefixPlugin()],
+    );
     expect(run.code, run.errors).toBe(0);
     expect(run.out).toContain('note: media/default converts to the key prefix "files/" from the "test-host" plugin');
     expect(keysOf(copy).every((key) => key.startsWith("files/<id>/"))).toBe(true);
@@ -263,14 +348,39 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
   it("stops before converting a store with a 5.x SVG when the config does not load, also with --media-prefix, and names that in a plan", async () => {
     const copy = fixtureCopy();
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy), "--media-prefix", "files/"]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      failingConfigProject(),
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+      "--media-prefix",
+      "files/",
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain("1 5.x SVG(s) would be kept as a .bin download");
     expect(run.errors).toContain("KESTREL_MIGRATE_TEST_SETTING is not set");
     expect(run.errors).toContain("nothing was converted");
     expect(files(copy.blobs)).toEqual(before);
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
-    const plan = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy), "--media-prefix", "files/", "--plan"]);
+    const plan = await cli([
+      "migrate",
+      "--root",
+      failingConfigProject(),
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+      "--media-prefix",
+      "files/",
+      "--plan",
+    ]);
     expect(plan.code).toBe(1);
     expect(plan.out).toContain("migrate without --plan refuses to convert anything until then");
     expect(plan.out).not.toContain("no module of the project registers sanitize.svg");
@@ -281,7 +391,18 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
     const before = files(copy.blobs);
     const root = projectWithoutConfig();
     for (const extra of [[], ["--media-prefix", "media/"]]) {
-      const run = await cli(["migrate", "--root", root, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy), ...extra]);
+      const run = await cli([
+        "migrate",
+        "--root",
+        root,
+        "--db",
+        copy.db,
+        "--blobs-dir",
+        copy.blobs,
+        "--answers",
+        keepFile(copy),
+        ...extra,
+      ]);
       expect(run.code, extra.join(" ")).toBe(2);
       expect(run.errors).toContain("1 5.x SVG(s) would be kept as a .bin download");
       expect(run.errors).toContain("holds no kestrel.config.ts and no host plugin loads the project");
@@ -289,7 +410,18 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
       expect(files(copy.blobs)).toEqual(before);
       expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
     }
-    const plan = await cli(["migrate", "--root", root, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy), "--plan"]);
+    const plan = await cli([
+      "migrate",
+      "--root",
+      root,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+      "--plan",
+    ]);
     expect(plan.code).toBe(1);
     expect(plan.out).toContain("holds no kestrel.config.ts and no host plugin loads the project");
     expect(plan.out).toContain("migrate without --plan refuses to convert anything until then");
@@ -299,7 +431,17 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
   it("converts a store without SVGs with the default prefix when --root holds no kestrel.config.ts", async () => {
     const copy = fixtureCopy();
     withoutSvg(copy);
-    const run = await cli(["migrate", "--root", projectWithoutConfig(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      projectWithoutConfig(),
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
     expect(keysOf(copy).every((key) => key.startsWith("media/<id>/"))).toBe(true);
   });
@@ -307,7 +449,17 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
   it("refuses a --media-prefix that media-default would not accept", async () => {
     const copy = fixtureCopy();
     for (const prefix of ["media", "/media/", ""]) {
-      const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--media-prefix", prefix]);
+      const run = await cli([
+        "migrate",
+        "--root",
+        PROJECT,
+        "--db",
+        copy.db,
+        "--blobs-dir",
+        copy.blobs,
+        "--media-prefix",
+        prefix,
+      ]);
       expect(run.code, prefix).toBe(2);
       expect(run.errors, prefix).toContain('--media-prefix must be one or more "<segment>/" parts');
     }
@@ -316,7 +468,19 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
   it("converts a store without SVGs with the prefix --media-prefix names, whether or not the config loads", async () => {
     const copy = fixtureCopy();
     withoutSvg(copy);
-    const run = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy), "--media-prefix", "files/"]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      failingConfigProject(),
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+      "--media-prefix",
+      "files/",
+    ]);
     expect(run.code, run.errors).toBe(0);
     expect(run.out).toContain('note: media/default converts to the key prefix "files/" from --media-prefix');
     expect(keysOf(copy).every((key) => key.startsWith("files/<id>/"))).toBe(true);
@@ -328,25 +492,57 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     const copy = fixtureCopy();
     const pristine = fixtureCopy();
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan", "--json"]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--plan",
+      "--json",
+    ]);
     expect(run.code).toBe(1);
     const report = boundaryCast<MigrateReport>(JSON.parse(run.out), "json");
     expect(report.applied).toBe(false);
     const media = report.modules.find((m) => m.module === "media/default")!;
     expect(media.state).toBe("pending");
-    expect(media.migrations[0]).toMatchObject({ id: "media-default:id-key-layout", state: "pending", blocked: "plan-only" });
+    expect(media.migrations[0]).toMatchObject({
+      id: "media-default:id-key-layout",
+      state: "pending",
+      blocked: "plan-only",
+    });
     expect(media.migrations[0]?.plan?.counts).toMatchObject({ items: 7, copies: 6, missingOriginals: 1 });
     expect(files(copy.blobs)).toEqual(before);
-    expect(rows(copy.db, "SELECT id, key FROM media_items ORDER BY id")).toEqual(rows(pristine.db, "SELECT id, key FROM media_items ORDER BY id"));
+    expect(rows(copy.db, "SELECT id, key FROM media_items ORDER BY id")).toEqual(
+      rows(pristine.db, "SELECT id, key FROM media_items ORDER BY id"),
+    );
   });
 
   it("converts the media and the variant rows, leaves the old blobs alone and runs past a lock file another process left", async () => {
     const copy = fixtureCopy();
     const sidecar = `${copy.db}.instance`;
-    const lock = JSON.stringify({ host: "another-host", pid: 4242, startedAt: Date.now(), heartbeatAt: Date.now(), ttlMs: 60_000 });
+    const lock = JSON.stringify({
+      host: "another-host",
+      pid: 4242,
+      startedAt: Date.now(),
+      heartbeatAt: Date.now(),
+      ttlMs: 60_000,
+    });
     writeFileSync(sidecar, lock);
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.errors).toBe("");
     expect(run.code).toBe(0);
     expect(run.out).toContain(`note: ${sidecar} exists`);
@@ -376,7 +572,21 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
 
   it("does nothing on a second run", async () => {
     const copy = fixtureCopy();
-    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)])).code).toBe(0);
+    expect(
+      (
+        await cli([
+          "migrate",
+          "--root",
+          PROJECT,
+          "--db",
+          copy.db,
+          "--blobs-dir",
+          copy.blobs,
+          "--answers",
+          keepFile(copy),
+        ])
+      ).code,
+    ).toBe(0);
     const once = state(copy);
     const again = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--json"]);
     expect(again.code).toBe(0);
@@ -391,30 +601,65 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
 
   it("ends with the same data after runs that stop at three different places and a run that finishes", async () => {
     const clean = fixtureCopy();
-    expect((await runMigrateStep({ dbFile: clean.db, blobsDir: clean.blobs, root: PROJECT, answers: KEEP, now: () => NOW })).exitCode).toBe(0);
+    expect(
+      (await runMigrateStep({ dbFile: clean.db, blobsDir: clean.blobs, root: PROJECT, answers: KEEP, now: () => NOW }))
+        .exitCode,
+    ).toBe(0);
     const expected = state(clean);
 
-    const stops: Array<{ name: string; wrap: (stores: { db: Persistence; blobs: Blobstore }) => { db: Persistence; blobs: Blobstore } }> = [
-      { name: "after the first copied blob", wrap: (s) => ({ db: s.db, blobs: interposed(s.blobs, ["put"], failingAfter(1, { n: 0 })) }) },
-      { name: "after three switched items", wrap: (s) => ({ db: interposed(s.db, ["updateOne"], failingAfter(3, { n: 0 })), blobs: s.blobs }) },
-      { name: "while filling in the variant slots", wrap: (s) => ({ db: interposed(s.db, ["updateMany", "deleteMany", "deleteOne"], failingAfter(0, { n: 0 })), blobs: s.blobs }) },
+    const stops: Array<{
+      name: string;
+      wrap: (stores: { db: Persistence; blobs: Blobstore }) => { db: Persistence; blobs: Blobstore };
+    }> = [
+      {
+        name: "after the first copied blob",
+        wrap: (s) => ({ db: s.db, blobs: interposed(s.blobs, ["put"], failingAfter(1, { n: 0 })) }),
+      },
+      {
+        name: "after three switched items",
+        wrap: (s) => ({ db: interposed(s.db, ["updateOne"], failingAfter(3, { n: 0 })), blobs: s.blobs }),
+      },
+      {
+        name: "while filling in the variant slots",
+        wrap: (s) => ({
+          db: interposed(s.db, ["updateMany", "deleteMany", "deleteOne"], failingAfter(0, { n: 0 })),
+          blobs: s.blobs,
+        }),
+      },
     ];
     const copy = fixtureCopy();
     const original = files(copy.blobs);
     for (const stop of stops) {
-      const stopped = await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW, wrap: stop.wrap });
+      const stopped = await runMigrateStep({
+        dbFile: copy.db,
+        blobsDir: copy.blobs,
+        root: PROJECT,
+        answers: KEEP,
+        now: () => NOW,
+        wrap: stop.wrap,
+      });
       expect(stopped.exitCode, stop.name).toBe(2);
       expect(stopped.error, stop.name).toMatch(/running migrate again continues from here$/);
       const now = files(copy.blobs);
       for (const [path, sha] of Object.entries(original)) expect(now[path], `${stop.name}: ${path}`).toBe(sha);
     }
-    const finished = await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW });
+    const finished = await runMigrateStep({
+      dbFile: copy.db,
+      blobsDir: copy.blobs,
+      root: PROJECT,
+      answers: KEEP,
+      now: () => NOW,
+    });
     expect(finished.exitCode).toBe(0);
     expect(state(copy)).toEqual(expected);
   });
 
   it.each([
-    ["answers", (method: string) => err(storageFailure(`store: could not ${method} the file`, quotaError())), (method: string) => `store: could not ${method} the file: no space left`],
+    [
+      "answers",
+      (method: string) => err(storageFailure(`store: could not ${method} the file`, quotaError())),
+      (method: string) => `store: could not ${method} the file: no space left`,
+    ],
     [
       "throws",
       () => {
@@ -422,32 +667,66 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       },
       () => "no space left (UNKNOWN: unknown error, write)",
     ],
-  ])("names the fix below the message when the blob store %s that the quota is used up, before and during the conversion", async (_how, answer, cause) => {
-    const copy = fixtureCopy();
-    const always = (): boolean => true;
-    const full = (method: "list" | "put") => runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW, wrap: (s) => ({ db: s.db, blobs: interposed(s.blobs, [method], always, answer) }) });
-    expect(await full("list")).toEqual({ exitCode: 2, error: `${cause("list")}; nothing was converted\nhint: free space or raise the quota` });
-    expect(await full("put")).toEqual({ exitCode: 2, error: `${cause("put")}; nothing that ran before this is undone, so running migrate again continues from here\nhint: free space or raise the quota` });
-  });
+  ])(
+    "names the fix below the message when the blob store %s that the quota is used up, before and during the conversion",
+    async (_how, answer, cause) => {
+      const copy = fixtureCopy();
+      const always = (): boolean => true;
+      const full = (method: "list" | "put") =>
+        runMigrateStep({
+          dbFile: copy.db,
+          blobsDir: copy.blobs,
+          root: PROJECT,
+          answers: KEEP,
+          now: () => NOW,
+          wrap: (s) => ({ db: s.db, blobs: interposed(s.blobs, [method], always, answer) }),
+        });
+      expect(await full("list")).toEqual({
+        exitCode: 2,
+        error: `${cause("list")}; nothing was converted\nhint: free space or raise the quota`,
+      });
+      expect(await full("put")).toEqual({
+        exitCode: 2,
+        error: `${cause("put")}; nothing that ran before this is undone, so running migrate again continues from here\nhint: free space or raise the quota`,
+      });
+    },
+  );
 
   it("answers exit code 2 and how to continue when the blob store throws, and a later run finishes the conversion", async () => {
     const clean = fixtureCopy();
-    expect((await runMigrateStep({ dbFile: clean.db, blobsDir: clean.blobs, root: PROJECT, answers: KEEP, now: () => NOW })).exitCode).toBe(0);
+    expect(
+      (await runMigrateStep({ dbFile: clean.db, blobsDir: clean.blobs, root: PROJECT, answers: KEEP, now: () => NOW }))
+        .exitCode,
+    ).toBe(0);
     const expected = state(clean);
     const copy = fixtureCopy();
     const throwing = (blobs: Blobstore): Blobstore =>
       new Proxy(blobs, {
         get(target, prop) {
-          if (prop === "put") return () => Promise.reject(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
+          if (prop === "put")
+            return () =>
+              Promise.reject(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
           const value: unknown = Reflect.get(target, prop, target);
-          return typeof value === "function" ? boundaryCast<(...args: unknown[]) => unknown>(value, "host").bind(target) : value;
+          return typeof value === "function"
+            ? boundaryCast<(...args: unknown[]) => unknown>(value, "host").bind(target)
+            : value;
         },
       });
-    const stopped = await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW, wrap: (s) => ({ db: s.db, blobs: throwing(s.blobs) }) });
+    const stopped = await runMigrateStep({
+      dbFile: copy.db,
+      blobsDir: copy.blobs,
+      root: PROJECT,
+      answers: KEEP,
+      now: () => NOW,
+      wrap: (s) => ({ db: s.db, blobs: throwing(s.blobs) }),
+    });
     expect(stopped.exitCode).toBe(2);
     expect(stopped.error).toContain("ENOSPC: no space left on device");
     expect(stopped.error).toContain("running migrate again continues from here");
-    expect((await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW })).exitCode).toBe(0);
+    expect(
+      (await runMigrateStep({ dbFile: copy.db, blobsDir: copy.blobs, root: PROJECT, answers: KEEP, now: () => NOW }))
+        .exitCode,
+    ).toBe(0);
     expect(state(copy)).toEqual(expected);
   });
 
@@ -461,7 +740,9 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(run.errors).toContain(MISSING);
     expect(run.errors).toContain(MISSING_ORIGINAL);
     expect(files(copy.blobs)).toEqual(before);
-    expect(rows(copy.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id")).toEqual(rows(pristine.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id"));
+    expect(rows(copy.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id")).toEqual(
+      rows(pristine.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id"),
+    );
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
     expect(tableRows(copy.db, "media_legacy_keys")).toEqual([]);
   });
@@ -478,7 +759,9 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       expect(run.errors, blobsDir).toContain("none of the originals is there");
     }
     expect(files(copy.blobs)).toEqual(before);
-    expect(rows(copy.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id")).toEqual(rows(pristine.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id"));
+    expect(rows(copy.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id")).toEqual(
+      rows(pristine.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id"),
+    );
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
   });
 
@@ -491,7 +774,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       writeFileSync(answers, JSON.stringify({ [MISSING_ORIGINAL]: answer }));
       for (const blobsDir of [join(copy.blobs, "media"), join(copy.dir, "empty")]) {
         mkdirSync(blobsDir, { recursive: true });
-        const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", blobsDir, "--answers", answers]);
+        const run = await cli([
+          "migrate",
+          "--root",
+          PROJECT,
+          "--db",
+          copy.db,
+          "--blobs-dir",
+          blobsDir,
+          "--answers",
+          answers,
+        ]);
         expect(run.code, `${answer} ${blobsDir}`).toBe(2);
         expect(run.errors, `${answer} ${blobsDir}`).toContain("7 of 7 item(s) of media/default have no original");
         expect(run.errors, `${answer} ${blobsDir}`).toContain("none of the originals is there");
@@ -499,7 +792,9 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       }
     }
     expect(files(copy.blobs)).toEqual(before);
-    expect(rows(copy.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id")).toEqual(rows(pristine.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id"));
+    expect(rows(copy.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id")).toEqual(
+      rows(pristine.db, "SELECT id, key, filename, size, checksum, status FROM media_items ORDER BY id"),
+    );
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
     expect(tableRows(copy.db, "media_legacy_keys")).toEqual([]);
   });
@@ -509,7 +804,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     rmSync(join(copy.blobs, "media"), { recursive: true });
     const answers = join(copy.dir, "trash.json");
     writeFileSync(answers, JSON.stringify({ [MISSING_ORIGINAL]: "trash" }));
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", answers]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      answers,
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain("media-variants/");
     expect(run.errors).toContain("site/");
@@ -523,7 +828,19 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     rmSync(join(copy.blobs, "media"), { recursive: true });
     const answers = join(copy.dir, "trash.json");
     writeFileSync(answers, JSON.stringify({ [MISSING_ORIGINAL]: "trash" }));
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", answers, "--originals-gone", "--json"]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      answers,
+      "--originals-gone",
+      "--json",
+    ]);
     expect(run.code, run.errors).toBe(0);
     const report = boundaryCast<MigrateReport>(JSON.parse(run.out), "json");
     expect(report.modules.map((m) => [m.module, m.state])).toEqual([
@@ -531,16 +848,33 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       ["media/default", "migrated"],
       ["images/default", "migrated"],
     ]);
-    expect(report.notes.some((n) => n.includes("--originals-gone") && n.includes("7 item(s)") && n.includes("trash"))).toBe(true);
+    expect(
+      report.notes.some((n) => n.includes("--originals-gone") && n.includes("7 item(s)") && n.includes("trash")),
+    ).toBe(true);
     expect(rows(copy.db, "SELECT DISTINCT status FROM media_items")).toEqual([{ status: "trashed" }]);
-    expect(rows(copy.db, "SELECT module FROM kestrel_storage_versions ORDER BY module").map((r) => r.module)).toEqual(["authn/multi", "images/default", "media/default"]);
-    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"])).code).toBe(0);
+    expect(rows(copy.db, "SELECT module FROM kestrel_storage_versions ORDER BY module").map((r) => r.module)).toEqual([
+      "authn/multi",
+      "images/default",
+      "media/default",
+    ]);
+    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"])).code).toBe(
+      0,
+    );
   });
 
   it("still needs an answer for the missing originals with --originals-gone", async () => {
     const copy = fixtureCopy();
     rmSync(join(copy.blobs, "media"), { recursive: true });
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--originals-gone"]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--originals-gone",
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain(MISSING_ORIGINAL);
     expect(run.errors).toContain("nothing was converted");
@@ -551,7 +885,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     const copy = fixtureCopy();
     const empty = join(copy.dir, "empty");
     mkdirSync(empty);
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", empty, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      empty,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain(`--blobs-dir "${empty}" is empty`);
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
@@ -561,7 +905,18 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     const copy = fixtureCopy();
     const empty = join(copy.dir, "empty");
     mkdirSync(empty);
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", empty, "--plan", "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      empty,
+      "--plan",
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(1);
     expect(run.out).toContain("none of the originals is there");
   });
@@ -576,33 +931,80 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
 
   it("keeps an item whose original is missing when the answer says so", async () => {
     const copy = fixtureCopy();
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(0);
     expect(rows(copy.db, `SELECT status FROM media_items WHERE id = '${MISSING}'`)).toEqual([{ status: "ready" }]);
-    expect(String(rows(copy.db, `SELECT key FROM media_items WHERE id = '${MISSING}'`)[0]?.key)).toMatch(new RegExp(`^media/${MISSING}/`));
+    expect(String(rows(copy.db, `SELECT key FROM media_items WHERE id = '${MISSING}'`)[0]?.key)).toMatch(
+      new RegExp(`^media/${MISSING}/`),
+    );
   });
 
   it("moves an item whose original is missing to the trash when the answer says so", async () => {
     const copy = fixtureCopy();
     const answers = join(copy.dir, "answers.json");
     writeFileSync(answers, JSON.stringify({ "media-default:id-key-layout:missing-original": "trash" }));
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", answers]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      answers,
+    ]);
     expect(run.code).toBe(0);
-    expect(rows(copy.db, `SELECT status, location FROM media_items WHERE id = '${MISSING}'`)).toEqual([{ status: "trashed", location: null }]);
+    expect(rows(copy.db, `SELECT status, location FROM media_items WHERE id = '${MISSING}'`)).toEqual([
+      { status: "trashed", location: null },
+    ]);
   });
 
   it("keeps a 5.x SVG an image: the project's sanitize.svg cleans it, and its id and the references to it stay", async () => {
     const copy = fixtureCopy();
     const original = readFileSync(join(copy.blobs, "media", "mark.svg"), "utf8");
     const references = rows(copy.db, "SELECT * FROM references_index ORDER BY id");
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy), "--json"]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+      "--json",
+    ]);
     expect(run.code, run.errors).toBe(0);
     const report = boundaryCast<MigrateReport>(JSON.parse(run.out), "json");
     const layout = report.modules.flatMap((m) => m.migrations).find((m) => m.id === "media-default:id-key-layout")!;
     expect(layout.outcome?.counts).toMatchObject({ svgSanitized: 1, svgDemoted: 0 });
     expect(layout.outcome?.notes.filter((n) => n.item === SVG_ITEM)).toEqual([]);
-    expect(rows(copy.db, `SELECT id, key, filename, contentType, svgSanitized, checksum FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
-      { id: SVG_ITEM, key: `media/${SVG_ITEM}/mark.svg`, filename: "mark.svg", contentType: "image/svg+xml", svgSanitized: 1, checksum: createHash("sha256").update(sanitizeSvg(original)).digest("hex") },
+    expect(
+      rows(
+        copy.db,
+        `SELECT id, key, filename, contentType, svgSanitized, checksum FROM media_items WHERE id = '${SVG_ITEM}'`,
+      ),
+    ).toEqual([
+      {
+        id: SVG_ITEM,
+        key: `media/${SVG_ITEM}/mark.svg`,
+        filename: "mark.svg",
+        contentType: "image/svg+xml",
+        svgSanitized: 1,
+        checksum: createHash("sha256").update(sanitizeSvg(original)).digest("hex"),
+      },
     ]);
     expect(readFileSync(join(copy.blobs, "media", SVG_ITEM, "mark.svg"), "utf8")).toBe(sanitizeSvg(original));
     expect(readFileSync(join(copy.blobs, "media", "mark.svg"), "utf8")).toBe(original);
@@ -612,10 +1014,24 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
   it("serves a 5.x SVG that sanitize.svg refuses as a download and names it with the reason", async () => {
     const copy = fixtureCopy();
     writeFileSync(join(copy.blobs, "media", "mark.svg"), "<html>no svg in here</html>");
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
-    expect(run.out).toMatch(/media\/mark\.svg is an SVG that sanitize\.svg refuses \(invalid svg: .*\): it is kept as mark-svg\.bin and served as application\/octet-stream/);
-    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark-svg.bin`, svgSanitized: null }]);
+    expect(run.out).toMatch(
+      /media\/mark\.svg is an SVG that sanitize\.svg refuses \(invalid svg: .*\): it is kept as mark-svg\.bin and served as application\/octet-stream/,
+    );
+    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark-svg.bin`, svgSanitized: null },
+    ]);
   });
 
   it("serves a 5.x SVG as a download and names it when its namespace comes from a DOCTYPE entity the cleaning removes", async () => {
@@ -631,10 +1047,24 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
         "",
       ].join("\n"),
     );
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
-    expect(run.out).toMatch(/media\/mark\.svg is an SVG that sanitize\.svg refuses \(.*not in the SVG namespace.*\): it is kept as mark-svg\.bin/);
-    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark-svg.bin`, svgSanitized: null }]);
+    expect(run.out).toMatch(
+      /media\/mark\.svg is an SVG that sanitize\.svg refuses \(.*not in the SVG namespace.*\): it is kept as mark-svg\.bin/,
+    );
+    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark-svg.bin`, svgSanitized: null },
+    ]);
   });
 
   it("names each 5.x item of a type media/default does not publish as itself in the plan, which keeps it as a .bin download", async () => {
@@ -646,57 +1076,167 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     } finally {
       db.close();
     }
-    const plan = await cli(["migrate", "--plan", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const plan = await cli([
+      "migrate",
+      "--plan",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(plan.code, plan.errors).toBe(1);
-    expect(plan.out).toContain("note: 1 5.x item(s) of a type media/default does not publish as itself would be kept as a .bin download and served as application/octet-stream");
+    expect(plan.out).toContain(
+      "note: 1 5.x item(s) of a type media/default does not publish as itself would be kept as a .bin download and served as application/octet-stream",
+    );
     expect(plan.out).toMatch(/would: .*typeDemoted 1/);
-    expect(plan.out).toContain(`${item}: media/logo.png is stored as image/apng, a type media/default does not publish as itself: it is kept as logo-png.bin`);
-    const run = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    expect(plan.out).toContain(
+      `${item}: media/logo.png is stored as image/apng, a type media/default does not publish as itself: it is kept as logo-png.bin`,
+    );
+    const run = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
-    expect(run.out).toContain("note: 1 5.x item(s) of a type media/default does not publish as itself are kept as a .bin download and served as application/octet-stream");
-    expect(rows(copy.db, `SELECT key FROM media_items WHERE id = '${item}'`)).toEqual([{ key: `media/${item}/logo-png.bin` }]);
+    expect(run.out).toContain(
+      "note: 1 5.x item(s) of a type media/default does not publish as itself are kept as a .bin download and served as application/octet-stream",
+    );
+    expect(rows(copy.db, `SELECT key FROM media_items WHERE id = '${item}'`)).toEqual([
+      { key: `media/${item}/logo-png.bin` },
+    ]);
   });
 
   it("serves every 5.x SVG as a download when no module of the project registers sanitize.svg, and says so", async () => {
     const copy = fixtureCopy();
     const project = projectOf(copy, []);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
-    expect(run.out).toContain("note: no module of the project registers sanitize.svg, so every 5.x SVG is kept as a .bin download");
+    expect(run.out).toContain(
+      "note: no module of the project registers sanitize.svg, so every 5.x SVG is kept as a .bin download",
+    );
     expect(run.out).toContain("media/mark.svg is an SVG without a sanitize.svg record: it is kept as mark-svg.bin");
-    expect(rows(copy.db, `SELECT key FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark-svg.bin` }]);
+    expect(rows(copy.db, `SELECT key FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark-svg.bin` },
+    ]);
   });
 
   it("cleans the 5.x SVGs with the config of the project's sanitize module", async () => {
     const copy = fixtureCopy();
     const project = projectOf(copy, [{ use: "@michaelthielemann/kestrel-sanitize-svg", config: { maxBytes: 10 } }]);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
     expect(run.out).toContain("media/mark.svg is an SVG that sanitize.svg refuses (svg exceeds 10 bytes)");
-    expect(rows(copy.db, `SELECT key FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark-svg.bin` }]);
+    expect(rows(copy.db, `SELECT key FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark-svg.bin` },
+    ]);
   });
 
   it("cleans the 5.x SVGs with the project's sanitize module also when its entry has no config", async () => {
     const copy = fixtureCopy();
     const project = projectOf(copy, [{ use: "@michaelthielemann/kestrel-sanitize-svg" }]);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
-    expect(run.out).toContain("note: media/default cleans each 5.x SVG with the sanitize.svg step of @michaelthielemann/kestrel-sanitize-svg and keeps it an image");
-    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 }]);
+    expect(run.out).toContain(
+      "note: media/default cleans each 5.x SVG with the sanitize.svg step of @michaelthielemann/kestrel-sanitize-svg and keeps it an image",
+    );
+    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 },
+    ]);
   });
 
   it("cleans the 5.x SVGs with a sanitize module the host plugin lists without config", async () => {
     const copy = fixtureCopy();
-    const project = { kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: {} }, { use: "@michaelthielemann/kestrel-sanitize-svg" }], triggers: [] }, modules: { "@michaelthielemann/kestrel-media-default": MEDIA_MODULE, "@michaelthielemann/kestrel-sanitize-svg": SANITIZE_MODULE }, pipelines: [] } };
-    const plugin: UpgradePlugin = { kind: "test-host", detect: () => true, load: () => Promise.resolve({ project: boundaryCast<LoadedProject>(project, "host"), issues: [] }) };
-    const run = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)], [plugin]);
+    const project = {
+      kind: "test-host",
+      configFile: "kestrel.config.ts",
+      moduleFiles: new Map(),
+      pipelineFiles: [],
+      input: {
+        config: {
+          modules: [
+            { use: "@michaelthielemann/kestrel-media-default", config: {} },
+            { use: "@michaelthielemann/kestrel-sanitize-svg" },
+          ],
+          triggers: [],
+        },
+        modules: {
+          "@michaelthielemann/kestrel-media-default": MEDIA_MODULE,
+          "@michaelthielemann/kestrel-sanitize-svg": SANITIZE_MODULE,
+        },
+        pipelines: [],
+      },
+    };
+    const plugin: UpgradePlugin = {
+      kind: "test-host",
+      detect: () => true,
+      load: () => Promise.resolve({ project: boundaryCast<LoadedProject>(project, "host"), issues: [] }),
+    };
+    const run = await cli(
+      [
+        "migrate",
+        "--root",
+        failingConfigProject(),
+        "--db",
+        copy.db,
+        "--blobs-dir",
+        copy.blobs,
+        "--answers",
+        keepFile(copy),
+      ],
+      [plugin],
+    );
     expect(run.code, run.errors).toBe(0);
-    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 }]);
+    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 },
+    ]);
   });
 
   it("cleans the 5.x SVGs with sanitize-svg also when another sanitize module listed before it needs a contract to be set up, without parsing that module's config", async () => {
     const copy = fixtureCopy();
-    const project = projectOf(copy, [{ use: "./sanitize-html.ts", config: { strict: "yes" } }, { use: "@michaelthielemann/kestrel-sanitize-svg" }]);
+    const project = projectOf(copy, [
+      { use: "./sanitize-html.ts", config: { strict: "yes" } },
+      { use: "@michaelthielemann/kestrel-sanitize-svg" },
+    ]);
     writeFileSync(
       join(project, "sanitize-html.ts"),
       [
@@ -712,10 +1252,24 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
         "",
       ].join("\n"),
     );
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code, run.errors).toBe(0);
-    expect(run.out).toContain("note: media/default cleans each 5.x SVG with the sanitize.svg step of @michaelthielemann/kestrel-sanitize-svg and keeps it an image");
-    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 }]);
+    expect(run.out).toContain(
+      "note: media/default cleans each 5.x SVG with the sanitize.svg step of @michaelthielemann/kestrel-sanitize-svg and keeps it an image",
+    );
+    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 },
+    ]);
   });
 
   it("stops before converting anything when a module entry does not load and no other registers sanitize.svg", async () => {
@@ -723,7 +1277,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     const project = projectOf(copy, [{ use: "./svg-cleaner.ts", config: {} }]);
     writeFileSync(join(project, "svg-cleaner.ts"), 'export { default } from "@example/not-installed-svg-cleaner";\n');
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain("./svg-cleaner.ts could not be loaded");
     expect(run.errors).toContain("nothing was converted");
@@ -735,9 +1299,21 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     const copy = fixtureCopy();
     const project = projectOf(copy, [{ use: "@michaelthielemann/kestrel-sanitize-svg", config: { maxBytes: "many" } }]);
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(2);
-    expect(run.errors).toContain("@michaelthielemann/kestrel-sanitize-svg registers sanitize.svg, but its config does not parse");
+    expect(run.errors).toContain(
+      "@michaelthielemann/kestrel-sanitize-svg registers sanitize.svg, but its config does not parse",
+    );
     expect(run.errors).toContain("correct the config of that module entry");
     expect(run.errors).not.toContain("set up without other modules");
     expect(run.errors).toContain("nothing was converted");
@@ -763,7 +1339,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       ].join("\n"),
     );
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain("./needy-sanitizer.ts registers sanitize.svg, but it could not be set up offline");
     expect(run.errors).toContain("nothing was converted");
@@ -789,7 +1375,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       ].join("\n"),
     );
     const before = files(copy.blobs);
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(2);
     expect(run.errors).toContain("registers sanitize.svg, but its describe() lists svg");
     expect(run.errors).toContain("nothing was converted");
@@ -814,7 +1410,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
         "",
       ].join("\n"),
     );
-    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    const run = await cli([
+      "migrate",
+      "--root",
+      project,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--answers",
+      keepFile(copy),
+    ]);
     expect(run.code).toBe(0);
     expect(run.out).toContain("takes an argument");
     expect(run.out).not.toContain("no module of the project registers sanitize.svg");
@@ -833,9 +1439,27 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     vi.spyOn(https, "request").mockImplementation(deny("https.request"));
     vi.spyOn(globalThis, "fetch").mockImplementation(deny("fetch"));
     const copy = fixtureCopy();
-    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"])).code).toBe(1);
-    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)])).code).toBe(0);
-    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([{ key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 }]);
+    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"])).code).toBe(
+      1,
+    );
+    expect(
+      (
+        await cli([
+          "migrate",
+          "--root",
+          PROJECT,
+          "--db",
+          copy.db,
+          "--blobs-dir",
+          copy.blobs,
+          "--answers",
+          keepFile(copy),
+        ])
+      ).code,
+    ).toBe(0);
+    expect(rows(copy.db, `SELECT key, svgSanitized FROM media_items WHERE id = '${SVG_ITEM}'`)).toEqual([
+      { key: `media/${SVG_ITEM}/mark.svg`, svgSanitized: 1 },
+    ]);
     expect((await cli(["data", "--root", PROJECT, "--db", copy.db])).code).toBe(0);
     expect(attempts).toEqual([]);
     expect(existsSync(join(copy.dir, "kestrel.db"))).toBe(true);
@@ -844,7 +1468,17 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
   it("warns about a misspelled flag and about a value after --plan, and still plans in the second case", async () => {
     const copy = fixtureCopy();
     const before = files(copy.blobs);
-    const plan = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan", "false"]);
+    const plan = await cli([
+      "migrate",
+      "--root",
+      PROJECT,
+      "--db",
+      copy.db,
+      "--blobs-dir",
+      copy.blobs,
+      "--plan",
+      "false",
+    ]);
     expect(plan.errors).toContain('--plan takes no value ("false")');
     expect(files(copy.blobs)).toEqual(before);
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);

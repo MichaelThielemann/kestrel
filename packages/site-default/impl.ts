@@ -1,4 +1,10 @@
-import type { Content, ContentDocument, ContentError, ContentModel, LocaleOptions } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  Content,
+  ContentDocument,
+  ContentError,
+  ContentModel,
+  LocaleOptions,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { publishedLocale, satisfiesFilter } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { LinkTarget } from "@michaelthielemann/kestrel-contracts/links";
@@ -26,8 +32,14 @@ interface Rules {
 
 function rulesOf(rules: SiteRules | undefined, type?: string, route?: Route): Rules {
   if (route) {
-    if (rules?.slugField !== undefined && rules.slugField !== route.slugField) throw new Error(`site/default: "${type ?? ""}" is routed with slug field "${route.slugField}", but the call names "${rules.slugField}"`);
-    if (rules?.home !== undefined && rules.home !== route.home) throw new Error(`site/default: "${type ?? ""}" is routed with home ${route.home === null ? "none" : `"${route.home}"`}, but the call names "${rules.home}"`);
+    if (rules?.slugField !== undefined && rules.slugField !== route.slugField)
+      throw new Error(
+        `site/default: "${type ?? ""}" is routed with slug field "${route.slugField}", but the call names "${rules.slugField}"`,
+      );
+    if (rules?.home !== undefined && rules.home !== route.home)
+      throw new Error(
+        `site/default: "${type ?? ""}" is routed with home ${route.home === null ? "none" : `"${route.home}"`}, but the call names "${rules.home}"`,
+      );
   }
   return {
     home: route ? route.home : (rules?.home ?? "home"),
@@ -45,13 +57,23 @@ function ownFields(definition: ContentModel["types"][string] | undefined, filter
   return Object.fromEntries(Object.entries(filter).filter(([name]) => DOCUMENT_FIELDS.has(name) || name in fields));
 }
 
-export function publicPath(slug: string, locale: string | undefined, defaultLocale: string | undefined, home: string | null, prefixPrimary: boolean): string {
+export function publicPath(
+  slug: string,
+  locale: string | undefined,
+  defaultLocale: string | undefined,
+  home: string | null,
+  prefixPrimary: boolean,
+): string {
   const prefixed = locale !== undefined && (prefixPrimary || locale !== defaultLocale);
   const segments = [...(prefixed ? [locale] : []), ...(slug === home ? [] : [slug])];
   return `/${segments.join("/")}`;
 }
 
-export function splitPath(path: string, locales: string[], prefixPrimary: boolean): { locale?: string; slug: string } | null {
+export function splitPath(
+  path: string,
+  locales: string[],
+  prefixPrimary: boolean,
+): { locale?: string; slug: string } | null {
   const segments = path.split("/").filter((s) => s !== "");
   if (segments.length > 2) return null;
   const [first, second] = segments;
@@ -117,7 +139,11 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
     if (!content.model().types[type]) throw new Error(`site/default: unknown type "${type}"`);
   };
 
-  async function resolveUnrouted(type: string, path: string, rules: Rules): Promise<Result<ContentDocument | null, SiteError>> {
+  async function resolveUnrouted(
+    type: string,
+    path: string,
+    rules: Rules,
+  ): Promise<Result<ContentDocument | null, SiteError>> {
     const model = content.model();
     const parsed = splitPath(path, model.locales ?? [], rules.prefixPrimary);
     if (!parsed) return ok(null);
@@ -127,25 +153,37 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
     const lookup = { ...rules.filter, [rules.slugField]: slug };
     const effective = parsed.locale ?? model.defaultLocale;
     const missed: Array<{ locale: string | undefined; filter: Filter }> = [];
-    const answered = await unobserved(async (): Promise<Result<{ candidate: string | null; doc: ContentDocument | null }, SiteError>> => {
-      const page = await content.list(type, lookup, { ...read, limit: 2 });
-      if (isErr(page)) return err(transientOnly(page.error));
-      const candidate: ContentDocument | undefined = page.value.items[0];
-      if (!candidate) missed.push({ locale: effective, filter: lookup });
-      if (!candidate) return ok({ candidate: null, doc: null });
-      const viewResult = await publishedLocale(content, type, candidate.id, read.locale, rules.filter, { fallback: rules.fallback });
-      if (isErr(viewResult)) return err(transientOnly(viewResult.error));
-      return ok({ candidate: candidate.id, doc: viewResult.value });
-    });
+    const answered = await unobserved(
+      async (): Promise<Result<{ candidate: string | null; doc: ContentDocument | null }, SiteError>> => {
+        const page = await content.list(type, lookup, { ...read, limit: 2 });
+        if (isErr(page)) return err(transientOnly(page.error));
+        const candidate: ContentDocument | undefined = page.value.items[0];
+        if (!candidate) missed.push({ locale: effective, filter: lookup });
+        if (!candidate) return ok({ candidate: null, doc: null });
+        const viewResult = await publishedLocale(content, type, candidate.id, read.locale, rules.filter, {
+          fallback: rules.fallback,
+        });
+        if (isErr(viewResult)) return err(transientOnly(viewResult.error));
+        return ok({ candidate: candidate.id, doc: viewResult.value });
+      },
+    );
     if (isErr(answered)) return answered;
-    for (const { locale, filter } of missed) noteRead({ kind: "query", type, filter, ...(locale === undefined ? {} : { locale }) });
+    for (const { locale, filter } of missed)
+      noteRead({ kind: "query", type, filter, ...(locale === undefined ? {} : { locale }) });
     const { candidate, doc } = answered.value;
-    if (candidate !== null) noteRead({ kind: "document", type, id: candidate, ...(effective === undefined ? {} : { locale: effective }) });
+    if (candidate !== null)
+      noteRead({ kind: "document", type, id: candidate, ...(effective === undefined ? {} : { locale: effective }) });
     if (!doc) return ok(null);
     return ok(effective === undefined ? doc : { ...doc, _locale: effective });
   }
 
-  async function resolveRouted(table: SitePaths, type: string, path: string, rules: Rules, route: Route): Promise<Result<ContentDocument | null, SiteError>> {
+  async function resolveRouted(
+    table: SitePaths,
+    type: string,
+    path: string,
+    rules: Rules,
+    route: Route,
+  ): Promise<Result<ContentDocument | null, SiteError>> {
     const model = content.model();
     const split = splitTail(path, model.locales ?? [], model.defaultLocale ?? "", rules.prefixPrimary);
     if (!split) return ok(null);
@@ -154,29 +192,46 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
     const claim = table.table.claim(split.locale, split.tail);
     const filter = withRouteConditions(route, rules.filter);
     const gated = Object.keys(rules.filter).length > 0;
-    const answered = await unobserved(async (): Promise<Result<{ candidate: string | null; doc: ContentDocument | null }, SiteError>> => {
-      let holder = claim.strong?.valid === true && (claim.strong.live || !gated) ? claim.strong : undefined;
-      if (holder) {
-        const passes = await satisfiesFilter(content, holder.type, holder.docId, readLocale, filter);
-        if (isErr(passes)) return err(transientOnly(passes.error));
-        if (!passes.value) holder = undefined;
-      }
-      if (!holder || holder.type !== type) return ok({ candidate: null, doc: null });
-      const viewResult = await publishedLocale(content, type, holder.docId, readLocale, filter, { fallback: rules.fallback });
-      if (isErr(viewResult)) return err(transientOnly(viewResult.error));
-      return ok({ candidate: holder.docId, doc: viewResult.value });
-    });
+    const answered = await unobserved(
+      async (): Promise<Result<{ candidate: string | null; doc: ContentDocument | null }, SiteError>> => {
+        let holder = claim.strong?.valid === true && (claim.strong.live || !gated) ? claim.strong : undefined;
+        if (holder) {
+          const passes = await satisfiesFilter(content, holder.type, holder.docId, readLocale, filter);
+          if (isErr(passes)) return err(transientOnly(passes.error));
+          if (!passes.value) holder = undefined;
+        }
+        if (!holder || holder.type !== type) return ok({ candidate: null, doc: null });
+        const viewResult = await publishedLocale(content, type, holder.docId, readLocale, filter, {
+          fallback: rules.fallback,
+        });
+        if (isErr(viewResult)) return err(transientOnly(viewResult.error));
+        return ok({ candidate: holder.docId, doc: viewResult.value });
+      },
+    );
     if (isErr(answered)) return answered;
     const { candidate, doc } = answered.value;
     const segments = split.tail.split("/");
     const slug = split.tail === "" ? (rules.home ?? "") : (segments[segments.length - 1] ?? "");
-    if (candidate === null) noteRead({ kind: "query", type, filter: { ...filter, [rules.slugField]: slug }, ...(effective === undefined ? {} : { locale: effective }) });
+    if (candidate === null)
+      noteRead({
+        kind: "query",
+        type,
+        filter: { ...filter, [rules.slugField]: slug },
+        ...(effective === undefined ? {} : { locale: effective }),
+      });
     else noteRead({ kind: "document", type, id: candidate, ...(effective === undefined ? {} : { locale: effective }) });
     if (!doc) return ok(null);
     return ok(withPaths(effective === undefined ? doc : { ...doc, _locale: effective }, table, type));
   }
 
-  function pathOfRouted(table: SitePaths, type: string, document: ContentDocument, locale: string, rules: Rules, route: Route): string | null {
+  function pathOfRouted(
+    table: SitePaths,
+    type: string,
+    document: ContentDocument,
+    locale: string,
+    rules: Rules,
+    route: Route,
+  ): string | null {
     const slug = document[rules.slugField];
     if (typeof slug !== "string" || slug === "") return null;
     if (table.table.rowsOf(type, document.id).length > 0) {
@@ -188,7 +243,11 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
       return pathOfTail(table.format, row.tail, locale, rules.prefixPrimary);
     }
     const parent = route.parentField === null ? null : document[route.parentField];
-    const source = prefixSource(table.format, { type, parent: typeof parent === "string" && parent !== "" ? parent : null }, table.table.mounts);
+    const source = prefixSource(
+      table.format,
+      { type, parent: typeof parent === "string" && parent !== "" ? parent : null },
+      table.table.mounts,
+    );
     let tail: string;
     if (source === undefined) tail = tailOf(slug, route);
     else {
@@ -202,12 +261,28 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
     return pathOfTail(table.format, tail, locale, rules.prefixPrimary);
   }
 
-  async function linkedPathRouted(table: SitePaths, route: Route, t: string, id: string, locale: string, rules: Rules): Promise<Result<string | null, SiteError>> {
+  async function linkedPathRouted(
+    table: SitePaths,
+    route: Route,
+    t: string,
+    id: string,
+    locale: string,
+    rules: Rules,
+  ): Promise<Result<string | null, SiteError>> {
     const row = table.table.row(t, id, locale);
     if (!row || row.tail === null || !row.valid) return ok(null);
-    if (Object.keys(rules.filter).length === 0) return ok(pathOfTail(table.format, row.tail, locale, rules.prefixPrimary));
+    if (Object.keys(rules.filter).length === 0)
+      return ok(pathOfTail(table.format, row.tail, locale, rules.prefixPrimary));
     if (!row.live) return ok(null);
-    const passes = await unobserved(() => satisfiesFilter(content, t, id, locale === "" ? undefined : locale, ownFields(content.model().types[t], withRouteConditions(route, rules.filter))));
+    const passes = await unobserved(() =>
+      satisfiesFilter(
+        content,
+        t,
+        id,
+        locale === "" ? undefined : locale,
+        ownFields(content.model().types[t], withRouteConditions(route, rules.filter)),
+      ),
+    );
     if (isErr(passes)) return err(transientOnly(passes.error));
     return ok(passes.value ? pathOfTail(table.format, row.tail, locale, rules.prefixPrimary) : null);
   }
@@ -255,7 +330,8 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
       const model = content.model();
       const locale = options.locale ?? document._locale ?? model.defaultLocale;
       const refs = new Set<string>();
-      for (const [k, v] of Object.entries(document)) if (!k.startsWith("_") && k !== "id") for (const r of collectInternalRefs(v)) refs.add(`${r.type}:${r.id}`);
+      for (const [k, v] of Object.entries(document))
+        if (!k.startsWith("_") && k !== "id") for (const r of collectInternalRefs(v)) refs.add(`${r.type}:${r.id}`);
       if (refresh) await unobserved(refresh);
       if (refs.size === 0) return ok(document);
       const paths_ = new Map<string, string | null>();
@@ -272,10 +348,16 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
             if (isErr(linked)) return linked;
             path = linked.value;
           } else {
-            const viewResult = await unobserved(() => publishedLocale(content, t, id, locale, ownFields(model.types[t], rules.filter), { fallback: false, translations: false }));
+            const viewResult = await unobserved(() =>
+              publishedLocale(content, t, id, locale, ownFields(model.types[t], rules.filter), {
+                fallback: false,
+                translations: false,
+              }),
+            );
             if (isErr(viewResult)) return err(transientOnly(viewResult.error));
             const slug = viewResult.value?.[rules.slugField];
-            if (typeof slug === "string" && slug !== "") path = publicPath(slug, locale, model.defaultLocale, rules.home, rules.prefixPrimary);
+            if (typeof slug === "string" && slug !== "")
+              path = publicPath(slug, locale, model.defaultLocale, rules.home, rules.prefixPrimary);
           }
           noteRead({ kind: "path", type: t, id, locale: locale ?? "", rules: { ...rules }, path });
         }

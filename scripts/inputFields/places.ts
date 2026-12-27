@@ -42,16 +42,37 @@ export const ZOD_PLACES: Readonly<Record<string, ZodPlace>> = {
     "packages/replication-sqlite/module.ts: z.object({ prefix: configSchema.shape.prefix }).parse",
     "packages/transfer-default/module.ts: z.object({ prefix: configSchema.shape.prefix }).parse",
   ]),
-  ...apart("the file in which an operator describes the environments", ["packages/ops/src/environments.ts#file", "packages/ops/src/environments.ts: file.safeParse"]),
+  ...apart("the file in which an operator describes the environments", [
+    "packages/ops/src/environments.ts#file",
+    "packages/ops/src/environments.ts: file.safeParse",
+  ]),
   ...apart("what Cloud Foundry answers, and the droplet the target saved itself", [
-    ...["appSchema", "currentDropletSchema", "deploymentsSchema", "dropletSchema", "eventsSchema", "newestRevisionSchema", "pageSchema", "processConfigurationSchema", "processSchema", "revisionSchema", "statsSchema", "variablesSchema"].map((name) => `packages/target-cloudfoundry/src/reads.ts#${name}`),
-    ...["actionSchema", "currentDropletSchema", "eventsSchema"].map((name) => `packages/target-cloudfoundry/src/target.ts#${name}`),
+    ...[
+      "appSchema",
+      "currentDropletSchema",
+      "deploymentsSchema",
+      "dropletSchema",
+      "eventsSchema",
+      "newestRevisionSchema",
+      "pageSchema",
+      "processConfigurationSchema",
+      "processSchema",
+      "revisionSchema",
+      "statsSchema",
+      "variablesSchema",
+    ].map((name) => `packages/target-cloudfoundry/src/reads.ts#${name}`),
+    ...["actionSchema", "currentDropletSchema", "eventsSchema"].map(
+      (name) => `packages/target-cloudfoundry/src/target.ts#${name}`,
+    ),
     ...["currentSchema", "savedHeader"].map((name) => `packages/target-cloudfoundry/src/droplets.ts#${name}`),
     "packages/target-cloudfoundry/src/droplets.ts: dropletSchema.safeParse",
     "packages/target-cloudfoundry/src/droplets.ts: savedHeader.safeParse",
     "packages/target-cloudfoundry/src/target.ts: schema.safeParse",
   ]),
-  ...apart("no check of an input: one reads the schema of a configuration, one decodes a picture", [...["collectVariables.effective", "unwrap"].map((name) => `packages/core/src/zodSchema.ts#${name}`), "packages/images-default/setup.ts: deps.decode"]),
+  ...apart("no check of an input: one reads the schema of a configuration, one decodes a picture", [
+    ...["collectVariables.effective", "unwrap"].map((name) => `packages/core/src/zodSchema.ts#${name}`),
+    "packages/images-default/setup.ts: deps.decode",
+  ]),
 };
 
 function because(reason: string, steps: readonly string[]): Record<string, string> {
@@ -70,6 +91,20 @@ export const STEPS_WITHOUT_INPUT: Readonly<Record<string, string>> = {
     "site/default site.indexPath",
     "transfer/default transfer.exportPart",
   ]),
-  ...because("they judge a write whose values the step behind them declares", ["content/default content.complete", "content/default content.planComplete", "media/default media.expectTexts", "revisions/default revisions.keepLive", "workflow/default workflow.guard"]),
-  ...because("they read what an event or an earlier step put there", ["authn/multi authn.checkRecipient", "authn/single authn.checkRecipient", "bulk/default bulk.expectUntranslated", "bulk/default bulk.recordCorrectedWrite", "bulk/default bulk.recordRestore", "content/default content.anonymizeTrashActor", "migrations/default migrations.upgrade"]),
+  ...because("they judge a write whose values the step behind them declares", [
+    "content/default content.complete",
+    "content/default content.planComplete",
+    "media/default media.expectTexts",
+    "revisions/default revisions.keepLive",
+    "workflow/default workflow.guard",
+  ]),
+  ...because("they read what an event or an earlier step put there", [
+    "authn/multi authn.checkRecipient",
+    "authn/single authn.checkRecipient",
+    "bulk/default bulk.expectUntranslated",
+    "bulk/default bulk.recordCorrectedWrite",
+    "bulk/default bulk.recordRestore",
+    "content/default content.anonymizeTrashActor",
+    "migrations/default migrations.upgrade",
+  ]),
 };

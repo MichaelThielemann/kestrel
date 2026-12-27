@@ -7,7 +7,8 @@ import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { buildDatabase, listGenerations } from "./replica.ts";
 import { sha256File, vacuumInto } from "./sqlite.ts";
 
-const field = (value: unknown, name: string): unknown => (typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined);
+const field = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 
 describe("a replica whose newest generation holds a segment without frames", () => {
   it("rebuilds byte for byte to its snapshot, and restore --to local, a backup and a restore of it hold that database", async () => {
@@ -22,7 +23,8 @@ describe("a replica whose newest generation holds a segment without frames", () 
       await h.app.sync();
       const rowsBefore = h.app.rows("pages");
       const newest = (await listGenerations(store, PREFIXES.replica)).at(-1);
-      if (newest === undefined || newest.snapshot === null) throw new Error("the replica has no generation with a snapshot");
+      if (newest === undefined || newest.snapshot === null)
+        throw new Error("the replica has no generation with a snapshot");
       expect(newest.segments.map((segment) => segment.size)).toEqual([32]);
 
       const snapshot = bucket.objects.get(newest.snapshot.key)?.data ?? new Uint8Array();
@@ -34,7 +36,15 @@ describe("a replica whose newest generation holds a segment without frames", () 
       const expected = join(h.root, "expected.db");
       vacuumInto(snapshotFile, expected);
 
-      const local = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--latest", "--keep-sessions", "--json"]);
+      const local = await h.run([
+        "restore",
+        "--to",
+        "local",
+        join(h.root, "copy"),
+        "--latest",
+        "--keep-sessions",
+        "--json",
+      ]);
       expect(local.code, local.stderr).toBe(0);
       expect(Buffer.from(readFileSync(join(h.root, "copy", "kestrel.db"))).equals(readFileSync(expected))).toBe(true);
 
@@ -44,7 +54,15 @@ describe("a replica whose newest generation holds a segment without frames", () 
       const manifest = parseJson(bucket.objects.get(LOCATION + keys.manifest(id))?.data ?? new Uint8Array());
       expect(field(field(manifest, "db"), "sha256")).toBe(sha256File(expected));
 
-      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        id,
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code, restored.stderr).toBe(0);
       expect(h.app.rows("pages")).toEqual(rowsBefore);
     } finally {

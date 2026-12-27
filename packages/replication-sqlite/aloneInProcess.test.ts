@@ -49,7 +49,11 @@ afterEach(() => {
 function syncAlone(mode: "open" | "checkpoint"): { status: number | null; stdout: string; stderr: string } {
   const dir = tempDir("kestrel-repl-alone-");
   dirs.push(dir);
-  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SCRIPT, IMPL, join(dir, "live.db"), mode], { encoding: "utf8", timeout: 60_000 });
+  const run = spawnSync(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SCRIPT, IMPL, join(dir, "live.db"), mode],
+    { encoding: "utf8", timeout: 60_000 },
+  );
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -57,12 +61,18 @@ describe("replication/sqlite in a process that has nothing else to wait for", ()
   it("settles every awaited sync while the WAL found at open is copied back on a worker thread", () => {
     const run = syncAlone("open");
     expect(run.stderr).not.toContain("unsettled top-level await");
-    expect({ status: run.status, stdout: run.stdout.trim() }).toEqual({ status: 0, stdout: JSON.stringify(["ok", "ok", "ok"]) });
+    expect({ status: run.status, stdout: run.stdout.trim() }).toEqual({
+      status: 0,
+      stdout: JSON.stringify(["ok", "ok", "ok"]),
+    });
   });
 
   it("settles every awaited sync whose checkpoint copies frames back on a worker thread", () => {
     const run = syncAlone("checkpoint");
     expect(run.stderr).not.toContain("unsettled top-level await");
-    expect({ status: run.status, stdout: run.stdout.trim() }).toEqual({ status: 0, stdout: JSON.stringify(["ok", "ok", "ok"]) });
+    expect({ status: run.status, stdout: run.stdout.trim() }).toEqual({
+      status: 0,
+      stdout: JSON.stringify(["ok", "ok", "ok"]),
+    });
   });
 });

@@ -125,7 +125,10 @@ export class PlaceBits {
       known.set(place, made);
       return made;
     };
-    return (place) => ("key" in place ? this.#numbers.numberOf(holderAt(place.within), place.key) : place.reduce<number>((holder, key) => this.#numbers.numberOf(holder, key), VALUE));
+    return (place) =>
+      "key" in place
+        ? this.#numbers.numberOf(holderAt(place.within), place.key)
+        : place.reduce<number>((holder, key) => this.#numbers.numberOf(holder, key), VALUE);
   }
 
   /** The first key on the way to a place, `""` for the value itself. */

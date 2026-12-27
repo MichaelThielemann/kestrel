@@ -16,9 +16,23 @@ const nameOf = (n: number): string => `photo-${String(n).padStart(3, "0")}.txt`;
 async function library(folderOf: (n: number) => string = () => "") {
   const store = changedMeanwhile(createFakePersistence(), COLLECTION);
   let at = 0;
-  const media = await createMediaDefault(configSchema.parse({ allowedTypes: ["*"], deniedTypes: [], maxBytes: 100 }), createFakeBlobstore(), store.db, silentLogger, () => ++at);
+  const media = await createMediaDefault(
+    configSchema.parse({ allowedTypes: ["*"], deniedTypes: [], maxBytes: 100 }),
+    createFakeBlobstore(),
+    store.db,
+    silentLogger,
+    () => ++at,
+  );
   const ids: string[] = [];
-  for (let n = 0; n < COUNT; n++) ids.push(expectOk(await media.upload({ filename: nameOf(n), contentType: "text/plain", data: new TextEncoder().encode(String(n)) }, folderOf(n))).item.id);
+  for (let n = 0; n < COUNT; n++)
+    ids.push(
+      expectOk(
+        await media.upload(
+          { filename: nameOf(n), contentType: "text/plain", data: new TextEncoder().encode(String(n)) },
+          folderOf(n),
+        ),
+      ).item.id,
+    );
   const left = (): string[] => ids.filter((id) => !store.gone.includes(id));
   return { store, media, ids, left };
 }
@@ -49,9 +63,13 @@ describe("media/default: a run over the library while items are deleted", () => 
   it("the folders name every folder that holds an item", async () => {
     const { store, media, ids } = await library(mostInOne);
     store.start();
-    const holding = expectOk(await media.folders()).filter(({ count }) => count > 0).map(({ folder }) => folder);
+    const holding = expectOk(await media.folders())
+      .filter(({ count }) => count > 0)
+      .map(({ folder }) => folder);
     expect(store.gone).toHaveLength(2);
-    expect(ids.map((id, n) => (store.gone.includes(id) ? "a" : mostInOne(n))).filter((folder) => !holding.includes(folder))).toEqual([]);
+    expect(
+      ids.map((id, n) => (store.gone.includes(id) ? "a" : mostInOne(n))).filter((folder) => !holding.includes(folder)),
+    ).toEqual([]);
   });
 
   it("a renamed folder takes every item below it along", async () => {
@@ -81,7 +99,9 @@ describe("media/default: a run over the library while items are deleted", () => 
     expectOk(await store.db.updateMany(COLLECTION, {}, { filename: "same.txt" }));
     const dir = tempDir("media-export-");
     expect(expectOk(await media.exportTo(dir))).toMatchObject({ written: COUNT, conflicts: COUNT - 1 });
-    const texts = await Promise.all(Array.from({ length: COUNT }, (_, n) => readFile(join(dir, n === 0 ? "same.txt" : `same-${n + 1}.txt`), "utf8")));
+    const texts = await Promise.all(
+      Array.from({ length: COUNT }, (_, n) => readFile(join(dir, n === 0 ? "same.txt" : `same-${n + 1}.txt`), "utf8")),
+    );
     expect(texts).toEqual(Array.from({ length: COUNT }, (_, n) => String(n)));
   });
 });

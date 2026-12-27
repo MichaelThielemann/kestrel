@@ -318,15 +318,39 @@ export interface PreparedUpload {
 
 export interface Media extends MediaFiles, MediaView {
   /** Stores a file under the `canonicalMediaType` form of its declared type, refusing a type that is not exactly one media type. `svgSanitized` says an SVG's bytes passed `sanitize.svg`; `media.upload` sets it from {@link Media.sanitizesSvg}, never from the request. */
-  upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
+  upload(
+    file: { filename: string; contentType: string; data: Uint8Array },
+    folder?: string,
+    provenance?: unknown,
+    svgSanitized?: boolean,
+  ): Promise<Result<Upload, MediaError>>;
   /** Writes the log line of a file `media.upload` left out of a request with several files: the answer names the refusal, the line also its cause and the fix. */
   logLeftOut(filename: string, error: MediaError, run: { runId: string; requestId?: string | undefined }): void;
   /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked and that the item takes `filename`, where it is given, as `update` stores it, while its URL keeps the form `upload` gives the file. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
-  uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean, filename?: string): Promise<Result<Upload, MediaError>>;
+  uploadWithId(
+    id: string,
+    file: UploadedFile,
+    folder?: string,
+    provenance?: unknown,
+    svgSanitized?: boolean,
+    filename?: string,
+  ): Promise<Result<Upload, MediaError>>;
   /** Puts the bytes of `file` under the ready item `id`, keeping its id, key, public URL, name, folder and texts, and records the new `size`, `checksum`, `width`, `height` and `updatedAt`; the public copy is written again. `null` for an id that is not a ready item. Only with `replaceOriginals`, `CONFLICT` (`details.reason: "replace-disabled"`) otherwise. The new file must be published as the same type as the stored one, else `UNSUPPORTED` with `details.reason: "type-mismatch"` and `details.expected`; the type, size, metadata and `maxPixels` checks are those of `upload`. The same bytes again change nothing (`replaced: false`). The earlier bytes are gone for good; the variants of an image are not touched, `images.refresh` renders them again. `provenance` describes the new file; omitted means unknown. */
-  replace(id: string, file: UploadedFile, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Replacement | null, MediaError>>;
+  replace(
+    id: string,
+    file: UploadedFile,
+    provenance?: unknown,
+    svgSanitized?: boolean,
+  ): Promise<Result<Replacement | null, MediaError>>;
   /** What `uploadWithId` would meet, without writing: `new`; `unchanged` for the same id and bytes, or with `reason: "same-file"` for the same folder, name and bytes under another item; `conflict` with `reason` `"exists"` (the id holds something else) or `"location"` (the name is taken by other bytes). */
-  planImport(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean, filename?: string): Promise<Result<ImportCheck, MediaError>>;
+  planImport(
+    id: string,
+    file: UploadedFile,
+    folder?: string,
+    provenance?: unknown,
+    svgSanitized?: boolean,
+    filename?: string,
+  ): Promise<Result<ImportCheck, MediaError>>;
   get(id: string, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
   /** A text query (`q`) or a `mediaKind: "other"` filter scans every ready item in scope, in batches, since neither can be expressed as a store filter; `image`/`video` and an unfiltered list filter and count at the store directly. */
   list(options?: ListOptions & { locale?: string }): Promise<Result<{ items: MediaItem[]; total: number }, MediaError>>;
@@ -338,15 +362,26 @@ export interface Media extends MediaFiles, MediaView {
    * `CONFLICT` with `details` `{ reason: "stale", updatedAt }`, and the item stays as it is. Without it the change is laid
    * over the stored item, so a change of another language or field made at the same time is kept.
    */
-  update(id: string, patch: ItemPatch, locale?: string, options?: { expectedUpdatedAt?: number }): Promise<Result<MediaItem | null, MediaError>>;
+  update(
+    id: string,
+    patch: ItemPatch,
+    locale?: string,
+    options?: { expectedUpdatedAt?: number },
+  ): Promise<Result<MediaItem | null, MediaError>>;
   /** Writes the texts of `locale` a transfer file holds for an item, with their origins, only where the item has none; a text the item holds otherwise stays and is named in `kept`, and a text the file leaves empty empties nothing. `null` as for `update`. */
-  importTexts(id: string, texts: TextPatch & { textOrigin?: unknown }, locale?: string): Promise<Result<ImportedTexts | null, MediaError>>;
+  importTexts(
+    id: string,
+    texts: TextPatch & { textOrigin?: unknown },
+    locale?: string,
+  ): Promise<Result<ImportedTexts | null, MediaError>>;
   read(id: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   serveFile(id: string, name: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   remove(id: string): Promise<Result<void, MediaError>>;
   /** Like {@link Media.remove} for an item in the trash, or one whose delete stopped halfway; `CONFLICT` with `details.reason: "not-trashed"` for an item that is not in the trash, such as one restored meanwhile. */
   removeTrashed(id: string): Promise<Result<void, MediaError>>;
-  exportTo(dir: string): Promise<Result<{ written: number; skipped: number; missing: number; conflicts: number }, MediaError>>;
+  exportTo(
+    dir: string,
+  ): Promise<Result<{ written: number; skipped: number; missing: number; conflicts: number }, MediaError>>;
   createFolder(path: string): Promise<Result<{ folder: string; count: number }, MediaError>>;
   renameFolder(from: string, to: string): Promise<Result<{ folder: string; moved: number } | null, MediaError>>;
   folderItems(path: string, recursive: boolean): Promise<Result<{ path: string; ids: string[] } | null, MediaError>>;
@@ -354,7 +389,15 @@ export interface Media extends MediaFiles, MediaView {
   /** Moves ready items to the trash: the library no longer shows them, their name is free and their public copy is removed, while media@1 still reads them as ready. */
   trash(ids: string[]): Promise<Result<MoveOutcome, MediaError>>;
   /** Trashes every ready item in a folder's subtree, deletes its failed and abandoned uploads, and drops the folder rows of that subtree; an upload still under way stays. Items of the subtree already in the trash are handed on in `ids` and named in `unchanged`, so a repeated call reaches them again even when the folder is gone. `null` for a path with neither a folder nor a trashed item. An item that could not be moved stays in the library and keeps the folder listed; it is named in `failed`, and one whose public copy stayed in `copyFailed`, as for `trash`. */
-  trashFolder(path: string): Promise<Result<({ path: string; ids: string[]; unchanged: string[]; trashVersions: Record<string, number> } & MoveFailures) | null, MediaError>>;
+  trashFolder(
+    path: string,
+  ): Promise<
+    Result<
+      | ({ path: string; ids: string[]; unchanged: string[]; trashVersions: Record<string, number> } & MoveFailures)
+      | null,
+      MediaError
+    >
+  >;
   /** Brings trashed items back as they were, recreating their folder and public copy; a taken name becomes `<stem>-<n>.<ext>`, the key and public path never change. An item whose delete has begun stays in the trash and is skipped as `delete_started`. */
   restore(ids: string[]): Promise<Result<RestoreOutcome, MediaError>>;
   /** The trashed items and those whose delete has begun and is not finished, most recently trashed first. */

@@ -28,7 +28,14 @@ export interface StatusReport {
   /** What the running app still builds in the background; null when it does not run, the target has no readiness URL or the URL gives no such answer. */
   building: AppProgress[] | null;
   /** `ageMs` is the age of the newest generation against the store's clock; negative when the generation is stamped after it. */
-  replica: { generations: number; newest: string | null; lastFrameAt: number | null; sealed: boolean; runtime: string | null; ageMs?: number };
+  replica: {
+    generations: number;
+    newest: string | null;
+    lastFrameAt: number | null;
+    sealed: boolean;
+    runtime: string | null;
+    ageMs?: number;
+  };
   backups: BackupSummary[];
   openRuns: RunSummary[];
   locks: HeldLock[];
@@ -51,7 +58,13 @@ const MISSED_BEATS = 3;
  * fails does not change the result and is warned about on `out` once per output, since `backup prune` removes stale
  * probes.
  */
-export async function probeProtection(tool: ObjectStore, app: ObjectStore | null, location: string, runId: string, out?: Output): Promise<Protection> {
+export async function probeProtection(
+  tool: ObjectStore,
+  app: ObjectStore | null,
+  location: string,
+  runId: string,
+  out?: Output,
+): Promise<Protection> {
   if (app === null) return "unknown";
   const key = location + keys.probe(runId);
   await tool.put(key, new TextEncoder().encode("probe"), { contentType: "text/plain" });
@@ -87,13 +100,23 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
   const { areas } = ctx.env.app;
   const gens = areas.replica === null ? [] : await listGenerations(ctx.app, areas.replica);
   const newest = gens.at(-1) ?? null;
-  const clock = areas.replica === null ? await serverClock(ctx.backups, ctx.location, ctx.runId, ctx.clock, ctx.poll, ctx.out) : await appClock(ctx);
-  const problems = [...(ctx.areaState?.findings ?? []).map((finding) => fixedText`${finding.message}; ${finding.hint}`), ...(ctx.areaState?.overlaps ?? [])];
+  const clock =
+    areas.replica === null
+      ? await serverClock(ctx.backups, ctx.location, ctx.runId, ctx.clock, ctx.poll, ctx.out)
+      : await appClock(ctx);
+  const problems = [
+    ...(ctx.areaState?.findings ?? []).map((finding) => fixedText`${finding.message}; ${finding.hint}`),
+    ...(ctx.areaState?.overlaps ?? []),
+  ];
   const protectedFromApp = await probeProtection(ctx.backups, appCredentialStore, ctx.location, ctx.runId, ctx.out);
-  if (protectedFromApp === "no") problems.push(fixedText`the app's credentials can delete backups, so whoever takes over the app can remove every way back; app.credentials need no right to delete below ${literal(ctx.location)}`);
+  if (protectedFromApp === "no")
+    problems.push(
+      fixedText`the app's credentials can delete backups, so whoever takes over the app can remove every way back; app.credentials need no right to delete below ${literal(ctx.location)}`,
+    );
   const unfinished = (await unfinishedPlacements(ctx, gens)).at(-1);
   if (unfinished !== undefined) problems.push(unfinishedMessage(unfinished));
-  if (targetStatus.instances > 1) problems.push(`the target runs ${targetStatus.instances} instances; backup and restore need exactly one writer`);
+  if (targetStatus.instances > 1)
+    problems.push(`the target runs ${targetStatus.instances} instances; backup and restore need exactly one writer`);
   const listing = await listStore(ctx);
   const stored = AreaMap.of(ctx.env).storedGroups(listing.files);
   const unnamed = stored.filter((group) => group.module === null);
@@ -113,19 +136,32 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
   const newestVerified = backups.filter((b) => b.verified === true).at(-1);
   const backupAge = backupAgeProblem(ctx.env, newestVerified?.at ?? null, now);
   if (backupAge !== null) problems.push(backupAge);
-  if (Math.abs(clock.skewMs) > MAX_SKEW_MS) problems.push(`the store's clock is ${Math.round(Math.abs(clock.skewMs) / 1000)} s off this machine's (limit ${MAX_SKEW_MS / 1000} s), so a promotion from here would be refused`);
+  if (Math.abs(clock.skewMs) > MAX_SKEW_MS)
+    problems.push(
+      `the store's clock is ${Math.round(Math.abs(clock.skewMs) / 1000)} s off this machine's (limit ${MAX_SKEW_MS / 1000} s), so a promotion from here would be refused`,
+    );
   const locks = (await heldLocks(ctx.backups, ctx.location, now)).filter((l) => l.runId !== ctx.runId);
   const liveRuns = new Set<string>();
   for (const lock of locks) {
     if (now - lock.lastBeat < MISSED_BEATS * BEAT_MS) liveRuns.add(lock.runId);
-    else problems.push(fixedText`run ${literal(lock.runId)} (${literal(lock.command)}) on ${lock.host} holds a lock without a heartbeat for ${Math.round((now - lock.lastBeat) / 60_000)} min; once that process no longer runs, the next writing command takes the lock with --break-lock`);
+    else
+      problems.push(
+        fixedText`run ${literal(lock.runId)} (${literal(lock.command)}) on ${lock.host} holds a lock without a heartbeat for ${Math.round((now - lock.lastBeat) / 60_000)} min; once that process no longer runs, the next writing command takes the lock with --break-lock`,
+      );
   }
   problems.push(...(await stalledUpdateRuns(ctx, liveRuns)));
   return {
     env: ctx.envName,
     target: { ...targetStatus, facts },
     building,
-    replica: { generations: gens.length, newest: newest?.name ?? null, lastFrameAt: newest?.lastFrameAt ?? null, sealed: newest?.files["sealed.json"] !== undefined, runtime: runtimeVersion(facts), ...(ageMs === undefined ? {} : { ageMs }) },
+    replica: {
+      generations: gens.length,
+      newest: newest?.name ?? null,
+      lastFrameAt: newest?.lastFrameAt ?? null,
+      sealed: newest?.files["sealed.json"] !== undefined,
+      runtime: runtimeVersion(facts),
+      ...(ageMs === undefined ? {} : { ageMs }),
+    },
     backups,
     openRuns: openRuns(await listRuns(ctx.backups, ctx.location), now).filter((r) => r.runId !== ctx.runId),
     locks,

@@ -4,7 +4,11 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, err, isErr } from "@michaelthielemann/kestrel-contracts/errors";
-import { type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  type BlobOps,
+  type ModuleRun,
+  type ModuleStorage,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { PERSISTENCE_PACKAGE, SANITIZE_SVG_PACKAGE } from "../bundle.ts";
 import { REPLICATION_PACKAGE, reportUnchecked } from "../context.ts";
@@ -29,7 +33,17 @@ export async function replicaCopy(ctx: UpdateContext, file: string): Promise<str
   const newest = gens.at(-1);
   if (newest === undefined) throw noGeneration(prefix);
   await refuseUnfinishedPlacement(ctx, gens);
-  reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file, undefined, ctx.replicaSigningKey));
+  reportUnchecked(
+    ctx,
+    await buildDatabase(
+      ctx.app,
+      prefix,
+      await completeGeneration(ctx.app, prefix, newest, ctx.poll),
+      file,
+      undefined,
+      ctx.replicaSigningKey,
+    ),
+  );
   return file;
 }
 
@@ -47,7 +61,10 @@ export function sameVersions(a: Readonly<Record<string, string>> | null, b: Read
   if (a === null) return false;
   const left = Object.entries(versionSet(a));
   const right = Object.entries(versionSet(b));
-  return left.length === right.length && left.every(([name, version], i) => right[i]?.[0] === name && right[i]?.[1] === version);
+  return (
+    left.length === right.length &&
+    left.every(([name, version], i) => right[i]?.[0] === name && right[i]?.[1] === version)
+  );
 }
 
 function within(dir: string, base: string): boolean {
@@ -65,7 +82,9 @@ function readsRelease(release: UpdateContext["release"], from: string): boolean 
  * this command deploys (`TargetFacts.packagesFrom` is the release's project directory, or lies inside a release
  * directory other than the project), since those are the new release's versions, not the running ones.
  */
-export async function reportedVersions(ctx: Pick<UpdateContext, "target" | "release">): Promise<Record<string, string>> {
+export async function reportedVersions(
+  ctx: Pick<UpdateContext, "target" | "release">,
+): Promise<Record<string, string>> {
   const facts = await ctx.target.describe();
   return facts.packagesFrom !== undefined && readsRelease(ctx.release, facts.packagesFrom) ? {} : facts.packages;
 }
@@ -77,10 +96,13 @@ export async function reportedVersions(ctx: Pick<UpdateContext, "target" | "rele
  * `versions.from` of the receipt its gate matched.
  */
 export async function runningVersions(ctx: UpdateContext): Promise<VersionSet | null> {
-  const deploys = (await listUpdateRuns(ctx, ctx.envName)).filter((r) => r.command === "update deploy" && r.runId !== ctx.run.id);
+  const deploys = (await listUpdateRuns(ctx, ctx.envName)).filter(
+    (r) => r.command === "update deploy" && r.runId !== ctx.run.id,
+  );
   for (const entry of deploys.reverse()) {
     const run = await readUpdateRun(ctx, entry.runId);
-    if ((run.state === "verified" || run.state === "accepted" || run.state === "cleaned") && run.versions !== null) return versionSet(run.versions.to);
+    if ((run.state === "verified" || run.state === "accepted" || run.state === "cleaned") && run.versions !== null)
+      return versionSet(run.versions.to);
   }
   const reported = versionSet(await reportedVersions(ctx));
   return Object.keys(reported).length > 0 ? reported : null;
@@ -113,9 +135,19 @@ export interface ClosablePersistence extends Persistence {
  */
 export async function openDatabase(ctx: Pick<UpdateContext, "release">, file: string): Promise<ClosablePersistence> {
   const mod = await importReleasePackage(ctx, PERSISTENCE_PACKAGE, "./impl");
-  const create: unknown = typeof mod === "object" && mod !== null ? Reflect.get(mod, "createPersistenceSqlite") : undefined;
-  if (typeof create !== "function") throw new OpsError(`${PERSISTENCE_PACKAGE} is not installed for the release in ${ctx.release.dir}; an update needs it to open a database copy`, 2, PERSISTENCE_PACKAGE, { hint: fixedText`install the dependencies of the project, then bundle again` });
-  return boundaryCast<(config: { file: string }, deps: { logger: unknown }) => ClosablePersistence>(create, "host")({ file }, { logger: silentLogger });
+  const create: unknown =
+    typeof mod === "object" && mod !== null ? Reflect.get(mod, "createPersistenceSqlite") : undefined;
+  if (typeof create !== "function")
+    throw new OpsError(
+      `${PERSISTENCE_PACKAGE} is not installed for the release in ${ctx.release.dir}; an update needs it to open a database copy`,
+      2,
+      PERSISTENCE_PACKAGE,
+      { hint: fixedText`install the dependencies of the project, then bundle again` },
+    );
+  return boundaryCast<(config: { file: string }, deps: { logger: unknown }) => ClosablePersistence>(create, "host")(
+    { file },
+    { logger: silentLogger },
+  );
 }
 
 /** A blob store over `store` that reads and refuses every write, for detecting and planning without changing a blob. */
@@ -134,7 +166,17 @@ export function readOnlyBlobs(store: ObjectStore): { blobs: Blobstore; blobOps: 
 /** The storage migrations a run report leaves pending, without cleanup migrations, which no deploy runs. */
 export function pendingStorage(modules: readonly ModuleRun[]): PlannedStorageMigration[] {
   return modules.flatMap((module) =>
-    module.migrations.filter((m) => m.state === "pending" && m.kind !== "cleanup").map((m) => ({ module: module.module, id: m.id, kind: m.kind, blobWrites: m.blobWrites, pending: m.detected.pending, introducedIn: m.introducedIn, stored: module.stored })),
+    module.migrations
+      .filter((m) => m.state === "pending" && m.kind !== "cleanup")
+      .map((m) => ({
+        module: module.module,
+        id: m.id,
+        kind: m.kind,
+        blobWrites: m.blobWrites,
+        pending: m.detected.pending,
+        introducedIn: m.introducedIn,
+        stored: module.stored,
+      })),
   );
 }
 
@@ -142,10 +184,19 @@ export function pendingStorage(modules: readonly ModuleRun[]): PlannedStorageMig
  * Refuses with exit 2 when the planned or previewed storage migrations in `modules` would keep stored SVGs as
  * downloads (`svgDemoted`) because the release has no SVG sanitizer installed to clean them with.
  */
-export async function refuseUnsanitizedSvgs(ctx: Pick<UpdateContext, "release">, storages: readonly ModuleStorage[], modules: readonly ModuleRun[]): Promise<void> {
+export async function refuseUnsanitizedSvgs(
+  ctx: Pick<UpdateContext, "release">,
+  storages: readonly ModuleStorage[],
+  modules: readonly ModuleRun[],
+): Promise<void> {
   const demoted = modules.flatMap((m) => m.migrations).reduce((n, r) => n + (r.plan?.counts.svgDemoted ?? 0), 0);
   if (demoted > 0 && storages.some((s) => s.module === "media/default") && (await releaseSvgSanitizer(ctx)) === null) {
-    throw new OpsError(`${demoted} stored SVG(s) would be kept as downloads, because the release has no ${SANITIZE_SVG_PACKAGE} to clean them with, and visitors would get a download in place of the picture`, 2, "storage-migrations", { hint: fixedText`install it in the project and bundle again` });
+    throw new OpsError(
+      `${demoted} stored SVG(s) would be kept as downloads, because the release has no ${SANITIZE_SVG_PACKAGE} to clean them with, and visitors would get a download in place of the picture`,
+      2,
+      "storage-migrations",
+      { hint: fixedText`install it in the project and bundle again` },
+    );
   }
 }
 
@@ -155,13 +206,21 @@ function warnDemotedTypes(ctx: Pick<UpdateContext, "out">, modules: readonly Mod
   const runs = modules.flatMap((m) => m.migrations).filter((r) => (r.plan?.counts.typeDemoted ?? 0) > 0);
   const demoted = runs.reduce((n, r) => n + (r.plan?.counts.typeDemoted ?? 0), 0);
   if (demoted === 0) return;
-  const items = runs.flatMap((r) => r.plan?.notes ?? []).filter((n) => TYPE_DEMOTED_NOTE.test(n.reason)).map((n) => n.item);
-  ctx.out.warn(fixedText`${demoted} stored item(s) of a type media/default does not publish as itself would be kept as .bin downloads and served as application/octet-stream: ${items.join(", ")}`, { hint: fixedText`upload them again as a listed type after the update to serve them as their own type` });
+  const items = runs
+    .flatMap((r) => r.plan?.notes ?? [])
+    .filter((n) => TYPE_DEMOTED_NOTE.test(n.reason))
+    .map((n) => n.item);
+  ctx.out.warn(
+    fixedText`${demoted} stored item(s) of a type media/default does not publish as itself would be kept as .bin downloads and served as application/octet-stream: ${items.join(", ")}`,
+    { hint: fixedText`upload them again as a listed type after the update to serve them as their own type` },
+  );
 }
 
 function questionsOf(storages: readonly ModuleStorage[], planned: readonly PlannedStorageMigration[]): string[] {
   const ids = new Set(planned.map((m) => m.id));
-  return storages.flatMap((s) => s.migrations.filter((m) => ids.has(m.id)).flatMap((m) => (m.questions ?? []).map((q) => q.id))).sort();
+  return storages
+    .flatMap((s) => s.migrations.filter((m) => ids.has(m.id)).flatMap((m) => (m.questions ?? []).map((q) => q.id)))
+    .sort();
 }
 
 /**
@@ -179,10 +238,32 @@ export async function computePlan(ctx: UpdateContext, database: string): Promise
   if (storages.length > 0) {
     const db = await openDatabase(ctx, database);
     try {
-      const report = await migrateShapes(ctx, { storages, db, ...readOnlyBlobs(ctx.app), apply: false, blobWrites: false, answers: ctx.answers.answers, now: ctx.clock });
-      if (isErr(report)) throw new OpsError(`planning the storage migrations failed: ${report.error.message}`, 1, "plan", { cause: report.error });
+      const report = await migrateShapes(ctx, {
+        storages,
+        db,
+        ...readOnlyBlobs(ctx.app),
+        apply: false,
+        blobWrites: false,
+        answers: ctx.answers.answers,
+        now: ctx.clock,
+      });
+      if (isErr(report))
+        throw new OpsError(`planning the storage migrations failed: ${report.error.message}`, 1, "plan", {
+          cause: report.error,
+        });
       const refused = report.value.modules.find((m) => m.state === "too-old" || m.state === "too-new");
-      if (refused !== undefined) throw new OpsError(`the stored data of ${refused.module} is ${refused.state === "too-old" ? "older" : "newer"} than this release converts (stored ${refused.stored ?? "none"}, release ${refused.version})`, 1, refused.module, { hint: refused.state === "too-old" ? fixedText`update to a release in between first` : fixedText`deploy a release that is at least as new as the one that wrote the data` });
+      if (refused !== undefined)
+        throw new OpsError(
+          `the stored data of ${refused.module} is ${refused.state === "too-old" ? "older" : "newer"} than this release converts (stored ${refused.stored ?? "none"}, release ${refused.version})`,
+          1,
+          refused.module,
+          {
+            hint:
+              refused.state === "too-old"
+                ? fixedText`update to a release in between first`
+                : fixedText`deploy a release that is at least as new as the one that wrote the data`,
+          },
+        );
       await refuseUnsanitizedSvgs(ctx, storages, report.value.modules);
       warnDemotedTypes(ctx, report.value.modules);
       storage = pendingStorage(report.value.modules);
@@ -202,7 +283,9 @@ export async function computePlan(ctx: UpdateContext, database: string): Promise
 export function planHash(plan: UpdatePlan): string {
   const canonical = {
     to: versionSet(plan.versions.to),
-    storage: plan.storage.map((m) => ({ id: m.id, kind: m.kind, blobWrites: m.blobWrites })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    storage: plan.storage
+      .map((m) => ({ id: m.id, kind: m.kind, blobWrites: m.blobWrites }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     content: [...plan.content].sort(),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
@@ -213,7 +296,10 @@ export function needsReceipt(plan: UpdatePlan): boolean {
   return !sameVersions(plan.versions.from, plan.versions.to) || plan.storage.length > 0;
 }
 
-const kestrelMajor = (versions: Readonly<Record<string, string>>): string | null => (versions["@michaelthielemann/kestrel"] ?? versions["@michaelthielemann/kestrel-replication-sqlite"])?.split(".")[0] ?? null;
+const kestrelMajor = (versions: Readonly<Record<string, string>>): string | null =>
+  (versions["@michaelthielemann/kestrel"] ?? versions["@michaelthielemann/kestrel-replication-sqlite"])?.split(
+    ".",
+  )[0] ?? null;
 
 /**
  * Whether a deploy of `plan` pins its cutover backup until `update cleanup`: when the major of Kestrel changes or the

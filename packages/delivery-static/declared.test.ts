@@ -16,12 +16,31 @@ const model: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
   types: {
-    pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, body: "json", seo: "json" } },
-    team: { kind: "multi", fields: { name: "text", facts: { type: "json", localized: true }, note: { type: "text", localized: true } } },
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+        body: "json",
+        seo: "json",
+      },
+    },
+    team: {
+      kind: "multi",
+      fields: { name: "text", facts: { type: "json", localized: true }, note: { type: "text", localized: true } },
+    },
   },
 };
 const facts = { known: ["age"] };
-const completeness = createFakeCompleteness({ "pages.body": { entries: { kinds: { text: { known: ["type", "text"] } } } }, "pages.seo": { known: ["title"] }, "team.facts": facts }, { maxNodes: 40 });
+const completeness = createFakeCompleteness(
+  {
+    "pages.body": { entries: { kinds: { text: { known: ["type", "text"] } } } },
+    "pages.seo": { known: ["title"] },
+    "team.facts": facts,
+  },
+  { maxNodes: 40 },
+);
 const text = (value: string) => ({ type: "text", text: value });
 const TOO_LARGE = Array.from({ length: 41 }, () => text("x"));
 
@@ -31,21 +50,36 @@ async function site(sharedStore = false, given: Record<string, unknown> = {}) {
   const content = await createContentDefault(model, createFakePersistence());
   const blobs = createFakeBlobstore();
   const errors: string[] = [];
-  const delivery = await createDeliveryStatic(configSchema.parse({ siteUrl: "https://example.org", types: { pages: {} }, precompress: false, ...given }), {
-    content,
-    completeness,
-    site: createSiteDefault(content),
-    renderer: { formats: () => ["html"], render: async ({ document }) => Promise.resolve(ok({ kind: "rendered" as const, data: `<pre>${JSON.stringify(document)}</pre>`, contentType: "text/html", extension: "html" })) },
-    blobs,
-    db: createFakePersistence(),
-    logger: { ...silentLogger, error: (message) => void errors.push(message) },
-    sharedStore,
-  });
+  const delivery = await createDeliveryStatic(
+    configSchema.parse({ siteUrl: "https://example.org", types: { pages: {} }, precompress: false, ...given }),
+    {
+      content,
+      completeness,
+      site: createSiteDefault(content),
+      renderer: {
+        formats: () => ["html"],
+        render: async ({ document }) =>
+          Promise.resolve(
+            ok({
+              kind: "rendered" as const,
+              data: `<pre>${JSON.stringify(document)}</pre>`,
+              contentType: "text/html",
+              extension: "html",
+            }),
+          ),
+      },
+      blobs,
+      db: createFakePersistence(),
+      logger: { ...silentLogger, error: (message) => void errors.push(message) },
+      sharedStore,
+    },
+  );
   const htmlOf = async (path: string): Promise<string | null> => {
     const read = expectOk(await blobs.get(path));
     return read === null ? null : new TextDecoder().decode(read);
   };
-  const create = async (slug: string, body: unknown): Promise<string> => expectOk(await content.create("pages", { slug, title: slug, status: "published", body })).id;
+  const create = async (slug: string, body: unknown): Promise<string> =>
+    expectOk(await content.create("pages", { slug, title: slug, status: "published", body })).id;
   return { content, delivery, errors, htmlOf, create };
 }
 
@@ -61,26 +95,40 @@ describe("delivery/static: content the site no longer declares", () => {
     expect(html).not.toContain("_links");
   });
 
-  it.each([false, true])("takes a page offline whose value is too large to look for it, and says why (store shared by processes: %s)", async (isShared) => {
-    const { content, delivery, errors, htmlOf, create } = await site(isShared);
-    const id = await create("start", [text("shown")]);
-    expectOk(await delivery.publish("pages", id));
-    expect(await htmlOf("start/index.html")).toContain("shown");
-    expectOk(await content.update("pages", id, { body: TOO_LARGE }));
-    expectOk(await delivery.publish("pages", id));
+  it.each([false, true])(
+    "takes a page offline whose value is too large to look for it, and says why (store shared by processes: %s)",
+    async (isShared) => {
+      const { content, delivery, errors, htmlOf, create } = await site(isShared);
+      const id = await create("start", [text("shown")]);
+      expectOk(await delivery.publish("pages", id));
+      expect(await htmlOf("start/index.html")).toContain("shown");
+      expectOk(await content.update("pages", id, { body: TOO_LARGE }));
+      expectOk(await delivery.publish("pages", id));
 
-    const sentence = `pages/${id} is not given out because of its field "body": holds more than 40 values; shorten it, then publish it again`;
-    expect(expectOk(await delivery.status("pages", id))).toMatchObject(["de", "en"].map((locale) => ({ locale, state: "error", path: null, error: sentence, reason: "value-too-large" })));
-    expect(await htmlOf("start/index.html")).toBeNull();
-    expect(errors).toEqual(["de", "en"].map(() => `delivery/static: ${sentence}`));
-    expect(expectOk(await delivery.readStaleStatus())).toMatchObject({ failures: { total: 2, retrying: 0 } });
+      const sentence = `pages/${id} is not given out because of its field "body": holds more than 40 values; shorten it, then publish it again`;
+      expect(expectOk(await delivery.status("pages", id))).toMatchObject(
+        ["de", "en"].map((locale) => ({
+          locale,
+          state: "error",
+          path: null,
+          error: sentence,
+          reason: "value-too-large",
+        })),
+      );
+      expect(await htmlOf("start/index.html")).toBeNull();
+      expect(errors).toEqual(["de", "en"].map(() => `delivery/static: ${sentence}`));
+      expect(expectOk(await delivery.readStaleStatus())).toMatchObject({ failures: { total: 2, retrying: 0 } });
 
-    expectOk(await content.update("pages", id, { body: [text("back")] }));
-    expectOk(await delivery.publish("pages", id));
-    expect(await htmlOf("start/index.html")).toContain("back");
-  });
+      expectOk(await content.update("pages", id, { body: [text("back")] }));
+      expectOk(await delivery.publish("pages", id));
+      expect(await htmlOf("start/index.html")).toContain("back");
+    },
+  );
 
-  it.each([["", {}], [" with types.pages.omitHiddenBlocks", { omitHiddenBlocks: ["body"] }]])("keeps a block hidden whose mark is not declared%s", async (_name, pages) => {
+  it.each([
+    ["", {}],
+    [" with types.pages.omitHiddenBlocks", { omitHiddenBlocks: ["body"] }],
+  ])("keeps a block hidden whose mark is not declared%s", async (_name, pages) => {
     const { delivery, htmlOf, create } = await site(false, { types: { pages } });
     const id = await create("start", [text("shown"), { ...text("HIDDEN"), hidden: true }]);
     expectOk(await delivery.publish("pages", id));
@@ -103,7 +151,9 @@ describe("delivery/static: content the site no longer declares", () => {
 
   it("says nothing about a draft with such a value, which stands in no output anyway", async () => {
     const { content, delivery, errors } = await site();
-    const { id } = expectOk(await content.create("pages", { slug: "draft", title: "Draft", status: "draft", body: TOO_LARGE }));
+    const { id } = expectOk(
+      await content.create("pages", { slug: "draft", title: "Draft", status: "draft", body: TOO_LARGE }),
+    );
     expectOk(await delivery.publishAll("pages"));
     expect(expectOk(await delivery.status("pages", id))).toMatchObject([{ state: "draft" }, { state: "draft" }]);
     expect(errors).toEqual([]);
@@ -120,7 +170,14 @@ describe("delivery/static: content the site no longer declares", () => {
     const english = await htmlOf("_data/team/en.json");
     expect(english).toContain('"facts":{"age":3}');
     expect(english).not.toContain("INHERITS");
-    expect(errors.sort()).toEqual([inherits, own].sort().map((id) => `delivery/static: team/${id} is not given out because of its field "facts": holds more than 40 values; shorten it, then publish it again`));
+    expect(errors.sort()).toEqual(
+      [inherits, own]
+        .sort()
+        .map(
+          (id) =>
+            `delivery/static: team/${id} is not given out because of its field "facts": holds more than 40 values; shorten it, then publish it again`,
+        ),
+    );
   });
 });
 
@@ -135,7 +192,10 @@ describe("declaredContent", () => {
     const { items, total } = expectOk(await read.list("pages", {}, { sort: { slug: "asc" } }));
     expect(items.map(({ body }) => body)).toEqual([null, [text("a")]]);
     expect(total).toBe(2);
-    expect(items.map((item) => unreadOf(item))).toEqual([{ field: "body", cause: "holds more than 40 values", fix: "shorten it" }, undefined]);
+    expect(items.map((item) => unreadOf(item))).toEqual([
+      { field: "body", cause: "holds more than 40 values", fix: "shorten it" },
+      undefined,
+    ]);
     expect(JSON.stringify(expectOk(await read.get("pages", id)))).not.toContain("unread");
     expect(expectOk(await read.get("pages", "missing"))).toBeNull();
   });
@@ -143,6 +203,8 @@ describe("declaredContent", () => {
   it("passes every read on as it is without a provider", async () => {
     const { content, create } = await site();
     const id = await create("small", [{ type: "gone" }]);
-    expect(expectOk(await declaredContent(content, undefined, OPTIONS).get("pages", id))?.body).toEqual([{ type: "gone" }]);
+    expect(expectOk(await declaredContent(content, undefined, OPTIONS).get("pages", id))?.body).toEqual([
+      { type: "gone" },
+    ]);
   });
 });

@@ -1,6 +1,16 @@
-import type { Content, ContentDocument, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  Content,
+  ContentDocument,
+  FieldDefinition,
+  FieldType,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import {
+  createEntryTurns,
+  createPacer,
+  dropRowsOfMissing,
+  eachEntryPage,
+} from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { replaceRows, type EntryRows, type Store } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isIP } from "node:net";
@@ -72,9 +82,14 @@ export function findUrls(whole: unknown, out = new Set<string>(), limit = Number
   visitValues(whole, (value) => {
     if (typeof value === "string") {
       const pattern = new RegExp(URL_PATTERN.source, "g");
-      for (let match = out.size < limit ? pattern.exec(value) : null; match !== null && out.size < limit; match = pattern.exec(value)) {
+      for (
+        let match = out.size < limit ? pattern.exec(value) : null;
+        match !== null && out.size < limit;
+        match = pattern.exec(value)
+      ) {
         const url = match[0].replace(/(?<![.,;:!?])[.,;:!?]+$/, "");
-        if (url.length <= MAX_URL_LENGTH) out.add(url.replace(/[\0\p{Cs}]/gu, (character) => (character === "\0" ? "%00" : "%EF%BF%BD")));
+        if (url.length <= MAX_URL_LENGTH)
+          out.add(url.replace(/[\0\p{Cs}]/gu, (character) => (character === "\0" ? "%00" : "%EF%BF%BD")));
       }
     }
     return out.size < limit;
@@ -113,8 +128,23 @@ export async function createLinksDefault(
 ): Promise<Links> {
   const model = content.model();
   const locales = model.locales ?? [];
-  const prepared = await db.ensureCollection(INDEX, { url: "string", fromType: "string", fromId: "string", field: "string", locale: "string", ok: "boolean", status: "number", error: "string", checkedAt: "number" }, { indexes: [["fromType", "fromId"]] });
-  if (isErr(prepared)) throw new Error(`links/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
+  const prepared = await db.ensureCollection(
+    INDEX,
+    {
+      url: "string",
+      fromType: "string",
+      fromId: "string",
+      field: "string",
+      locale: "string",
+      ok: "boolean",
+      status: "number",
+      error: "string",
+      checkedAt: "number",
+    },
+    { indexes: [["fromType", "fromId"]] },
+  );
+  if (isErr(prepared))
+    throw new Error(`links/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
 
   const textFields = (type: string): Array<[string, FieldDefinition]> =>
     Object.entries(model.types[type]?.fields ?? {})
@@ -124,7 +154,10 @@ export async function createLinksDefault(
     if (!(type in model.types)) throw new Error(`links/default: unknown type "${type}"`);
   };
 
-  const entriesOf = async (type: string, id: string): Promise<Result<{ entries: Array<Omit<LinkEntry, "id">>; overflow: Omit<LinkEntry, "id"> | null }, LinksError>> => {
+  const entriesOf = async (
+    type: string,
+    id: string,
+  ): Promise<Result<{ entries: Array<Omit<LinkEntry, "id">>; overflow: Omit<LinkEntry, "id"> | null }, LinksError>> => {
     const limit = config.maxLinksPerDocument;
     const entries: Array<Omit<LinkEntry, "id">> = [];
     const docs = new Map<string, ContentDocument | null>();
@@ -137,8 +170,19 @@ export async function createLinksDefault(
           docs.set(key, doc.value);
         }
         for (const url of findUrls(docs.get(key)?.[field], new Set(), limit - entries.length + 1)) {
-          const entry = { url, fromType: type, fromId: id, field, locale: key, ok: null, status: null, error: null, checkedAt: null };
-          if (entries.length >= limit) return ok({ entries, overflow: { ...entry, ok: false, error: LINK_LIMIT_ERROR } });
+          const entry = {
+            url,
+            fromType: type,
+            fromId: id,
+            field,
+            locale: key,
+            ok: null,
+            status: null,
+            error: null,
+            checkedAt: null,
+          };
+          if (entries.length >= limit)
+            return ok({ entries, overflow: { ...entry, ok: false, error: LINK_LIMIT_ERROR } });
           entries.push(entry);
         }
       }
@@ -148,7 +192,11 @@ export async function createLinksDefault(
 
   const turns = createEntryTurns();
 
-  const write = async (type: string, id: string, keyOf?: EntryRows<LinkEntry, LinksError>["keyOf"]): Promise<Result<number, LinksError>> => {
+  const write = async (
+    type: string,
+    id: string,
+    keyOf?: EntryRows<LinkEntry, LinksError>["keyOf"],
+  ): Promise<Result<number, LinksError>> => {
     let links = 0;
     const written = await replaceRows<LinkEntry, LinksError>(db, INDEX, {
       type,
@@ -170,7 +218,8 @@ export async function createLinksDefault(
     return turns.saving(type, id, () => write(type, id));
   };
 
-  const linkOf = ({ url, field, locale, error }: Omit<LinkEntry, "id">): string => JSON.stringify([url, field, locale, error === LINK_LIMIT_ERROR]);
+  const linkOf = ({ url, field, locale, error }: Omit<LinkEntry, "id">): string =>
+    JSON.stringify([url, field, locale, error === LINK_LIMIT_ERROR]);
   const compare = (type: string, id: string): Promise<Result<number, LinksError>> => write(type, id, linkOf);
 
   const rebuildIndex: Links["rebuild"] = async () => {
@@ -196,7 +245,10 @@ export async function createLinksDefault(
   };
   let lastRebuild: Promise<unknown> = Promise.resolve();
 
-  const destination = async (url: string, signal: AbortSignal): Promise<{ addresses?: string[] } | { error: string }> => {
+  const destination = async (
+    url: string,
+    signal: AbortSignal,
+  ): Promise<{ addresses?: string[] } | { error: string }> => {
     const reason = checkable(url, config.allowPrivate);
     if (reason !== null) return { error: reason };
     if (config.allowPrivate) return {};
@@ -219,15 +271,31 @@ export async function createLinksDefault(
         for (let hop = 0; ; hop++) {
           const target = await destination(current, controller.signal);
           if ("error" in target) return { ok: false, status: null, error: target.error };
-          const init = { method, headers: { "user-agent": config.userAgent, accept: "*/*" }, signal: controller.signal, redirect: "manual" as const };
-          const res = await fetcher(current, target.addresses === undefined ? init : { ...init, addresses: target.addresses });
+          const init = {
+            method,
+            headers: { "user-agent": config.userAgent, accept: "*/*" },
+            signal: controller.signal,
+            redirect: "manual" as const,
+          };
+          const res = await fetcher(
+            current,
+            target.addresses === undefined ? init : { ...init, addresses: target.addresses },
+          );
           const location = res.status >= 300 && res.status < 400 ? (res.headers?.get("location") ?? null) : null;
           if (location === null) return { ok: res.status < 400, status: res.status, error: null };
           if (hop >= MAX_REDIRECTS) return { ok: false, status: null, error: "too many redirects" };
           current = new URL(location, current).href;
         }
       } catch (err) {
-        return { ok: false, status: null, error: controller.signal.aborted ? `timeout after ${config.timeoutMs}ms` : err instanceof Error ? err.message : String(err) };
+        return {
+          ok: false,
+          status: null,
+          error: controller.signal.aborted
+            ? `timeout after ${config.timeoutMs}ms`
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        };
       } finally {
         clearTimeout(timer);
       }
@@ -255,14 +323,22 @@ export async function createLinksDefault(
         const filter: Filter = last === null ? {} : { id: { gt: last } };
         const page = await db.findMany<LinkEntry>(INDEX, filter, { sort: { id: "asc" }, limit: PAGE });
         if (isErr(page)) return page;
-        const rows = page.value.items.filter((row) => row.error !== LINK_LIMIT_ERROR && (row.checkedAt === null || row.checkedAt <= due));
+        const rows = page.value.items.filter(
+          (row) => row.error !== LINK_LIMIT_ERROR && (row.checkedAt === null || row.checkedAt <= due),
+        );
         const queue = [...new Set(rows.map((row) => row.url))].filter((url) => !results.has(url));
         const worker = async (): Promise<void> => {
           for (let url = queue.shift(); url !== undefined; url = queue.shift()) {
             if (now() >= deadline) return;
             const result = await probe(url);
             results.set(url, result);
-            if (result.status === null && result.error !== null && !result.error.startsWith("timeout") && checkable(url, config.allowPrivate) !== null) skipped += 1;
+            if (
+              result.status === null &&
+              result.error !== null &&
+              !result.error.startsWith("timeout") &&
+              checkable(url, config.allowPrivate) !== null
+            )
+              skipped += 1;
             else checked += 1;
             if (!result.ok) broken += 1;
           }
@@ -282,8 +358,13 @@ export async function createLinksDefault(
       return ok({ urls: results.size, checked, broken, skipped });
     },
     async report(type) {
-      if (type !== undefined && !Object.hasOwn(model.types, type)) return err(failure("VALIDATION", `links/default: unknown type "${type}"`));
-      const page = await db.findMany<LinkEntry>(INDEX, type === undefined ? { ok: false } : { ok: false, fromType: type }, { sort: { fromType: "asc", fromId: "asc" } });
+      if (type !== undefined && !Object.hasOwn(model.types, type))
+        return err(failure("VALIDATION", `links/default: unknown type "${type}"`));
+      const page = await db.findMany<LinkEntry>(
+        INDEX,
+        type === undefined ? { ok: false } : { ok: false, fromType: type },
+        { sort: { fromType: "asc", fromId: "asc" } },
+      );
       if (isErr(page)) return page;
       return ok(page.value.items.filter((row) => Object.hasOwn(model.types, row.fromType)));
     },

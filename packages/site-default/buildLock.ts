@@ -53,13 +53,17 @@ export function createBuildLock(db: Persistence, leaseMs = LEASE_MS): BuildLock 
   const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, leaseMs / 20));
 
   const stoodStill = (row: MetaRow): boolean => {
-    if (seen === undefined || seen.ref !== row.ref || seen.value !== row.value) seen = { ref: row.ref, value: row.value, at: performance.now() };
+    if (seen === undefined || seen.ref !== row.ref || seen.value !== row.value)
+      seen = { ref: row.ref, value: row.value, at: performance.now() };
     return row.ref === token || performance.now() - seen.at >= leaseMs;
   };
 
   const move = async (from: { ref: string | null; value: number | null }, ref: string | null): Promise<boolean> => {
     const next = (from.value ?? 0) + 1;
-    const moved = need(await db.updateMany<MetaRow>(META, { id: LOCK, ref: from.ref, value: from.value }, { ref, value: next }), "persistence@2");
+    const moved = need(
+      await db.updateMany<MetaRow>(META, { id: LOCK, ref: from.ref, value: from.value }, { ref, value: next }),
+      "persistence@2",
+    );
     if (moved === 0) return false;
     version = next;
     beatAt = performance.now();

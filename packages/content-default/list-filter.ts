@@ -29,18 +29,35 @@ const PARAMETERS = new Set(["limit", "offset", "sort", "locale", "fallback"]);
 const BRACKETED = /^([^[\]]+)\[([^[\]]*)\]$/;
 
 /** The reason in `details.reason` of a `VALIDATION` refusal of a filter value or operator. */
-export const FILTER_REFUSALS = { value: "invalid-filter-value", operator: "unsupported-filter-operator", conflict: "conflicting-filter-operators" } as const satisfies Record<string, ContentReason>;
+export const FILTER_REFUSALS = {
+  value: "invalid-filter-value",
+  operator: "unsupported-filter-operator",
+  conflict: "conflicting-filter-operators",
+} as const satisfies Record<string, ContentReason>;
 
 /** The names of a `filter=a,b` argument, without repeats; empty when the argument names none. */
 export function filterNames(raw: string): string[] {
-  return [...new Set(raw.split(",").map((name) => name.trim()).filter((name) => name !== ""))];
+  return [
+    ...new Set(
+      raw
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name !== ""),
+    ),
+  ];
 }
 
 /**
  * Resolves the names of a `filter=` argument against the model. A richtext or json field cannot be filtered, and a
  * name that is a fixed filter of the same step, or a request parameter of `content.list`, would be ambiguous.
  */
-export function filterSpec(model: ContentModel, step: string, type: string, names: readonly string[], fixed: readonly string[]): FilterSpec {
+export function filterSpec(
+  model: ContentModel,
+  step: string,
+  type: string,
+  names: readonly string[],
+  fixed: readonly string[],
+): FilterSpec {
   const refuse = (message: string): never => {
     throw new KestrelBootError("content/default", `${step}: ${message}`, "step-argument");
   };
@@ -56,9 +73,22 @@ export function filterSpec(model: ContentModel, step: string, type: string, name
       const raw = declared !== undefined && Object.hasOwn(declared, name) ? declared[name] : undefined;
       if (raw === undefined) return refuse(`filter names "${name}", which "${type}" does not have`);
       const definition = contentFieldDefinition(raw);
-      if (definition.type === "richtext" || definition.type === "json") refuse(`filter names "${name}", a ${definition.type} field, which cannot be filtered`);
-      const kind: Kind = definition.type === "number" || definition.type === "boolean" || definition.type === "date" || definition.type === "enum" ? definition.type : "text";
-      spec.set(name, { name, kind, operators: kind === "number" || kind === "date" ? ORDERED : kind === "boolean" ? ["eq"] : EQUALITY, ...(kind === "enum" ? { options: definition.options ?? [] } : {}), system: false });
+      if (definition.type === "richtext" || definition.type === "json")
+        refuse(`filter names "${name}", a ${definition.type} field, which cannot be filtered`);
+      const kind: Kind =
+        definition.type === "number" ||
+        definition.type === "boolean" ||
+        definition.type === "date" ||
+        definition.type === "enum"
+          ? definition.type
+          : "text";
+      spec.set(name, {
+        name,
+        kind,
+        operators: kind === "number" || kind === "date" ? ORDERED : kind === "boolean" ? ["eq"] : EQUALITY,
+        ...(kind === "enum" ? { options: definition.options ?? [] } : {}),
+        system: false,
+      });
     }
   }
   return spec;
@@ -86,10 +116,24 @@ export function filterQuery(spec: FilterSpec): Record<string, JsonSchema> {
   const query: Record<string, JsonSchema> = {};
   for (const field of spec.values()) {
     const value = valueSchema(field);
-    query[field.name] = { ...value, description: `${typeof value.description === "string" ? `${value.description}; ` : ""}keep the items whose ${field.name} equals it` };
+    query[field.name] = {
+      ...value,
+      description: `${typeof value.description === "string" ? `${value.description}; ` : ""}keep the items whose ${field.name} equals it`,
+    };
     for (const operator of field.operators) {
-      if (operator === "in") query[`${field.name}[in]`] = { type: "string", description: `comma-separated; keep the items whose ${field.name} is one of them` };
-      else query[`${field.name}[${operator}]`] = { ...value, description: operator === "eq" ? `keep the items whose ${field.name} equals it` : `keep the items whose ${field.name} is ${operator === "gte" ? "at least" : "at most"} it` };
+      if (operator === "in")
+        query[`${field.name}[in]`] = {
+          type: "string",
+          description: `comma-separated; keep the items whose ${field.name} is one of them`,
+        };
+      else
+        query[`${field.name}[${operator}]`] = {
+          ...value,
+          description:
+            operator === "eq"
+              ? `keep the items whose ${field.name} equals it`
+              : `keep the items whose ${field.name} is ${operator === "gte" ? "at least" : "at most"} it`,
+        };
     }
   }
   return query;
@@ -108,7 +152,11 @@ function scalar(field: FilterField, raw: string): { value: string | number | boo
     case "boolean":
       return raw === "true" ? { value: true } : raw === "false" ? { value: false } : undefined;
     case "date": {
-      const value = /^-?\d+$/.test(raw) ? Number(raw) : /^\d{4}-\d{2}-\d{2}(T[0-9:.]+(Z|[+-]\d{2}:\d{2})?)?$/.test(raw) ? Date.parse(raw) : Number.NaN;
+      const value = /^-?\d+$/.test(raw)
+        ? Number(raw)
+        : /^\d{4}-\d{2}-\d{2}(T[0-9:.]+(Z|[+-]\d{2}:\d{2})?)?$/.test(raw)
+          ? Date.parse(raw)
+          : Number.NaN;
       return Number.isFinite(value) ? { value } : undefined;
     }
     case "enum":
@@ -131,7 +179,12 @@ export interface FilterRefusal {
   message: string;
 }
 
-function refusal(reason: ContentReason, field: string, operator: string, message: string): Result<never, FilterRefusal> {
+function refusal(
+  reason: ContentReason,
+  field: string,
+  operator: string,
+  message: string,
+): Result<never, FilterRefusal> {
   return err({ reason, field, operator, message: `content/default: ${message}` });
 }
 
@@ -156,20 +209,37 @@ export function readFilter(payload: Record<string, unknown>, spec: FilterSpec): 
     if (field === undefined || payload[key] === undefined) continue;
     const written = bracket === null ? "eq" : (bracket[2] ?? "");
     const operator = field.operators.find((allowed) => allowed === written);
-    if (operator === undefined) return refusal(FILTER_REFUSALS.operator, name, written, `${name} does not take the operator "${written}" (${field.operators.join(", ")})`);
+    if (operator === undefined)
+      return refusal(
+        FILTER_REFUSALS.operator,
+        name,
+        written,
+        `${name} does not take the operator "${written}" (${field.operators.join(", ")})`,
+      );
     const text = Array.isArray(payload[key]) ? undefined : textOf(payload[key]);
     if (text === undefined) return refusal(FILTER_REFUSALS.value, name, operator, `${key} takes one value`);
     const previous = used.get(name);
-    if (previous !== undefined) return refusal(FILTER_REFUSALS.conflict, name, operator, `${name} is filtered by ${previous.operator} and ${operator}; one operator per field`);
+    if (previous !== undefined)
+      return refusal(
+        FILTER_REFUSALS.conflict,
+        name,
+        operator,
+        `${name} is filtered by ${previous.operator} and ${operator}; one operator per field`,
+      );
     if (operator === "in") {
       const parts = text.split(",").map((part) => part.trim());
       const values = parts.map((part) => scalar(field, part));
-      if (parts.length === 0 || values.some((value) => value === undefined)) return refusal(FILTER_REFUSALS.value, name, operator, `${key} is not a list of valid ${name} values`);
-      used.set(name, { operator, condition: { in: values.flatMap((value) => (value === undefined ? [] : [value.value])) } });
+      if (parts.length === 0 || values.some((value) => value === undefined))
+        return refusal(FILTER_REFUSALS.value, name, operator, `${key} is not a list of valid ${name} values`);
+      used.set(name, {
+        operator,
+        condition: { in: values.flatMap((value) => (value === undefined ? [] : [value.value])) },
+      });
       continue;
     }
     const parsed = scalar(field, text);
-    if (parsed === undefined) return refusal(FILTER_REFUSALS.value, name, operator, `${key} is not a valid ${name} value`);
+    if (parsed === undefined)
+      return refusal(FILTER_REFUSALS.value, name, operator, `${key} is not a valid ${name} value`);
     used.set(name, { operator, condition: operator === "eq" ? parsed.value : { [operator]: parsed.value } });
   }
   const filter: Filter = {};
@@ -178,11 +248,17 @@ export function readFilter(payload: Record<string, unknown>, spec: FilterSpec): 
 }
 
 export function assertSortableFields(model: ContentModel, step: string, type: string, fields: readonly string[]): void {
-  if (fields.length === 0) throw new KestrelBootError("content/default", `${step}: sortable names no field`, "step-argument");
+  if (fields.length === 0)
+    throw new KestrelBootError("content/default", `${step}: sortable names no field`, "step-argument");
   const declared = Object.hasOwn(model.types, type) ? model.types[type]?.fields : undefined;
   if (declared === undefined) return;
   const unknown = fields.filter((f) => !SYSTEM_FIELDS.has(f) && !Object.hasOwn(declared, f));
-  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: sortable names ${unknown.map((f) => `"${f}"`).join(", ")}, which "${type}" does not have`, "step-argument");
+  if (unknown.length > 0)
+    throw new KestrelBootError(
+      "content/default",
+      `${step}: sortable names ${unknown.map((f) => `"${f}"`).join(", ")}, which "${type}" does not have`,
+      "step-argument",
+    );
 }
 
 export function sortValues(fields: readonly string[]): string[] {

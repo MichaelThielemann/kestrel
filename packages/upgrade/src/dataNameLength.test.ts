@@ -20,8 +20,15 @@ afterEach(async () => {
 
 async function store(users: Array<{ id: string; username: string; roles?: string[] }>): Promise<void> {
   const db = createPersistenceSqlite({ file });
-  await db.ensureCollection("authn_users", { username: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
-  for (const user of users) await db.createOne("authn_users", { roles: [], ...user, passwordHash: "x", active: true, createdAt: 1 });
+  await db.ensureCollection("authn_users", {
+    username: { type: "string", unique: true },
+    passwordHash: "string",
+    roles: "json",
+    active: "boolean",
+    createdAt: "number",
+  });
+  for (const user of users)
+    await db.createOne("authn_users", { roles: [], ...user, passwordHash: "x", active: true, createdAt: 1 });
   db.close();
 }
 
@@ -54,7 +61,12 @@ describe("data/name-length", () => {
   });
 
   it("names the first twenty accounts and the number of the others", async () => {
-    await store(Array.from({ length: 22 }, (_, at) => ({ id: `u${String(at).padStart(2, "0")}`, username: `${"n".repeat(300)}${at}` })));
+    await store(
+      Array.from({ length: 22 }, (_, at) => ({
+        id: `u${String(at).padStart(2, "0")}`,
+        username: `${"n".repeat(300)}${at}`,
+      })),
+    );
     const [found] = nameLengthFindings(file);
     expect(found?.message).toContain("22 account(s)");
     expect(found?.message).toContain("u19 (name of 302 characters), and 2 more.");

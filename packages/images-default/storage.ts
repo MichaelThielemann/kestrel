@@ -1,5 +1,12 @@
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { Detection, MigrationContext, MigrationNote, ModuleStorage, ShapeMigration, ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import type {
+  Detection,
+  MigrationContext,
+  MigrationNote,
+  ModuleStorage,
+  ShapeMigration,
+  ShapeMigrationError,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { RETIRED, RETIRED_SCHEMA, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 
@@ -35,12 +42,19 @@ async function prepare(db: Persistence): Promise<Result<void, ShapeMigrationErro
   return db.ensureCollection(RETIRED, RETIRED_SCHEMA);
 }
 
-async function unslotted<T extends Document>(db: Persistence, collection: string, limit?: number): Promise<Result<T[], ShapeMigrationError>> {
+async function unslotted<T extends Document>(
+  db: Persistence,
+  collection: string,
+  limit?: number,
+): Promise<Result<T[], ShapeMigrationError>> {
   const rows: T[] = [];
   let cursor: string | null = null;
   for (;;) {
     const filter: Filter = cursor === null ? { slot: { eq: null } } : { slot: { eq: null }, id: { gt: cursor } };
-    const page: Result<{ items: T[] }, ShapeMigrationError> = await db.findMany<T>(collection, filter, { sort: { id: "asc" }, limit: PAGE });
+    const page: Result<{ items: T[] }, ShapeMigrationError> = await db.findMany<T>(collection, filter, {
+      sort: { id: "asc" },
+      limit: PAGE,
+    });
     if (isErr(page)) return page;
     rows.push(...page.value.items);
     if (page.value.items.length < PAGE || (limit !== undefined && rows.length >= limit)) return ok(rows);
@@ -80,7 +94,8 @@ export function storage(): ModuleStorage {
     introducedIn: "6.0.0",
     kind: "auto",
     blobWrites: false,
-    summary: "fills in slot = <mediaId>/<size> on each variant row and <mediaId>/<file> on each retired row; of several variant rows for the same slot the newest finished one stays and the others are dropped, a row without an item or size is dropped",
+    summary:
+      "fills in slot = <mediaId>/<size> on each variant row and <mediaId>/<file> on each retired row; of several variant rows for the same slot the newest finished one stays and the others are dropped, a row without an item or size is dropped",
     detect,
 
     async plan(ctx) {
@@ -96,7 +111,10 @@ export function storage(): ModuleStorage {
       for (const row of variants.value) {
         if (row.mediaId === null || row.size === null) {
           unusable += 1;
-          notes.push({ item: row.id, reason: `a variant row that names no ${row.mediaId === null ? "media item" : "size"} gets no slot and is dropped` });
+          notes.push({
+            item: row.id,
+            reason: `a variant row that names no ${row.mediaId === null ? "media item" : "size"} gets no slot and is dropped`,
+          });
           continue;
         }
         const slot = slotOf(row.mediaId, row.size);
@@ -111,7 +129,16 @@ export function storage(): ModuleStorage {
         if (dropped > 0) notes.push({ item: slot, reason: `${dropped} duplicate variant row(s) dropped` });
       }
       const unusableRetired = retired.value.filter((r) => r.mediaId === null || r.file === null).length;
-      return ok({ counts: { variants: variants.value.length, duplicateVariants: duplicates, unusableVariants: unusable, retired: retired.value.length, unusableRetired }, notes });
+      return ok({
+        counts: {
+          variants: variants.value.length,
+          duplicateVariants: duplicates,
+          unusableVariants: unusable,
+          retired: retired.value.length,
+          unusableRetired,
+        },
+        notes,
+      });
     },
 
     async apply(ctx) {
@@ -121,7 +148,11 @@ export function storage(): ModuleStorage {
       let slotted = 0;
       let dropped = 0;
       for (;;) {
-        const page = await ctx.db.findMany<VariantRow>(VARIANTS, { slot: { eq: null } }, { sort: { id: "asc" }, limit: PAGE });
+        const page = await ctx.db.findMany<VariantRow>(
+          VARIANTS,
+          { slot: { eq: null } },
+          { sort: { id: "asc" }, limit: PAGE },
+        );
         if (isErr(page)) return page;
         if (page.value.items.length === 0) break;
         const handled = new Set<string>();
@@ -132,11 +163,18 @@ export function storage(): ModuleStorage {
             const gone = await ctx.db.deleteOne(VARIANTS, row.id);
             if (isErr(gone)) return gone;
             dropped += 1;
-            notes.push({ item: row.id, reason: `a variant row that names no ${row.mediaId === null ? "media item" : "size"} got no slot and was dropped` });
+            notes.push({
+              item: row.id,
+              reason: `a variant row that names no ${row.mediaId === null ? "media item" : "size"} got no slot and was dropped`,
+            });
             continue;
           }
           const slot = slotOf(row.mediaId, row.size);
-          const group = await ctx.db.findMany<VariantRow>(VARIANTS, { mediaId: row.mediaId, size: row.size }, { sort: { id: "asc" }, limit: 1000 });
+          const group = await ctx.db.findMany<VariantRow>(
+            VARIANTS,
+            { mediaId: row.mediaId, size: row.size },
+            { sort: { id: "asc" }, limit: 1000 },
+          );
           if (isErr(group)) return group;
           const holder = await ctx.db.findOne<VariantRow>(VARIANTS, { slot });
           if (isErr(holder)) return holder;
@@ -160,7 +198,11 @@ export function storage(): ModuleStorage {
       let retiredSlotted = 0;
       let retiredDropped = 0;
       for (;;) {
-        const page = await ctx.db.findMany<RetiredRow>(RETIRED, { slot: { eq: null } }, { sort: { id: "asc" }, limit: PAGE });
+        const page = await ctx.db.findMany<RetiredRow>(
+          RETIRED,
+          { slot: { eq: null } },
+          { sort: { id: "asc" }, limit: PAGE },
+        );
         if (isErr(page)) return page;
         if (page.value.items.length === 0) break;
         for (const row of page.value.items) {
@@ -171,7 +213,13 @@ export function storage(): ModuleStorage {
             const gone = await ctx.db.deleteOne(RETIRED, row.id);
             if (isErr(gone)) return gone;
             retiredDropped += 1;
-            notes.push({ item: row.id, reason: holder.value === null ? `a retired row that names no ${row.mediaId === null ? "media item" : "file"} got no slot and was dropped` : `a second retired row of ${slot} was dropped; ${holder.value.id} stays` });
+            notes.push({
+              item: row.id,
+              reason:
+                holder.value === null
+                  ? `a retired row that names no ${row.mediaId === null ? "media item" : "file"} got no slot and was dropped`
+                  : `a second retired row of ${slot} was dropped; ${holder.value.id} stays`,
+            });
             continue;
           }
           const set = await ctx.db.updateOne(RETIRED, row.id, { slot });
@@ -179,11 +227,20 @@ export function storage(): ModuleStorage {
           retiredSlotted += 1;
         }
       }
-      return ok({ counts: { variantsSlotted: slotted, variantsDropped: dropped, retiredSlotted, retiredDropped }, notes });
+      return ok({
+        counts: { variantsSlotted: slotted, variantsDropped: dropped, retiredSlotted, retiredDropped },
+        notes,
+      });
     },
   };
 
-  return { module: MODULE, version: STORAGE_VERSION, convertsFrom: "5.0.0", dependsOn: ["media/default"], migrations: [variantSlots] };
+  return {
+    module: MODULE,
+    version: STORAGE_VERSION,
+    convertsFrom: "5.0.0",
+    dependsOn: ["media/default"],
+    migrations: [variantSlots],
+  };
 }
 
 /** Every migration of images/default. */

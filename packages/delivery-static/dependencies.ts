@@ -31,13 +31,37 @@ export function canonicalJson(value: unknown): string {
 function specOf(read: ObservedRead): DependencySpec {
   switch (read.kind) {
     case "document":
-      return { kind: "document", depType: read.type, depId: read.id, depLocale: read.locale ?? null, filter: null, rules: null, path: null };
+      return {
+        kind: "document",
+        depType: read.type,
+        depId: read.id,
+        depLocale: read.locale ?? null,
+        filter: null,
+        rules: null,
+        path: null,
+      };
     case "type":
       return { kind: "type", depType: read.type, depId: null, depLocale: null, filter: null, rules: null, path: null };
     case "query":
-      return { kind: "query", depType: read.type, depId: null, depLocale: read.locale ?? null, filter: read.filter, rules: null, path: null };
+      return {
+        kind: "query",
+        depType: read.type,
+        depId: null,
+        depLocale: read.locale ?? null,
+        filter: read.filter,
+        rules: null,
+        path: null,
+      };
     case "path":
-      return { kind: "path", depType: read.type, depId: read.id, depLocale: read.locale, filter: null, rules: read.rules, path: read.path };
+      return {
+        kind: "path",
+        depType: read.type,
+        depId: read.id,
+        depLocale: read.locale,
+        filter: null,
+        rules: read.rules,
+        path: read.path,
+      };
   }
 }
 
@@ -63,12 +87,17 @@ function typeSpec(depType: string): DependencySpec {
  * `type` read replaces every other read of its type. Above `max` rows, the largest per-type groups are collapsed
  * into one `type` row each, largest first; `null` (unknown) when even that does not fit.
  */
-export function normalizeReads(reads: readonly ObservedRead[], self: { type: string; docId: string }, max: number): DependencySpec[] | null {
+export function normalizeReads(
+  reads: readonly ObservedRead[],
+  self: { type: string; docId: string },
+  max: number,
+): DependencySpec[] | null {
   const specs: DependencySpec[] = [];
   const seen = new Set<string>();
   const whole = new Set<string>();
   for (const read of reads) {
-    if ((read.kind === "document" || read.kind === "path") && read.type === self.type && read.id === self.docId) continue;
+    if ((read.kind === "document" || read.kind === "path") && read.type === self.type && read.id === self.docId)
+      continue;
     const spec = specOf(read);
     const key = dedupeKey(spec);
     if (seen.has(key)) continue;
@@ -82,7 +111,8 @@ export function normalizeReads(reads: readonly ObservedRead[], self: { type: str
     const counts = new Map<string, number>();
     for (const s of rest) counts.set(s.depType, (counts.get(s.depType) ?? 0) + 1);
     let largest: string | undefined;
-    for (const [depType, count] of counts) if (largest === undefined || count > (counts.get(largest) ?? 0)) largest = depType;
+    for (const [depType, count] of counts)
+      if (largest === undefined || count > (counts.get(largest) ?? 0)) largest = depType;
     if (largest === undefined) return null;
     const collapsed = largest;
     types = [...types, typeSpec(collapsed)];

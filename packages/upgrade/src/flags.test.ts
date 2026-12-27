@@ -16,7 +16,10 @@ afterEach(async () => {
 
 async function run(argv: string[], root = FIXTURE): Promise<{ code: number; errors: string[] }> {
   const errors: string[] = [];
-  const code = await runCli(argv.map((a) => (a === "<root>" ? root : a)), { stdout: () => undefined, stderr: (l) => errors.push(l), isInteractive: false });
+  const code = await runCli(
+    argv.map((a) => (a === "<root>" ? root : a)),
+    { stdout: () => undefined, stderr: (l) => errors.push(l), isInteractive: false },
+  );
   return { code, errors };
 }
 
@@ -66,7 +69,10 @@ describe("flags a command does not act on", () => {
 
 describe("the flag table", () => {
   const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "cli-run.ts"), "utf8");
-  const literals = (text: string): string[] => [...text.matchAll(/(?:stringFlag|boolFlag)\(args, "([a-z-]+)"\)|args\.repeated\.get\("([a-z-]+)"\)/g)].map((m) => m[1] ?? m[2]!);
+  const literals = (text: string): string[] =>
+    [...text.matchAll(/(?:stringFlag|boolFlag)\(args, "([a-z-]+)"\)|args\.repeated\.get\("([a-z-]+)"\)/g)].map(
+      (m) => m[1] ?? m[2]!,
+    );
   const bodyOf = (name: string): string => {
     const start = source.indexOf(`async function ${name}(`);
     expect(start, name).toBeGreaterThanOrEqual(0);
@@ -75,7 +81,12 @@ describe("the flag table", () => {
   };
   const known = (command: string): Set<string> => new Set([...FLAGS[command]!.value, ...FLAGS[command]!.bool]);
 
-  it.each([["check", "runCheck"], ["fix", "runFix"], ["data", "runData"], ["migrate", "runMigrate"]])("covers every flag %s reads", (command, fn) => {
+  it.each([
+    ["check", "runCheck"],
+    ["fix", "runFix"],
+    ["data", "runData"],
+    ["migrate", "runMigrate"],
+  ])("covers every flag %s reads", (command, fn) => {
     const read = literals(bodyOf(fn));
     expect(read.length).toBeGreaterThan(1);
     for (const name of read) expect(known(command).has(name), `${command} reads --${name}`).toBe(true);
@@ -83,6 +94,7 @@ describe("the flag table", () => {
 
   it("covers the flags the shared helpers read for check and fix", () => {
     const shared = literals(source.replace(/async function run(?:Check|Fix|Data|Migrate)\([\s\S]*?\n}\n/g, ""));
-    for (const name of shared) for (const command of ["check", "fix"]) expect(known(command).has(name), `${command} reads --${name}`).toBe(true);
+    for (const name of shared)
+      for (const command of ["check", "fix"]) expect(known(command).has(name), `${command} reads --${name}`).toBe(true);
   });
 });

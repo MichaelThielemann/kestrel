@@ -9,18 +9,50 @@ export const LEGACY_KEYS = "media_legacy_keys";
 
 /** The schema of {@link COLLECTION} this release reads and writes. */
 export const ITEMS_SCHEMA: Schema = {
-  filename: "string", folder: "string", location: { type: "string", unique: true }, contentType: "string", size: "number", key: { type: "string", unique: true }, checksum: "string", sourceChecksum: "string", status: "string", createdAt: "number", updatedAt: "number",
-  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number", textOrigin: "json", metadataState: "string", replaceClaim: "string", replaceUntil: "number",
+  filename: "string",
+  folder: "string",
+  location: { type: "string", unique: true },
+  contentType: "string",
+  size: "number",
+  key: { type: "string", unique: true },
+  checksum: "string",
+  sourceChecksum: "string",
+  status: "string",
+  createdAt: "number",
+  updatedAt: "number",
+  provenance: "json",
+  width: "number",
+  height: "number",
+  alt: "json",
+  title: "json",
+  description: "json",
+  svgSanitized: "boolean",
+  trashedAt: "number",
+  trashVersion: "number",
+  textOrigin: "json",
+  metadataState: "string",
+  replaceClaim: "string",
+  replaceUntil: "number",
 };
 
 /** The schema of {@link LEGACY_KEYS}: the old key, the item it belonged to (`null` for a blob no row named) and when it was recorded. */
-export const LEGACY_KEYS_SCHEMA: Schema = { key: { type: "string", unique: true }, mediaId: "string", recordedAt: "number" };
+export const LEGACY_KEYS_SCHEMA: Schema = {
+  key: { type: "string", unique: true },
+  mediaId: "string",
+  recordedAt: "number",
+};
 
 /** The media types whose metadata `stripImageMetadata` removes. */
 export const STRIPPABLE_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 /** The media types that carry metadata which cannot be removed. */
-export const UNSTRIPPABLE_TYPES: readonly string[] = ["image/avif", "image/heic", "image/heif", "image/tiff", "image/jxl"];
+export const UNSTRIPPABLE_TYPES: readonly string[] = [
+  "image/avif",
+  "image/heic",
+  "image/heif",
+  "image/tiff",
+  "image/jxl",
+];
 
 export const TEXT_FIELDS = ["alt", "title", "description"] as const;
 
@@ -67,7 +99,13 @@ export const SANITIZE_STEP = "sanitize.svg";
 
 export const STRIP_STORED_PAGE = 100;
 
-export const METADATA_FORMATS: Readonly<Record<string, string>> = { "image/avif": "an AVIF image", "image/heic": "a HEIC image", "image/heif": "a HEIF image", "image/tiff": "a TIFF image", "image/jxl": "a JPEG XL image" };
+export const METADATA_FORMATS: Readonly<Record<string, string>> = {
+  "image/avif": "an AVIF image",
+  "image/heic": "a HEIC image",
+  "image/heif": "a HEIF image",
+  "image/tiff": "a TIFF image",
+  "image/jxl": "a JPEG XL image",
+};
 
 export const STORE_HINT = 'or set unstrippableImages to "store" to store such files as they are sent';
 

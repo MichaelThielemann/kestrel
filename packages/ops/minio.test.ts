@@ -7,7 +7,8 @@ import { PreconditionFailed } from "./src/store.ts";
 import { updateEndToEnd } from "./src/update/endToEnd.fixture.ts";
 
 const endpoint = process.env.KESTREL_S3_ENDPOINT;
-if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint) throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
+if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint)
+  throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
 
 describe.skipIf(!endpoint)("kestrel-ops against MinIO", () => {
   const config = {
@@ -30,13 +31,17 @@ describe.skipIf(!endpoint)("kestrel-ops against MinIO", () => {
       expect(listed?.etag).toMatch(/^[0-9a-f]{32}$/);
       expect((await store.head("a.txt"))?.etag).toBe(listed?.etag);
       await store.put("a.txt", new TextEncoder().encode("second"));
-      await expect(store.copy("a.txt", "b.txt", { ifMatch: listed?.etag ?? "" })).rejects.toBeInstanceOf(PreconditionFailed);
+      await expect(store.copy("a.txt", "b.txt", { ifMatch: listed?.etag ?? "" })).rejects.toBeInstanceOf(
+        PreconditionFailed,
+      );
       expect(await store.head("b.txt")).toBeNull();
       await store.copy("a.txt", "b.txt", { ifMatch: (await store.head("a.txt"))?.etag ?? "" });
       expect(new TextDecoder().decode((await store.get("b.txt")) ?? new Uint8Array())).toBe("second");
       await expect(store.read("a.txt", { ifMatch: listed?.etag ?? "" })).rejects.toBeInstanceOf(PreconditionFailed);
       await store.put("c.html", new TextEncoder().encode("<p>c</p>"), { contentType: "text/html" });
-      expect(await store.read("c.html", { ifMatch: (await store.head("c.html"))?.etag ?? "" })).toMatchObject({ contentType: "text/html" });
+      expect(await store.read("c.html", { ifMatch: (await store.head("c.html"))?.etag ?? "" })).toMatchObject({
+        contentType: "text/html",
+      });
       await store.copy("c.html", "d.html");
       expect(await store.read("d.html")).toMatchObject({ contentType: "text/html" });
     } finally {

@@ -22,7 +22,16 @@ afterEach(async () => {
 
 function context(schemas: Record<string, unknown>): RuleContext {
   const input = { config: { modules: [{ use: USE, config: { schemas } }], triggers: [] }, modules: {}, pipelines: [] };
-  return boundaryCast<RuleContext>({ root: dir, scratch: dir, readFile: readFileOrUndefined, answers: new Map(), project: { input, configFile: join(dir, "kestrel.config.ts") } }, "host");
+  return boundaryCast<RuleContext>(
+    {
+      root: dir,
+      scratch: dir,
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      project: { input, configFile: join(dir, "kestrel.config.ts") },
+    },
+    "host",
+  );
 }
 
 describe("validate/schema-pattern", () => {
@@ -33,7 +42,9 @@ describe("validate/schema-pattern", () => {
 
   it("reports a pattern that does not compile as an error, in an inline schema and in a file", async () => {
     await writeFile(join(dir, "code.json"), JSON.stringify({ type: "object", patternProperties: { "(?!a)": true } }));
-    const findings = await schemaPatternRule.check(context({ "notes.code": "./code.json", "notes.text": { type: "string", pattern: "(a)\\1" } }));
+    const findings = await schemaPatternRule.check(
+      context({ "notes.code": "./code.json", "notes.text": { type: "string", pattern: "(a)\\1" } }),
+    );
     expect(findings.map((f) => [f.severity, f.where.path, f.where.file])).toEqual([
       ["error", "notes.code #/patternProperties/(?!a)", join(dir, "code.json")],
       ["error", "notes.text #/pattern", join(dir, "kestrel.config.ts")],
@@ -51,13 +62,19 @@ describe("validate/schema-pattern", () => {
   });
 
   it("stays silent for other patterns, a schema file that cannot be read and a project without the module", async () => {
-    expect(await schemaPatternRule.check(context({ "notes.text": { type: "string", pattern: "^[a-z]+$" }, "notes.gone": "./gone.json" }))).toEqual([]);
+    expect(
+      await schemaPatternRule.check(
+        context({ "notes.text": { type: "string", pattern: "^[a-z]+$" }, "notes.gone": "./gone.json" }),
+      ),
+    ).toEqual([]);
     const without = boundaryCast<RuleContext>({ project: { input: { config: { modules: [] } } } }, "host");
     expect(await schemaPatternRule.check(without)).toEqual([]);
   });
 
   it("reports a pattern behind a reference into another container", async () => {
-    const findings = await schemaPatternRule.check(context({ "notes.text": { properties: { a: { $ref: "#/shared/x" } }, shared: { x: { pattern: "(?=a)" } } } }));
+    const findings = await schemaPatternRule.check(
+      context({ "notes.text": { properties: { a: { $ref: "#/shared/x" } }, shared: { x: { pattern: "(?=a)" } } } }),
+    );
     expect(findings.map((f) => f.where.path)).toEqual(["notes.text #/shared/x/pattern"]);
   });
 
@@ -75,7 +92,10 @@ describe("validate/schema-pattern", () => {
     const forms = [...(found?.suggestion.matchAll(/\[\^?\\t\\n[^\]]*\]/g) ?? [])].map(([form]) => form);
     expect(forms).toHaveLength(2);
     const [space = "", other = ""] = forms;
-    for (const [form, java] of [[space, /^\s$/u], [other, /^\S$/u]] as const) {
+    for (const [form, java] of [
+      [space, /^\s$/u],
+      [other, /^\S$/u],
+    ] as const) {
       const anchored = `^${form}$`;
       expect(await findingsFor(anchored)).toEqual([]);
       expect(compilesOnSix(anchored)).toBe(true);

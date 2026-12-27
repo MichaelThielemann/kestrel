@@ -67,12 +67,17 @@ export interface FormPlan {
  * One boot finding per declared condition that keeps the empty texts of a field as `""`, with the fields, the reason and how
  * to state the condition so that they become `null`; of a localized field only the texts of the default language can.
  */
-export function conditionFindings({ types, defaultLocale }: ContentModel, conditions: ConditionFields): Array<{ check: string; message: string; hint: string }> {
+export function conditionFindings(
+  { types, defaultLocale }: ContentModel,
+  conditions: ConditionFields,
+): Array<{ check: string; message: string; hint: string }> {
   const found = new Map<string, { fields: string[]; fix: string }>();
-  const named = (type: string, field: string): string => `"${type}.${field}"${contentFieldDefinition(types[type]?.fields[field] ?? "text").localized === true ? ` in the language "${defaultLocale ?? ""}"` : ""}`;
+  const named = (type: string, field: string): string =>
+    `"${type}.${field}"${contentFieldDefinition(types[type]?.fields[field] ?? "text").localized === true ? ` in the language "${defaultLocale ?? ""}"` : ""}`;
   for (const [type, fields] of conditions) {
     for (const [field, declared] of fields) {
-      for (const { place, fix } of declared) found.set(place, { fix, fields: [...(found.get(place)?.fields ?? []), named(type, field)] });
+      for (const { place, fix } of declared)
+        found.set(place, { fix, fields: [...(found.get(place)?.fields ?? []), named(type, field)] });
     }
   }
   return [...found].map(([place, { fields, fix }]) => ({
@@ -93,14 +98,20 @@ function formAfter(was: Form | undefined, keptFor: KeptFor | null, decides: bool
 }
 
 function formsOf(stored: unknown): Record<string, Form> {
-  return Object.fromEntries(Object.entries(isRecord(stored) ? stored : {}).map(([column, form]) => [column, isForm(form) ? form : "content"]));
+  return Object.fromEntries(
+    Object.entries(isRecord(stored) ? stored : {}).map(([column, form]) => [column, isForm(form) ? form : "content"]),
+  );
 }
 
 /** Reads the recorded {@link Forms}, without the types whose row a newer release wrote. */
 export async function readForms(db: Persistence): Promise<Result<Forms, PersistenceError>> {
   const rows = await db.findMany(MODEL_COLLECTION, {});
   if (isErr(rows)) return rows;
-  return ok({ rows: rows.value.items.filter(({ format }) => typeof format === "number" && format <= MODEL_FORMAT).map(({ id, type, emptyTexts }) => ({ id, type: String(type), forms: formsOf(emptyTexts) })) });
+  return ok({
+    rows: rows.value.items
+      .filter(({ format }) => typeof format === "number" && format <= MODEL_FORMAT)
+      .map(({ id, type, emptyTexts }) => ({ id, type: String(type), forms: formsOf(emptyTexts) })),
+  });
 }
 
 /** Records the forms of `rows`. */
@@ -118,7 +129,11 @@ export async function writeForms(db: Persistence, rows: readonly Row[]): Promise
  * field that got its first schema. The record of a column the model does not have now stays, so that a language or a field
  * that comes back is compared with it.
  */
-export function planForms({ rows }: Forms, types: readonly PlannedType[], emptyTexts: Pick<EmptyTexts, "keptFor">): FormPlan {
+export function planForms(
+  { rows }: Forms,
+  types: readonly PlannedType[],
+  emptyTexts: Pick<EmptyTexts, "keptFor">,
+): FormPlan {
   const convert = new Set<string>();
   const grown: Grown[] = [];
   const next: Row[] = [];
@@ -151,7 +166,11 @@ export interface GrownFinding {
   stopsDeploy?: true;
 }
 
-function finding({ defaultLocale = "" }: ContentModel, { type, place: { field, locale }, keptFor }: Grown, entries: number): GrownFinding {
+function finding(
+  { defaultLocale = "" }: ContentModel,
+  { type, place: { field, locale }, keptFor }: Grown,
+  entries: number,
+): GrownFinding {
   const where = `content/default: "${type}.${field}"${locale === undefined ? "" : ` in the language "${locale}"`} holds null where a text was emptied or never entered`;
   const holding = `${entries} ${entries === 1 ? "entry holds" : "entries hold"} null there, those without a text ever entered included`;
   if (keptFor === "language") {
@@ -181,11 +200,18 @@ function finding({ defaultLocale = "" }: ContentModel, { type, place: { field, l
 export const isOfModel = ({ keptFor }: Grown): boolean => typeof keptFor === "string";
 
 /** Finds the {@link GrownFinding} of each column of `grown` that holds `null` in at least one entry of `db`. */
-export async function findingsOfGrown(db: Persistence, model: ContentModel, grown: readonly Grown[]): Promise<Result<GrownFinding[], PersistenceError>> {
+export async function findingsOfGrown(
+  db: Persistence,
+  model: ContentModel,
+  grown: readonly Grown[],
+): Promise<Result<GrownFinding[], PersistenceError>> {
   const findings: GrownFinding[] = [];
   for (const one of grown) {
     const { column, locale } = one.place;
-    const entries = await db.count(one.type, { [column]: null, ...(one.keptFor === "existence" && locale !== undefined ? { [stampColumn(CHANGED, locale)]: null } : {}) });
+    const entries = await db.count(one.type, {
+      [column]: null,
+      ...(one.keptFor === "existence" && locale !== undefined ? { [stampColumn(CHANGED, locale)]: null } : {}),
+    });
     if (isErr(entries)) return entries;
     if (entries.value > 0) findings.push(finding(model, one, entries.value));
   }
@@ -193,11 +219,22 @@ export async function findingsOfGrown(db: Persistence, model: ContentModel, grow
 }
 
 /** Logs, with cause and fix, each column of `grown` that holds `null` in at least one entry. */
-export function warnOfGrown(logger: Logger, model: ContentModel, grown: ReadonlyArray<Grown & { entries: number }>): void {
+export function warnOfGrown(
+  logger: Logger,
+  model: ContentModel,
+  grown: ReadonlyArray<Grown & { entries: number }>,
+): void {
   for (const one of grown) {
     if (one.entries === 0) continue;
     const { message, check, hint } = finding(model, one, one.entries);
     const { field, locale } = one.place;
-    logWarn(logger, message, { check, hint, type: one.type, field, ...(locale === undefined ? {} : { locale }), entries: one.entries });
+    logWarn(logger, message, {
+      check,
+      hint,
+      type: one.type,
+      field,
+      ...(locale === undefined ? {} : { locale }),
+      entries: one.entries,
+    });
   }
 }

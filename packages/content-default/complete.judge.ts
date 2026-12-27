@@ -1,7 +1,12 @@
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
-import { isEmptyMember, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import {
+  isEmptyMember,
+  isEmptyValue,
+  type Incomplete,
+  type JudgedDocument,
+} from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { fieldAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { heldFields, isKept, keptFailure, partedGaps } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
@@ -39,7 +44,12 @@ export function refuseArgument(step: string, arg: string, cause: string): never 
 }
 
 /** Reads the argument of `step` against the content model; `extras` names the keys beside the status field and `initial`. */
-export function completeArgument(model: ContentModel, step: string, arg: string, extras: readonly string[]): CompleteArgument {
+export function completeArgument(
+  model: ContentModel,
+  step: string,
+  arg: string,
+  extras: readonly string[],
+): CompleteArgument {
   const refuse = (cause: string): never => refuseArgument(step, arg, cause);
   const { target: type, raw } = parseStepArgument(arg);
   const { initial, ...named } = raw;
@@ -49,13 +59,25 @@ export function completeArgument(model: ContentModel, step: string, arg: string,
   if (definition === undefined) return refuse(`the content model has no type "${type}"`);
   const [status, ...others] = Object.entries(rest);
   if (others.length > 0) return refuse(`it takes one status field, not ${Object.keys(rest).join(" and ")}`);
-  if (status === undefined) return initial === undefined ? { type, extra } : refuse("initial needs the status field with its live state, as in status=published&initial=draft");
+  if (status === undefined)
+    return initial === undefined
+      ? { type, extra }
+      : refuse("initial needs the status field with its live state, as in status=published&initial=draft");
   const [field, live] = status;
-  return { type, extra, status: statusOf(model, type, { field, live, ...(initial === undefined ? {} : { initial }) }, refuse) };
+  return {
+    type,
+    extra,
+    status: statusOf(model, type, { field, live, ...(initial === undefined ? {} : { initial }) }, refuse),
+  };
 }
 
 /** The {@link Status} of a type from the names a step argument gives, or `refuse` with what the model does not have. */
-export function statusOf(model: ContentModel, type: string, { field, live, initial }: { field: string; live: string; initial?: string }, refuse: (cause: string) => never): Status {
+export function statusOf(
+  model: ContentModel,
+  type: string,
+  { field, live, initial }: { field: string; live: string; initial?: string },
+  refuse: (cause: string) => never,
+): Status {
   const fields = model.types[type]?.fields ?? {};
   const declared = Object.hasOwn(fields, field) ? fields[field] : undefined;
   if (declared === undefined) return refuse(`"${type}" has no field "${field}"`);
@@ -72,7 +94,9 @@ export function addressOf(model: ContentModel, type: string, field: string, refu
   const fields = model.types[type]?.fields ?? {};
   const declared = Object.hasOwn(fields, field) ? fields[field] : undefined;
   if (declared === undefined) return refuse(`"${type}" has no field "${field}"`);
-  return contentFieldDefinition(declared).type === "slug" ? field : refuse(`address: "${type}.${field}" is no slug field`);
+  return contentFieldDefinition(declared).type === "slug"
+    ? field
+    : refuse(`address: "${type}.${field}" is no slug field`);
 }
 
 /** The state an incomplete entry of the trash comes back in instead of its own; `undefined` when it comes back as it was. */
@@ -118,22 +142,41 @@ export interface Judge {
 }
 
 /** How a refusal of a write that would be live with a gap begins; with `unstated` it does not say that the entry would be live. */
-export const refusedEntry = (name: string, unstated: boolean): string => (unstated ? `nothing of ${name} was written` : `${name} cannot stand live`);
+export const refusedEntry = (name: string, unstated: boolean): string =>
+  unstated ? `nothing of ${name} was written` : `${name} cannot stand live`;
 
 /**
  * What `judge` gives, or the refusal where the rule of a field cannot read a text in HTML; one in a field a run with
  * `keptFields` must leave as it is stays unnamed. `name` is the entry that cannot stand live for it, which `unstated`
  * leaves unsaid; without it the entry stays in the trash, where nobody can change the text.
  */
-export function judged<T>(judge: () => T, { name, unstated = false, keptFields }: { name?: string; unstated?: boolean; keptFields: KeptFields | undefined }): Result<T, KestrelError<"VALIDATION">> {
+export function judged<T>(
+  judge: () => T,
+  { name, unstated = false, keptFields }: { name?: string; unstated?: boolean; keptFields: KeptFields | undefined },
+): Result<T, KestrelError<"VALIDATION">> {
   try {
     return ok(judge());
   } catch (thrown) {
     if (!(thrown instanceof MarkupRefused)) throw thrown;
-    const refusal = name === undefined ? unjudgedFailure("content/default", thrown, "keeps the entry in the trash") : unjudgedFailure("content/default", thrown, `keeps ${name} from ${unstated ? "being written" : "standing live"}`, MARKUP_FIXES[thrown.reason]);
+    const refusal =
+      name === undefined
+        ? unjudgedFailure("content/default", thrown, "keeps the entry in the trash")
+        : unjudgedFailure(
+            "content/default",
+            thrown,
+            `keeps ${name} from ${unstated ? "being written" : "standing live"}`,
+            MARKUP_FIXES[thrown.reason],
+          );
     const field = fieldAt(thrown.path);
     if (!isKept(keptFields, field)) return err(refusal);
-    return err(keptFailure("kept-invalid", `content/default: ${name === undefined ? "the entry stays in the trash" : refusedEntry(name, unstated)}`, [field], { refusal: refusal.message }));
+    return err(
+      keptFailure(
+        "kept-invalid",
+        `content/default: ${name === undefined ? "the entry stays in the trash" : refusedEntry(name, unstated)}`,
+        [field],
+        { refusal: refusal.message },
+      ),
+    );
   }
 }
 
@@ -151,7 +194,10 @@ function sameValue(a: unknown, b: unknown): boolean {
  * `address`, the slug field of a type with public paths, a live language needs that field too, and one that has it needs
  * its texts, also when the languages share the address and it was never translated.
  */
-export function createJudge(content: JudgingInstance, { type, status, address }: Pick<CompleteArgument, "type" | "status"> & { address?: string | undefined }): Judge {
+export function createJudge(
+  content: JudgingInstance,
+  { type, status, address }: Pick<CompleteArgument, "type" | "status"> & { address?: string | undefined },
+): Judge {
   const model = content.model();
   const { kind, fields = {} } = model.types[type] ?? {};
   const single = kind === "single";
@@ -161,36 +207,66 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
   const required = decisive.filter((name) => contentFieldDefinition(fields[name] ?? "text").required === true);
   const perLocale = status?.perLocale === true;
   const { completeness } = content;
-  const needed = Object.fromEntries(names.map((name) => [name, { ...contentFieldDefinition(fields[name] ?? "text"), required: true }]));
+  const needed = Object.fromEntries(
+    names.map((name) => [name, { ...contentFieldDefinition(fields[name] ?? "text"), required: true }]),
+  );
 
-  const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
+  const isLive: Judge["isLive"] = (document) =>
+    document !== null && (status === undefined || document[status.field] === status.live);
 
-  const holdsAfter = (locale: string | undefined, document: Readonly<Record<string, unknown>>, { saved, stored }: Save, sent: Save["given"]): boolean =>
-    locale !== undefined && isTranslated(fields, (name) => document[name], stored?.isStored(locale) === true || (locale === saved && namesContent(fields, sent)));
+  const holdsAfter = (
+    locale: string | undefined,
+    document: Readonly<Record<string, unknown>>,
+    { saved, stored }: Save,
+    sent: Save["given"],
+  ): boolean =>
+    locale !== undefined &&
+    isTranslated(
+      fields,
+      (name) => document[name],
+      stored?.isStored(locale) === true || (locale === saved && namesContent(fields, sent)),
+    );
 
   const standingLive = (save: Save, sent: Save["given"]): JudgedDocument[] => {
     const { saved, stored, given, keeps = false, elsewhere = [], follows = false } = save;
     const before = stored?.(saved) ?? null;
     const replaces = (single && !keeps) || before === null;
-    const patch = new Map(names.flatMap((name) => {
-      const value = Object.hasOwn(given, name) ? given[name] : undefined;
-      return replaces || value !== undefined ? [[name, value ?? null] as const] : [];
-    }));
+    const patch = new Map(
+      names.flatMap((name) => {
+        const value = Object.hasOwn(given, name) ? given[name] : undefined;
+        return replaces || value !== undefined ? [[name, value ?? null] as const] : [];
+      }),
+    );
     const sharedPatch = new Map([...patch].filter(([name]) => shared.has(name)));
-    const changed = before === null ? [] : [...sharedPatch].filter(([name, value]) => !sameValue(before[name], value)).map(([name]) => name);
+    const changed =
+      before === null
+        ? []
+        : [...sharedPatch].filter(([name, value]) => !sameValue(before[name], value)).map(([name]) => name);
     const after = { ...before, ...Object.fromEntries(patch) };
 
     const inUse = (locale: string) => locale === model.defaultLocale || before?._translations?.[locale] === true;
     const goesLive = status !== undefined && !perLocale && isLive(after) && !isLive(before);
 
     const judged: JudgedDocument[] = [];
-    if (isLive(after) && (before === null || perLocale || saved === undefined || inUse(saved) || holdsAfter(saved, after, save, sent))) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after, ...(follows ? { only: names.filter((name) => !shared.has(name) || Object.hasOwn(given, name)) } : {}) });
+    if (
+      isLive(after) &&
+      (before === null || perLocale || saved === undefined || inUse(saved) || holdsAfter(saved, after, save, sent))
+    )
+      judged.push({
+        ...(saved === undefined ? {} : { locale: saved }),
+        document: after,
+        ...(follows ? { only: names.filter((name) => !shared.has(name) || Object.hasOwn(given, name)) } : {}),
+      });
     if (decisive.length === 0 || (!goesLive && changed.length === 0) || (!perLocale && !isLive(after))) return judged;
     for (const locale of model.locales ?? []) {
       if (locale === saved || (!perLocale && !inUse(locale)) || (goesLive && elsewhere.includes(locale))) continue;
       const other = stored?.(locale) ?? null;
       if (perLocale && !isLive(other)) continue;
-      judged.push({ locale, document: { ...other, ...Object.fromEntries(sharedPatch) }, ...(goesLive ? {} : { only: changed }) });
+      judged.push({
+        locale,
+        document: { ...other, ...Object.fromEntries(sharedPatch) },
+        ...(goesLive ? {} : { only: changed }),
+      });
     }
     return judged;
   };
@@ -201,11 +277,19 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
     const named = new Set(found?.gaps.map((gap) => gap.locale));
     return (model.locales ?? [undefined]).flatMap((locale) => {
       const before = stored?.(locale) ?? null;
-      const document = { ...before, ...Object.fromEntries(patch.filter(([name]) => locale === saved || shared.has(name))) };
+      const document = {
+        ...before,
+        ...Object.fromEntries(patch.filter(([name]) => locale === saved || shared.has(name))),
+      };
       if (named.has(locale) || !isLive(document)) return [];
       const main = locale === model.defaultLocale;
       const translated = names.some((name) => !shared.has(name) && !isEmptyMember(document, name));
-      const texts = main || (locale !== saved && isLive(before)) ? [] : (holdsAfter(locale, document, save, sent) ? required : decisive).filter((name) => (document[name] ?? null) === null);
+      const texts =
+        main || (locale !== saved && isLive(before))
+          ? []
+          : (holdsAfter(locale, document, save, sent) ? required : decisive).filter(
+              (name) => (document[name] ?? null) === null,
+            );
       const only = !isEmptyMember(document, slug) ? texts : locale === saved && (main || translated) ? [slug] : [];
       return only.length === 0 ? [] : [{ ...(locale === undefined ? {} : { locale }), document, only }];
     });
@@ -216,17 +300,33 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
     isLive,
 
     savedLocale(locale) {
-      if (locale !== undefined && !(model.locales ?? []).includes(locale)) return err(failure("VALIDATION", `content/default: unknown locale "${locale}"`));
+      if (locale !== undefined && !(model.locales ?? []).includes(locale))
+        return err(failure("VALIDATION", `content/default: unknown locale "${locale}"`));
       return ok(shared.size < names.length ? (locale ?? model.defaultLocale) : model.defaultLocale);
     },
 
     judge(sent) {
       const { keptFields } = sent;
-      const save = { ...sent, given: { ...heldFields(keptFields, names, sent.stored?.(sent.saved) ?? null, sent.given), ...sent.given } };
+      const save = {
+        ...sent,
+        given: { ...heldFields(keptFields, names, sent.stored?.(sent.saved) ?? null, sent.given), ...sent.given },
+      };
       const judged = standingLive(save, sent.given);
-      const kept = [save.saved, model.defaultLocale, ...judged.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
-      const found = partedGaps(keptFields, { type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged);
-      const lacking = partedGaps(keptFields, { type, fields: needed }, address === undefined ? [] : unserved(address, save, sent.given, found.all));
+      const kept = [
+        save.saved,
+        model.defaultLocale,
+        ...judged.flatMap((document) => (document.only === undefined ? [] : [document.locale])),
+      ];
+      const found = partedGaps(
+        keptFields,
+        { type, fields, ...(completeness === undefined ? {} : { completeness }) },
+        judged,
+      );
+      const lacking = partedGaps(
+        keptFields,
+        { type, fields: needed },
+        address === undefined ? [] : unserved(address, save, sent.given, found.all),
+      );
       return {
         incomplete: joined(found.all, lacking.all),
         shown: joined(found.shown, lacking.shown),

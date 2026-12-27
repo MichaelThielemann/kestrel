@@ -17,7 +17,11 @@ export function checkFilename(filename: string, held: string): Result<void, Medi
 }
 
 /** The folder a write names as `field` of its body, as `safeFolder` reads it. A new one has to keep to the limit of a folder; one that exists is taken at any length. */
-export async function namedFolder(rt: Runtime, folder: string, field: "folder" | "path"): Promise<Result<string, MediaError>> {
+export async function namedFolder(
+  rt: Runtime,
+  folder: string,
+  field: "folder" | "path",
+): Promise<Result<string, MediaError>> {
   const path = folderPath(folder);
   if (isLongerThan(path, FOLDER_LIMIT)) {
     const exists = await rt.rows.folderExists(path);
@@ -28,16 +32,35 @@ export async function namedFolder(rt: Runtime, folder: string, field: "folder" |
 }
 
 /** Refuses a new name `target` for the folder `source` under which a folder inside it would get longer than its limit; `inside` are the folders of the items in it. */
-export async function checkInnerFolders(rt: Runtime, source: string, target: string, inside: readonly string[]): Promise<Result<void, MediaError>> {
+export async function checkInnerFolders(
+  rt: Runtime,
+  source: string,
+  target: string,
+  inside: readonly string[],
+): Promise<Result<void, MediaError>> {
   const grown = textLength(target) - textLength(source);
   if (grown <= 0) return ok();
   let longest = inside.reduce((most, folder) => Math.max(most, textLength(folder)), 0);
-  const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", source, async ({ path }) => {
-    longest = Math.max(longest, textLength(path));
-    return ok();
-  });
+  const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(
+    FOLDERS,
+    "path",
+    source,
+    async ({ path }) => {
+      longest = Math.max(longest, textLength(path));
+      return ok();
+    },
+  );
   if (isErr(nested)) return nested;
   const over = longest + grown - FOLDER_LIMIT;
   if (over <= 0) return ok();
-  return err(failure("VALIDATION", `media/default: a folder inside ${source} would have ${longest + grown} characters, more than the ${FOLDER_LIMIT} allowed, so nothing was renamed`, { details: { reason: "too-long" satisfies MediaReason, field: "path", limit: FOLDER_LIMIT }, hint: `choose a name that is at least ${over} characters shorter` }));
+  return err(
+    failure(
+      "VALIDATION",
+      `media/default: a folder inside ${source} would have ${longest + grown} characters, more than the ${FOLDER_LIMIT} allowed, so nothing was renamed`,
+      {
+        details: { reason: "too-long" satisfies MediaReason, field: "path", limit: FOLDER_LIMIT },
+        hint: `choose a name that is at least ${over} characters shorter`,
+      },
+    ),
+  );
 }

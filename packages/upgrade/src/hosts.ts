@@ -102,35 +102,65 @@ function isInside(child: string, parent: string): boolean {
 
 function outdated(name: string, version: string, reason: string, cliVersion: string): OutdatedHost {
   const major = parseVersion(cliVersion)?.[0] ?? cliVersion;
-  return { package: name, version, reason, message: `dependency "${name}" ${version} is not built for this kestrel-cli (${reason}); install its release for kestrel ${major} first, then run this again` };
+  return {
+    package: name,
+    version,
+    reason,
+    message: `dependency "${name}" ${version} is not built for this kestrel-cli (${reason}); install its release for kestrel ${major} first, then run this again`,
+  };
 }
 
-type Classified = { kind: "loadable"; host: LoadableHost } | { kind: "outdated"; host: OutdatedHost } | { kind: "refused"; host: RefusedHost } | { kind: "none" };
+type Classified =
+  | { kind: "loadable"; host: LoadableHost }
+  | { kind: "outdated"; host: OutdatedHost }
+  | { kind: "refused"; host: RefusedHost }
+  | { kind: "none" };
 
 function classify(name: string, pkgFile: string, cliVersion: string): Classified {
   const pkg = readJson(pkgFile);
   if (!isRecord(pkg)) return { kind: "none" };
   const version = isString(pkg.version) ? pkg.version : "0.0.0";
   const field = pkg.kestrel;
-  if (field === undefined) return dependsOnUpgrade(pkg) ? { kind: "outdated", host: outdated(name, version, "it declares no kestrel field", cliVersion) } : { kind: "none" };
+  if (field === undefined)
+    return dependsOnUpgrade(pkg)
+      ? { kind: "outdated", host: outdated(name, version, "it declares no kestrel field", cliVersion) }
+      : { kind: "none" };
   const refuse = (reason: string): Classified => ({ kind: "refused", host: { package: name, version, reason } });
   if (!isRecord(field)) return refuse("its kestrel field is not an object");
   const { plugin, pluginApi, engine } = field;
   if (!isString(plugin) || plugin === "") return refuse("kestrel.plugin is not a path");
-  if (typeof pluginApi !== "number" || !Number.isInteger(pluginApi)) return refuse("kestrel.pluginApi is not an integer");
-  if (!isString(engine) || !isCaretRange(engine)) return refuse(`kestrel.engine ${JSON.stringify(engine)} is not of the form ^<major>.<minor>.<patch>`);
+  if (typeof pluginApi !== "number" || !Number.isInteger(pluginApi))
+    return refuse("kestrel.pluginApi is not an integer");
+  if (!isString(engine) || !isCaretRange(engine))
+    return refuse(`kestrel.engine ${JSON.stringify(engine)} is not of the form ^<major>.<minor>.<patch>`);
   if (isAbsolute(plugin)) return refuse(`kestrel.plugin "${plugin}" is an absolute path`);
   const dir = dirname(pkgFile);
   const entry = resolve(dir, plugin);
   if (!isInside(entry, dir)) return refuse(`kestrel.plugin "${plugin}" leaves the package directory`);
   const extension = extname(entry);
-  if (extension !== ".mjs" && extension !== ".js") return refuse(`kestrel.plugin "${plugin}" is not a .mjs or .js file`);
+  if (extension !== ".mjs" && extension !== ".js")
+    return refuse(`kestrel.plugin "${plugin}" is not a .mjs or .js file`);
   if (!existsSync(entry)) return refuse(`kestrel.plugin "${plugin}" does not exist`);
   const realEntry = realpathSync(entry);
-  if (!isInside(realEntry, realpathSync(dir))) return refuse(`kestrel.plugin "${plugin}" resolves outside the package directory through a symlink`);
-  if (pluginApi > PLUGIN_API_VERSION) return refuse(`needs plugin API ${pluginApi}, this kestrel-cli has ${PLUGIN_API_VERSION}; update kestrel-cli`);
-  if (pluginApi < PLUGIN_API_MIN) return { kind: "outdated", host: outdated(name, version, `it declares plugin API ${pluginApi}, this kestrel-cli needs at least ${PLUGIN_API_MIN}`, cliVersion) };
-  if (!satisfiesCaret(cliVersion, engine)) return { kind: "outdated", host: outdated(name, version, `it is built for kestrel-cli ${engine}, this is ${cliVersion}`, cliVersion) };
+  if (!isInside(realEntry, realpathSync(dir)))
+    return refuse(`kestrel.plugin "${plugin}" resolves outside the package directory through a symlink`);
+  if (pluginApi > PLUGIN_API_VERSION)
+    return refuse(`needs plugin API ${pluginApi}, this kestrel-cli has ${PLUGIN_API_VERSION}; update kestrel-cli`);
+  if (pluginApi < PLUGIN_API_MIN)
+    return {
+      kind: "outdated",
+      host: outdated(
+        name,
+        version,
+        `it declares plugin API ${pluginApi}, this kestrel-cli needs at least ${PLUGIN_API_MIN}`,
+        cliVersion,
+      ),
+    };
+  if (!satisfiesCaret(cliVersion, engine))
+    return {
+      kind: "outdated",
+      host: outdated(name, version, `it is built for kestrel-cli ${engine}, this is ${cliVersion}`, cliVersion),
+    };
   return { kind: "loadable", host: { package: name, version, entry: realEntry, pluginApi, engine } };
 }
 
@@ -162,7 +192,14 @@ export function scanHosts(root: string, options: { cliVersion: string }): HostSc
     try {
       result = classify(name, pkgFile, options.cliVersion);
     } catch (err) {
-      result = { kind: "refused", host: { package: name, version: "unknown", reason: `its package.json could not be read: ${err instanceof Error ? err.message : String(err)}` } };
+      result = {
+        kind: "refused",
+        host: {
+          package: name,
+          version: "unknown",
+          reason: `its package.json could not be read: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      };
     }
     if (result.kind === "loadable") scan.loadable.push(result.host);
     else if (result.kind === "outdated") scan.outdated.push(result.host);
@@ -173,7 +210,9 @@ export function scanHosts(root: string, options: { cliVersion: string }): HostSc
 
 /** Structural check of a factory's return value against the members every `UpgradePlugin` has. */
 export function isUpgradePlugin(value: unknown): value is UpgradePlugin {
-  return isRecord(value) && isString(value.kind) && typeof value.detect === "function" && typeof value.load === "function";
+  return (
+    isRecord(value) && isString(value.kind) && typeof value.detect === "function" && typeof value.load === "function"
+  );
 }
 
 function message(err: unknown): string {
@@ -181,7 +220,10 @@ function message(err: unknown): string {
 }
 
 /** Imports each loadable host's entry by file URL and calls its default export with `host`; a throw or an invalid result refuses that host instead of throwing. */
-export async function loadHostPlugins(loadable: readonly LoadableHost[], host: KestrelPluginHost): Promise<{ loaded: LoadedHost[]; refused: RefusedHost[] }> {
+export async function loadHostPlugins(
+  loadable: readonly LoadableHost[],
+  host: KestrelPluginHost,
+): Promise<{ loaded: LoadedHost[]; refused: RefusedHost[] }> {
   const loaded: LoadedHost[] = [];
   const refused: RefusedHost[] = [];
   for (const candidate of loadable) {
@@ -226,10 +268,17 @@ export async function selectHostPlugin(loaded: readonly LoadedHost[], root: stri
     try {
       if (await candidate.plugin.detect(root)) detecting.push(candidate);
     } catch (err) {
-      return { ok: false, message: `dependency "${candidate.package}" ${candidate.version}: its plugin's detect() threw: ${message(err)}` };
+      return {
+        ok: false,
+        message: `dependency "${candidate.package}" ${candidate.version}: its plugin's detect() threw: ${message(err)}`,
+      };
     }
   }
-  if (detecting.length > 1) return { ok: false, message: `more than one dependency registers a plugin that detects this project: ${detecting.map((d) => `"${d.package}"`).join(", ")}; remove all but one` };
+  if (detecting.length > 1)
+    return {
+      ok: false,
+      message: `more than one dependency registers a plugin that detects this project: ${detecting.map((d) => `"${d.package}"`).join(", ")}; remove all but one`,
+    };
   return detecting[0] === undefined ? { ok: true } : { ok: true, active: detecting[0] };
 }
 

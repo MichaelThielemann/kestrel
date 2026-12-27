@@ -35,7 +35,10 @@ export function targetKey(row: Pick<PlanRow, "area" | "collection" | "sourceId">
 export function primaries(rows: readonly PlanRow[]): Map<string, PlanRow> {
   const first = new Map<string, PlanRow>();
   for (const row of rows) {
-    const key = row.area === "content" && row.collection !== null && row.sourceId === null ? `${row.collection}:` : targetKey(row);
+    const key =
+      row.area === "content" && row.collection !== null && row.sourceId === null
+        ? `${row.collection}:`
+        : targetKey(row);
     if (key !== null && !first.has(key)) first.set(key, row);
   }
   return first;
@@ -45,7 +48,8 @@ function documentRefs(rows: readonly PlanRow[], checkOf: (row: PlanRow) => Entry
   const refs = new Map<string, FoundRef[]>();
   for (const row of rows) {
     const key = targetKey(row);
-    if (key !== null && row.area === "content") refs.set(key, [...(refs.get(key) ?? []), ...(checkOf(row)?.refs ?? [])]);
+    if (key !== null && row.area === "content")
+      refs.set(key, [...(refs.get(key) ?? []), ...(checkOf(row)?.refs ?? [])]);
   }
   return refs;
 }
@@ -54,7 +58,9 @@ function documentRefs(rows: readonly PlanRow[], checkOf: (row: PlanRow) => Entry
 export function outsideRefs(rows: readonly PlanRow[]): string[] {
   const inFile = primaries(rows);
   const outside = new Set<string>();
-  for (const row of rows) for (const ref of row.check?.refs ?? []) if (!inFile.has(`${ref.target}:${ref.id}`)) outside.add(`${ref.target}:${ref.id}`);
+  for (const row of rows)
+    for (const ref of row.check?.refs ?? [])
+      if (!inFile.has(`${ref.target}:${ref.id}`)) outside.add(`${ref.target}:${ref.id}`);
   return [...outside];
 }
 
@@ -128,7 +134,11 @@ function sccs(nodes: readonly string[], edges: ReadonlyMap<string, readonly stri
  * outside the file that the target system holds; `canRelink` tells whether a collection has a route the relink pass can
  * run. Returns the rows whose verdict changed.
  */
-export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlySet<string>, canRelink: (collection: string) => boolean): Generator<void, Map<number, EntryCheck>, void> {
+export function* completeChecksParts(
+  rows: readonly PlanRow[],
+  stored: ReadonlySet<string>,
+  canRelink: (collection: string) => boolean,
+): Generator<void, Map<number, EntryCheck>, void> {
   const changed = new Map<number, EntryCheck>();
   const checkOf = (row: PlanRow): EntryCheck | null => changed.get(row.n) ?? row.check;
   const view = (row: PlanRow): PlanRow => ({ ...row, check: checkOf(row) });
@@ -145,13 +155,28 @@ export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlyS
         const key = `${ref.target}:${ref.id}`;
         const target = inFile.get(key);
         if (target !== undefined ? lands(view(target)) : stored.has(key)) continue;
-        (ref.via === "field" ? missing : broken).push({ field: ref.field, target: ref.target, id: ref.id, via: ref.via });
+        (ref.via === "field" ? missing : broken).push({
+          field: ref.field,
+          target: ref.target,
+          id: ref.id,
+          via: ref.via,
+        });
       }
-      if (missing.length + broken.length === 0 || JSON.stringify([missing, broken]) === JSON.stringify([check.missing ?? [], check.broken ?? []])) continue;
-      changed.set(row.n, { ...check, ...(missing.length > 0 ? { missing } : {}), ...(broken.length > 0 ? { broken } : {}) });
+      if (
+        missing.length + broken.length === 0 ||
+        JSON.stringify([missing, broken]) === JSON.stringify([check.missing ?? [], check.broken ?? []])
+      )
+        continue;
+      changed.set(row.n, {
+        ...check,
+        ...(missing.length > 0 ? { missing } : {}),
+        ...(broken.length > 0 ? { broken } : {}),
+      });
     }
     yield;
-    const docs = [...inFile.values()].filter((row) => row.area === "content" && row.sourceId !== null && checkOf(row)?.status !== "invalid");
+    const docs = [...inFile.values()].filter(
+      (row) => row.area === "content" && row.sourceId !== null && checkOf(row)?.status !== "invalid",
+    );
     const keys = new Set(docs.map((row) => targetKey(row) ?? ""));
     const refsOf = documentRefs(rows, checkOf);
     const all = new Map<string, string[]>();
@@ -159,19 +184,35 @@ export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlyS
     for (const row of docs) {
       const key = targetKey(row) ?? "";
       const refs = (refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && keys.has(`${ref.target}:${ref.id}`));
-      all.set(key, refs.map((ref) => `${ref.target}:${ref.id}`));
-      required.set(key, refs.filter((ref) => ref.required || !canRelink(row.collection ?? "")).map((ref) => `${ref.target}:${ref.id}`));
+      all.set(
+        key,
+        refs.map((ref) => `${ref.target}:${ref.id}`),
+      );
+      required.set(
+        key,
+        refs.filter((ref) => ref.required || !canRelink(row.collection ?? "")).map((ref) => `${ref.target}:${ref.id}`),
+      );
     }
-    const cyclic = (component: string[], edges: ReadonlyMap<string, readonly string[]>): boolean => component.length > 1 || (edges.get(component[0] ?? "") ?? []).includes(component[0] ?? "");
+    const cyclic = (component: string[], edges: ReadonlyMap<string, readonly string[]>): boolean =>
+      component.length > 1 || (edges.get(component[0] ?? "") ?? []).includes(component[0] ?? "");
     for (const component of sccs([...keys], all).filter((members) => cyclic(members, all))) {
       const members = new Set(component);
       for (const key of component) {
         const row = inFile.get(key);
         const check = row === undefined ? null : checkOf(row);
         if (row === undefined || check === null) continue;
-        const defer = (refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && !ref.required && canRelink(row.collection ?? "") && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field);
+        const defer = (refsOf.get(key) ?? [])
+          .filter(
+            (ref) =>
+              ref.via === "field" &&
+              !ref.required &&
+              canRelink(row.collection ?? "") &&
+              members.has(`${ref.target}:${ref.id}`),
+          )
+          .map((ref) => ref.field);
         const fields = [...new Set(defer)];
-        if (fields.length > 0 && JSON.stringify(fields) !== JSON.stringify(check.defer ?? [])) changed.set(row.n, { ...check, defer: fields });
+        if (fields.length > 0 && JSON.stringify(fields) !== JSON.stringify(check.defer ?? []))
+          changed.set(row.n, { ...check, defer: fields });
       }
     }
     for (const component of sccs([...keys], required).filter((members) => cyclic(members, required))) {
@@ -180,7 +221,13 @@ export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlyS
         const row = inFile.get(key);
         const check = row === undefined ? null : checkOf(row);
         if (row === undefined || check === null) continue;
-        const fields = [...new Set((refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field))];
+        const fields = [
+          ...new Set(
+            (refsOf.get(key) ?? [])
+              .filter((ref) => ref.via === "field" && members.has(`${ref.target}:${ref.id}`))
+              .map((ref) => ref.field),
+          ),
+        ];
         changed.set(row.n, { ...invalid(check, "required-cycle"), cycle: fields });
         again = true;
       }
@@ -192,11 +239,17 @@ export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlyS
     if (index % PART === 0) yield;
     const check = checkOf(row);
     if (check === null || check.status === "invalid" || check.path === undefined || row.collection === null) continue;
-    const key = check.path.path !== null ? `${row.collection}|${row.locale ?? ""}|${check.path.path}` : typeof row.slug === "string" && row.slug !== "" ? `${row.collection}|${row.locale ?? ""}|${check.path.parent ?? ""}|${row.slug}` : null;
+    const key =
+      check.path.path !== null
+        ? `${row.collection}|${row.locale ?? ""}|${check.path.path}`
+        : typeof row.slug === "string" && row.slug !== ""
+          ? `${row.collection}|${row.locale ?? ""}|${check.path.parent ?? ""}|${row.slug}`
+          : null;
     if (key === null) continue;
     const holder = paths.get(key);
     if (holder === undefined) paths.set(key, row.n);
-    else if (rows.find((other) => other.n === holder)?.sourceId !== row.sourceId) changed.set(row.n, { ...check, status: "conflict", reason: "path-duplicate" });
+    else if (rows.find((other) => other.n === holder)?.sourceId !== row.sourceId)
+      changed.set(row.n, { ...check, status: "conflict", reason: "path-duplicate" });
   }
   return changed;
 }
@@ -214,7 +267,9 @@ export function summarize(rows: ReadonlyArray<{ area: Area; collection: string |
 }
 
 /** What the import does with one entry: run it through a route in a wave, or settle it at once with an outcome and a reason. */
-export type Decision = { run: true; route: string; wave: number; defer?: string[]; replaces?: true } | { run: false; outcome: Outcome; reason?: string };
+export type Decision =
+  | { run: true; route: string; wave: number; defer?: string[]; replaces?: true }
+  | { run: false; outcome: Outcome; reason?: string };
 
 /** An entry the import adds after the check: a medium's texts in one locale, or a user's active flag. */
 export interface AddedRow {
@@ -315,7 +370,11 @@ export interface IncompleteSummary {
 
 const CHOICES = ["neither", "includeBroken", "removeHiddenBlocks", "both"] as const;
 
-function addCounts<K extends string>(found: Record<K, number>, total: Record<K, number>, ofArea: () => Record<K, number>): void {
+function addCounts<K extends string>(
+  found: Record<K, number>,
+  total: Record<K, number>,
+  ofArea: () => Record<K, number>,
+): void {
   if (Object.values<number>(found).every((n) => n === 0)) return;
   for (const counts of [total, ofArea()]) for (const name in found) counts[name] += found[name];
 }
@@ -373,17 +432,33 @@ function addLoss(counts: UndeclaredCounts, loss: UndeclaredLoss | undefined): vo
   counts.unhidden += loss.unhidden;
 }
 
-function* countParts(rows: readonly PlanRow[], plans: PerChoice, kept: PerChoice): Generator<void, { summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
+function* countParts(
+  rows: readonly PlanRow[],
+  plans: PerChoice,
+  kept: PerChoice,
+): Generator<void, { summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
   const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
   const summary: OverwriteSummary = { total: empty(), areas: {} };
   const broken: BrokenSummary = { total: { skipped: 0, skippedOverwrite: 0 }, areas: {} };
   const noGaps = (): IncompleteCounts => ({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
-  const underNone = (): IncompleteChoices => ({ neither: noGaps(), includeBroken: noGaps(), removeHiddenBlocks: noGaps(), both: noGaps() });
+  const underNone = (): IncompleteChoices => ({
+    neither: noGaps(),
+    includeBroken: noGaps(),
+    removeHiddenBlocks: noGaps(),
+    both: noGaps(),
+  });
   const incomplete: IncompleteSummary = { total: underNone(), areas: {} };
   for (const [index, row] of rows.entries()) {
     if (index % PART === 0) yield;
     const area = areaOf(row);
-    addCounts({ skipped: leftFor(REFERENCES, kept.neither, row.n), skippedOverwrite: leftFor(REFERENCES, plans.neither, row.n) }, broken.total, () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }));
+    addCounts(
+      {
+        skipped: leftFor(REFERENCES, kept.neither, row.n),
+        skippedOverwrite: leftFor(REFERENCES, plans.neither, row.n),
+      },
+      broken.total,
+      () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }),
+    );
     const offline = row.check?.incomplete?.action === "offline";
     for (const choice of CHOICES) {
       const found = {
@@ -416,7 +491,20 @@ function* countParts(rows: readonly PlanRow[], plans: PerChoice, kept: PerChoice
  * import writes it offline and its report names it. All of them count without `removeUndeclared`; `undeclared` holds the
  * numbers with it, and is `null` when no entry needs it.
  */
-export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly TransferRoute[]): Generator<void, { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary; undeclared: UndeclaredSummary | null }, void> {
+export function* planOverwriteParts(
+  rows: readonly PlanRow[],
+  routes: readonly TransferRoute[],
+): Generator<
+  void,
+  {
+    entries: Map<number, OverwritePlan>;
+    summary: OverwriteSummary;
+    broken: BrokenSummary;
+    incomplete: IncompleteSummary;
+    undeclared: UndeclaredSummary | null;
+  },
+  void
+> {
   function* under(choices: PlanChoices): Generator<void, Decisions, void> {
     return (yield* planImportParts(rows, routes, choices)).decisions;
   }
@@ -425,7 +513,12 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
     return {
       neither: yield* under({ conflictMode, includeBroken: false, removeHiddenBlocks: false, removeUndeclared }),
       includeBroken: yield* under({ conflictMode, includeBroken: true, removeHiddenBlocks: false, removeUndeclared }),
-      removeHiddenBlocks: yield* under({ conflictMode, includeBroken: false, removeHiddenBlocks: true, removeUndeclared }),
+      removeHiddenBlocks: yield* under({
+        conflictMode,
+        includeBroken: false,
+        removeHiddenBlocks: true,
+        removeUndeclared,
+      }),
       both: yield* under({ conflictMode, includeBroken: true, removeHiddenBlocks: true, removeUndeclared }),
     };
   }
@@ -438,7 +531,8 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
   const plans = yield* overwriting(false);
   const counted = yield* countParts(rows, plans, kept);
   const isInFile = rows.some((row) => row.check?.undeclaredInFile !== undefined);
-  const removing = isInFile || rows.some((row) => row.check?.undeclared !== undefined) ? yield* overwriting(true) : plans;
+  const removing =
+    isInFile || rows.some((row) => row.check?.undeclared !== undefined) ? yield* overwriting(true) : plans;
   const keptRemoving = isInFile ? yield* keeping(true) : kept;
   const entries = new Map<number, OverwritePlan>();
   const lost = noParts();
@@ -451,12 +545,22 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
     if (decision.run && !runs(removing.removeHiddenBlocks, row.n)) requires.push("includeBroken");
     if (decision.run && !runs(removing.includeBroken, row.n)) requires.push("removeHiddenBlocks");
     if (decision.run && !runs(plans.both, row.n)) requires.push("removeUndeclared");
-    entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
+    entries.set(
+      row.n,
+      decision.run
+        ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires }
+        : {
+            action: decision.outcome === "unchanged" ? "unchanged" : "skip",
+            reason: decision.reason ?? null,
+            requires,
+          },
+    );
     if (replaces(removing.both, row.n)) addLoss(lost, row.check?.undeclared);
     if (runs(removing.both, row.n)) addLoss(inFile.overwrite, row.check?.undeclaredInFile);
     if (runs(keptRemoving.both, row.n)) addLoss(inFile.skip, row.check?.undeclaredInFile);
   }
-  if ([lost, inFile.skip, inFile.overwrite].every((counts) => counts.entries === 0)) return { entries, ...counted, undeclared: null };
+  if ([lost, inFile.skip, inFile.overwrite].every((counts) => counts.entries === 0))
+    return { entries, ...counted, undeclared: null };
   const { summary: overwrite, broken, incomplete } = yield* countParts(rows, removing, keptRemoving);
   return { entries, ...counted, undeclared: { ...lost, inFile, overwrite, broken, incomplete } };
 }
@@ -469,7 +573,11 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
  * reasons `incomplete`, `broken-reference`, `hidden-blocks`, `undeclared-content` and `undeclared-in-file`, in this order, stand
  * only at an entry that would run without the gap and with every option on; any other keeps the reason that leaves it out either way.
  */
-export function* planImportParts(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): Generator<void, { decisions: Map<number, Decision>; added: AddedRow[] }, void> {
+export function* planImportParts(
+  rows: readonly PlanRow[],
+  routes: readonly TransferRoute[],
+  choices: PlanChoices,
+): Generator<void, { decisions: Map<number, Decision>; added: AddedRow[] }, void> {
   const decisions = new Map<number, Decision>();
   const added: AddedRow[] = [];
   const firsts = primaries(rows);
@@ -479,26 +587,52 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
     const route = routeFor(routes, kind, collection);
     return route === null ? skip("no-route") : run(route);
   };
-  const byVerdict = (row: PlanRow, write: TransferRoute["kind"], change: TransferRoute["kind"] | null, wave: number): Decision => {
+  const byVerdict = (
+    row: PlanRow,
+    write: TransferRoute["kind"],
+    change: TransferRoute["kind"] | null,
+    wave: number,
+  ): Decision => {
     const check = row.check;
     if (check === null) return skip("not-checked");
     if (check.status === "invalid") return skip(check.reason ?? "invalid");
     if (check.status === "unchanged") return { run: false, outcome: "unchanged" };
-    if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.existingId === undefined && check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), check.existingId === undefined ? write : (change ?? write), row.collection ?? undefined);
-    if (!overwrite || change === null || check.existingId === undefined) return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
+    if (check.status === "new")
+      return own(
+        (route) => ({
+          run: true,
+          route,
+          wave,
+          ...(check.existingId === undefined && check.defer && check.defer.length > 0 ? { defer: check.defer } : {}),
+        }),
+        check.existingId === undefined ? write : (change ?? write),
+        row.collection ?? undefined,
+      );
+    if (!overwrite || change === null || check.existingId === undefined)
+      return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
     return own((route) => ({ run: true, route, wave, replaces: true }), change, row.collection ?? undefined);
   };
-  const byStatus = (row: PlanRow, write: TransferRoute["kind"], change: TransferRoute["kind"] | null, wave: number): Decision => {
+  const byStatus = (
+    row: PlanRow,
+    write: TransferRoute["kind"],
+    change: TransferRoute["kind"] | null,
+    wave: number,
+  ): Decision => {
     const decision = byVerdict(row, write, change, wave);
     if (!decision.run) return decision;
     if (row.check?.incomplete?.action === "skip") return skip("incomplete");
-    if ((row.check?.broken ?? []).length + (row.check?.missing ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
-    if (decision.replaces === true && (row.check?.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
-    if (decision.replaces === true && row.check?.undeclared !== undefined && choices.removeUndeclared !== true) return skip("undeclared-content");
-    if (row.check?.undeclaredInFile !== undefined && choices.removeUndeclared !== true) return skip("undeclared-in-file");
+    if ((row.check?.broken ?? []).length + (row.check?.missing ?? []).length > 0 && !choices.includeBroken)
+      return skip("broken-reference");
+    if (decision.replaces === true && (row.check?.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true)
+      return skip("hidden-blocks");
+    if (decision.replaces === true && row.check?.undeclared !== undefined && choices.removeUndeclared !== true)
+      return skip("undeclared-content");
+    if (row.check?.undeclaredInFile !== undefined && choices.removeUndeclared !== true)
+      return skip("undeclared-in-file");
     return decision;
   };
-  const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;
+  const isSingle = (collection: string | null): boolean =>
+    collection !== null && routeFor(routes, "set", collection) !== null;
   for (const [index, row] of rows.entries()) {
     if (index % PART === 0) yield;
     if (row.area === "media") {
@@ -507,7 +641,14 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
       if (decision.run) {
         for (const [locale, texts] of Object.entries(row.texts ?? {})) {
           const route = routeFor(routes, "details");
-          added.push({ area: "details", parent: row.n, locale, sourceId: row.sourceId, data: texts, decision: route === null ? skip("no-route") : { run: true, route, wave: 1 } });
+          added.push({
+            area: "details",
+            parent: row.n,
+            locale,
+            sourceId: row.sourceId,
+            data: texts,
+            decision: route === null ? skip("no-route") : { run: true, route, wave: 1 },
+          });
         }
       }
     } else if (row.area === "framing") {
@@ -515,19 +656,31 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
       const parent = media === undefined ? undefined : decisions.get(media.n);
       if (row.check?.status === "invalid") decisions.set(row.n, skip(row.check.reason ?? "invalid"));
       else if (parent === undefined || !parent.run) decisions.set(row.n, skip("parent-not-imported"));
-      else decisions.set(row.n, own((route) => ({ run: true, route, wave: 1 }), "framing"));
+      else
+        decisions.set(
+          row.n,
+          own((route) => ({ run: true, route, wave: 1 }), "framing"),
+        );
     } else if (row.area === "users") {
       const decision = byStatus(row, "user", "updateUser", 0);
       decisions.set(row.n, decision);
       if (decision.run && row.check?.status !== "new" && typeof row.active === "boolean") {
         const kind = row.active ? "activateUser" : "deactivateUser";
         const route = routeFor(routes, kind);
-        added.push({ area: "flag", parent: row.n, locale: null, sourceId: row.sourceId, data: { active: row.active }, decision: route === null ? skip("no-route") : { run: true, route, wave: 1 } });
+        added.push({
+          area: "flag",
+          parent: row.n,
+          locale: null,
+          sourceId: row.sourceId,
+          data: { active: row.active },
+          decision: route === null ? skip("no-route") : { run: true, route, wave: 1 },
+        });
       }
     }
   }
   const docs = rows.filter((row) => row.area === "content");
-  const primaryOf = (row: PlanRow): PlanRow | undefined => firsts.get(row.sourceId === null ? `${row.collection ?? ""}:` : (targetKey(row) ?? ""));
+  const primaryOf = (row: PlanRow): PlanRow | undefined =>
+    firsts.get(row.sourceId === null ? `${row.collection ?? ""}:` : (targetKey(row) ?? ""));
   for (const [index, row] of docs.entries()) {
     if (index % PART === 0) yield;
     const single = isSingle(row.collection);
@@ -537,9 +690,13 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
       continue;
     }
     const first = primary === undefined ? undefined : decisions.get(primary.n);
-    const parentLands = first !== undefined && (first.run || (primary?.check?.existingId !== undefined && first.outcome !== "cancelled"));
+    const parentLands =
+      first !== undefined && (first.run || (primary?.check?.existingId !== undefined && first.outcome !== "cancelled"));
     if (!parentLands) {
-      decisions.set(row.n, skip(row.check?.matches === undefined ? "parent-not-imported" : (row.check.reason ?? "conflict")));
+      decisions.set(
+        row.n,
+        skip(row.check?.matches === undefined ? "parent-not-imported" : (row.check.reason ?? "conflict")),
+      );
       continue;
     }
     const decision = single ? byStatus(row, "set", "set", 2) : byStatus(row, "update", "update", 2);
@@ -547,14 +704,22 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
     decisions.set(row.n, decision.run && defer !== undefined ? { ...decision, defer } : decision);
   }
   yield;
-  const landsNot = (row: PlanRow | undefined): boolean => row !== undefined && decisions.get(row.n)?.run !== true && row.check?.existingId === undefined;
-  for (let again = !choices.includeBroken; again; ) {
+  const landsNot = (row: PlanRow | undefined): boolean =>
+    row !== undefined && decisions.get(row.n)?.run !== true && row.check?.existingId === undefined;
+  for (let again = !choices.includeBroken; again;) {
     again = false;
     for (const [index, row] of docs.entries()) {
       if (index % PART === 0) yield;
       if (decisions.get(row.n)?.run !== true) continue;
       const primary = primaryOf(row);
-      const reason = primary !== row && landsNot(primary) ? "parent-not-imported" : (row.check?.refs ?? []).some((ref) => ref.via === "field" && landsNot(firsts.get(`${ref.target}:${ref.id}`))) ? "missing-target" : undefined;
+      const reason =
+        primary !== row && landsNot(primary)
+          ? "parent-not-imported"
+          : (row.check?.refs ?? []).some(
+                (ref) => ref.via === "field" && landsNot(firsts.get(`${ref.target}:${ref.id}`)),
+              )
+            ? "missing-target"
+            : undefined;
       if (reason === undefined) continue;
       decisions.set(row.n, skip(reason));
       again = true;
@@ -570,7 +735,14 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
   for (const [key, row] of keys) {
     const decision = decisions.get(row.n);
     const deferred = new Set(decision?.run ? (decision.defer ?? []) : []);
-    const deps = [...new Set((refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && !deferred.has(ref.field)).map((ref) => `${ref.target}:${ref.id}`).filter((dep) => dep !== key && keys.has(dep)))];
+    const deps = [
+      ...new Set(
+        (refsOf.get(key) ?? [])
+          .filter((ref) => ref.via === "field" && !deferred.has(ref.field))
+          .map((ref) => `${ref.target}:${ref.id}`)
+          .filter((dep) => dep !== key && keys.has(dep)),
+      ),
+    ];
     indegree.set(key, deps.length);
     for (const dep of deps) edges.set(dep, [...(edges.get(dep) ?? []), key]);
   }

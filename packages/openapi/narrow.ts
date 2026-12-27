@@ -33,13 +33,16 @@ function hasType(schema: JsonSchema, type: string): boolean {
 function mapUnion(schema: JsonSchema, narrow: (branch: JsonSchema) => JsonSchema): JsonSchema | undefined {
   for (const keyword of ["anyOf", "oneOf"] as const) {
     const branches: unknown = schema[keyword];
-    if (Array.isArray(branches)) return { ...schema, [keyword]: branches.map((branch: unknown) => (isRecord(branch) ? narrow(branch) : branch)) };
+    if (Array.isArray(branches))
+      return { ...schema, [keyword]: branches.map((branch: unknown) => (isRecord(branch) ? narrow(branch) : branch)) };
   }
   return undefined;
 }
 
 function requiredKept(schema: JsonSchema, kept: readonly string[]): string[] {
-  const required = Array.isArray(schema.required) ? schema.required.filter((key): key is string => typeof key === "string") : [];
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((key): key is string => typeof key === "string")
+    : [];
   return required.filter((key) => kept.includes(key));
 }
 
@@ -51,7 +54,10 @@ function narrowItem(schema: JsonSchema, tree: Tree): JsonSchema {
   if (properties === undefined) {
     if (!hasType(schema, "object")) return schema;
     const members = isRecord(schema.additionalProperties) ? schema.additionalProperties : {};
-    const named = [...tree].map(([key, grant]): [string, unknown] => [key, grant === true ? members : narrowItem(members, grant)]);
+    const named = [...tree].map(([key, grant]): [string, unknown] => [
+      key,
+      grant === true ? members : narrowItem(members, grant),
+    ]);
     return { ...schema, properties: Object.fromEntries(named), required: [], additionalProperties: false };
   }
   const kept: Array<[string, unknown]> = [];
@@ -61,7 +67,12 @@ function narrowItem(schema: JsonSchema, tree: Tree): JsonSchema {
     kept.push([key, grant === true || !isRecord(member) ? member : narrowItem(member, grant)]);
   }
   const keys = kept.map(([key]) => key);
-  return { ...schema, properties: Object.fromEntries(kept), required: requiredKept(schema, keys), additionalProperties: false };
+  return {
+    ...schema,
+    properties: Object.fromEntries(kept),
+    required: requiredKept(schema, keys),
+    additionalProperties: false,
+  };
 }
 
 function narrowList(schema: JsonSchema, tree: Tree): JsonSchema {
@@ -73,11 +84,20 @@ function narrowList(schema: JsonSchema, tree: Tree): JsonSchema {
   const kept: Array<[string, unknown]> = [["items", { ...list, items: narrowItem(list.items, tree) }]];
   if (Object.hasOwn(properties, "total")) kept.push(["total", properties.total]);
   const keys = kept.map(([key]) => key);
-  return { ...schema, properties: Object.fromEntries(kept), required: requiredKept(schema, keys), additionalProperties: false };
+  return {
+    ...schema,
+    properties: Object.fromEntries(kept),
+    required: requiredKept(schema, keys),
+    additionalProperties: false,
+  };
 }
 
 /** The schema of what `paths` keep of an answer declared by `schema`, with the items where `shape` says they are; closed at every object a path passes through, a whole member as declared. */
-export function narrowAnswer(schema: JsonSchema, shape: NarrowsDeclaration["shape"], paths: readonly string[]): JsonSchema {
+export function narrowAnswer(
+  schema: JsonSchema,
+  shape: NarrowsDeclaration["shape"],
+  paths: readonly string[],
+): JsonSchema {
   const tree = treeOf(paths);
   if (shape === "list") return narrowList(schema, tree);
   return narrowItem(schema, tree);

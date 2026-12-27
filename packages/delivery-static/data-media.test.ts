@@ -32,10 +32,30 @@ const model: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
   types: {
-    news: { kind: "multi", fields: { title: "text", photo: { type: "ref", to: "media" }, banner: { type: "ref", to: "media", localized: true }, author: { type: "ref", to: "people" }, status: STATUS } },
-    people: { kind: "multi", fields: { name: "text", portrait: { type: "ref", to: "media" }, active: { type: "boolean", required: true } } },
+    news: {
+      kind: "multi",
+      fields: {
+        title: "text",
+        photo: { type: "ref", to: "media" },
+        banner: { type: "ref", to: "media", localized: true },
+        author: { type: "ref", to: "people" },
+        status: STATUS,
+      },
+    },
+    people: {
+      kind: "multi",
+      fields: { name: "text", portrait: { type: "ref", to: "media" }, active: { type: "boolean", required: true } },
+    },
     places: { kind: "multi", fields: { name: "text" } },
-    pages: { kind: "multi", fields: { slug: { type: "slug", required: true, localized: true }, title: { type: "text", required: true, localized: true }, photo: { type: "ref", to: "media" }, status: STATUS } },
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, localized: true },
+        title: { type: "text", required: true, localized: true },
+        photo: { type: "ref", to: "media" },
+        status: STATUS,
+      },
+    },
   },
 };
 
@@ -67,7 +87,14 @@ const PICTURE: Omit<ImageView, "id"> = {
   framing: { width: 1000, height: 600 },
   variants: [
     { size: "small", width: 400, height: 240, format: "webp", path: "/media/small.webp", crop: null },
-    { size: "square", width: 300, height: 300, format: "webp", path: "/media/square.webp?v=1", crop: { left: 1, top: 2, width: 500, height: 500 } },
+    {
+      size: "square",
+      width: 300,
+      height: 300,
+      format: "webp",
+      path: "/media/square.webp?v=1",
+      crop: { left: 1, top: 2, width: 500, height: 500 },
+    },
   ],
 };
 
@@ -86,15 +113,33 @@ function mediaLibrary(languages: readonly string[] = ["de", "en"]): Library {
     hiding: false,
     slowMs: 0,
     add(id, more = {}) {
-      const file: MediaFile = { id, contentType: "image/jpeg", publishedType: "image/jpeg", size: 1234, width: 1000, height: 600, folder: "internal", filename: `${id}.jpg`, createdAt: 77 };
-      stored.set(id, { file, texts: { de: { alt: `Bild ${id}` }, en: { alt: `Picture ${id}` } }, picture: PICTURE, trashed: false, ...more });
+      const file: MediaFile = {
+        id,
+        contentType: "image/jpeg",
+        publishedType: "image/jpeg",
+        size: 1234,
+        width: 1000,
+        height: 600,
+        folder: "internal",
+        filename: `${id}.jpg`,
+        createdAt: 77,
+      };
+      stored.set(id, {
+        file,
+        texts: { de: { alt: `Bild ${id}` }, en: { alt: `Picture ${id}` } },
+        picture: PICTURE,
+        trashed: false,
+        ...more,
+      });
       return id;
     },
     files: {
       async files(ids) {
         library.asked.push({ method: "files", ids: ids.length });
         if (library.slowMs > 0) await new Promise((resolve) => setTimeout(resolve, library.slowMs));
-        return library.failing ? err(failure("TRANSIENT", "the media are locked")) : ok(found(ids).map(({ file }) => file));
+        return library.failing
+          ? err(failure("TRANSIENT", "the media are locked"))
+          : ok(found(ids).map(({ file }) => file));
       },
       file: na,
       load: na,
@@ -104,13 +149,27 @@ function mediaLibrary(languages: readonly string[] = ["de", "en"]): Library {
     view: {
       async viewsOf(ids, { locale = languages[0] ?? "" } = {}) {
         library.asked.push({ method: "viewsOf", ids: ids.length, locale });
-        if (languages.length > 0 && !languages.includes(locale)) return err(failure("VALIDATION", `unknown language ${locale}`));
+        if (languages.length > 0 && !languages.includes(locale))
+          return err(failure("VALIDATION", `unknown language ${locale}`));
         if (library.hiding) return err(failure("TRANSIENT", "the media are locked"));
-        return ok(found(ids).filter(({ trashed }) => !trashed).map(({ file, texts }): MediaViewItem => {
-          const { alt = null, title = null, description = null } = texts[locale] ?? {};
-          const suggested = (text: string | null): MediaViewItem["textOrigin"]["alt"] => (text === null ? null : { kind: "ai", ...MAKER });
-          return { id: file.id, path: `/media/${file.id}/${file.filename}`, alt, title, description, provenance: { origin: "ai", ...MAKER }, textOrigin: { alt: suggested(alt), title: suggested(title), description: suggested(description) } };
-        }));
+        return ok(
+          found(ids)
+            .filter(({ trashed }) => !trashed)
+            .map(({ file, texts }): MediaViewItem => {
+              const { alt = null, title = null, description = null } = texts[locale] ?? {};
+              const suggested = (text: string | null): MediaViewItem["textOrigin"]["alt"] =>
+                text === null ? null : { kind: "ai", ...MAKER };
+              return {
+                id: file.id,
+                path: `/media/${file.id}/${file.filename}`,
+                alt,
+                title,
+                description,
+                provenance: { origin: "ai", ...MAKER },
+                textOrigin: { alt: suggested(alt), title: suggested(title), description: suggested(description) },
+              };
+            }),
+        );
       },
     },
     images: {
@@ -176,44 +235,73 @@ async function harness(options: Options = {}) {
       return store.put(key, data, more);
     },
   };
-  const state = { renders: [] as string[], reads: undefined as (() => Promise<string | void>) | undefined, laterMs: 0, queueClosed: false };
+  const state = {
+    renders: [] as string[],
+    reads: undefined as (() => Promise<string | void>) | undefined,
+    laterMs: 0,
+    queueClosed: false,
+  };
   const renderer: Renderer = {
     formats: () => ["html"],
     async render({ path }) {
       state.renders.push(path);
       const read = await state.reads?.();
-      return ok({ kind: "rendered", data: `<html><body><main>${read ?? "x"}</main></body></html>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<html><body><main>${read ?? "x"}</main></body></html>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const emitted: Array<{ name: string; type: unknown }> = [];
   const errors: Array<{ message: string; data: unknown }> = [];
-  const logger: Logger = { step() {}, info() {}, warn() {}, error: (message, data) => void errors.push({ message, data }) };
+  const logger: Logger = {
+    step() {},
+    info() {},
+    warn() {},
+    error: (message, data) => void errors.push({ message, data }),
+  };
   const without = new Set(options.without);
-  const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, dependencies: { render: options.render ?? "events", indexesDelayMs: 0 }, data: { collections: options.collections ?? { news } }, ...options.config });
-  const delivery = await createDeliveryStatic(config, {
-    content,
-    site: createSiteDefault(content),
-    renderer,
-    blobs,
-    db,
-    logger,
-    events: {
-      async emit(name, data) {
-        if (state.queueClosed) throw new Error("the queue is closed");
-        emitted.push({ name, type: data.type });
+  const config = configSchema.parse({
+    types: { pages: {} },
+    prefix: "site/",
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+    precompress: true,
+    dependencies: { render: options.render ?? "events", indexesDelayMs: 0 },
+    data: { collections: options.collections ?? { news } },
+    ...options.config,
+  });
+  const delivery = await createDeliveryStatic(
+    config,
+    {
+      content,
+      site: createSiteDefault(content),
+      renderer,
+      blobs,
+      db,
+      logger,
+      events: {
+        async emit(name, data) {
+          if (state.queueClosed) throw new Error("the queue is closed");
+          emitted.push({ name, type: data.type });
+        },
+        on: () => () => {},
       },
-      on: () => () => {},
+      media: without.has("files") ? undefined : library.files,
+      mediaView: without.has("view") ? undefined : library.view,
+      images: without.has("images") ? undefined : library.images,
     },
-    media: without.has("files") ? undefined : library.files,
-    mediaView: without.has("view") ? undefined : library.view,
-    images: without.has("images") ? undefined : library.images,
-  }, () => Date.now() + state.laterMs);
+    () => Date.now() + state.laterMs,
+  );
   instances.push(delivery);
   const text = async (key: string): Promise<string | null> => {
     const data = expectOk(await store.get(key));
     return data === null ? null : new TextDecoder().decode(key.endsWith(".gz") ? gunzipSync(data) : data);
   };
-  const file = async (collection: string, locale = "de"): Promise<DataFile> => boundaryCast<DataFile>(JSON.parse((await text(`site/_data/${collection}/${locale}.json`)) ?? "null"), "json");
+  const file = async (collection: string, locale = "de"): Promise<DataFile> =>
+    boundaryCast<DataFile>(JSON.parse((await text(`site/_data/${collection}/${locale}.json`)) ?? "null"), "json");
   const h = {
     db,
     stored: { db: memory, blobs: site, library },
@@ -243,7 +331,8 @@ async function harness(options: Options = {}) {
       expectOk(await content.update("news", id, { status }, { locale: "en" }));
       return id;
     },
-    person: async (values: Record<string, unknown>): Promise<string> => expectOk(await content.create("people", { name: "Anna", active: true, ...values }, { locale: "de" })).id,
+    person: async (values: Record<string, unknown>): Promise<string> =>
+      expectOk(await content.create("people", { name: "Anna", active: true, ...values }, { locale: "de" })).id,
   };
   return h;
 }
@@ -274,14 +363,20 @@ const PUBLISHED: DataMedia = {
 
 describe("a file in the media library that an entry names", () => {
   it("is in the data file as its public object and nothing else, for the entry and for one it refers to", async () => {
-    const h = await harness({ collections: { news: { ...news, fields: ["title", "photo", "author.portrait"] }, people } });
+    const h = await harness({
+      collections: { news: { ...news, fields: ["title", "photo", "author.portrait"] }, people },
+    });
     const lake = h.library.add("lake");
     const author = await h.person({ portrait: lake });
     const id = await h.entry({ photo: lake, author });
     expectOk(await h.delivery.exportData());
-    expect(await h.items("news")).toEqual([{ id, title: "Titel", photo: PUBLISHED, author: { id: author, portrait: PUBLISHED } }]);
+    expect(await h.items("news")).toEqual([
+      { id, title: "Titel", photo: PUBLISHED, author: { id: author, portrait: PUBLISHED } },
+    ]);
     expect(await h.items("people")).toEqual([{ id: author, name: "Anna", portrait: PUBLISHED }]);
-    expect(await h.text("site/_data/news/de.json")).not.toMatch(/internal|publishedType|createdAt|painter|1700000000000/);
+    expect(await h.text("site/_data/news/de.json")).not.toMatch(
+      /internal|publishedType|createdAt|painter|1700000000000/,
+    );
     expect(await h.answered("news")).toEqual(await h.items("news"));
   });
 
@@ -318,7 +413,9 @@ describe("a file in the media library that an entry names", () => {
     const id = await h.entry({ banner: "lake" });
     expectOk(await h.delivery.exportData());
     expect(await h.items("news", "de")).toMatchObject([{ id, banner: { alt: "Ein See", title: "See" } }]);
-    expect(await h.items("news", "en")).toMatchObject([{ id, banner: { alt: null, title: "Lake" }, _lang: { banner: "de" } }]);
+    expect(await h.items("news", "en")).toMatchObject([
+      { id, banner: { alt: null, title: "Lake" }, _lang: { banner: "de" } },
+    ]);
   });
 
   it("is read in batches, once per file however many entries name it", async () => {
@@ -341,34 +438,59 @@ describe("a file in the media library that an entry names", () => {
     expectOk(await h.delivery.exportData());
     const before = await h.text("site/_data/news/de.json");
     h.library.failing = true;
-    expect(errorData(expectErr(await h.delivery.exportData(), "TRANSIENT"))).toMatchObject({ error: "delivery/static: could not read files of the media library (media@1)", cause: "the media are locked" });
+    expect(errorData(expectErr(await h.delivery.exportData(), "TRANSIENT"))).toMatchObject({
+      error: "delivery/static: could not read files of the media library (media@1)",
+      cause: "the media are locked",
+    });
     expect(await h.text("site/_data/news/de.json")).toBe(before);
   });
 
   it.each([
     ["storage-busy", "storage busy", 5, true],
     ["storage-io-failed", "read or write failed; the stored data may be intact", 778, false],
-  ] as const)("names the reason %s in the failure and in the status when the library cannot be read", async (reason, text, errcode, retryable) => {
-    const h = await harness();
-    h.library.add("lake");
-    await h.entry({ photo: "lake" });
-    h.library.files.files = async () => err(storageFailure("media/default: could not read the files", Object.assign(new Error("sqlite"), { errcode })));
-    const error = `delivery/static: could not read files of the media library (media@1): ${text}`;
-    expect(expectErr(await h.delivery.exportData(), "TRANSIENT")).toMatchObject({ message: error, retryable, details: { reason } });
-    expect(expectOk(await h.delivery.readStaleStatus()).exports.data).toMatchObject({ error: `news: ${error}`, reason });
-  });
+  ] as const)(
+    "names the reason %s in the failure and in the status when the library cannot be read",
+    async (reason, text, errcode, retryable) => {
+      const h = await harness();
+      h.library.add("lake");
+      await h.entry({ photo: "lake" });
+      h.library.files.files = async () =>
+        err(storageFailure("media/default: could not read the files", Object.assign(new Error("sqlite"), { errcode })));
+      const error = `delivery/static: could not read files of the media library (media@1): ${text}`;
+      expect(expectErr(await h.delivery.exportData(), "TRANSIENT")).toMatchObject({
+        message: error,
+        retryable,
+        details: { reason },
+      });
+      expect(expectOk(await h.delivery.readStaleStatus()).exports.data).toMatchObject({
+        error: `news: ${error}`,
+        reason,
+      });
+    },
+  );
 
   it("keeps the digest of the last files on record when an export throws", async () => {
     const h = await harness();
     h.library.add("lake");
     await h.entry({ photo: "lake" });
     expectOk(await h.delivery.exportData());
-    const recorded = async (): Promise<Record<string, unknown>> => boundaryCast<Record<string, unknown>>(JSON.parse(expectOk(await h.stored.db.findMany<{ id: string; value: string }>(STATE, { id: `${DATA_OUTCOME}news` })).items[0]?.value ?? "{}"), "json");
+    const recorded = async (): Promise<Record<string, unknown>> =>
+      boundaryCast<Record<string, unknown>>(
+        JSON.parse(
+          expectOk(await h.stored.db.findMany<{ id: string; value: string }>(STATE, { id: `${DATA_OUTCOME}news` }))
+            .items[0]?.value ?? "{}",
+        ),
+        "json",
+      );
     const { files } = await recorded();
     expect(files).toEqual(expect.any(String));
     h.library.files.files = async () => Promise.reject(new Error("a defect"));
     await expect(h.delivery.exportData()).rejects.toThrow("a defect");
-    expect(await recorded()).toMatchObject({ error: "delivery/static: the export stopped on an unexpected error", files, ms: expect.any(Number) as unknown });
+    expect(await recorded()).toMatchObject({
+      error: "delivery/static: the export stopped on an unexpected error",
+      files,
+      ms: expect.any(Number) as unknown,
+    });
   });
 
   it("leaves no read of its own in the scope of a render that reads the data file", async () => {
@@ -376,31 +498,48 @@ describe("a file in the media library that an entry names", () => {
     h.library.add("lake");
     await h.entry({ photo: "lake" });
     const { reads } = await observeReads(() => h.delivery.readData("news", "de.json"));
-    expect(reads.map((read) => [read.kind, read.type])).toEqual([["type", "news"], ["type", "_media/news"], ["document", "_state/news"]]);
+    expect(reads.map((read) => [read.kind, read.type])).toEqual([
+      ["type", "news"],
+      ["type", "_media/news"],
+      ["document", "_state/news"],
+    ]);
   });
 });
 
 describe("a start with a media field in the data files", () => {
   it("is refused without the modules that say what is public, naming the fields, the contracts and the fix", async () => {
     const collections = { news: { ...news, fields: ["photo", "author.portrait"] }, people };
-    await expect(harness({ collections, without: ["files"] })).rejects.toThrow('delivery/static: data.collections names files of the media library (news: "photo", "author.portrait"; people: "portrait"), but no module provides media@1; add one that provides it, such as media/default, or take the fields out');
+    await expect(harness({ collections, without: ["files"] })).rejects.toThrow(
+      'delivery/static: data.collections names files of the media library (news: "photo", "author.portrait"; people: "portrait"), but no module provides media@1; add one that provides it, such as media/default, or take the fields out',
+    );
     await expect(harness({ collections, without: ["view"] })).rejects.toThrow("no module provides media-view@1");
-    await expect(harness({ collections, without: ["files", "view", "images"] })).rejects.toThrow("no module provides media@1, media-view@1");
+    await expect(harness({ collections, without: ["files", "view", "images"] })).rejects.toThrow(
+      "no module provides media@1, media-view@1",
+    );
     await harness({ collections: { places }, without: ["files", "view", "images"] });
   });
 
   it("is refused when the library does not know a language the files are written in", async () => {
-    await expect(harness({ library: mediaLibrary(["de", "fr"]) })).rejects.toThrow('delivery/static: the media module does not know the language "en", in which data.collections writes files of the media library (news: "photo"): unknown language en; add "en" to its languages, such as locales of media/default, or take the fields out');
+    await expect(harness({ library: mediaLibrary(["de", "fr"]) })).rejects.toThrow(
+      'delivery/static: the media module does not know the language "en", in which data.collections writes files of the media library (news: "photo"): unknown language en; add "en" to its languages, such as locales of media/default, or take the fields out',
+    );
     await harness({ library: mediaLibrary(["de"]), collections: { places } });
     const active: FieldDefinition = { type: "boolean", required: true };
-    const withoutLocales: ContentModel = { types: { people: { kind: "multi", fields: { name: "text", portrait: { type: "ref", to: "media" }, active } }, pages: { kind: "multi", fields: { slug: "slug", title: "text", status: "text" } } } };
+    const withoutLocales: ContentModel = {
+      types: {
+        people: { kind: "multi", fields: { name: "text", portrait: { type: "ref", to: "media" }, active } },
+        pages: { kind: "multi", fields: { slug: "slug", title: "text", status: "text" } },
+      },
+    };
     await harness({ library: mediaLibrary([]), model: withoutLocales, collections: { people } });
   });
 });
 
 describe("a change in the media library", () => {
   it("asks for the files of every collection that shows the file, of its own entries or through a reference, and of no other", async () => {
-    const h = await harness({ collections: { news: { ...news, fields: ["photo", "banner", "author.portrait"] }, people, places } });
+    const h = await harness({
+      collections: { news: { ...news, fields: ["photo", "banner", "author.portrait"] }, people, places },
+    });
     for (const id of ["shown", "banner", "portrait", "draft", "unused", "retired"]) h.library.add(id);
     const author = await h.person({ portrait: "portrait" });
     await h.person({ portrait: "retired", active: false });
@@ -438,7 +577,9 @@ describe("a change in the media library", () => {
     h.state.reads = async () => {
       await h.answered("news");
     };
-    const page = expectOk(await h.content.create("pages", { slug: "start", title: "Start", status: "published" }, { locale: "de" })).id;
+    const page = expectOk(
+      await h.content.create("pages", { slug: "start", title: "Start", status: "published" }, { locale: "de" }),
+    ).id;
     expectOk(await h.delivery.publish("pages", page));
     h.state.renders.length = 0;
     const lake = h.library.stored.get("lake");
@@ -458,7 +599,8 @@ describe("a change in the media library", () => {
     if (lake !== undefined) lake.trashed = true;
     expectOk(await h.delivery.markDependents("media", ["lake"]));
     await expect.poll(() => h.text("site/_data/news/en.json.gz"), { timeout: 5000 }).not.toContain("lake");
-    for (const name of ["de.json", "de.json.gz", "en.json"]) expect(await h.text(`site/_data/news/${name}`)).not.toContain("lake");
+    for (const name of ["de.json", "de.json.gz", "en.json"])
+      expect(await h.text(`site/_data/news/${name}`)).not.toContain("lake");
   });
 
   describe("after an export that took long", () => {
@@ -511,52 +653,96 @@ describe("a change in the media library", () => {
     });
 
     it.each([
-      ["a file that went into the trash", "news", async (h) => {
-        const a = h.library.stored.get("a");
-        if (a !== undefined) a.trashed = true;
-        expectOk(await h.delivery.markDependents("media", ["a"]));
-      }],
-      ["a file that was deleted", "news", async (h) => {
-        h.library.stored.delete("a");
-        expectOk(await h.delivery.markDependents("media", ["a"]));
-      }],
-      ["an entry that was withdrawn", "news", async (h, { entry }) => {
-        expectOk(await h.content.update("news", entry, { status: "draft" }, { locale: "de" }));
-        expectOk(await h.delivery.markDependents("news", [entry]));
-      }],
-      ["an entry that was deleted or put in the trash", "news", async (h, { entry }) => {
-        expectOk(await h.content.remove("news", entry));
-        expectOk(await h.delivery.markDependents("news", [entry]));
-      }],
-      ["an entry that liveWhen no longer covers", "people", async (h, { person }) => {
-        expectOk(await h.content.update("people", person, { active: false }, { locale: "de" }));
-        expectOk(await h.delivery.markDependents("people", [person]));
-      }],
-      ["a page that is no longer delivered", "pages", async (h, { page }) => void expectOk(await h.delivery.unpublish("pages", page))],
-    ] satisfies Array<[string, string, (h: Harness, ids: { entry: string; person: string; page: string }) => Promise<unknown>]>)("asks at once, also while another change waits, for the files without %s", async (_label, collection, takeOut) => {
-      const h = await harness({ collections: { news, people, pages: { liveWhen: { status: "published" }, fields: ["title", "photo"] } } });
-      const photo = h.library.add("a");
-      const waiting = h.library.add("b");
-      const entry = await h.entry({ photo });
-      await h.entry({ photo: waiting });
-      const person = await h.person({ portrait: photo });
-      await h.person({ portrait: waiting });
-      const page = expectOk(await h.content.create("pages", { slug: "start", title: "Start", status: "published", photo }, { locale: "de" })).id;
-      const other = expectOk(await h.content.create("pages", { slug: "other", title: "Other", status: "published", photo: waiting }, { locale: "de" })).id;
-      for (const id of [page, other]) expectOk(await h.delivery.publish("pages", id));
-      h.library.slowMs = 60;
-      expectOk(await h.delivery.exportData());
-      h.library.slowMs = 0;
-      const shown = (): Promise<number> => h.items(collection).then((items) => items.filter((item) => JSON.stringify(item).includes('"id":"a"')).length);
-      expect(await shown()).toBe(1);
-      h.requested();
-      expectOk(await h.delivery.markDependents("media", [waiting]));
-      expect(h.requested()).toEqual([]);
-      await takeOut(h, { entry, person, page });
-      expect(h.requested()).toContain(collection);
-      expectOk(await h.delivery.exportData(collection));
-      expect(await shown()).toBe(0);
-    });
+      [
+        "a file that went into the trash",
+        "news",
+        async (h) => {
+          const a = h.library.stored.get("a");
+          if (a !== undefined) a.trashed = true;
+          expectOk(await h.delivery.markDependents("media", ["a"]));
+        },
+      ],
+      [
+        "a file that was deleted",
+        "news",
+        async (h) => {
+          h.library.stored.delete("a");
+          expectOk(await h.delivery.markDependents("media", ["a"]));
+        },
+      ],
+      [
+        "an entry that was withdrawn",
+        "news",
+        async (h, { entry }) => {
+          expectOk(await h.content.update("news", entry, { status: "draft" }, { locale: "de" }));
+          expectOk(await h.delivery.markDependents("news", [entry]));
+        },
+      ],
+      [
+        "an entry that was deleted or put in the trash",
+        "news",
+        async (h, { entry }) => {
+          expectOk(await h.content.remove("news", entry));
+          expectOk(await h.delivery.markDependents("news", [entry]));
+        },
+      ],
+      [
+        "an entry that liveWhen no longer covers",
+        "people",
+        async (h, { person }) => {
+          expectOk(await h.content.update("people", person, { active: false }, { locale: "de" }));
+          expectOk(await h.delivery.markDependents("people", [person]));
+        },
+      ],
+      [
+        "a page that is no longer delivered",
+        "pages",
+        async (h, { page }) => void expectOk(await h.delivery.unpublish("pages", page)),
+      ],
+    ] satisfies Array<
+      [string, string, (h: Harness, ids: { entry: string; person: string; page: string }) => Promise<unknown>]
+    >)(
+      "asks at once, also while another change waits, for the files without %s",
+      async (_label, collection, takeOut) => {
+        const h = await harness({
+          collections: { news, people, pages: { liveWhen: { status: "published" }, fields: ["title", "photo"] } },
+        });
+        const photo = h.library.add("a");
+        const waiting = h.library.add("b");
+        const entry = await h.entry({ photo });
+        await h.entry({ photo: waiting });
+        const person = await h.person({ portrait: photo });
+        await h.person({ portrait: waiting });
+        const page = expectOk(
+          await h.content.create(
+            "pages",
+            { slug: "start", title: "Start", status: "published", photo },
+            { locale: "de" },
+          ),
+        ).id;
+        const other = expectOk(
+          await h.content.create(
+            "pages",
+            { slug: "other", title: "Other", status: "published", photo: waiting },
+            { locale: "de" },
+          ),
+        ).id;
+        for (const id of [page, other]) expectOk(await h.delivery.publish("pages", id));
+        h.library.slowMs = 60;
+        expectOk(await h.delivery.exportData());
+        h.library.slowMs = 0;
+        const shown = (): Promise<number> =>
+          h.items(collection).then((items) => items.filter((item) => JSON.stringify(item).includes('"id":"a"')).length);
+        expect(await shown()).toBe(1);
+        h.requested();
+        expectOk(await h.delivery.markDependents("media", [waiting]));
+        expect(h.requested()).toEqual([]);
+        await takeOut(h, { entry, person, page });
+        expect(h.requested()).toContain(collection);
+        expectOk(await h.delivery.exportData(collection));
+        expect(await shown()).toBe(0);
+      },
+    );
 
     it("is told at once for every collection when it cannot be checked whether the public may still see the file, and the step fails with the cause", async () => {
       const h = await harness({ collections: { news, people, places } });
@@ -568,7 +754,11 @@ describe("a change in the media library", () => {
       h.library.slowMs = 0;
       h.requested();
       h.library.hiding = true;
-      expect(errorData(expectErr(await h.delivery.markDependents("media", [photo]), "TRANSIENT"))).toMatchObject({ error: "delivery/static: could not read whether the public may still see the changed files of the media library (media-view@1)", cause: "the media are locked" });
+      expect(errorData(expectErr(await h.delivery.markDependents("media", [photo]), "TRANSIENT"))).toMatchObject({
+        error:
+          "delivery/static: could not read whether the public may still see the changed files of the media library (media-view@1)",
+        cause: "the media are locked",
+      });
       expect(h.requested()).toEqual(["news", "people"]);
     });
 
@@ -577,7 +767,11 @@ describe("a change in the media library", () => {
       const photo = h.library.add("a");
       await h.person({ portrait: photo });
       h.unreadable.add("news");
-      expect(errorData(expectErr(await h.delivery.markDependents("media", [photo]), "TRANSIENT"))).toMatchObject({ error: "delivery/static: could not read which entries of news name the changed files of the media library (content@1)", cause: "news is locked" });
+      expect(errorData(expectErr(await h.delivery.markDependents("media", [photo]), "TRANSIENT"))).toMatchObject({
+        error:
+          "delivery/static: could not read which entries of news name the changed files of the media library (content@1)",
+        cause: "news is locked",
+      });
       expect(h.requested()).toEqual(["news", "people"]);
     });
 
@@ -594,7 +788,17 @@ describe("a change in the media library", () => {
       expectOk(await h.delivery.markDependents("media", ["a"]));
       h.state.queueClosed = true;
       await h.delivery.close();
-      expect(h.errors).toEqual([{ message: "delivery/static: a change in the media library did not reach the data files, the next delivery.resumeStale exports them", data: { collection: "news", code: "TRANSIENT", error: "delivery/static: could not queue the news data export (the queue is closed)" } }]);
+      expect(h.errors).toEqual([
+        {
+          message:
+            "delivery/static: a change in the media library did not reach the data files, the next delivery.resumeStale exports them",
+          data: {
+            collection: "news",
+            code: "TRANSIENT",
+            error: "delivery/static: could not queue the news data export (the queue is closed)",
+          },
+        },
+      ]);
     });
   });
 
@@ -602,11 +806,15 @@ describe("a change in the media library", () => {
     const h = await harness();
     h.library.add("lake");
     await h.entry({ photo: "lake" });
-    const [page = ""] = await Promise.all(["start", "other"].map(async (slug) => {
-      const { id } = expectOk(await h.content.create("pages", { slug, title: slug, status: "published" }, { locale: "de" }));
-      expectOk(await h.delivery.publish("pages", id));
-      return id;
-    }));
+    const [page = ""] = await Promise.all(
+      ["start", "other"].map(async (slug) => {
+        const { id } = expectOk(
+          await h.content.create("pages", { slug, title: slug, status: "published" }, { locale: "de" }),
+        );
+        expectOk(await h.delivery.publish("pages", id));
+        return id;
+      }),
+    );
     expectOk(await h.content.remove("pages", page));
     expectOk(await h.delivery.unpublish("pages", page));
     expectOk(await h.delivery.exportIndexes());
@@ -648,14 +856,20 @@ describe("a change in the media library", () => {
 describe("a page that reads a data file in its render", () => {
   async function paged(options: Options = {}) {
     const h = await harness(options);
-    h.state.reads = async () => JSON.stringify((await h.answered("news")).map(({ title, photo }) => [title, photo?.alt ?? null]));
+    h.state.reads = async () =>
+      JSON.stringify((await h.answered("news")).map(({ title, photo }) => [title, photo?.alt ?? null]));
     const pages = expectOk(await h.content.list("pages", {}, { locale: "de" })).items;
-    const page = pages[0]?.id ?? expectOk(await h.content.create("pages", { slug: "start", title: "Start", status: "published" }, { locale: "de" })).id;
+    const page =
+      pages[0]?.id ??
+      expectOk(
+        await h.content.create("pages", { slug: "start", title: "Start", status: "published" }, { locale: "de" }),
+      ).id;
     const more = {
       ...h,
       page,
       stale: async (): Promise<number> => expectOk(await h.delivery.readStaleStatus()).stale,
-      html: async (): Promise<string> => /<main>(.*)<\/main>/.exec((await h.text("site/start/index.html")) ?? "")?.[1] ?? "",
+      html: async (): Promise<string> =>
+        /<main>(.*)<\/main>/.exec((await h.text("site/start/index.html")) ?? "")?.[1] ?? "",
       async render(): Promise<void> {
         expectOk(await h.delivery.publish("pages", page));
       },
@@ -678,7 +892,9 @@ describe("a page that reads a data file in its render", () => {
       },
       async written(): Promise<Record<string, string | null>> {
         const names = ["de.json", "de.json.gz", "en.json", "en.json.gz"].map((name) => `site/_data/news/${name}`);
-        return Object.fromEntries(await Promise.all([...names, "site/start/index.html"].map(async (key) => [key, await h.text(key)] as const)));
+        return Object.fromEntries(
+          await Promise.all([...names, "site/start/index.html"].map(async (key) => [key, await h.text(key)] as const)),
+        );
       },
     };
     return more;
@@ -805,7 +1021,10 @@ describe("a page that reads a data file in its render", () => {
   it("is marked by the export that finds another state than it had read, and by none after its render", async () => {
     const { h } = await shown();
     h.describe("a", "neu");
-    for (const [stale, html] of [[1, "alt"], [0, "neu"]] as const) {
+    for (const [stale, html] of [
+      [1, "alt"],
+      [0, "neu"],
+    ] as const) {
       for (let n = 0; n < 3; n++) {
         expectOk(await h.delivery.exportData("news"));
         expect(await h.stale()).toBe(stale);
@@ -821,7 +1040,9 @@ describe("a page that reads a data file in its render", () => {
     const right = await h.written();
     for (const key of ["site/_data/news/de.json", "site/_data/news/de.json.gz"]) {
       for (const restarts of [false, true]) {
-        await h.stored.blobs.put(key, key.endsWith(".gz") ? gzipSync("damaged") : new TextEncoder().encode("damaged"), { contentType: "application/json" });
+        await h.stored.blobs.put(key, key.endsWith(".gz") ? gzipSync("damaged") : new TextEncoder().encode("damaged"), {
+          contentType: "application/json",
+        });
         expect(await h.written()).not.toEqual(right);
         const next = restarts ? await paged(h.stored) : h;
         next.state.laterMs = h.state.laterMs += 25 * HOUR;
@@ -837,13 +1058,26 @@ describe("a page that reads a data file in its render", () => {
       get(of, name) {
         const member: unknown = Reflect.get(of, name);
         if (name !== "findMany" || typeof member !== "function") return member;
-        return async (...args: unknown[]): Promise<unknown> => (lock.on && args[0] === DEPENDENCIES ? err(storageFailure("the database did not answer", Object.assign(new Error("database is locked"), { errcode: 5 }))) : Reflect.apply(member, of, args));
+        return async (...args: unknown[]): Promise<unknown> =>
+          lock.on && args[0] === DEPENDENCIES
+            ? err(
+                storageFailure(
+                  "the database did not answer",
+                  Object.assign(new Error("database is locked"), { errcode: 5 }),
+                ),
+              )
+            : Reflect.apply(member, of, args);
       },
     });
     const { h } = await shown({ db });
     h.describe("a", "neu");
     lock.on = true;
-    expect(errorData(expectErr(await h.delivery.exportData("news"), "TRANSIENT"))).toMatchObject({ error: "delivery/static: wrote the data files of news, but could not mark the pages that show them in another state: storage busy; the next export marks them", cause: "the database did not answer: storage busy: database is locked", reason: "storage-busy" });
+    expect(errorData(expectErr(await h.delivery.exportData("news"), "TRANSIENT"))).toMatchObject({
+      error:
+        "delivery/static: wrote the data files of news, but could not mark the pages that show them in another state: storage busy; the next export marks them",
+      cause: "the database did not answer: storage busy: database is locked",
+      reason: "storage-busy",
+    });
     lock.on = false;
     expect((await h.items("news")).map(({ photo }) => boundaryCast<DataMedia>(photo, "json").alt)).toEqual(["neu"]);
     expect(await h.stale()).toBe(0);
@@ -925,100 +1159,117 @@ describe("a page that reads a data file in its render", () => {
       return { newer, right, writes: process.writes(), restart: () => paged({ ...stored, collections }) };
     }
 
-    it.each(configurations)("shows no older state after the next start or a day, wherever that process was closed, and is rendered once at most: %s", async (_name, collections, reads) => {
-      const { writes, right } = await overlap(collections, { holdBefore: 1 });
-      expect(writes).toBeGreaterThan(5);
-      expect(JSON.stringify(right)).not.toContain("geheim");
-      const left: string[] = [];
-      let landed = 0;
-      for (let hold = 1; hold <= writes; hold++) {
-        for (const last of new Set([hold, hold + 1, hold + 2, writes + 1])) {
-          for (const restarts of [true, false]) {
-            const site = await overlap(collections, { holdBefore: hold, ...(last > writes ? {} : { dieAfter: last }) });
-            if (JSON.stringify(await site.newer.written()).includes("geheim")) landed += 1;
-            const next = restarts ? await site.restart() : site.newer;
-            const where = `held before write ${hold}, closed after ${last}, ${restarts ? "started again" : "a day later"}`;
-            let renders = 0;
-            for (const hour of restarts ? [25, 26] : [1, 2, 26]) {
-              next.state.laterMs = (hour + 1) * HOUR;
-              if (reads) renders += await next.recover();
-              else {
-                expectOk(await next.delivery.resumeStale());
-                if (next.requested().includes("news")) expectOk(await next.delivery.exportData("news"));
+    it.each(configurations)(
+      "shows no older state after the next start or a day, wherever that process was closed, and is rendered once at most: %s",
+      async (_name, collections, reads) => {
+        const { writes, right } = await overlap(collections, { holdBefore: 1 });
+        expect(writes).toBeGreaterThan(5);
+        expect(JSON.stringify(right)).not.toContain("geheim");
+        const left: string[] = [];
+        let landed = 0;
+        for (let hold = 1; hold <= writes; hold++) {
+          for (const last of new Set([hold, hold + 1, hold + 2, writes + 1])) {
+            for (const restarts of [true, false]) {
+              const site = await overlap(collections, {
+                holdBefore: hold,
+                ...(last > writes ? {} : { dieAfter: last }),
+              });
+              if (JSON.stringify(await site.newer.written()).includes("geheim")) landed += 1;
+              const next = restarts ? await site.restart() : site.newer;
+              const where = `held before write ${hold}, closed after ${last}, ${restarts ? "started again" : "a day later"}`;
+              let renders = 0;
+              for (const hour of restarts ? [25, 26] : [1, 2, 26]) {
+                next.state.laterMs = (hour + 1) * HOUR;
+                if (reads) renders += await next.recover();
+                else {
+                  expectOk(await next.delivery.resumeStale());
+                  if (next.requested().includes("news")) expectOk(await next.delivery.exportData("news"));
+                }
               }
+              const found = await next.written();
+              for (const [key, wanted] of Object.entries(site.right))
+                if (found[key] !== wanted && (reads || key.includes("_data"))) left.push(`${where}: ${key}`);
+              if (renders > 1) left.push(`${where}: ${renders} renders`);
+              next.puts.length = 0;
+              if (reads && (await next.recover()) + next.puts.length > 0) left.push(`${where}: not at rest`);
             }
-            const found = await next.written();
-            for (const [key, wanted] of Object.entries(site.right)) if (found[key] !== wanted && (reads || key.includes("_data"))) left.push(`${where}: ${key}`);
-            if (renders > 1) left.push(`${where}: ${renders} renders`);
-            next.puts.length = 0;
-            if (reads && (await next.recover()) + next.puts.length > 0) left.push(`${where}: not at rest`);
           }
         }
-      }
-      expect(left).toEqual([]);
-      expect(landed).toBeGreaterThan(5);
-    }, 120_000);
+        expect(left).toEqual([]);
+        expect(landed).toBeGreaterThan(5);
+      },
+      120_000,
+    );
 
-    it.each(configurations.slice(2))("shows nothing of a write the store had reported as failed when it lands after a start with %s", async (_name, collections) => {
-      const { h } = await shown({ collections: late });
-      const put = h.stored.blobs.put.bind(h.stored.blobs);
-      const failed = new Map<string, Uint8Array>();
-      h.stored.blobs.put = async (key, data) => {
-        failed.set(key, data);
-        return err(failure("TRANSIENT", "the store did not answer in time"));
-      };
-      h.describe("a", "geheim");
-      expectErr(await h.delivery.exportData("news"), "TRANSIENT");
-      h.stored.blobs.put = put;
-      expect(new TextDecoder().decode(failed.get("site/_data/news/en.json") ?? failed.get("site/_data/news/de.json"))).toContain('"news"');
-      const file = h.library.stored.get("a");
-      if (file !== undefined) file.trashed = true;
-      expectOk(await h.delivery.exportData("news"));
+    it.each(configurations.slice(2))(
+      "shows nothing of a write the store had reported as failed when it lands after a start with %s",
+      async (_name, collections) => {
+        const { h } = await shown({ collections: late });
+        const put = h.stored.blobs.put.bind(h.stored.blobs);
+        const failed = new Map<string, Uint8Array>();
+        h.stored.blobs.put = async (key, data) => {
+          failed.set(key, data);
+          return err(failure("TRANSIENT", "the store did not answer in time"));
+        };
+        h.describe("a", "geheim");
+        expectErr(await h.delivery.exportData("news"), "TRANSIENT");
+        h.stored.blobs.put = put;
+        expect(
+          new TextDecoder().decode(failed.get("site/_data/news/en.json") ?? failed.get("site/_data/news/de.json")),
+        ).toContain('"news"');
+        const file = h.library.stored.get("a");
+        if (file !== undefined) file.trashed = true;
+        expectOk(await h.delivery.exportData("news"));
 
-      const next = await harness({ ...h.stored, collections });
-      const pass = async (): Promise<void> => {
-        next.requested();
-        expectOk(await next.delivery.resumeStale());
-        if (next.requested().includes("news")) expectOk(await next.delivery.exportData("news"));
-      };
-      await pass();
-      const files = async (): Promise<Array<string | null>> => Promise.all(["de.json", "de.json.gz"].map((name) => next.text(`site/_data/news/${name}`)));
-      const right = await files();
-      for (const [key, data] of failed) await put(key, data, { contentType: "application/json" });
-      for (let hour = 1; hour < 27; hour++) {
-        next.state.laterMs = hour * HOUR;
+        const next = await harness({ ...h.stored, collections });
+        const pass = async (): Promise<void> => {
+          next.requested();
+          expectOk(await next.delivery.resumeStale());
+          if (next.requested().includes("news")) expectOk(await next.delivery.exportData("news"));
+        };
         await pass();
-      }
-      expect(await files()).toEqual(right);
-      expect(right.join("")).not.toContain("photo");
-    });
-
-    it.each(configurations.slice(0, 2))("is rendered once per export at most while both processes run, and rests once one is left: %s", async (_name, collections) => {
-      const { h: older } = await shown({ collections: late });
-      const newer = await paged({ ...older.stored, collections });
-      const renders: number[] = [];
-      for (let round = 1; round <= 4; round++) {
-        for (const h of [older, newer]) {
-          h.state.laterMs = round * HOUR;
-          h.requested();
-          h.state.renders.length = 0;
-          expectOk(await h.delivery.resumeStale());
-          const asked = h.requested().includes("news");
-          if (asked) expectOk(await h.delivery.exportData("news"));
-          if ((await h.stale()) > 0) await h.render();
-          renders.push(h.state.renders.length);
+        const files = async (): Promise<Array<string | null>> =>
+          Promise.all(["de.json", "de.json.gz"].map((name) => next.text(`site/_data/news/${name}`)));
+        const right = await files();
+        for (const [key, data] of failed) await put(key, data, { contentType: "application/json" });
+        for (let hour = 1; hour < 27; hour++) {
+          next.state.laterMs = hour * HOUR;
+          await pass();
         }
-      }
-      expect(Math.max(...renders)).toBeLessThanOrEqual(1);
-      if (collections === late) expect(renders).toEqual(renders.map(() => 0));
-      older.kill();
-      older.describe("a", "neu");
-      await newer.recover();
-      expect(JSON.parse(await newer.html())).toEqual([[collections === late ? "Titel" : null, "neu"]]);
-      newer.puts.length = 0;
-      expect(await newer.recover()).toBe(0);
-      expect(newer.puts).toEqual([]);
-    });
+        expect(await files()).toEqual(right);
+        expect(right.join("")).not.toContain("photo");
+      },
+    );
+
+    it.each(configurations.slice(0, 2))(
+      "is rendered once per export at most while both processes run, and rests once one is left: %s",
+      async (_name, collections) => {
+        const { h: older } = await shown({ collections: late });
+        const newer = await paged({ ...older.stored, collections });
+        const renders: number[] = [];
+        for (let round = 1; round <= 4; round++) {
+          for (const h of [older, newer]) {
+            h.state.laterMs = round * HOUR;
+            h.requested();
+            h.state.renders.length = 0;
+            expectOk(await h.delivery.resumeStale());
+            const asked = h.requested().includes("news");
+            if (asked) expectOk(await h.delivery.exportData("news"));
+            if ((await h.stale()) > 0) await h.render();
+            renders.push(h.state.renders.length);
+          }
+        }
+        expect(Math.max(...renders)).toBeLessThanOrEqual(1);
+        if (collections === late) expect(renders).toEqual(renders.map(() => 0));
+        older.kill();
+        older.describe("a", "neu");
+        await newer.recover();
+        expect(JSON.parse(await newer.html())).toEqual([[collections === late ? "Titel" : null, "neu"]]);
+        newer.puts.length = 0;
+        expect(await newer.recover()).toBe(0);
+        expect(newer.puts).toEqual([]);
+      },
+    );
   });
 });
 
@@ -1029,7 +1280,9 @@ describe("the published paths of a file in the media library", () => {
     if (value === null) return found;
     if (whole.has(path)) return found.add(path);
     if (Array.isArray(value)) for (const entry of value) filledPaths(entry, `${path}[]`, whole, found);
-    else if (typeof value === "object") for (const [name, member] of Object.entries(value)) filledPaths(member, path === "" ? name : `${path}.${name}`, whole, found);
+    else if (typeof value === "object")
+      for (const [name, member] of Object.entries(value))
+        filledPaths(member, path === "" ? name : `${path}.${name}`, whole, found);
     else found.add(path);
     return found;
   }
@@ -1042,8 +1295,15 @@ describe("the published paths of a file in the media library", () => {
     h.library.add("lake", { texts: { de: { alt: "a", title: "b", description: "c" } } });
     await h.entry({ photo: "lake" });
     expectOk(await h.delivery.exportData());
-    const written = filledPaths((await h.items("news"))[0]?.photo, "", new Set(["focus", "variants[].crop"]), new Set());
-    const named = publishedDataFields({ types: { pages: {} }, data: { collections } }, model, { images: without.length === 0 });
+    const written = filledPaths(
+      (await h.items("news"))[0]?.photo,
+      "",
+      new Set(["focus", "variants[].crop"]),
+      new Set(),
+    );
+    const named = publishedDataFields({ types: { pages: {} }, data: { collections } }, model, {
+      images: without.length === 0,
+    });
     expect([...written].sort()).toEqual([...(named.media ?? [])].sort());
     expect(named.media).toHaveLength(count);
   });
@@ -1054,15 +1314,32 @@ describe("the published paths of a file in the media library", () => {
     expect(paths.news).toEqual(["id", "title", "photo", "author"]);
     expect(paths.people).toEqual(["id", "portrait", "name"]);
     expect(paths.media).toHaveLength(23);
-    expect(Object.keys(publishedDataFields({ types: { pages: {} }, data: { collections: { places } } }, model))).toEqual(["places"]);
+    expect(
+      Object.keys(publishedDataFields({ types: { pages: {} }, data: { collections: { places } } }, model)),
+    ).toEqual(["places"]);
   });
 
   it("stand beside the page paths of a type with pages and of links in rich text", () => {
-    const withText: ContentModel = { ...model, types: { ...model.types, news: { kind: "multi", fields: { ...model.types.news?.fields, text: { type: "richtext" } } } } };
-    const paths = publishedDataFields({ types: { pages: {} }, data: { collections: { news: { ...news, fields: ["photo", "text"] } } } }, withText);
+    const withText: ContentModel = {
+      ...model,
+      types: {
+        ...model.types,
+        news: { kind: "multi", fields: { ...model.types.news?.fields, text: { type: "richtext" } } },
+      },
+    };
+    const paths = publishedDataFields(
+      { types: { pages: {} }, data: { collections: { news: { ...news, fields: ["photo", "text"] } } } },
+      withText,
+    );
     expect(paths).toEqual({ news: ["id", "photo", "text"], media: paths.media, pages: ["_path"] });
     expect(paths.media).toHaveLength(23);
-    const own = publishedDataFields({ types: { pages: {} }, data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["photo"] } } } }, model);
+    const own = publishedDataFields(
+      {
+        types: { pages: {} },
+        data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["photo"] } } },
+      },
+      model,
+    );
     expect(own).toEqual({ pages: ["id", "_path", "photo"], media: paths.media });
   });
 });

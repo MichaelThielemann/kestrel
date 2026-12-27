@@ -1,18 +1,35 @@
 import { randomBytes, scryptSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { checkPasswordHash, hashPassword, hashPasswordAsync, SCRYPT2_PARAMS, SCRYPT_PARAMS, verifyPassword, verifyPasswordAsync, weakerThan } from "./password.ts";
+import {
+  checkPasswordHash,
+  hashPassword,
+  hashPasswordAsync,
+  SCRYPT2_PARAMS,
+  SCRYPT_PARAMS,
+  verifyPassword,
+  verifyPasswordAsync,
+  weakerThan,
+} from "./password.ts";
 
 const PASSWORD = "correct horse battery";
-const STORED_THREE_PART = "scrypt$00112233445566778899aabbccddeeff$8cc0de9218d3d6723ae203a934c046cf2bb9aa70723c2cf4b1cf06ca35c89adb2684deb3f9719277742dab52a6a46adf5831f07ae075229fca420a7bb68a8692";
+const STORED_THREE_PART =
+  "scrypt$00112233445566778899aabbccddeeff$8cc0de9218d3d6723ae203a934c046cf2bb9aa70723c2cf4b1cf06ca35c89adb2684deb3f9719277742dab52a6a46adf5831f07ae075229fca420a7bb68a8692";
 const SHORT_SALT_SHORT_KEY = "scrypt$0011223344556677$77f7b5962a7c05fdc8233e7790403e08469827b9f998609ac2210be7c397763a";
 
 function threePartReaderOfEarlierReleases(stored: string): { salt: Buffer; expected: Buffer } {
   const [algorithm, saltHex, hashHex] = stored.split("$");
-  if (algorithm !== "scrypt" || !saltHex || !hashHex) throw new Error('passwordHash must look like "scrypt$<salt>$<hash>"');
+  if (algorithm !== "scrypt" || !saltHex || !hashHex)
+    throw new Error('passwordHash must look like "scrypt$<salt>$<hash>"');
   return { salt: Buffer.from(saltHex, "hex"), expected: Buffer.from(hashHex, "hex") };
 }
 
-function scrypt2(n: number | string, r: number | string, p: number | string, salt = "00112233445566778899aabbccddeeff", hash = "ab".repeat(64)): string {
+function scrypt2(
+  n: number | string,
+  r: number | string,
+  p: number | string,
+  salt = "00112233445566778899aabbccddeeff",
+  hash = "ab".repeat(64),
+): string {
   return `scrypt2$${n}$${r}$${p}$${salt}$${hash}`;
 }
 
@@ -23,12 +40,19 @@ describe("password hashes", () => {
       expect(await verifyPasswordAsync(PASSWORD, stored)).toBe(true);
       expect(await verifyPasswordAsync("another password", stored)).toBe(false);
     }
-    expect(checkPasswordHash(STORED_THREE_PART)).toMatchObject({ ok: true, hash: { format: "scrypt", params: SCRYPT_PARAMS } });
+    expect(checkPasswordHash(STORED_THREE_PART)).toMatchObject({
+      ok: true,
+      hash: { format: "scrypt", params: SCRYPT_PARAMS },
+    });
   });
 
   it("writes scrypt2 by default, and the three-part format with a 16-byte salt and a 64-byte key derived with N=16384, r=8, p=1 on request", async () => {
-    for (const stored of [hashPassword(PASSWORD), await hashPasswordAsync(PASSWORD)]) expect(stored).toMatch(/^scrypt2\$16384\$8\$5\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
-    for (const stored of [hashPassword(PASSWORD, { format: "scrypt" }), await hashPasswordAsync(PASSWORD, { format: "scrypt" })]) {
+    for (const stored of [hashPassword(PASSWORD), await hashPasswordAsync(PASSWORD)])
+      expect(stored).toMatch(/^scrypt2\$16384\$8\$5\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    for (const stored of [
+      hashPassword(PASSWORD, { format: "scrypt" }),
+      await hashPasswordAsync(PASSWORD, { format: "scrypt" }),
+    ]) {
       const [algorithm, salt = "", hash = "", ...rest] = stored.split("$");
       expect([algorithm, salt.length, hash.length, rest]).toEqual(["scrypt", 32, 128, []]);
       expect(scryptSync(PASSWORD, Buffer.from(salt, "hex"), 64).toString("hex")).toBe(hash);
@@ -37,7 +61,14 @@ describe("password hashes", () => {
   });
 
   it("checks no password against a three-part hash with an empty, non-hex, odd-length or too short part, and does not throw", async () => {
-    for (const stored of ["scrypt$abcd$zz", "scrypt$zz$" + "ab".repeat(64), "scrypt$abc$" + "ab".repeat(64), "scrypt$abcd$" + "ab".repeat(15), "scrypt$abcd$" + "ab".repeat(64) + "a", "scrypt$abcd$zz$extra"]) {
+    for (const stored of [
+      "scrypt$abcd$zz",
+      "scrypt$zz$" + "ab".repeat(64),
+      "scrypt$abc$" + "ab".repeat(64),
+      "scrypt$abcd$" + "ab".repeat(15),
+      "scrypt$abcd$" + "ab".repeat(64) + "a",
+      "scrypt$abcd$zz$extra",
+    ]) {
       expect(checkPasswordHash(stored), stored).toMatchObject({ ok: false, kind: "unusable" });
       expect(verifyPassword("", stored), stored).toBe(false);
       expect(await verifyPasswordAsync("anything", stored), stored).toBe(false);
@@ -54,7 +85,14 @@ describe("password hashes", () => {
   });
 
   it("calls a hash without the scrypt prefix or with an empty part malformed", async () => {
-    for (const stored of ["plain", "", "bcrypt$abcd$" + "ab".repeat(64), "scrypt$$" + "ab".repeat(64), "scrypt$abcd$", "scrypt$abcd"]) {
+    for (const stored of [
+      "plain",
+      "",
+      "bcrypt$abcd$" + "ab".repeat(64),
+      "scrypt$$" + "ab".repeat(64),
+      "scrypt$abcd$",
+      "scrypt$abcd",
+    ]) {
       expect(checkPasswordHash(stored), stored).toMatchObject({ ok: false, kind: "malformed" });
       expect(await verifyPasswordAsync("anything", stored), stored).toBe(false);
     }

@@ -26,7 +26,8 @@ function operands(argv: readonly string[]): string[] {
 
 const READS_HOST_FACTS: ReadonlySet<string | undefined> = new Set(["create", "prune"]);
 
-const readsHostFacts = (command: string, argv: readonly string[]): boolean => command === "status" || command === "restore" || (command === "backup" && READS_HOST_FACTS.has(operands(argv)[0]));
+const readsHostFacts = (command: string, argv: readonly string[]): boolean =>
+  command === "status" || command === "restore" || (command === "backup" && READS_HOST_FACTS.has(operands(argv)[0]));
 
 interface LoadedOps {
   version: string;
@@ -62,11 +63,17 @@ async function loadOps(root: string): Promise<LoadedOps | null> {
   if (file === null) return null;
   const version = versionNear(file);
   const mod: unknown = await import(pathToFileURL(file).href).catch((cause: unknown) => {
-    throw new Error(`${OPS_PACKAGE} ${version} at ${file} cannot be loaded: ${cause instanceof Error ? cause.message : String(cause)}\nhint: install the dependencies of the project again`, { cause });
+    throw new Error(
+      `${OPS_PACKAGE} ${version} at ${file} cannot be loaded: ${cause instanceof Error ? cause.message : String(cause)}\nhint: install the dependencies of the project again`,
+      { cause },
+    );
   });
   const runOps: unknown = Reflect.get(Object(mod), "runOps");
   const runUpdate: unknown = Reflect.get(Object(mod), "runUpdate");
-  if (!isOpsRunner(runOps)) throw new Error(`${OPS_PACKAGE} ${version} at ${file} exports no runOps, so it runs none of these commands\nhint: install ${OPS_PACKAGE} in the version of kestrel-cli, ${cliVersion()}`);
+  if (!isOpsRunner(runOps))
+    throw new Error(
+      `${OPS_PACKAGE} ${version} at ${file} exports no runOps, so it runs none of these commands\nhint: install ${OPS_PACKAGE} in the version of kestrel-cli, ${cliVersion()}`,
+    );
   return { version, runOps, runUpdate: isRunner(runUpdate) ? runUpdate : null };
 }
 
@@ -76,10 +83,15 @@ async function loadOps(root: string): Promise<LoadedOps | null> {
  * `restore` hand it the facts of the project's host plugin. `backup create` ends with 2 when that plugin is refused;
  * the others go on without its facts and name the reason, so a broken project never blocks the way back.
  */
-export async function runOpsCommand(command: "status" | "backup" | "restore" | "update", argv: readonly string[]): Promise<number> {
+export async function runOpsCommand(
+  command: "status" | "backup" | "restore" | "update",
+  argv: readonly string[],
+): Promise<number> {
   const ops = await loadOps(process.cwd());
   if (ops === null) {
-    process.stderr.write(`kestrel ${command} needs ${OPS_PACKAGE}, which is not installed in this project.\nInstall it as a development dependency, together with the target package kestrel.environments.json names:\n  pnpm add -D ${OPS_PACKAGE}\n`);
+    process.stderr.write(
+      `kestrel ${command} needs ${OPS_PACKAGE}, which is not installed in this project.\nInstall it as a development dependency, together with the target package kestrel.environments.json names:\n  pnpm add -D ${OPS_PACKAGE}\n`,
+    );
     return 2;
   }
   if (command !== "update") {
@@ -94,11 +106,15 @@ export async function runOpsCommand(command: "status" | "backup" | "restore" | "
       process.stderr.write(`kestrel ${command}: ${facts.message}\n`);
       return 2;
     }
-    if (needsFacts) for (const host of facts.outdated) process.stderr.write(`kestrel backup: ${host.message}; the backup goes on without that host's facts\n`);
+    if (needsFacts)
+      for (const host of facts.outdated)
+        process.stderr.write(`kestrel backup: ${host.message}; the backup goes on without that host's facts\n`);
     return ops.runOps([command, ...argv], { host: facts.facts });
   }
   if (ops.runUpdate === null) {
-    process.stderr.write(`kestrel update: the installed ${OPS_PACKAGE} ${ops.version} has no update assistant; status, backup and restore work with it.\nhint: install ${OPS_PACKAGE} in the version of kestrel-cli, ${cliVersion()}\n`);
+    process.stderr.write(
+      `kestrel update: the installed ${OPS_PACKAGE} ${ops.version} has no update assistant; status, backup and restore work with it.\nhint: install ${OPS_PACKAGE} in the version of kestrel-cli, ${cliVersion()}\n`,
+    );
     return 2;
   }
   return ops.runUpdate(argv);

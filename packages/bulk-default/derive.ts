@@ -1,9 +1,23 @@
 import type { Manifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
-import { isAtomicGroup, pipelineSteps, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
+import {
+  isAtomicGroup,
+  pipelineSteps,
+  type PipelineDefinition,
+  type PipelineEntry,
+} from "@michaelthielemann/kestrel/definePipeline";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { WorkflowDefinition } from "@michaelthielemann/kestrel-contracts/workflow";
-import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, requestBoundSteps, stepNameOf, stepTargetOf, type PipelineProblem } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
+import {
+  compareWithBooted,
+  IDENTIFYING_STEPS,
+  manifestPipelines,
+  mapSteps,
+  requestBoundSteps,
+  stepNameOf,
+  stepTargetOf,
+  type PipelineProblem,
+} from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 
 /** What the action does with an entry: it changes or deletes a document of a collection, restores one or a translation of one from the trash, or deletes or moves a medium. */
 export type BulkKind = "change" | "delete" | "restore" | "restoreTranslation" | "deleteMedia" | "moveMedia";
@@ -67,11 +81,17 @@ export function scheduledEvent(pipeline: string): string {
   return `bulk.${pipeline}.scheduled`;
 }
 
-function foreignParam(steps: readonly string[], own: string, describe: (spec: string) => StepDescription | undefined): { step: string; param: string } | null {
+function foreignParam(
+  steps: readonly string[],
+  own: string,
+  describe: (spec: string) => StepDescription | undefined,
+): { step: string; param: string } | null {
   const written = new Set([`params.${own}`]);
   for (const step of steps) {
     const { reads = [], writes = [] } = describe(step) ?? {};
-    const path = reads.find((read) => read.startsWith("params.") && !read.endsWith("?") && !written.has(read) && !written.has("params"));
+    const path = reads.find(
+      (read) => read.startsWith("params.") && !read.endsWith("?") && !written.has(read) && !written.has("params"),
+    );
     if (path !== undefined) return { step, param: path.slice("params.".length) };
     for (const write of writes) written.add(write);
   }
@@ -81,44 +101,86 @@ function foreignParam(steps: readonly string[], own: string, describe: (spec: st
 function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: DeriveLookup["describe"]): string | null {
   const steps = pipelineSteps(source.steps);
   const why = `cannot be derived: "${route.source}"`;
-  if (!steps.some((spec) => IDENTIFYING_STEPS.has(stepNameOf(spec)))) return `${why} identifies no user, so its entries would run without the rights of one; put authn.requireUser in front of its steps`;
+  if (!steps.some((spec) => IDENTIFYING_STEPS.has(stepNameOf(spec))))
+    return `${why} identifies no user, so its entries would run without the rights of one; put authn.requireUser in front of its steps`;
   if (DOCUMENT_KINDS.includes(route.kind)) {
     const groups = source.steps.filter(isAtomicGroup);
     const [group] = groups;
-    if (group === undefined || groups.length > 1) return `${why} has ${groups.length} atomic groups, and with one only it is certain after a restart whether an entry was written; put its writes in one atomic group`;
+    if (group === undefined || groups.length > 1)
+      return `${why} has ${groups.length} atomic groups, and with one only it is certain after a restart whether an entry was written; put its writes in one atomic group`;
     const collection = route.collection ?? "";
-    const lacks = (step: string): boolean => !group.atomic.some((spec) => stepNameOf(spec) === step && stepTargetOf(spec) === collection);
-    if (route.kind === "delete" && lacks("content.remove")) return `${why} has no step content.remove:${collection} in its atomic group; name the pipeline that deletes a document of "${collection}" as source`;
-    if (RESTORE_KINDS.includes(route.kind) && lacks(DROP_TRASH)) return `${why} has no step content.dropTrash:${collection} in its atomic group; name the pipeline that restores a ${route.kind === "restore" ? "document" : "translation"} of "${collection}" from the trash as source`;
-    if (route.kind === "restoreTranslation" && !steps.some((spec) => stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === collection)) return `${why} has no step ${LOAD_TRASH}:${collection}, which names the document and the language the job looks at before it writes; name the pipeline that restores a translation of "${collection}" from the trash as source`;
+    const lacks = (step: string): boolean =>
+      !group.atomic.some((spec) => stepNameOf(spec) === step && stepTargetOf(spec) === collection);
+    if (route.kind === "delete" && lacks("content.remove"))
+      return `${why} has no step content.remove:${collection} in its atomic group; name the pipeline that deletes a document of "${collection}" as source`;
+    if (RESTORE_KINDS.includes(route.kind) && lacks(DROP_TRASH))
+      return `${why} has no step content.dropTrash:${collection} in its atomic group; name the pipeline that restores a ${route.kind === "restore" ? "document" : "translation"} of "${collection}" from the trash as source`;
+    if (
+      route.kind === "restoreTranslation" &&
+      !steps.some((spec) => stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === collection)
+    )
+      return `${why} has no step ${LOAD_TRASH}:${collection}, which names the document and the language the job looks at before it writes; name the pipeline that restores a translation of "${collection}" from the trash as source`;
   }
-  const bound = describe === undefined ? undefined : requestBoundSteps(steps.filter((spec) => !IDENTIFYING_STEPS.has(stepNameOf(spec))), describe)[0];
-  if (bound !== undefined) return `cannot be derived: the step ${bound.step} of "${route.source}" reads ${bound.path} from the request, which the run of an entry does not have; use a source without that step`;
+  const bound =
+    describe === undefined
+      ? undefined
+      : requestBoundSteps(
+          steps.filter((spec) => !IDENTIFYING_STEPS.has(stepNameOf(spec))),
+          describe,
+        )[0];
+  if (bound !== undefined)
+    return `cannot be derived: the step ${bound.step} of "${route.source}" reads ${bound.path} from the request, which the run of an entry does not have; use a source without that step`;
   const fromTrash = RESTORE_KINDS.includes(route.kind);
   const own = fromTrash ? "entry" : "id";
   const foreign = describe === undefined ? null : foreignParam(steps, own, describe);
-  if (foreign !== null) return `cannot be derived: the step ${foreign.step} of "${route.source}" reads the route parameter "${foreign.param}", which no earlier step writes, and the run of an entry${fromTrash ? " from the trash" : ""} has only "${own}"; use a source that takes its entry from the parameter ${own}`;
+  if (foreign !== null)
+    return `cannot be derived: the step ${foreign.step} of "${route.source}" reads the route parameter "${foreign.param}", which no earlier step writes, and the run of an entry${fromTrash ? " from the trash" : ""} has only "${own}"; use a source that takes its entry from the parameter ${own}`;
   return null;
 }
 
 function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] {
-  const compares = (spec: string): boolean => route.kind === "delete" && stepNameOf(spec) === EXPECT && stepTargetOf(spec) === route.collection;
-  const mirrored = mapSteps(source.steps, (spec) => (compares(spec) ? [] : [IDENTIFYING_STEPS.has(stepNameOf(spec)) ? "authn.identifyActor" : spec]));
+  const compares = (spec: string): boolean =>
+    route.kind === "delete" && stepNameOf(spec) === EXPECT && stepTargetOf(spec) === route.collection;
+  const mirrored = mapSteps(source.steps, (spec) =>
+    compares(spec) ? [] : [IDENTIFYING_STEPS.has(stepNameOf(spec)) ? "authn.identifyActor" : spec],
+  );
   const load = `bulk.loadEntry:${route.pipeline}`;
   if (!DOCUMENT_KINDS.includes(route.kind)) {
-    const raised = mirrored.findIndex((entry) => (typeof entry === "string" ? [entry] : entry.atomic).some((spec) => stepNameOf(spec) === EMIT));
+    const raised = mirrored.findIndex((entry) =>
+      (typeof entry === "string" ? [entry] : entry.atomic).some((spec) => stepNameOf(spec) === EMIT),
+    );
     if (raised < 0) return [load, ...mirrored];
-    const updates = mirrored.slice(0, raised + 1).flatMap((entry) => (typeof entry === "string" ? [entry] : entry.atomic)).some((spec) => stepNameOf(spec) === "media.update");
-    return [load, ...mirrored.slice(0, raised + 1), updates ? RECORD_CORRECTED : RECORD_WRITE, ...mirrored.slice(raised + 1)];
+    const updates = mirrored
+      .slice(0, raised + 1)
+      .flatMap((entry) => (typeof entry === "string" ? [entry] : entry.atomic))
+      .some((spec) => stepNameOf(spec) === "media.update");
+    return [
+      load,
+      ...mirrored.slice(0, raised + 1),
+      updates ? RECORD_CORRECTED : RECORD_WRITE,
+      ...mirrored.slice(raised + 1),
+    ];
   }
   const dropped = (spec: string): boolean => stepNameOf(spec) === DROP_TRASH && stepTargetOf(spec) === route.collection;
-  const loaded = (spec: string): boolean => route.kind === "restoreTranslation" && stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === route.collection;
-  if (RESTORE_KINDS.includes(route.kind)) return [load, ...mapSteps(mirrored, (spec) => (loaded(spec) ? [spec, EXPECT_UNTRANSLATED] : [spec])).map((entry) => (typeof entry === "string" ? entry : { atomic: entry.atomic.flatMap((spec) => (dropped(spec) ? [spec, RECORD_RESTORE] : [spec])) }))];
-  const writes = (spec: string): boolean => CONTENT_WRITES.has(stepNameOf(spec)) && stepTargetOf(spec) === route.collection;
+  const loaded = (spec: string): boolean =>
+    route.kind === "restoreTranslation" && stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === route.collection;
+  if (RESTORE_KINDS.includes(route.kind))
+    return [
+      load,
+      ...mapSteps(mirrored, (spec) => (loaded(spec) ? [spec, EXPECT_UNTRANSLATED] : [spec])).map((entry) =>
+        typeof entry === "string"
+          ? entry
+          : { atomic: entry.atomic.flatMap((spec) => (dropped(spec) ? [spec, RECORD_RESTORE] : [spec])) },
+      ),
+    ];
+  const writes = (spec: string): boolean =>
+    CONTENT_WRITES.has(stepNameOf(spec)) && stepTargetOf(spec) === route.collection;
   const recorded = (group: readonly string[]): string[] => {
     if (route.kind === "delete") return [RECORD_WRITE, `${EXPECT}:${route.collection ?? ""}`, ...group];
     const written = group.map(writes).lastIndexOf(true);
-    return written < 0 ? [RECORD_WRITE, ...group] : [...group.slice(0, written + 1), RECORD_CORRECTED, ...group.slice(written + 1)];
+    return written < 0
+      ? [RECORD_WRITE, ...group]
+      : [...group.slice(0, written + 1), RECORD_CORRECTED, ...group.slice(written + 1)];
   };
   return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: recorded(entry.atomic) }))];
 }
@@ -138,12 +200,19 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
  * headers or the address of the request, or a route parameter that no earlier step writes, other than `id` and, for a
  * restore, than `entry`.
  */
-export function deriveBulkPipelines(saved: readonly PipelineDefinition[], routes: readonly BulkRoute[], { describe }: DeriveLookup = {}): DerivedBulk {
+export function deriveBulkPipelines(
+  saved: readonly PipelineDefinition[],
+  routes: readonly BulkRoute[],
+  { describe }: DeriveLookup = {},
+): DerivedBulk {
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
   const derived: DerivedBulk = { pipelines: [], triggers: [], refused: [] };
   for (const route of routes) {
     const source = byName.get(route.source);
-    const refused = source === undefined ? `has no source: the pipeline "${route.source}" is not booted; name a booted pipeline as source of the route, or remove the route` : refusalOf(route, source, describe);
+    const refused =
+      source === undefined
+        ? `has no source: the pipeline "${route.source}" is not booted; name a booted pipeline as source of the route, or remove the route`
+        : refusalOf(route, source, describe);
     if (source === undefined || refused !== null) {
       derived.refused.push({ pipeline: route.pipeline, message: refused ?? "" });
       continue;
@@ -159,9 +228,16 @@ export function deriveBulkPipelines(saved: readonly PipelineDefinition[], routes
  * booted, and names every difference.
  */
 export function compareWithManifest(manifest: Manifest, routes: readonly BulkRoute[]): PipelineProblem[] {
-  const descriptions = new Map(manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)));
-  const derived = deriveBulkPipelines(manifestPipelines(manifest), routes, { describe: (spec) => descriptions.get(spec) });
-  return [...derived.refused, ...compareWithBooted(manifest, derived, { source: "source", derive: "deriveBulkPipelines" })];
+  const descriptions = new Map(
+    manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)),
+  );
+  const derived = deriveBulkPipelines(manifestPipelines(manifest), routes, {
+    describe: (spec) => descriptions.get(spec),
+  });
+  return [
+    ...derived.refused,
+    ...compareWithBooted(manifest, derived, { source: "source", derive: "deriveBulkPipelines" }),
+  ];
 }
 
 /** What a run of a derived pipeline needs and refuses, as its booted steps declare it. */
@@ -190,14 +266,25 @@ export interface MediumSteps {
   behind: ReadonlySet<string>;
 }
 
-const changes = ({ description }: PipelineStepManifest): boolean => description?.effect !== "read" && description?.effect !== "none";
+const changes = ({ description }: PipelineStepManifest): boolean =>
+  description?.effect !== "read" && description?.effect !== "none";
 
 function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | "action", PipelineStepManifest[]> {
-  const recorded = steps.find((step) => step.name === RECORD_WRITE || step.name === RECORD_CORRECTED || step.name === RECORD_RESTORE);
+  const recorded = steps.find(
+    (step) => step.name === RECORD_WRITE || step.name === RECORD_CORRECTED || step.name === RECORD_RESTORE,
+  );
   const acted = steps.findIndex((step) => step.name === EMIT || (step.name.startsWith("media.") && changes(step)));
   return {
-    record: recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),
-    action: acted < 0 ? [] : steps.slice(acted).filter((step, index) => step !== recorded && (index > 0 || step.name === EMIT)),
+    record:
+      recorded === undefined
+        ? []
+        : steps
+            .slice(steps.indexOf(recorded) + 1)
+            .filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),
+    action:
+      acted < 0
+        ? []
+        : steps.slice(acted).filter((step, index) => step !== recorded && (index > 0 || step.name === EMIT)),
   };
 }
 
@@ -208,7 +295,10 @@ export function stepsOnSentBody(steps: readonly PipelineStepManifest[]): readonl
   return replaced < 0 ? own : own.slice(0, replaced + 1);
 }
 
-function commentlessIn(steps: readonly PipelineStepManifest[], workflows: Readonly<Record<string, WorkflowDefinition>>): PipelineFacts["commentless"] {
+function commentlessIn(
+  steps: readonly PipelineStepManifest[],
+  workflows: Readonly<Record<string, WorkflowDefinition>>,
+): PipelineFacts["commentless"] {
   return stepsOnSentBody(steps)
     .filter((step) => step.name === APPLY)
     .map((step) => parseStepArgument(step.spec.slice(APPLY.length + 1)))
@@ -221,8 +311,13 @@ function mediumSteps(steps: readonly PipelineStepManifest[]): MediumSteps {
   const acted = steps.findIndex((step) => step.name.startsWith("media.") && changes(step));
   const first = steps.findIndex((step) => !own(step) && changes(step));
   const at = acted >= 0 ? acted : first >= 0 ? first : steps.length;
-  const specs = (part: readonly PipelineStepManifest[], rest: readonly PipelineStepManifest[]): ReadonlySet<string> => new Set(part.map((step) => step.spec).filter((spec) => !rest.some((other) => other.spec === spec)));
-  return { ahead: specs(steps.slice(0, at), steps.slice(at)), change: steps[acted]?.spec, behind: acted < 0 ? new Set() : specs(steps.slice(acted + 1), steps.slice(0, acted + 1)) };
+  const specs = (part: readonly PipelineStepManifest[], rest: readonly PipelineStepManifest[]): ReadonlySet<string> =>
+    new Set(part.map((step) => step.spec).filter((spec) => !rest.some((other) => other.spec === spec)));
+  return {
+    ahead: specs(steps.slice(0, at), steps.slice(at)),
+    change: steps[acted]?.spec,
+    behind: acted < 0 ? new Set() : specs(steps.slice(acted + 1), steps.slice(0, acted + 1)),
+  };
 }
 
 /** Names every step a route lists in `madeUpFor` that its booted pipeline does not run behind the change, and every `events.emit`. */
@@ -231,9 +326,11 @@ export function misplacedSteps(manifest: Manifest, routes: readonly BulkRoute[])
     const steps = manifest.pipelines.find(({ name }) => name === pipeline)?.steps ?? [];
     const behind = stepsBehind(steps)[DOCUMENT_KINDS.includes(kind) ? "record" : "action"];
     const whyNot = (spec: string): string | null => {
-      if (stepNameOf(spec) === EMIT) return `and nothing makes up for an event that was not raised, so the audit entry and the public page would be missing unnoticed; take it out of madeUpFor${DOCUMENT_KINDS.includes(kind) ? `, or put the step into the atomic group of "${source}"` : ""}`;
+      if (stepNameOf(spec) === EMIT)
+        return `and nothing makes up for an event that was not raised, so the audit entry and the public page would be missing unnoticed; take it out of madeUpFor${DOCUMENT_KINDS.includes(kind) ? `, or put the step into the atomic group of "${source}"` : ""}`;
       if (behind.some((step) => step.spec === spec)) return null;
-      if (steps.some((step) => step.spec === spec)) return "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor";
+      if (steps.some((step) => step.spec === spec))
+        return "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor";
       return `and its pipeline has no such step; write the step as the pipeline "${source}" does, or take it out of madeUpFor`;
     };
     return madeUpFor.flatMap((spec) => {
@@ -244,15 +341,45 @@ export function misplacedSteps(manifest: Manifest, routes: readonly BulkRoute[])
 }
 
 /** The {@link PipelineFacts} of the pipelines of `routes` in a booted manifest, whose transitions `workflows` defines. */
-export function factsOf(manifest: Manifest, routes: readonly BulkRoute[], workflows: Readonly<Record<string, WorkflowDefinition>>): Map<string, PipelineFacts> {
+export function factsOf(
+  manifest: Manifest,
+  routes: readonly BulkRoute[],
+  workflows: Readonly<Record<string, WorkflowDefinition>>,
+): Map<string, PipelineFacts> {
   return new Map(
     routes.flatMap(({ pipeline, kind, madeUpFor = [] }) =>
-      manifest.pipelines.filter(({ name }) => name === pipeline).map(({ name, steps }) => {
-        const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
-        const behind = stepsBehind(steps);
-        const missed = (left: readonly PipelineStepManifest[]): string[] => left.filter((step) => changes(step) && !madeUpFor.includes(step.spec)).map((step) => step.spec);
-        return [name, { needsVersion: !RESTORE_KINDS.includes(kind) && steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action), medium: mediumSteps(steps), commentless: commentlessIn(steps, workflows) }];
-      }),
+      manifest.pipelines
+        .filter(({ name }) => name === pipeline)
+        .map(({ name, steps }) => {
+          const userOnly = steps.filter(
+            ({ description }) =>
+              description !== undefined &&
+              description.reads.length > 0 &&
+              description.reads.every((read) => /^identity\b/.test(read)) &&
+              description.errors !== undefined &&
+              "403" in description.errors,
+          );
+          const behind = stepsBehind(steps);
+          const missed = (left: readonly PipelineStepManifest[]): string[] =>
+            left.filter((step) => changes(step) && !madeUpFor.includes(step.spec)).map((step) => step.spec);
+          return [
+            name,
+            {
+              needsVersion:
+                !RESTORE_KINDS.includes(kind) &&
+                steps.some(
+                  ({ description }) =>
+                    description?.query?.expectedUpdatedAt !== undefined ||
+                    description?.requiredQuery?.includes("expectedUpdatedAt") === true,
+                ),
+              userOnly: new Set(userOnly.map((step) => step.spec)),
+              behindRecord: missed(behind.record),
+              behindAction: missed(behind.action),
+              medium: mediumSteps(steps),
+              commentless: commentlessIn(steps, workflows),
+            },
+          ];
+        }),
     ),
   );
 }

@@ -27,9 +27,12 @@ describe.skipIf(process.platform === "win32")("blobstore/filesystem private pref
 
   it("refuses a prefix that no key can start with, naming cause and fix", () => {
     for (const prefix of ["/replica/", "./replica/", "replica//", "replica\\", "a/../replica/", "a/./b"]) {
-      expect(() => configSchema.parse({ root: "x", privatePrefixes: [prefix] }), prefix).toThrow(/no key starts with .*write it like/);
+      expect(() => configSchema.parse({ root: "x", privatePrefixes: [prefix] }), prefix).toThrow(
+        /no key starts with .*write it like/,
+      );
     }
-    for (const prefix of ["replica/", "backups/kestrel.db", "a/.hidden", "a/."]) expect(configSchema.parse({ root: "x", privatePrefixes: [prefix] }).privatePrefixes).toEqual([prefix]);
+    for (const prefix of ["replica/", "backups/kestrel.db", "a/.hidden", "a/."])
+      expect(configSchema.parse({ root: "x", privatePrefixes: [prefix] }).privatePrefixes).toEqual([prefix]);
   });
 
   it("creates the files below them for the owner only, and no others", async () => {
@@ -44,9 +47,12 @@ describe.skipIf(process.platform === "win32")("blobstore/filesystem private pref
   it("creates the directories at and below them for the owner only, and no directory beside or above them", async () => {
     const root = tempDir("kestrel-blobs-");
     const store = createBlobstoreFilesystem({ root, privatePrefixes: ["backup/", "shared/replica/"] });
-    for (const key of ["backup/a/b/db", "backup-x/a/db", "shared/replica/gen/db", "shared/site/index.html"]) expectOk(await store.put(key, bytes));
-    for (const made of ["backup", "backup/a", "backup/a/b", "shared/replica", "shared/replica/gen"]) expect(mode(join(root, made)), made).toBe(0o700);
-    for (const left of ["backup-x", "backup-x/a", "shared", "shared/site"]) expect(mode(join(root, left)), left).toBe(0o755);
+    for (const key of ["backup/a/b/db", "backup-x/a/db", "shared/replica/gen/db", "shared/site/index.html"])
+      expectOk(await store.put(key, bytes));
+    for (const made of ["backup", "backup/a", "backup/a/b", "shared/replica", "shared/replica/gen"])
+      expect(mode(join(root, made)), made).toBe(0o700);
+    for (const left of ["backup-x", "backup-x/a", "shared", "shared/site"])
+      expect(mode(join(root, left)), left).toBe(0o755);
     expect(mode(join(root, "backup-x/a/db"))).toBe(0o644);
   });
 
@@ -64,7 +70,10 @@ describe.skipIf(process.platform === "win32")("blobstore/filesystem private pref
   it("keeps the permissions somebody set on a directory directly below the root when its last file goes", async () => {
     const root = tempDir("kestrel-blobs-");
     const store = createBlobstoreFilesystem({ root });
-    for (const [dir, set] of [["media", 0o700], ["variants", 0o710]] as const) {
+    for (const [dir, set] of [
+      ["media", 0o700],
+      ["variants", 0o710],
+    ] as const) {
       mkdirSync(join(root, dir));
       chmodSync(join(root, dir), set);
     }

@@ -49,12 +49,27 @@ describe("restore over a replica that cannot be read", { timeout: 30_000 }, () =
         await h.app.stop();
         await damage(bucket);
 
-        const refused = await h.run(["restore", "--backup", id, "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
+        const refused = await h.run([
+          "restore",
+          "--backup",
+          id,
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+        ]);
         expect(refused.code).toBe(1);
         expect(refused.stderr).toContain("the current database cannot be read");
         expect(refused.stderr).toContain('"unreadable-current" needs an answer');
 
-        const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", h.answers({ "access-changes": "accept", "unreadable-current": "accept" }), "--json"]);
+        const restored = await h.run([
+          "restore",
+          "--backup",
+          id,
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept", "unreadable-current": "accept" }),
+          "--json",
+        ]);
         expect(restored.stderr).toContain("the current database cannot be read");
         expect(restored.code).toBe(0);
         expect(restored.json).toMatchObject({ loss: null, acknowledgement: "applied" });
@@ -78,8 +93,16 @@ describe("restore over a replica that cannot be read", { timeout: 30_000 }, () =
 
 describe("a copy of the newest generation of a running app that cannot be rebuilt", { timeout: 30_000 }, () => {
   for (const [label, damage, told] of [
-    ["has a gap", (bucket: MemoryBucket, first: string) => void bucket.objects.delete(first), /hint: run the command again, since a store may list new keys late; when it stays so and the app runs, take a new snapshot there with replication\.snapshot, which loses nothing; without a running app, restore --at \S+Z goes back to the state before the gap and loses what was saved after it\n/],
-    ["is damaged", (bucket: MemoryBucket, first: string) => bucket.tamper(first, new TextEncoder().encode("no frames")), /hint: when the app runs, take a new snapshot there with replication\.snapshot, which loses nothing; without a running app, a restore to an earlier time or of a backup loses what was saved after it\n/],
+    [
+      "has a gap",
+      (bucket: MemoryBucket, first: string) => void bucket.objects.delete(first),
+      /hint: run the command again, since a store may list new keys late; when it stays so and the app runs, take a new snapshot there with replication\.snapshot, which loses nothing; without a running app, restore --at \S+Z goes back to the state before the gap and loses what was saved after it\n/,
+    ],
+    [
+      "is damaged",
+      (bucket: MemoryBucket, first: string) => bucket.tamper(first, new TextEncoder().encode("no frames")),
+      /hint: when the app runs, take a new snapshot there with replication\.snapshot, which loses nothing; without a running app, a restore to an earlier time or of a backup loses what was saved after it\n/,
+    ],
   ] as const) {
     it(`names the new snapshot, which loses nothing, before the way back when it ${label}`, async () => {
       const bucket = new MemoryBucket(`local-${label}`);
@@ -99,7 +122,10 @@ describe("a copy of the newest generation of a running app that cannot be rebuil
     });
   }
 
-  it.each([["a point in time", () => ["--at", new Date(Date.now() + 60_000).toISOString()]], ["a whole generation", (name: string) => ["--generation", name]]] as const)("names only the time before the gap when %s was asked for", async (_asked, args) => {
+  it.each([
+    ["a point in time", () => ["--at", new Date(Date.now() + 60_000).toISOString()]],
+    ["a whole generation", (name: string) => ["--generation", name]],
+  ] as const)("names only the time before the gap when %s was asked for", async (_asked, args) => {
     const bucket = new MemoryBucket("local-gap-at");
     const h = createHarness({ store: memoryStore(bucket) });
     try {
@@ -111,7 +137,9 @@ describe("a copy of the newest generation of a running app that cannot be rebuil
       bucket.objects.delete(newest?.segments[0]?.key ?? "");
       const refused = await h.run(["restore", "--to", "local", join(h.root, "copy"), ...args(newest?.name ?? "")]);
       expect(refused.code).toBe(1);
-      expect(refused.stderr).toMatch(/hint: run the command again, since a store may list new keys late; when it stays so, choose --at \S+Z, the last state before the gap, which lacks what was saved after it\n/);
+      expect(refused.stderr).toMatch(
+        /hint: run the command again, since a store may list new keys late; when it stays so, choose --at \S+Z, the last state before the gap, which lacks what was saved after it\n/,
+      );
     } finally {
       await h.dispose();
     }
@@ -119,7 +147,10 @@ describe("a copy of the newest generation of a running app that cannot be rebuil
 });
 
 describe("a point of the replica that cannot be rebuilt", { timeout: 30_000 }, () => {
-  const point = async (bucket: MemoryBucket, choose: (generation: Generation) => { damaged: string; args: string[] }): Promise<{ stderr: string; generation: Generation }> => {
+  const point = async (
+    bucket: MemoryBucket,
+    choose: (generation: Generation) => { damaged: string; args: string[] },
+  ): Promise<{ stderr: string; generation: Generation }> => {
     const h = createHarness({ store: memoryStore(bucket) });
     try {
       await h.app.start();
@@ -143,19 +174,30 @@ describe("a point of the replica that cannot be rebuilt", { timeout: 30_000 }, (
 
   it("names the last state before a damaged segment, for a time and for a whole generation", async () => {
     for (const args of [() => ["--at", later], (name: string) => ["--generation", name]]) {
-      const { stderr, generation } = await point(new MemoryBucket("point-segment"), (found) => ({ damaged: found.segments[0]?.key ?? "", args: args(found.name) }));
-      expect(stderr).toContain(`hint: choose --at ${new Date(generation.at).toISOString()}, the last state before that segment, which lacks what was saved after it\n`);
+      const { stderr, generation } = await point(new MemoryBucket("point-segment"), (found) => ({
+        damaged: found.segments[0]?.key ?? "",
+        args: args(found.name),
+      }));
+      expect(stderr).toContain(
+        `hint: choose --at ${new Date(generation.at).toISOString()}, the last state before that segment, which lacks what was saved after it\n`,
+      );
     }
   });
 
   it("names a time before the snapshot when that is damaged", async () => {
-    const { stderr, generation } = await point(new MemoryBucket("point-snapshot"), (found) => ({ damaged: found.snapshot?.key ?? "", args: ["--at", later] }));
-    expect(stderr).toContain(`hint: choose a time before ${new Date(snapshotTime(generation.name)).toISOString()}, which an older generation holds, or a backup from before it; either lacks what was saved after it\n`);
+    const { stderr, generation } = await point(new MemoryBucket("point-snapshot"), (found) => ({
+      damaged: found.snapshot?.key ?? "",
+      args: ["--at", later],
+    }));
+    expect(stderr).toContain(
+      `hint: choose a time before ${new Date(snapshotTime(generation.name)).toISOString()}, which an older generation holds, or a backup from before it; either lacks what was saved after it\n`,
+    );
   });
 });
 
 describe("a backup of the running app over a replica that cannot be read", { timeout: 30_000 }, () => {
-  const NEW_SNAPSHOT = "hint: the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again\n";
+  const NEW_SNAPSHOT =
+    "hint: the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again\n";
 
   it("names a missing generation and where to look for it", async () => {
     const bucket = new MemoryBucket("live-empty");
@@ -166,15 +208,24 @@ describe("a backup of the running app over a replica that cannot be read", { tim
       for (const key of [...bucket.objects.keys()]) if (key.startsWith(PREFIXES.replica)) bucket.objects.delete(key);
       const refused = await h.run(["backup", "create", "--yes"]);
       expect(refused.code).toBe(1);
-      expect(refused.stderr).toContain(`the replica under ${PREFIXES.replica} has no generation, so there is no database to read\nhint: check that the app replicates and that app.replicaPrefix names the prefix it writes to\n`);
+      expect(refused.stderr).toContain(
+        `the replica under ${PREFIXES.replica} has no generation, so there is no database to read\nhint: check that the app replicates and that app.replicaPrefix names the prefix it writes to\n`,
+      );
     } finally {
       await h.dispose();
     }
   });
 
   for (const [label, damage] of [
-    ["a segment is missing", (bucket: MemoryBucket, segments: readonly string[]) => void bucket.objects.delete(segments.at(0) ?? "")],
-    ["a segment is damaged", (bucket: MemoryBucket, segments: readonly string[]) => bucket.tamper(segments.at(0) ?? "", new TextEncoder().encode("no frames"))],
+    [
+      "a segment is missing",
+      (bucket: MemoryBucket, segments: readonly string[]) => void bucket.objects.delete(segments.at(0) ?? ""),
+    ],
+    [
+      "a segment is damaged",
+      (bucket: MemoryBucket, segments: readonly string[]) =>
+        bucket.tamper(segments.at(0) ?? "", new TextEncoder().encode("no frames")),
+    ],
   ] as const) {
     it(`says that no backup was written when ${label}, and names the snapshot that can still save the state`, async () => {
       const bucket = new MemoryBucket(`live-${label}`);
@@ -184,12 +235,15 @@ describe("a backup of the running app over a replica that cannot be read", { tim
         await h.app.seed();
         h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'saved later')`);
         await h.app.sync();
-        const segments = (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.segments.map((segment) => segment.key) ?? [];
+        const segments =
+          (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.segments.map((segment) => segment.key) ?? [];
         expect(segments.length).toBeGreaterThan(1);
         damage(bucket, segments);
         const refused = await h.run(["backup", "create", "--yes", "--json"]);
         expect(refused.code).toBe(1);
-        expect(refused.stderr).toContain("; no backup was written, and a start on an empty disk cannot take this generation either\n");
+        expect(refused.stderr).toContain(
+          "; no backup was written, and a start on an empty disk cannot take this generation either\n",
+        );
         expect(refused.stderr).toContain(NEW_SNAPSHOT);
         expect(JSON.stringify(refused.json)).not.toContain("take a new snapshot");
         expect((await h.app.status()).state).toBe("started");

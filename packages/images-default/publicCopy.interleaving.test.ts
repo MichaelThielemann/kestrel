@@ -1,7 +1,10 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
@@ -9,7 +12,21 @@ import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { countGateCalls, patchGate, runSequential, runWithGapAt } from "../../test-fixtures/interleave.ts";
 import { createMediaDefault, type Config as MediaConfig, type Media } from "../media-default/impl.ts";
-import { DEFAULT_MAX_ATTEMPTS, DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Retired, type Variant } from "./impl.ts";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  RETIRED,
+  VARIANTS,
+  createImages,
+  whenIdle,
+  type Config,
+  type Images,
+  type Retired,
+  type Variant,
+} from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -19,27 +36,84 @@ function memoryBlobstore(): MemoryBlobstore {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
 const BLOB_METHODS = ["put", "get", "remove", "move", "list"] as const;
-const PERSISTENCE_METHODS = ["createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany"] as const;
+const PERSISTENCE_METHODS = [
+  "createOne",
+  "createMany",
+  "findOne",
+  "findMany",
+  "count",
+  "updateOne",
+  "updateMany",
+  "deleteOne",
+  "deleteMany",
+] as const;
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
-const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids" };
-const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: DEFAULT_RENDER_CONCURRENCY, sizes: [THUMB, HERO] };
-const renderer: Renderer = async (_data, size, planned) => ({ data: new Uint8Array([7, size.name.length, planned.width]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
+const MEDIA_CONFIG: MediaConfig = {
+  allowedTypes: ["*"],
+  deniedTypes: [],
+  maxBytes: 1_000_000,
+  locales: [],
+  prefix: "media/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+};
+const IMAGES_CONFIG: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  chunk: 20,
+  staleAfterMs: 60000,
+  maxAttempts: DEFAULT_MAX_ATTEMPTS,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: DEFAULT_RENDER_CONCURRENCY,
+  sizes: [THUMB, HERO],
+};
+const renderer: Renderer = async (_data, size, planned) => ({
+  data: new Uint8Array([7, size.name.length, planned.width]),
+  width: planned.width,
+  height: planned.height,
+  format: planned.format,
+  ext: planned.format,
+  contentType: `image/${planned.format}`,
+});
 
 let photo: Uint8Array | null = null;
 async function photoBytes(): Promise<Uint8Array> {
-  photo ??= await sharp({ create: { width: 64, height: 48, channels: 3, background: "#336699" } }).jpeg().toBuffer();
+  photo ??= await sharp({ create: { width: 64, height: 48, channels: 3, background: "#336699" } })
+    .jpeg()
+    .toBuffer();
   return photo;
 }
 
@@ -58,16 +132,23 @@ async function openWorld(sizes: Size[] = [THUMB, HERO]): Promise<World> {
   const blobs = memoryBlobstore();
   const db = createFakePersistence();
   const media = await createMediaDefault(MEDIA_CONFIG, blobs, db, noLogger);
-  const open = (): Promise<Images> => createImages({ ...IMAGES_CONFIG, sizes }, { blobs, db, media, logger: noLogger, render: renderer }, () => 1000);
+  const open = (): Promise<Images> =>
+    createImages({ ...IMAGES_CONFIG, sizes }, { blobs, db, media, logger: noLogger, render: renderer }, () => 1000);
   return { blobs, db, media, writer: await open(), deleter: await open(), id: "" };
 }
 
 async function upload(w: World, name = "photo.jpg"): Promise<string> {
-  return expectOk(await w.media.upload({ filename: name, contentType: "image/jpeg", data: await photoBytes() })).item.id;
+  return expectOk(await w.media.upload({ filename: name, contentType: "image/jpeg", data: await photoBytes() })).item
+    .id;
 }
 
 async function withInstances(w: World, sizes: Size[]): Promise<World> {
-  const open = (): Promise<Images> => createImages({ ...IMAGES_CONFIG, sizes }, { blobs: w.blobs, db: w.db, media: w.media, logger: noLogger, render: renderer }, () => 1000);
+  const open = (): Promise<Images> =>
+    createImages(
+      { ...IMAGES_CONFIG, sizes },
+      { blobs: w.blobs, db: w.db, media: w.media, logger: noLogger, render: renderer },
+      () => 1000,
+    );
   return { ...w, writer: await open(), deleter: await open() };
 }
 
@@ -138,8 +219,17 @@ async function violations(w: World): Promise<string[]> {
   const found: string[] = [];
   const variants = expectOk(await w.db.findMany<Variant>(VARIANTS, {})).items;
   const retired = expectOk(await w.db.findMany<Retired>(RETIRED, {})).items;
-  const idOfKey = (key: string): string | undefined => (key.startsWith("site/media/") ? key.slice("site/media/".length).split("/")[0] : key.startsWith("media-variants/") ? key.split("/")[1] : undefined);
-  const names = await liveNames(w, [...[...w.blobs.blobs.keys()].flatMap((key) => idOfKey(key) ?? []), ...variants.map((row) => row.mediaId), ...retired.map((row) => row.mediaId)]);
+  const idOfKey = (key: string): string | undefined =>
+    key.startsWith("site/media/")
+      ? key.slice("site/media/".length).split("/")[0]
+      : key.startsWith("media-variants/")
+        ? key.split("/")[1]
+        : undefined;
+  const names = await liveNames(w, [
+    ...[...w.blobs.blobs.keys()].flatMap((key) => idOfKey(key) ?? []),
+    ...variants.map((row) => row.mediaId),
+    ...retired.map((row) => row.mediaId),
+  ]);
   const live = (id: string): boolean => names.has(id);
   for (const key of w.blobs.blobs.keys()) {
     if (key.startsWith("site/media/")) {
@@ -147,20 +237,29 @@ async function violations(w: World): Promise<string[]> {
       const id = parts[0]!;
       if (!live(id)) found.push(`copy of a deleted item: ${key}`);
       else if (parts.length === 2 && parts[1] !== names.get(id)) found.push(`foreign original copy: ${key}`);
-      else if (parts.length === 3 && !variants.some((v) => v.mediaId === id && nameOf(v.key) === parts[2]) && !retired.some((r) => r.mediaId === id && r.file === parts[2])) found.push(`variant copy without owner: ${key}`);
+      else if (
+        parts.length === 3 &&
+        !variants.some((v) => v.mediaId === id && nameOf(v.key) === parts[2]) &&
+        !retired.some((r) => r.mediaId === id && r.file === parts[2])
+      )
+        found.push(`variant copy without owner: ${key}`);
     }
-    if (key.startsWith("media-variants/") && !live(key.split("/")[1]!)) found.push(`private variant of a deleted item: ${key}`);
+    if (key.startsWith("media-variants/") && !live(key.split("/")[1]!))
+      found.push(`private variant of a deleted item: ${key}`);
   }
   for (const row of variants) {
     if (!live(row.mediaId)) found.push(`variant row of a deleted item: ${row.mediaId}/${row.size}`);
-    else if (row.state !== "planned" && !w.blobs.blobs.has(`site/media/${row.mediaId}/variants/${nameOf(row.key)}`)) found.push(`listed variant without copy: ${row.mediaId}/${nameOf(row.key)}`);
+    else if (row.state !== "planned" && !w.blobs.blobs.has(`site/media/${row.mediaId}/variants/${nameOf(row.key)}`))
+      found.push(`listed variant without copy: ${row.mediaId}/${nameOf(row.key)}`);
   }
   for (const row of retired) {
     if (!live(row.mediaId)) found.push(`retired row of a deleted item: ${row.mediaId}/${row.file}`);
-    else if (!w.blobs.blobs.has(`site/media/${row.mediaId}/variants/${row.file}`)) found.push(`retired path without copy: ${row.mediaId}/${row.file}`);
+    else if (!w.blobs.blobs.has(`site/media/${row.mediaId}/variants/${row.file}`))
+      found.push(`retired path without copy: ${row.mediaId}/${row.file}`);
   }
   const perSlot = new Map<string, number>();
-  for (const row of variants) perSlot.set(`${row.mediaId}/${row.size}`, (perSlot.get(`${row.mediaId}/${row.size}`) ?? 0) + 1);
+  for (const row of variants)
+    perSlot.set(`${row.mediaId}/${row.size}`, (perSlot.get(`${row.mediaId}/${row.size}`) ?? 0) + 1);
   for (const [slot, n] of perSlot) if (n > 1) found.push(`${n} rows for ${slot}`);
   return found;
 }
@@ -171,25 +270,41 @@ async function copiesMatchTheContentRule(w: World): Promise<string[]> {
     if (row.state === "planned") continue;
     const copy = w.blobs.blobs.get(`site/media/${row.mediaId}/variants/${nameOf(row.key)}`)?.data;
     const expected = w.blobs.blobs.get(row.key)?.data ?? expectOk(await w.media.load(row.mediaId))?.data;
-    if (copy === undefined || expected === undefined || Buffer.compare(Buffer.from(copy), Buffer.from(expected)) !== 0) found.push(`${row.mediaId}/${nameOf(row.key)} (${row.state}) does not hold its content`);
+    if (copy === undefined || expected === undefined || Buffer.compare(Buffer.from(copy), Buffer.from(expected)) !== 0)
+      found.push(`${row.mediaId}/${nameOf(row.key)} (${row.state}) does not hold its content`);
   }
   return found;
 }
 
-async function forEveryGap(make: () => Promise<World>, target: Op, between: Op, check: (w: World, label: string) => Promise<void>): Promise<void> {
+async function forEveryGap(
+  make: () => Promise<World>,
+  target: Op,
+  between: Op,
+  check: (w: World, label: string) => Promise<void>,
+): Promise<void> {
   const probe = await make();
   const n = await countGateCalls(() => target(probe));
   expect(n).toBeGreaterThan(0);
   for (let index = 0; index < n; index++) {
     const w = await make();
-    await runWithGapAt(index, () => target(w), () => between(w));
+    await runWithGapAt(
+      index,
+      () => target(w),
+      () => between(w),
+    );
     await check(w, `gap ${index} of ${n}`);
   }
   const forward = await make();
-  await runSequential(() => target(forward), () => between(forward));
+  await runSequential(
+    () => target(forward),
+    () => between(forward),
+  );
   await check(forward, "target, then the other");
   const backward = await make();
-  await runSequential(() => between(backward), () => target(backward));
+  await runSequential(
+    () => between(backward),
+    () => target(backward),
+  );
   await check(backward, "the other, then target");
 }
 
@@ -202,39 +317,47 @@ const holdsCopyTreeAndContent = async (w: World, label: string): Promise<void> =
   expect(await copiesMatchTheContentRule(w), label).toEqual([]);
 };
 
-describe("images/default publicCopy: a variant writer against deleting its item (media.remove, then images.remove)", { timeout: 60_000 }, () => {
-  it("a render in one process leaves no copy of a deleted item whichever gap of it the delete lands in", async () => {
-    await forEveryGap(placed, generateByWriter, deleteItem, holdsCopyTree);
-  });
+describe(
+  "images/default publicCopy: a variant writer against deleting its item (media.remove, then images.remove)",
+  { timeout: 60_000 },
+  () => {
+    it("a render in one process leaves no copy of a deleted item whichever gap of it the delete lands in", async () => {
+      await forEveryGap(placed, generateByWriter, deleteItem, holdsCopyTree);
+    });
 
-  it("an inline render that creates its rows leaves no copy of a deleted item whichever gap of it the delete lands in", async () => {
-    await forEveryGap(uploaded, generateByWriter, deleteItem, holdsCopyTree);
-  });
+    it("an inline render that creates its rows leaves no copy of a deleted item whichever gap of it the delete lands in", async () => {
+      await forEveryGap(uploaded, generateByWriter, deleteItem, holdsCopyTree);
+    });
 
-  it("a delete leaves no copy behind whichever gap of it a render in another process lands in", async () => {
-    await forEveryGap(placed, deleteItem, generateByWriter, holdsCopyTree);
-  });
+    it("a delete leaves no copy behind whichever gap of it a render in another process lands in", async () => {
+      await forEveryGap(placed, deleteItem, generateByWriter, holdsCopyTree);
+    });
 
-  it("a plan leaves no copy or row of a deleted item whichever gap of it the delete lands in", async () => {
-    await forEveryGap(uploaded, planByWriter, deleteItem, holdsCopyTree);
-  });
+    it("a plan leaves no copy or row of a deleted item whichever gap of it the delete lands in", async () => {
+      await forEveryGap(uploaded, planByWriter, deleteItem, holdsCopyTree);
+    });
 
-  it("a delete leaves no copy behind whichever gap of it a plan in another process lands in", async () => {
-    await forEveryGap(uploaded, deleteItem, planByWriter, holdsCopyTree);
-  });
+    it("a delete leaves no copy behind whichever gap of it a plan in another process lands in", async () => {
+      await forEveryGap(uploaded, deleteItem, planByWriter, holdsCopyTree);
+    });
 
-  it("deleting the variants before the media row lets a plan publish a copy of a deleted item", async () => {
-    const probe = await uploaded();
-    const n = await countGateCalls(() => deleteVariantsFirst(probe));
-    let violated = 0;
-    for (let index = 0; index < n; index++) {
-      const w = await uploaded();
-      await runWithGapAt(index, () => deleteVariantsFirst(w), () => planByWriter(w));
-      if ((await violations(w)).length > 0) violated += 1;
-    }
-    expect(violated).toBeGreaterThan(0);
-  });
-});
+    it("deleting the variants before the media row lets a plan publish a copy of a deleted item", async () => {
+      const probe = await uploaded();
+      const n = await countGateCalls(() => deleteVariantsFirst(probe));
+      let violated = 0;
+      for (let index = 0; index < n; index++) {
+        const w = await uploaded();
+        await runWithGapAt(
+          index,
+          () => deleteVariantsFirst(w),
+          () => planByWriter(w),
+        );
+        if ((await violations(w)).length > 0) violated += 1;
+      }
+      expect(violated).toBeGreaterThan(0);
+    });
+  },
+);
 
 describe("images/default publicCopy: two writers of one item", { timeout: 60_000 }, () => {
   it("two planners in different processes leave one row per size, each with the original at its path", async () => {
@@ -311,12 +434,18 @@ describe("images/default publicCopy: images.syncPublic against the lifecycle", {
       expect(expectOk(await w.writer.read(w.id, file)), `${label}: ${file}`).not.toBeNull();
     }
     const hero = expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: w.id, size: "hero" })).items;
-    expect(hero.map((row) => nameOf(row.key)), label).toEqual(["hero.webp"]);
+    expect(
+      hero.map((row) => nameOf(row.key)),
+      label,
+    ).toEqual(["hero.webp"]);
   };
 
   async function reformattableWithStrayAtTheNewPath(): Promise<World> {
     const w = await reformattable();
-    w.blobs.blobs.set(`site/media/${w.id}/variants/hero.webp`, { data: new Uint8Array([3, 3]), contentType: "image/webp" });
+    w.blobs.blobs.set(`site/media/${w.id}/variants/hero.webp`, {
+      data: new Uint8Array([3, 3]),
+      contentType: "image/webp",
+    });
     return w;
   }
 
@@ -363,9 +492,31 @@ describe("images/default publicCopy: images.syncPublic against the lifecycle", {
 describe("images/default publicCopy: images.syncPublic over more than one page", { timeout: 60_000 }, () => {
   const ITEMS = 101;
   async function library(): Promise<World & { ids: string[] }> {
-    const w = await openWorld([THUMB, HERO, { name: "small", width: 40, fit: "inside", format: "webp", quality: 82 }, { name: "medium", width: 44, fit: "inside", format: "webp", quality: 82 }, { name: "large", width: 46, fit: "inside", format: "webp", quality: 82 }]);
+    const w = await openWorld([
+      THUMB,
+      HERO,
+      { name: "small", width: 40, fit: "inside", format: "webp", quality: 82 },
+      { name: "medium", width: 44, fit: "inside", format: "webp", quality: 82 },
+      { name: "large", width: 46, fit: "inside", format: "webp", quality: 82 },
+    ]);
     for (let i = 0; i < 5; i++) {
-      expectOk(await w.db.createOne(VARIANTS, { mediaId: "gone", size: `s${i}`, slot: `gone/s${i}`, spec: "x", width: 1, height: 1, format: "webp", key: `media-variants/gone/s${i}.webp`, bytes: 0, state: "pending", error: null, attempts: 0, updatedAt: 1 }));
+      expectOk(
+        await w.db.createOne(VARIANTS, {
+          mediaId: "gone",
+          size: `s${i}`,
+          slot: `gone/s${i}`,
+          spec: "x",
+          width: 1,
+          height: 1,
+          format: "webp",
+          key: `media-variants/gone/s${i}.webp`,
+          bytes: 0,
+          state: "pending",
+          error: null,
+          attempts: 0,
+          updatedAt: 1,
+        }),
+      );
     }
     const ids: string[] = [];
     for (let i = 0; i < ITEMS; i++) {
@@ -391,116 +542,139 @@ describe("images/default publicCopy: images.syncPublic over more than one page",
         removed.push(key);
         return remove(key);
       };
-      await runWithGapAt(index, () => syncByWriter(w), () => deleteItem(w));
+      await runWithGapAt(
+        index,
+        () => syncByWriter(w),
+        () => deleteItem(w),
+      );
       const label = `page read ${index} of ${n}`;
-      expect(removed.filter((key) => key.startsWith("site/") && !key.includes(`/${w.id}/`) && !key.includes("/gone/")), label).toEqual([]);
+      expect(
+        removed.filter((key) => key.startsWith("site/") && !key.includes(`/${w.id}/`) && !key.includes("/gone/")),
+        label,
+      ).toEqual([]);
       expect(await violations(w), label).toEqual([]);
-      for (const id of w.ids.slice(1)) expect(w.blobs.blobs.has(`site/media/${id}/variants/thumb.webp`), `${label}: ${id}`).toBe(true);
+      for (const id of w.ids.slice(1))
+        expect(w.blobs.blobs.has(`site/media/${id}/variants/thumb.webp`), `${label}: ${id}`).toBe(true);
       expect(expectOk(await w.db.count(VARIANTS, { mediaId: "gone" })), label).toBe(0);
     }
   });
 });
 
-describe("images/default publicCopy: a TRANSIENT failure at each call of a deleting operation, then a retry", { timeout: 60_000 }, () => {
-  type Methods = Record<string, (...args: unknown[]) => Promise<unknown>>;
-  function intercept(w: World, onCall: (index: number) => boolean): () => void {
-    let call = 0;
-    const restore: Array<() => void> = [];
-    for (const [object, methods] of [[w.blobs, BLOB_METHODS], [w.db, PERSISTENCE_METHODS]] as const) {
-      const mutable = boundaryCast<Methods>(object, "host");
-      for (const method of methods) {
-        const original = mutable[method]!;
-        mutable[method] = async (...args: unknown[]) => (onCall(call++) ? err(failure("TRANSIENT", "injected")) : original.apply(object, args));
-        restore.push(() => {
-          mutable[method] = original;
-        });
+describe(
+  "images/default publicCopy: a TRANSIENT failure at each call of a deleting operation, then a retry",
+  { timeout: 60_000 },
+  () => {
+    type Methods = Record<string, (...args: unknown[]) => Promise<unknown>>;
+    function intercept(w: World, onCall: (index: number) => boolean): () => void {
+      let call = 0;
+      const restore: Array<() => void> = [];
+      for (const [object, methods] of [
+        [w.blobs, BLOB_METHODS],
+        [w.db, PERSISTENCE_METHODS],
+      ] as const) {
+        const mutable = boundaryCast<Methods>(object, "host");
+        for (const method of methods) {
+          const original = mutable[method]!;
+          mutable[method] = async (...args: unknown[]) =>
+            onCall(call++) ? err(failure("TRANSIENT", "injected")) : original.apply(object, args);
+          restore.push(() => {
+            mutable[method] = original;
+          });
+        }
+      }
+      return () => {
+        for (const undo of restore) undo();
+      };
+    }
+
+    async function failEachCallThenRetry(
+      make: () => Promise<World>,
+      op: (w: World) => Promise<Result<unknown, unknown>>,
+      retry: (w: World) => Promise<void>,
+      check: (w: World, label: string) => Promise<void>,
+    ): Promise<void> {
+      const probe = await make();
+      let n = 0;
+      const stopCounting = intercept(probe, () => {
+        n += 1;
+        return false;
+      });
+      expect((await op(probe)).ok).toBe(true);
+      stopCounting();
+      for (let failAt = 0; failAt < n; failAt++) {
+        const w = await make();
+        const stopFailing = intercept(w, (index) => index === failAt);
+        const first = await op(w);
+        stopFailing();
+        if (first.ok) await check(w, `failure at call ${failAt} of ${n}, answered Ok without a retry`);
+        await retry(w);
+        await check(w, `failure at call ${failAt} of ${n}, then a retry`);
       }
     }
-    return () => {
-      for (const undo of restore) undo();
-    };
-  }
 
-  async function failEachCallThenRetry(make: () => Promise<World>, op: (w: World) => Promise<Result<unknown, unknown>>, retry: (w: World) => Promise<void>, check: (w: World, label: string) => Promise<void>): Promise<void> {
-    const probe = await make();
-    let n = 0;
-    const stopCounting = intercept(probe, () => {
-      n += 1;
-      return false;
+    async function renderedPlain(folder = ""): Promise<World> {
+      const w = await openWorld();
+      w.id = expectOk(
+        await w.media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: await photoBytes() }, folder),
+      ).item.id;
+      expectOk(await w.writer.plan([w.id]));
+      expectOk(await w.writer.generate(w.id));
+      return w;
+    }
+
+    it("images.remove after media.remove leaves nothing of the item once retried", async () => {
+      await failEachCallThenRetry(
+        async () => {
+          const w = await renderedPlain();
+          expectOk(await w.media.remove(w.id));
+          return w;
+        },
+        (w) => w.deleter.remove(w.id),
+        async (w) => {
+          expectOk(await w.deleter.remove(w.id));
+        },
+        holdsCopyTree,
+      );
     });
-    expect((await op(probe)).ok).toBe(true);
-    stopCounting();
-    for (let failAt = 0; failAt < n; failAt++) {
-      const w = await make();
-      const stopFailing = intercept(w, (index) => index === failAt);
-      const first = await op(w);
-      stopFailing();
-      if (first.ok) await check(w, `failure at call ${failAt} of ${n}, answered Ok without a retry`);
-      await retry(w);
-      await check(w, `failure at call ${failAt} of ${n}, then a retry`);
-    }
-  }
 
-  async function renderedPlain(folder = ""): Promise<World> {
-    const w = await openWorld();
-    w.id = expectOk(await w.media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: await photoBytes() }, folder)).item.id;
-    expectOk(await w.writer.plan([w.id]));
-    expectOk(await w.writer.generate(w.id));
-    return w;
-  }
+    it("media.removeFolder, then images.remove of the ids it removed, leave nothing of the item once retried and synced", async () => {
+      const removeFolder = async (w: World): Promise<Result<unknown, unknown>> => {
+        const removed = await w.media.removeFolder("shoot");
+        if (!removed.ok) return removed;
+        for (const id of removed.value?.ids ?? []) {
+          const dropped = await w.deleter.remove(id);
+          if (!dropped.ok) return dropped;
+        }
+        return ok(undefined);
+      };
+      await failEachCallThenRetry(
+        () => renderedPlain("shoot"),
+        removeFolder,
+        async (w) => {
+          expect((await removeFolder(w)).ok).toBe(true);
+          expectOk(await w.writer.syncPublic());
+        },
+        holdsCopyTree,
+      );
+    });
 
-  it("images.remove after media.remove leaves nothing of the item once retried", async () => {
-    await failEachCallThenRetry(
-      async () => {
-        const w = await renderedPlain();
-        expectOk(await w.media.remove(w.id));
-        return w;
-      },
-      (w) => w.deleter.remove(w.id),
-      async (w) => {
-        expectOk(await w.deleter.remove(w.id));
-      },
-      holdsCopyTree,
-    );
-  });
-
-  it("media.removeFolder, then images.remove of the ids it removed, leave nothing of the item once retried and synced", async () => {
-    const removeFolder = async (w: World): Promise<Result<unknown, unknown>> => {
-      const removed = await w.media.removeFolder("shoot");
-      if (!removed.ok) return removed;
-      for (const id of removed.value?.ids ?? []) {
-        const dropped = await w.deleter.remove(id);
-        if (!dropped.ok) return dropped;
-      }
-      return ok(undefined);
-    };
-    await failEachCallThenRetry(
-      () => renderedPlain("shoot"),
-      removeFolder,
-      async (w) => {
-        expect((await removeFolder(w)).ok).toBe(true);
-        expectOk(await w.writer.syncPublic());
-      },
-      holdsCopyTree,
-    );
-  });
-
-  it("images.prune leaves no path of the pruned size once retried", async () => {
-    await failEachCallThenRetry(
-      async () => withInstances(await renderedPlain(), [THUMB]),
-      (w) => w.deleter.prune(["hero"]),
-      async (w) => {
-        if (expectOk(await w.db.count(VARIANTS, { size: "hero" })) > 0) expectOk(await w.deleter.prune(["hero"]));
-      },
-      async (w, label) => {
-        await holdsCopyTree(w, label);
-        expect(expectOk(await w.db.count(VARIANTS, { size: "hero" })), label).toBe(0);
-        expect(w.blobs.blobs.has(`site/media/${w.id}/variants/hero.jpg`), label).toBe(false);
-        expect(expectOk(await w.writer.read(w.id, "hero.jpg")), label).toBeNull();
-      },
-    );
-  });
-});
+    it("images.prune leaves no path of the pruned size once retried", async () => {
+      await failEachCallThenRetry(
+        async () => withInstances(await renderedPlain(), [THUMB]),
+        (w) => w.deleter.prune(["hero"]),
+        async (w) => {
+          if (expectOk(await w.db.count(VARIANTS, { size: "hero" })) > 0) expectOk(await w.deleter.prune(["hero"]));
+        },
+        async (w, label) => {
+          await holdsCopyTree(w, label);
+          expect(expectOk(await w.db.count(VARIANTS, { size: "hero" })), label).toBe(0);
+          expect(w.blobs.blobs.has(`site/media/${w.id}/variants/hero.jpg`), label).toBe(false);
+          expect(expectOk(await w.writer.read(w.id, "hero.jpg")), label).toBeNull();
+        },
+      );
+    });
+  },
+);
 
 describe("images/default publicCopy: writers of a hidden item", { timeout: 60_000 }, () => {
   const copyPuts = new WeakMap<World, string[]>();
@@ -524,14 +698,21 @@ describe("images/default publicCopy: writers of a hidden item", { timeout: 60_00
     const w = await openWorld();
     w.id = await upload(w);
     expectOk(await w.writer.plan([w.id]));
-    const other = await createImages({ ...IMAGES_CONFIG, sizes: [THUMB, { ...HERO, format: "webp" }] }, { blobs: w.blobs, db: w.db, media: w.media, logger: noLogger, render: renderer }, () => 1000);
+    const other = await createImages(
+      { ...IMAGES_CONFIG, sizes: [THUMB, { ...HERO, format: "webp" }] },
+      { blobs: w.blobs, db: w.db, media: w.media, logger: noLogger, render: renderer },
+      () => 1000,
+    );
     return gated({ ...w, deleter: other });
   }
 
   const writesNoCopy = async (w: World, label: string): Promise<void> => {
     await settle(w);
     expect(copyPuts.get(w), label).toEqual([]);
-    expect([...w.blobs.blobs.keys()].filter((key) => key.startsWith(`site/media/${w.id}/variants/`)), label).toEqual([]);
+    expect(
+      [...w.blobs.blobs.keys()].filter((key) => key.startsWith(`site/media/${w.id}/variants/`)),
+      label,
+    ).toEqual([]);
   };
 
   it("a render writes no copy whichever gap of it a plan in another process lands in", async () => {
@@ -563,7 +744,8 @@ describe("images/default publicCopy: writers of a hidden item", { timeout: 60_00
     w.id = await upload(w);
     expectOk(await w.writer.plan([w.id]));
     expectOk(await w.writer.generate(w.id));
-    for (const key of [...w.blobs.blobs.keys()]) if (key.startsWith(`site/media/${w.id}/variants/`)) w.blobs.blobs.delete(key);
+    for (const key of [...w.blobs.blobs.keys()])
+      if (key.startsWith(`site/media/${w.id}/variants/`)) w.blobs.blobs.delete(key);
     return gated(w);
   }
   const showByWriter: Op = async (w) => {
@@ -575,7 +757,10 @@ describe("images/default publicCopy: writers of a hidden item", { timeout: 60_00
   const hiddenMeansNoCopy = async (w: World, label: string): Promise<void> => {
     await settle(w);
     expect(expectOk(await w.writer.hidden([w.id])).has(w.id), label).toBe(true);
-    expect([...w.blobs.blobs.keys()].filter((key) => key.startsWith(`site/media/${w.id}/variants/`)), label).toEqual([]);
+    expect(
+      [...w.blobs.blobs.keys()].filter((key) => key.startsWith(`site/media/${w.id}/variants/`)),
+      label,
+    ).toEqual([]);
   };
 
   it("a show leaves no copy once a hide in another process has marked the item, whichever gap of the show it lands in", async () => {
@@ -597,7 +782,11 @@ describe("images/default publicCopy: writers of a hidden item", { timeout: 60_00
       expectOk(await w.writer.plan([w.id]));
       expectOk(await w.writer.generate(w.id));
       expectOk(await w.writer.hide([w.id]));
-      const other = await createImages({ ...IMAGES_CONFIG, sizes: [THUMB, { ...HERO, format: "webp" }] }, { blobs: w.blobs, db: w.db, media: w.media, logger: noLogger, render: renderer }, () => 1000);
+      const other = await createImages(
+        { ...IMAGES_CONFIG, sizes: [THUMB, { ...HERO, format: "webp" }] },
+        { blobs: w.blobs, db: w.db, media: w.media, logger: noLogger, render: renderer },
+        () => 1000,
+      );
       return gated({ ...w, deleter: other });
     };
     const reformatThenHide: Op = async (w) => {

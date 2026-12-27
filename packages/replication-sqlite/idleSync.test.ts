@@ -33,7 +33,9 @@ function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
 }
@@ -64,12 +66,28 @@ function writer(file: string): DatabaseSync {
 }
 
 function replicate(file: string, blobs: Blobstore): Replication {
-  const replication = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 3600, snapshotSeconds: 86_400, retentionSeconds: 172_800, restoreOnStart: false }, blobs, Date.now, { checkIntervalMs: 60_000 });
+  const replication = createReplicationSqlite(
+    {
+      file,
+      prefix: PREFIX,
+      checkpointBytes: 64 * 1024 * 1024,
+      checkpointSeconds: 3600,
+      snapshotSeconds: 86_400,
+      retentionSeconds: 172_800,
+      restoreOnStart: false,
+    },
+    blobs,
+    Date.now,
+    { checkIntervalMs: 60_000 },
+  );
   opened.push(replication);
   return replication;
 }
 
-const segmentsOf = (blobs: { blobs: Map<string, Uint8Array> }, generation: string): Array<[string, Uint8Array]> => [...blobs.blobs].filter(([key]) => key.startsWith(`${PREFIX}gen/${generation}/wal/`) && key.endsWith(".wal")).sort(([a], [b]) => (a < b ? -1 : 1));
+const segmentsOf = (blobs: { blobs: Map<string, Uint8Array> }, generation: string): Array<[string, Uint8Array]> =>
+  [...blobs.blobs]
+    .filter(([key]) => key.startsWith(`${PREFIX}gen/${generation}/wal/`) && key.endsWith(".wal"))
+    .sort(([a], [b]) => (a < b ? -1 : 1));
 
 function snapshotOf(blobs: { blobs: Map<string, Uint8Array> }, generation: string): Uint8Array {
   const data = blobs.blobs.get(`${PREFIX}gen/${generation}/snapshot.db`);
@@ -138,7 +156,12 @@ describe("the first sync after the first snapshot of a process", () => {
     await restored(blobs, later);
     const copy = new DatabaseSync(join(later, "restored.db"), { readOnly: true });
     try {
-      expect(copy.prepare("SELECT id FROM pages ORDER BY id").all()).toEqual([{ id: "about" }, { id: "home" }, { id: "news" }, { id: "team" }]);
+      expect(copy.prepare("SELECT id FROM pages ORDER BY id").all()).toEqual([
+        { id: "about" },
+        { id: "home" },
+        { id: "news" },
+        { id: "team" },
+      ]);
     } finally {
       copy.close();
     }

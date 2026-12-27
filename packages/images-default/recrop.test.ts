@@ -8,13 +8,35 @@ import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-c
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Introspection, Manifest } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type FramingRow, type Images, type ItemLease, type Job, type Variant } from "./impl.ts";
+import {
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  FRAMING,
+  HIDDEN,
+  ITEMS,
+  JOBS,
+  RETIRED,
+  VARIANTS,
+  createImages,
+  whenIdle,
+  type Config,
+  type FramingRow,
+  type Images,
+  type ItemLease,
+  type Job,
+  type Variant,
+} from "./impl.ts";
 import type { PixelCrop } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
@@ -26,11 +48,27 @@ function memoryBlobs(): MemoryBlobs {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
@@ -38,8 +76,12 @@ function recordingEvents(): Events & { emitted: Array<{ name: string; ids: unkno
   const emitted: Array<{ name: string; ids: unknown }> = [];
   return {
     emitted,
-    async emit(name, data) { emitted.push({ name, ids: data.ids }); },
-    on() { return () => {}; },
+    async emit(name, data) {
+      emitted.push({ name, ids: data.ids });
+    },
+    on() {
+      return () => {};
+    },
   };
 }
 
@@ -49,17 +91,45 @@ const WIDE_SMALL: Size = { name: "wide-small", width: 160, height: 90, fit: "cov
 const WIDE_LARGE: Size = { name: "wide-large", width: 320, height: 180, fit: "cover", format: "webp", quality: 82 };
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const SIZES = [THUMB, WIDE_SMALL, WIDE_LARGE, SQUARE];
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: DEFAULT_RENDER_CONCURRENCY, sizes: SIZES };
+const CONFIG: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  chunk: 5,
+  staleAfterMs: 60000,
+  maxAttempts: 2,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: DEFAULT_RENDER_CONCURRENCY,
+  sizes: SIZES,
+};
 const serving: Manifest = {
   core: { version: "0.0.0" },
   contracts: [],
   modules: [],
   steps: [],
-  pipelines: [{ name: "serveImageVariant", steps: [{ spec: "images.serve", name: "images.serve", module: "images/default", description: { summary: "", reads: [], writes: [] } }] }],
+  pipelines: [
+    {
+      name: "serveImageVariant",
+      steps: [
+        {
+          spec: "images.serve",
+          name: "images.serve",
+          module: "images/default",
+          description: { summary: "", reads: [], writes: [] },
+        },
+      ],
+    },
+  ],
   triggers: { http: [], events: [], crons: [] },
   warnings: [],
 };
-const introspection: Introspection = { describe: () => serving, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+const introspection: Introspection = {
+  describe: () => serving,
+  observe: () => () => {},
+  health: () => ({ ok: true, restartRequired: false, modules: [] }),
+};
 
 interface Render {
   size: string;
@@ -72,11 +142,17 @@ interface World {
   media: FakeMedia;
   events: Events & { emitted: Array<{ name: string; ids: unknown }> };
   renders: Render[];
-  open(sizes?: Size[], render?: Renderer, deps?: { db?: Persistence; blobs?: Blobstore; media?: MediaFiles; now?: () => number }): Promise<Images>;
+  open(
+    sizes?: Size[],
+    render?: Renderer,
+    deps?: { db?: Persistence; blobs?: Blobstore; media?: MediaFiles; now?: () => number },
+  ): Promise<Images>;
 }
 
 function bytesFor(size: string, crop: PixelCrop | null, round: number): Uint8Array {
-  return new TextEncoder().encode(`${size}|${crop === null ? "centre" : `${crop.left},${crop.top},${crop.width},${crop.height}`}|${round}`);
+  return new TextEncoder().encode(
+    `${size}|${crop === null ? "centre" : `${crop.left},${crop.top},${crop.width},${crop.height}`}|${round}`,
+  );
 }
 
 async function storedFramings(w: World): Promise<number> {
@@ -90,12 +166,23 @@ async function world(): Promise<World> {
   const media = createFakeMedia();
   const events = recordingEvents();
   const renders: Render[] = [];
-  const original = new Uint8Array(await sharp({ create: { width: 1000, height: 600, channels: 3, background: "#557799" } }).jpeg().toBuffer());
+  const original = new Uint8Array(
+    await sharp({ create: { width: 1000, height: 600, channels: 3, background: "#557799" } })
+      .jpeg()
+      .toBuffer(),
+  );
   media.add({ id: "m1", contentType: "image/jpeg", data: original, filename: "photo.jpg", createdAt: 1000 });
   const recording: Renderer = async (_data, size, planned) => {
     const crop = planned.crop ?? null;
     renders.push({ size: size.name, crop });
-    return { data: bytesFor(size.name, crop, renders.length), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
+    return {
+      data: bytesFor(size.name, crop, renders.length),
+      width: planned.width,
+      height: planned.height,
+      format: planned.format,
+      ext: planned.format,
+      contentType: `image/${planned.format}`,
+    };
   };
   return {
     blobs,
@@ -103,7 +190,12 @@ async function world(): Promise<World> {
     media,
     events,
     renders,
-    open: (sizes = SIZES, render = recording, deps = {}) => createImages({ ...CONFIG, sizes }, { blobs: deps.blobs ?? blobs, db: deps.db ?? db, media: deps.media ?? media, logger: quiet, render, events }, deps.now ?? (() => 1000)),
+    open: (sizes = SIZES, render = recording, deps = {}) =>
+      createImages(
+        { ...CONFIG, sizes },
+        { blobs: deps.blobs ?? blobs, db: deps.db ?? db, media: deps.media ?? media, logger: quiet, render, events },
+        deps.now ?? (() => 1000),
+      ),
   };
 }
 
@@ -124,8 +216,12 @@ function text(data: Uint8Array | undefined): string {
 function gate(): { wait: Promise<void>; open(): void; reached: Promise<void>; arrive(): void } {
   let open: () => void = () => {};
   let arrive: () => void = () => {};
-  const wait = new Promise<void>((resolve) => { open = resolve; });
-  const reached = new Promise<void>((resolve) => { arrive = resolve; });
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const reached = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
   return { wait, open, reached, arrive };
 }
 
@@ -138,7 +234,14 @@ function heldRenders(held: number): { render: Renderer; gates: Array<ReturnType<
       g.arrive();
       await g.wait;
     }
-    return { data: bytesFor(s.name, p.crop ?? null, calls), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+    return {
+      data: bytesFor(s.name, p.crop ?? null, calls),
+      width: p.width,
+      height: p.height,
+      format: p.format,
+      ext: p.format,
+      contentType: `image/${p.format}`,
+    };
   };
   return { render, gates };
 }
@@ -158,18 +261,48 @@ describe("images/default images.setFraming", () => {
     const w = await world();
     const images = await w.open();
     expectOk(await images.generate("m1"));
-    const framed = expectOk(await images.setFraming("m1", { focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } } }));
-    expect(framed).toEqual({ id: "m1", framing: { focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } }, updatedAt: 1000 } });
+    const framed = expectOk(
+      await images.setFraming("m1", {
+        focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
+        crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } },
+      }),
+    );
+    expect(framed).toEqual({
+      id: "m1",
+      framing: {
+        focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
+        crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } },
+        updatedAt: 1000,
+      },
+    });
     const views = expectOk(await images.framingsOf(["m1", "unknown"]));
-    expect(views.get("m1")).toMatchObject({ focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } } });
+    expect(views.get("m1")).toMatchObject({
+      focus: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
+      crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } },
+    });
     expect(views.get("m1")).toMatchObject({ width: 1000, height: 600 });
-    expect(views.get("unknown")).toEqual({ focus: null, crops: {}, width: null, height: null, ratios: [{ key: "16:9", sizes: ["wide-small", "wide-large"], manual: false, fits: true, crop: null }, { key: "1:1", sizes: ["square"], manual: false, fits: true, crop: null }], updatedAt: null });
+    expect(views.get("unknown")).toEqual({
+      focus: null,
+      crops: {},
+      width: null,
+      height: null,
+      ratios: [
+        { key: "16:9", sizes: ["wide-small", "wide-large"], manual: false, fits: true, crop: null },
+        { key: "1:1", sizes: ["square"], manual: false, fits: true, crop: null },
+      ],
+      updatedAt: null,
+    });
     await images.close();
   });
 
   it("gives an unframed item the oriented dimensions of its original once it is planned, swapped for an EXIF-rotated photo", async () => {
     const w = await world();
-    const stored = new Uint8Array(await sharp({ create: { width: 1000, height: 600, channels: 3, background: "#557799" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer());
+    const stored = new Uint8Array(
+      await sharp({ create: { width: 1000, height: 600, channels: 3, background: "#557799" } })
+        .withMetadata({ orientation: 6 })
+        .jpeg()
+        .toBuffer(),
+    );
     w.media.add({ id: "upright", contentType: "image/jpeg", data: stored, filename: "upright.jpg", createdAt: 1000 });
     const images = await w.open();
     expect(expectOk(await images.framingsOf(["m1"])).get("m1")).toMatchObject({ width: null, height: null });
@@ -183,9 +316,17 @@ describe("images/default images.setFraming", () => {
   it("replaces the whole framing, and an empty framing removes the stored one", async () => {
     const w = await world();
     const images = await w.open();
-    expectOk(await images.setFraming("m1", { focus: { x: 0.1, y: 0.2, w: 0, h: 0 }, crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } } }));
+    expectOk(
+      await images.setFraming("m1", {
+        focus: { x: 0.1, y: 0.2, w: 0, h: 0 },
+        crops: { "1:1": { x: 0.2, y: 0, w: 0.6, h: 1 } },
+      }),
+    );
     expectOk(await images.setFraming("m1", { crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } }));
-    expect(expectOk(await images.framingsOf(["m1"])).get("m1")).toMatchObject({ focus: null, crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } });
+    expect(expectOk(await images.framingsOf(["m1"])).get("m1")).toMatchObject({
+      focus: null,
+      crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } },
+    });
     expectOk(await images.setFraming("m1", {}));
     expect(await storedFramings(w)).toBe(0);
     await images.close();
@@ -203,7 +344,13 @@ describe("images/default images.setFraming", () => {
 
   it("answers NOT_FOUND for an unknown id, an item without variants and a hidden item", async () => {
     const w = await world();
-    w.media.add({ id: "anim", contentType: "image/gif", data: new Uint8Array([71, 73, 70]), filename: "a.gif", createdAt: 1000 });
+    w.media.add({
+      id: "anim",
+      contentType: "image/gif",
+      data: new Uint8Array([71, 73, 70]),
+      filename: "a.gif",
+      createdAt: 1000,
+    });
     const images = await w.open();
     expectOk(await images.generate("m1"));
     expectErr(await images.setFraming("missing", CORNER_FOCUS), "NOT_FOUND");
@@ -249,7 +396,11 @@ describe("images/default re-cropping at the same path", () => {
 
     expectOk(await images.setFraming("m1", CORNER_FOCUS));
     const planned = await rowsBySize(w);
-    expect(["wide-small", "wide-large", "square"].map((name) => planned.get(name)!.state)).toEqual(["pending", "pending", "pending"]);
+    expect(["wide-small", "wide-large", "square"].map((name) => planned.get(name)!.state)).toEqual([
+      "pending",
+      "pending",
+      "pending",
+    ]);
     expect(planned.get("thumb")).toEqual(before.get("thumb"));
     expect(planned.get("wide-small")!.key).toBe(before.get("wide-small")!.key);
     expect(images.publicPath("m1", planned.get("wide-small")!)).toBe("/media/m1/variants/wide-small.webp");
@@ -258,20 +409,36 @@ describe("images/default re-cropping at the same path", () => {
     expect(text(expectOk(await images.read("m1", "wide-small.webp"))?.data)).toBe(oldBytes);
     expect(w.events.emitted).toEqual([{ name: "images.variantsChanged", ids: ["m1"] }]);
     w.events.emitted.length = 0;
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 1, pending: 3, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 1,
+      pending: 3,
+      error: 0,
+      failed: 0,
+    });
 
     expectOk(await images.generate("m1"));
     expect(w.renders.map((r) => r.size).sort()).toEqual(["square", "wide-large", "wide-small"]);
     const wideCrop = w.renders.find((r) => r.size === "wide-small")!.crop!;
     expect(wideCrop).toEqual({ left: 0, top: 0, width: 1000, height: 563 });
     const after = await rowsBySize(w);
-    expect(after.get("wide-small")).toMatchObject({ state: "done", crop: "0,0,1000,563", renderedCrop: "0,0,1000,563" });
+    expect(after.get("wide-small")).toMatchObject({
+      state: "done",
+      crop: "0,0,1000,563",
+      renderedCrop: "0,0,1000,563",
+    });
     expect(after.get("square")).toMatchObject({ state: "done", crop: "0,0,600,600", renderedCrop: "0,0,600,600" });
-    expect(images.publicPath("m1", after.get("wide-small")!)).toMatch(/^\/media\/m1\/variants\/wide-small\.webp\?v=[0-9a-z]+$/);
+    expect(images.publicPath("m1", after.get("wide-small")!)).toMatch(
+      /^\/media\/m1\/variants\/wide-small\.webp\?v=[0-9a-z]+$/,
+    );
     expect(copyOf(w, "wide-small.webp")).not.toBe(oldBytes);
     expect(copyOf(w, "wide-small.webp")).toContain("0,0,1000,563");
     expect(w.events.emitted).toEqual([{ name: "images.variantsChanged", ids: ["m1"] }]);
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 4, pending: 0, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 4,
+      pending: 0,
+      error: 0,
+      failed: 0,
+    });
     await images.close();
   });
 
@@ -316,7 +483,12 @@ describe("images/default re-cropping at the same path", () => {
 
     const grown = await w.open([THUMB, SQUARE]);
     expectOk(await grown.plan(["m1"]));
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ crop: "0,0,600,600", renderedCrop: "", width: 100, height: 100 });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      crop: "0,0,600,600",
+      renderedCrop: "",
+      width: 100,
+      height: 100,
+    });
     expectOk(await grown.generate("m1"));
     expect(w.renders.at(-1)).toEqual({ size: "square", crop: { left: 0, top: 0, width: 600, height: 600 } });
     await images.close();
@@ -325,7 +497,9 @@ describe("images/default re-cropping at the same path", () => {
 
   it("plans a smaller cover variant when the crop is smaller than the size", async () => {
     const w = await world();
-    const images = await w.open([{ name: "big-square", width: 800, height: 800, fit: "cover", format: "webp", quality: 82 }]);
+    const images = await w.open([
+      { name: "big-square", width: 800, height: 800, fit: "cover", format: "webp", quality: 82 },
+    ]);
     expectOk(await images.setFraming("m1", { crops: { "1:1": { x: 0, y: 0, w: 0.3, h: 0.5 } } }));
     expect((await rowsBySize(w)).get("big-square")).toMatchObject({ crop: "0,0,300,300", width: 300, height: 300 });
     await images.close();
@@ -343,7 +517,12 @@ describe("images/default re-cropping at the same path", () => {
     expect(w.renders).toEqual([]);
     expect(await rowsBySize(w)).toEqual(before);
     expect(images.publicPath("m1", before.get("square")!)).toBe("/media/m1/variants/square.webp");
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 4, pending: 0, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 4,
+      pending: 0,
+      error: 0,
+      failed: 0,
+    });
     await images.close();
   });
 
@@ -352,7 +531,12 @@ describe("images/default re-cropping at the same path", () => {
     const images = await w.open();
     expectOk(await images.generate("m1"));
     expectOk(await w.db.updateMany<Variant>(VARIANTS, { mediaId: "m1", size: "square" }, { crop: "0,0,600,600" }));
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 3, pending: 1, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 3,
+      pending: 1,
+      error: 0,
+      failed: 0,
+    });
     await images.close();
   });
 
@@ -389,7 +573,8 @@ describe("images/default ?v= of a re-rendered variant", () => {
     const unframed = await world();
     const plain = await unframed.open();
     expectOk(await plain.generate("m1"));
-    for (const row of (await rowsBySize(unframed)).values()) expect(plain.publicPath("m1", row)).toBe(`/media/m1/variants/${row.size}.webp`);
+    for (const row of (await rowsBySize(unframed)).values())
+      expect(plain.publicPath("m1", row)).toBe(`/media/m1/variants/${row.size}.webp`);
     await plain.close();
 
     const framed = await world();
@@ -638,7 +823,11 @@ describe("images/default re-cropping while a render runs", () => {
 
     gates[1]!.open();
     expectOk(await generating);
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect(copyOf(w, "square.webp")).toContain("400,0,600,600");
     expect(w.renders.length).toBe(1);
     for (const images of [first, renderer, other]) await images.close();
@@ -685,7 +874,11 @@ describe("images/default re-cropping while a render runs", () => {
     expectOk(await generating);
     expectOk(await requested);
 
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect(copyOf(w, "square.webp")).toContain("400,0,600,600");
     for (const images of [first, renderer, other]) await images.close();
   });
@@ -731,7 +924,12 @@ describe("images/default re-cropping while a render runs", () => {
       expect(text(w.blobs.blobs.get(square.key)?.data), lateWrite).toContain("400,0,600,600");
       expect(copyOf(w, "square.webp"), lateWrite).toContain("400,0,600,600");
       expect(text(expectOk(await other.read("m1", "square.webp"))?.data)).toContain("400,0,600,600");
-      expect(expectOk(await other.variantCounts(["m1"])).get("m1")).toEqual({ done: 1, pending: 0, error: 0, failed: 0 });
+      expect(expectOk(await other.variantCounts(["m1"])).get("m1")).toEqual({
+        done: 1,
+        pending: 0,
+        error: 0,
+        failed: 0,
+      });
       for (const images of [first, slow, other]) await images.close();
     }
   });
@@ -739,7 +937,16 @@ describe("images/default re-cropping while a render runs", () => {
   it("a first render whose crop changes while another process places the row keeps its bytes in the public copy and names their crop in ?v=", async () => {
     const w = await world();
     const other = await w.open([SQUARE]);
-    expectOk(await w.db.createOne(FRAMING, { mediaId: "m1", focus: null, crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } }, width: 1000, height: 600, updatedAt: 1 }));
+    expectOk(
+      await w.db.createOne(FRAMING, {
+        mediaId: "m1",
+        focus: null,
+        crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } },
+        width: 1000,
+        height: 600,
+        updatedAt: 1,
+      }),
+    );
     const g = gate();
     let armed = true;
     const writes: Blobstore = {
@@ -801,7 +1008,11 @@ describe("images/default re-cropping while a render runs", () => {
     const later = await w.open([SQUARE], undefined, { now: () => 1001 + CONFIG.staleAfterMs });
     expectOk(await later.resume());
     await whenIdle(later);
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     for (const images of [first, later]) await images.close();
   });
 
@@ -813,7 +1024,14 @@ describe("images/default re-cropping while a render runs", () => {
     const gated: Renderer = async (d, s, p) => {
       g.arrive();
       await g.wait;
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const slow = await w.open([SQUARE], gated);
     const other = await w.open([SQUARE]);
@@ -847,7 +1065,14 @@ describe("images/default re-cropping while a render runs", () => {
     const gated: Renderer = async (d, s, p) => {
       g.arrive();
       await g.wait;
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const slow = await w.open([SQUARE], gated);
     const other = await w.open([SQUARE]);
@@ -941,8 +1166,17 @@ describe("images/default re-cropping while a render runs", () => {
     expectOk(await framing);
     await whenIdle(slow);
 
-    expect(expectOk(await other.framingsOf(["m1"])).get("m1")!.ratios[0]!.crop).toEqual({ left: 400, top: 0, width: 600, height: 600 });
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect(expectOk(await other.framingsOf(["m1"])).get("m1")!.ratios[0]!.crop).toEqual({
+      left: 400,
+      top: 0,
+      width: 600,
+      height: 600,
+    });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect(copyOf(w, "square.webp")).toContain("400,0,600,600");
     for (const images of [slow, other]) await images.close();
   });
@@ -966,7 +1200,11 @@ describe("images/default re-cropping while a render runs", () => {
     failing = true;
     expectErr(await images.setFraming("m1", { crops: { "1:1": { x: 0.4, y: 0, w: 0.6, h: 1 } } }), "TRANSIENT");
     await whenIdle(images);
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect(copyOf(w, "square.webp")).toContain("400,0,600,600");
     await images.close();
   });
@@ -976,7 +1214,11 @@ describe("images/default re-cropping while a render runs", () => {
     const planner = await w.open([SQUARE]);
     expectOk(await planner.generate("m1"));
     expectOk(await planner.setFraming("m1", { crops: { "1:1": { x: 0.4, y: 0, w: 0.6, h: 1 } } }));
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "pending", crop: "400,0,600,600", renderedCrop: "" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "pending",
+      crop: "400,0,600,600",
+      renderedCrop: "",
+    });
 
     const soon = await w.open([SQUARE], undefined, { now: () => 1000 + CONFIG.staleAfterMs });
     expectOk(await soon.resume());
@@ -986,7 +1228,11 @@ describe("images/default re-cropping while a render runs", () => {
     const later = await w.open([SQUARE], undefined, { now: () => 1001 + CONFIG.staleAfterMs });
     expectOk(await later.resume());
     await whenIdle(later);
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect(copyOf(w, "square.webp")).toContain("400,0,600,600");
     for (const images of [planner, soon, later]) await images.close();
   });
@@ -1010,22 +1256,50 @@ describe("images/default re-cropping while a render runs", () => {
     const planner = await w.open([SQUARE]);
     expectOk(await planner.generate("m1"));
     expectOk(await planner.setFraming("m1", { crops: { "1:1": { x: 0.4, y: 0, w: 0.6, h: 1 } } }));
-    const undeclared = Array.from({ length: 200 }, (_, i) => ({ mediaId: `gone${i}`, size: "old", slot: `gone${i}/old`, spec: "old", width: 10, height: 10, format: "webp", key: `media-variants/gone${i}/old.webp`, bytes: 10, error: null, attempts: 0, updatedAt: 0, crop: "", renderedCrop: "", originalWidth: 0, originalHeight: 0 }));
-    expectOk(await w.db.createMany<Variant>(VARIANTS, [...undeclared.map((row) => ({ ...row, state: "pending" as const })), ...undeclared.map((row) => ({ ...row, slot: `${row.slot}-planned`, state: "planned" as const }))]));
+    const undeclared = Array.from({ length: 200 }, (_, i) => ({
+      mediaId: `gone${i}`,
+      size: "old",
+      slot: `gone${i}/old`,
+      spec: "old",
+      width: 10,
+      height: 10,
+      format: "webp",
+      key: `media-variants/gone${i}/old.webp`,
+      bytes: 10,
+      error: null,
+      attempts: 0,
+      updatedAt: 0,
+      crop: "",
+      renderedCrop: "",
+      originalWidth: 0,
+      originalHeight: 0,
+    }));
+    expectOk(
+      await w.db.createMany<Variant>(VARIANTS, [
+        ...undeclared.map((row) => ({ ...row, state: "pending" as const })),
+        ...undeclared.map((row) => ({ ...row, slot: `${row.slot}-planned`, state: "planned" as const })),
+      ]),
+    );
     const original = expectOk(await w.media.load("m1"))!.data;
     for (let i = 0; i < 200; i += 1) {
       w.media.add({ id: `lost${i}`, contentType: "image/jpeg", data: original, filename: "lost.jpg", createdAt: 1000 });
       expectOk(await planner.generate(`lost${i}`));
       w.media.loseBytes(`lost${i}`);
     }
-    expectOk(await w.db.updateMany<Variant>(VARIANTS, { mediaId: { like: "lost%" } }, { state: "pending", updatedAt: 0 }));
+    expectOk(
+      await w.db.updateMany<Variant>(VARIANTS, { mediaId: { like: "lost%" } }, { state: "pending", updatedAt: 0 }),
+    );
 
     const later = await w.open([SQUARE], undefined, { now: () => 1001 + CONFIG.staleAfterMs });
     for (let pass = 0; pass < 2; pass += 1) {
       expectOk(await later.resume());
       await whenIdle(later);
     }
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     for (const images of [planner, later]) await images.close();
   });
 
@@ -1035,7 +1309,14 @@ describe("images/default re-cropping while a render runs", () => {
     const gated: Renderer = async (d, s, p) => {
       g.arrive();
       await g.wait;
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const images = await w.open([SQUARE], gated);
     expectOk(await images.plan(["m1"]));
@@ -1058,20 +1339,34 @@ describe("images/default re-cropping while a render runs", () => {
     const gated: Renderer = async (d, s, p) => {
       g.arrive();
       await g.wait;
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const images = await w.open([SQUARE], gated);
     expectOk(await images.plan(["m1"]));
     const generating = images.generate("m1");
     await g.reached;
     let framed = false;
-    const framing = images.setFraming("m1", CORNER_FOCUS).then((r) => { framed = true; return r; });
+    const framing = images.setFraming("m1", CORNER_FOCUS).then((r) => {
+      framed = true;
+      return r;
+    });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(framed).toBe(false);
     g.open();
     expectOk(await generating);
     expectOk(await framing);
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "pending", crop: "0,0,600,600", renderedCrop: "" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "pending",
+      crop: "0,0,600,600",
+      renderedCrop: "",
+    });
     await images.close();
   });
 });
@@ -1128,7 +1423,12 @@ describe("images/default framing and the item's lifecycle", () => {
 
     expect(expectOk(await images.framingsOf(["m1"])).get("m1")).toEqual(view);
     const shown = await rowsBySize(w);
-    for (const name of ["wide-small", "wide-large", "square"]) expect(shown.get(name)).toMatchObject({ crop: framed.get(name)!.crop, renderedCrop: framed.get(name)!.renderedCrop, state: "done" });
+    for (const name of ["wide-small", "wide-large", "square"])
+      expect(shown.get(name)).toMatchObject({
+        crop: framed.get(name)!.crop,
+        renderedCrop: framed.get(name)!.renderedCrop,
+        state: "done",
+      });
     expect(copyOf(w, "square.webp")).toContain("0,0,600,600");
     await images.close();
   });
@@ -1284,7 +1584,16 @@ describe("images/default writes of a variant's path", () => {
   it("a placement left by a stopped process after it wrote the original is finished by images.resume, and a render meanwhile leaves the item to it", async () => {
     const w = await world();
     const boot = await w.open([SQUARE]);
-    expectOk(await w.db.createOne(FRAMING, { mediaId: "m1", focus: null, crops: LEFT.crops, width: 1000, height: 600, updatedAt: 1 }));
+    expectOk(
+      await w.db.createOne(FRAMING, {
+        mediaId: "m1",
+        focus: null,
+        crops: LEFT.crops,
+        width: 1000,
+        height: 600,
+        updatedAt: 1,
+      }),
+    );
     const placing = holdOnce(w, "site/");
     const stopping = stopAt(w, "pending");
     const placer = await w.open([SQUARE], undefined, { blobs: placing.blobs, db: stopping.db });
@@ -1335,7 +1644,14 @@ describe("images/default writes of a variant's path", () => {
       calls += 1;
       const crop = p.crop ?? null;
       const label = `${s.name}|${crop === null ? "centre" : `${crop.left},${crop.top},${crop.width},${crop.height}`}|${calls}|`;
-      return { data: new TextEncoder().encode(label.padEnd(40, "#")), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: new TextEncoder().encode(label.padEnd(40, "#")),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const first = await w.open([SQUARE], sameLength);
     expectOk(await first.setFraming("m1", LEFT));
@@ -1370,7 +1686,25 @@ describe("images/default writes of a variant's path", () => {
     for (let i = 0; i < 200; i += 1) {
       w.media.add({ id: `lost${i}`, contentType: "image/jpeg", data: original, filename: "lost.jpg", createdAt: 1000 });
       w.media.loseBytes(`lost${i}`);
-      lost.push({ mediaId: `lost${i}`, size: "square", slot: `lost${i}/square`, spec, width: 10, height: 10, format: "webp", key: `media-variants/lost${i}/square.webp`, bytes: 0, state: "planned", error: null, attempts: 0, updatedAt: 0, crop: "", renderedCrop: "", originalWidth: 0, originalHeight: 0 });
+      lost.push({
+        mediaId: `lost${i}`,
+        size: "square",
+        slot: `lost${i}/square`,
+        spec,
+        width: 10,
+        height: 10,
+        format: "webp",
+        key: `media-variants/lost${i}/square.webp`,
+        bytes: 0,
+        state: "planned",
+        error: null,
+        attempts: 0,
+        updatedAt: 0,
+        crop: "",
+        renderedCrop: "",
+        originalWidth: 0,
+        originalHeight: 0,
+      });
     }
     expectOk(await w.db.createMany<Variant>(VARIANTS, lost));
 
@@ -1423,7 +1757,19 @@ describe("images/default writes of a variant's path", () => {
     expectOk(await planner.generate("m1"));
     expectOk(await planner.setFraming("m1", RIGHT));
     await planner.close();
-    const job = expectOk(await w.db.createOne<Job>(JOBS, { state: "paused", total: 1, done: 0, failed: 0, cursor: "", startedAt: 2000, updatedAt: 2000, finishedAt: null, error: null }));
+    const job = expectOk(
+      await w.db.createOne<Job>(JOBS, {
+        state: "paused",
+        total: 1,
+        done: 0,
+        failed: 0,
+        cursor: "",
+        startedAt: 2000,
+        updatedAt: 2000,
+        finishedAt: null,
+        error: null,
+      }),
+    );
     const { render, gates } = heldRenders(1);
     const later = await w.open([SQUARE], render, { now: () => LATER });
 
@@ -1444,9 +1790,20 @@ describe("images/default writes of a variant's path", () => {
     const slowFirst: Renderer = async (_d, s, p) => {
       calls += 1;
       if (calls === 1) await new Promise((resolve) => setTimeout(resolve, 200));
-      return { data: bytesFor(s.name, p.crop ?? null, calls), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, calls),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
-    const images = await createImages({ ...CONFIG, sizes: [SQUARE, WIDE_SMALL], renderTimeoutMs: 50 }, { blobs: w.blobs, db: w.db, media: w.media, logger: quiet, render: slowFirst, events: w.events }, () => 1000);
+    const images = await createImages(
+      { ...CONFIG, sizes: [SQUARE, WIDE_SMALL], renderTimeoutMs: 50 },
+      { blobs: w.blobs, db: w.db, media: w.media, logger: quiet, render: slowFirst, events: w.events },
+      () => 1000,
+    );
     expectOk(await images.generate("m1"));
     await whenIdle(images);
     expect([...(await rowsBySize(w)).values()].map((row) => row.state)).toEqual(["done", "done"]);
@@ -1456,7 +1813,10 @@ describe("images/default writes of a variant's path", () => {
 });
 
 describe("images/default one writer per item across processes", () => {
-  function pauseAt(w: World, at: (collection: string, call: "findOne" | "findMany") => boolean): { db: Persistence; g: ReturnType<typeof gate>; arm(): void } {
+  function pauseAt(
+    w: World,
+    at: (collection: string, call: "findOne" | "findMany") => boolean,
+  ): { db: Persistence; g: ReturnType<typeof gate>; arm(): void } {
     const g = gate();
     let armed = false;
     const pause = async (collection: string, call: "findOne" | "findMany"): Promise<void> => {
@@ -1558,7 +1918,13 @@ describe("images/default one writer per item across processes", () => {
     expectOk(await first.setFraming("m1", LEFT));
     expectOk(await first.generate("m1"));
     let failing = false;
-    const blobs: Blobstore = { ...w.blobs, put: async (key, data, options) => (failing && key.startsWith("site/") ? err(failure("TRANSIENT", "copy store down")) : w.blobs.put(key, data, options)) };
+    const blobs: Blobstore = {
+      ...w.blobs,
+      put: async (key, data, options) =>
+        failing && key.startsWith("site/")
+          ? err(failure("TRANSIENT", "copy store down"))
+          : w.blobs.put(key, data, options),
+    };
     const other = await w.open([SQUARE], undefined, { blobs });
     expectOk(await other.setFraming("m1", RIGHT));
     failing = true;
@@ -1582,7 +1948,13 @@ describe("images/default one writer per item across processes", () => {
 
   it("a first render whose public copy fails leaves no render at the private path, so both paths answer the original", async () => {
     const w = await world();
-    const blobs: Blobstore = { ...w.blobs, put: async (key, data, options) => (key.startsWith("site/") && w.blobs.blobs.has(key) ? err(failure("TRANSIENT", "copy store down")) : w.blobs.put(key, data, options)) };
+    const blobs: Blobstore = {
+      ...w.blobs,
+      put: async (key, data, options) =>
+        key.startsWith("site/") && w.blobs.blobs.has(key)
+          ? err(failure("TRANSIENT", "copy store down"))
+          : w.blobs.put(key, data, options),
+    };
     const images = await w.open([SQUARE], undefined, { blobs });
     expectOk(await images.plan(["m1"]));
     expectErr(await images.generate("m1"), "TRANSIENT");
@@ -1619,7 +1991,19 @@ describe("images/default one writer per item across processes", () => {
     const w = await world();
     const boot = await w.open([SQUARE]);
     await boot.close();
-    expectOk(await w.db.createOne<Job>(JOBS, { state: "running", total: 1, done: 0, failed: 0, cursor: "zzz", startedAt: 999, updatedAt: 1000, finishedAt: null, error: null }));
+    expectOk(
+      await w.db.createOne<Job>(JOBS, {
+        state: "running",
+        total: 1,
+        done: 0,
+        failed: 0,
+        cursor: "zzz",
+        startedAt: 999,
+        updatedAt: 1000,
+        finishedAt: null,
+        error: null,
+      }),
+    );
     const placing = holdOnce(w, "site/");
     const upload = await w.open([SQUARE], undefined, { blobs: placing.blobs });
     const admin = await w.open([SQUARE]);
@@ -1646,12 +2030,29 @@ describe("images/default one writer per item across processes", () => {
       expectOk(await planner.generate(`lost${i}`));
       w.media.loseBytes(`lost${i}`);
     }
-    expectOk(await w.db.updateMany<Variant>(VARIANTS, { mediaId: { like: "lost%" } }, { state: "pending", updatedAt: 0 }));
+    expectOk(
+      await w.db.updateMany<Variant>(VARIANTS, { mediaId: { like: "lost%" } }, { state: "pending", updatedAt: 0 }),
+    );
     expectOk(await planner.generate("m1"));
-    expectOk(await w.db.updateMany<Variant>(VARIANTS, { mediaId: "m1" }, { state: "planned", bytes: 0, renderedCrop: "", updatedAt: 0 }));
+    expectOk(
+      await w.db.updateMany<Variant>(
+        VARIANTS,
+        { mediaId: "m1" },
+        { state: "planned", bytes: 0, renderedCrop: "", updatedAt: 0 },
+      ),
+    );
     w.media.add({ id: "m2", contentType: "image/jpeg", data: original, filename: "framed.jpg", createdAt: 1000 });
     expectOk(await planner.generate("m2"));
-    expectOk(await w.db.createOne(FRAMING, { mediaId: "m2", focus: null, crops: RIGHT.crops, width: 1000, height: 600, updatedAt: 0 }));
+    expectOk(
+      await w.db.createOne(FRAMING, {
+        mediaId: "m2",
+        focus: null,
+        crops: RIGHT.crops,
+        width: 1000,
+        height: 600,
+        updatedAt: 0,
+      }),
+    );
     expectOk(await w.db.updateMany<ItemLease>(ITEMS, { mediaId: "m2" }, { request: "asked", updatedAt: 0 }));
     w.media.add({ id: "m3", contentType: "image/jpeg", data: original, filename: "new.jpg", createdAt: LATER - 1000 });
 
@@ -1659,7 +2060,11 @@ describe("images/default one writer per item across processes", () => {
     expectOk(await later.resume());
     await whenIdle(later);
     expect((await rowsBySize(w, "m1")).get("square")).toMatchObject({ state: "done" });
-    expect((await rowsBySize(w, "m2")).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w, "m2")).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect((await rowsBySize(w, "m3")).get("square")).toMatchObject({ state: "done" });
     for (const images of [planner, later]) await images.close();
   });
@@ -1668,7 +2073,13 @@ describe("images/default one writer per item across processes", () => {
     const w = await world();
     const planner = await w.open([SQUARE]);
     expectOk(await planner.plan(["m1"]));
-    expectOk(await w.db.updateMany<ItemLease>(ITEMS, { mediaId: "m1" }, { writer: "stopped/1", writerUntil: 1000 + CONFIG.staleAfterMs }));
+    expectOk(
+      await w.db.updateMany<ItemLease>(
+        ITEMS,
+        { mediaId: "m1" },
+        { writer: "stopped/1", writerUntil: 1000 + CONFIG.staleAfterMs },
+      ),
+    );
     const redelivered = await w.open([SQUARE]);
     expect(expectOk(await redelivered.generate("m1")).map((row) => row.state)).toEqual(["pending"]);
 
@@ -1834,7 +2245,14 @@ describe("images/default writes of a holder whose item or row changed meanwhile"
         renderGate.arrive();
         await renderGate.wait;
       }
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const holder = await w.open([SQUARE], held);
     const askGate = gate();
@@ -1911,7 +2329,14 @@ describe("images/default writes of a holder whose item or row changed meanwhile"
         g.arrive();
         await g.wait;
       }
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const declaring = await w.open([THUMB, SQUARE], render);
     const narrowed = await w.open([THUMB]);
@@ -1981,7 +2406,11 @@ describe("images/default writes of a holder whose item or row changed meanwhile"
     stalled.g.open();
     expectOk(await planning);
 
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ id: rendered.id, state: "done", bytes: rendered.bytes });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      id: rendered.id,
+      state: "done",
+      bytes: rendered.bytes,
+    });
     await whenIdle(slow);
     await whenIdle(later);
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", format: "jpeg" });
@@ -2001,7 +2430,14 @@ describe("images/default work a call leaves unfinished", () => {
           g.arrive();
           await g.wait;
         }
-        return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+        return {
+          data: bytesFor(s.name, p.crop ?? null, 0),
+          width: p.width,
+          height: p.height,
+          format: p.format,
+          ext: p.format,
+          contentType: `image/${p.format}`,
+        };
       },
     };
   }
@@ -2011,7 +2447,9 @@ describe("images/default work a call leaves unfinished", () => {
   }
 
   function isTake(collection: string, patch: object): boolean {
-    return collection === ITEMS && typeof Reflect.get(patch, "writer") === "string" && Reflect.get(patch, "writer") !== "";
+    return (
+      collection === ITEMS && typeof Reflect.get(patch, "writer") === "string" && Reflect.get(patch, "writer") !== ""
+    );
   }
 
   function failingOnce(w: World, matches: (collection: string, patch: object) => boolean): Persistence {
@@ -2033,12 +2471,23 @@ describe("images/default work a call leaves unfinished", () => {
     return async (_d, s, p) => {
       calls += 1;
       if (slow(s.name, calls)) await new Promise((resolve) => setTimeout(resolve, 200));
-      return { data: bytesFor(s.name, p.crop ?? null, calls), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, calls),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
   }
 
   function openTimingOut(w: World, render: Renderer, now: () => number): Promise<Images> {
-    return createImages({ ...CONFIG, sizes: [SQUARE, WIDE_SMALL], renderTimeoutMs: 50 }, { blobs: w.blobs, db: w.db, media: w.media, logger: quiet, render, events: w.events }, now);
+    return createImages(
+      { ...CONFIG, sizes: [SQUARE, WIDE_SMALL], renderTimeoutMs: 50 },
+      { blobs: w.blobs, db: w.db, media: w.media, logger: quiet, render, events: w.events },
+      now,
+    );
   }
 
   it("a framing stored while another process renders the item is placed and rendered when the request to the holder cannot be written", async () => {
@@ -2117,7 +2566,12 @@ describe("images/default work a call leaves unfinished", () => {
     expectOk(await images.plan(["m1"]));
     expectOk(await images.generate("m1"));
     await whenIdle(images);
-    expect(await rowsBySize(w)).toMatchObject(new Map([["square", expect.objectContaining({ state: "error" })], ["wide-small", expect.objectContaining({ state: "pending", bytes: 0 })]]));
+    expect(await rowsBySize(w)).toMatchObject(
+      new Map([
+        ["square", expect.objectContaining({ state: "error" })],
+        ["wide-small", expect.objectContaining({ state: "pending", bytes: 0 })],
+      ]),
+    );
 
     const soon = await openTimingOut(w, render, () => 1000 + CONFIG.staleAfterMs);
     expectOk(await soon.resume());
@@ -2141,7 +2595,12 @@ describe("images/default work a call leaves unfinished", () => {
     expectOk(await later.resume());
     await whenIdle(later);
 
-    expect(await rowsBySize(w)).toMatchObject(new Map([["square", expect.objectContaining({ state: "failed", attempts: CONFIG.maxAttempts })], ["wide-small", expect.objectContaining({ state: "done" })]]));
+    expect(await rowsBySize(w)).toMatchObject(
+      new Map([
+        ["square", expect.objectContaining({ state: "failed", attempts: CONFIG.maxAttempts })],
+        ["wide-small", expect.objectContaining({ state: "done" })],
+      ]),
+    );
     for (const opened of [images, later]) await opened.close();
   });
 
@@ -2155,12 +2614,23 @@ describe("images/default work a call leaves unfinished", () => {
         failing = false;
         throw new Error("premature end of input");
       }
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const editor = await w.open([SQUARE], failingOnceRender);
     expectOk(await editor.setFraming("m1", RIGHT));
     expectOk(await editor.generate("m1"));
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "error", crop: "400,0,600,600", renderedCrop: "" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "error",
+      crop: "400,0,600,600",
+      renderedCrop: "",
+    });
 
     const later = await w.open([SQUARE], undefined, { now: () => LATER });
     expectOk(await later.resume());
@@ -2256,7 +2726,14 @@ describe("images/default work a call leaves unfinished", () => {
         g.arrive();
         await g.wait;
       }
-      return { data: bytesFor(s.name, p.crop ?? null, 0), width: p.width, height: p.height, format: p.format, ext: p.format, contentType: `image/${p.format}` };
+      return {
+        data: bytesFor(s.name, p.crop ?? null, 0),
+        width: p.width,
+        height: p.height,
+        format: p.format,
+        ext: p.format,
+        contentType: `image/${p.format}`,
+      };
     };
     const declaring = await w.open([SQUARE, THUMB], render);
     const narrowed = await w.open([THUMB]);
@@ -2351,7 +2828,8 @@ describe("images/default writes racing a lease-free prune or a request left on a
       else w.blobs.blobs.delete("site/media/m1/variants/square.webp");
 
       paused.arm();
-      const writing: Promise<{ ok: boolean }> = writer === "images.showMany" ? declaring.show(["m1"]) : declaring.syncPublic();
+      const writing: Promise<{ ok: boolean }> =
+        writer === "images.showMany" ? declaring.show(["m1"]) : declaring.syncPublic();
       await paused.g.reached;
       expectOk(await narrowed.prune(["square"]));
       paused.g.open();
@@ -2452,7 +2930,11 @@ describe("images/default writes racing a lease-free prune or a request left on a
     expectOk(await trashing.hide(["m1"]));
     await whenIdle(trashing);
 
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      state: "done",
+      crop: "400,0,600,600",
+      renderedCrop: "400,0,600,600",
+    });
     expect(copyOf(w, "square.webp")).toBeNull();
     for (const images of [first, saver, trashing]) await images.close();
   });
@@ -2504,7 +2986,13 @@ describe("images/default writes racing a lease-free prune or a request left on a
 
     const rendered = expectOk(await images.generate("m1"));
     expect(rendered.map((row) => [row.size, row.state])).toEqual([["square", "done"]]);
-    w.media.add({ id: "m2", contentType: "image/jpeg", data: expectOk(await w.media.load("m1"))!.data, filename: "second.jpg", createdAt: 1000 });
+    w.media.add({
+      id: "m2",
+      contentType: "image/jpeg",
+      data: expectOk(await w.media.load("m1"))!.data,
+      filename: "second.jpg",
+      createdAt: 1000,
+    });
     failing = true;
     expectErr(await images.generate("m2"), "TRANSIENT");
     expectOk(await images.sync());
@@ -2532,7 +3020,12 @@ describe("images/default writes racing a lease-free prune or a request left on a
     expectOk(await changing.plan(["m1"]));
     await whenIdle(changing);
 
-    expect((await rowsBySize(w)).get("square")).toMatchObject({ id: before.id, key: before.key, format: "webp", state: "done" });
+    expect((await rowsBySize(w)).get("square")).toMatchObject({
+      id: before.id,
+      key: before.key,
+      format: "webp",
+      state: "done",
+    });
     expect(w.blobs.blobs.has(before.key)).toBe(true);
     expect(copyOf(w, "square.webp")).toContain("square|");
     for (const images of [first, changing]) await images.close();
@@ -2626,7 +3119,10 @@ describe("images/default writes racing a lease-free prune or a request left on a
     };
     const blobs: Blobstore = {
       ...w.blobs,
-      remove: async (key) => (key === "site/media/m1/variants/square.webp" ? err(failure("TRANSIENT", "copy store unavailable")) : w.blobs.remove(key)),
+      remove: async (key) =>
+        key === "site/media/m1/variants/square.webp"
+          ? err(failure("TRANSIENT", "copy store unavailable"))
+          : w.blobs.remove(key),
     };
     const removing = await w.open([SQUARE], undefined, { db: writes, blobs });
     expect(expectErr(await removing.remove("m1"), "TRANSIENT").message).toBe("busy");
@@ -2671,7 +3167,19 @@ describe("images/default rows a sync job left on an earlier spec", () => {
     const w = await world();
     const images = await w.open([SQUARE]);
     expectOk(await images.generate("m1"));
-    expectOk(await w.db.createOne<Job>(JOBS, { state: "done", total: 1, done: 1, failed: 0, cursor: "m1", startedAt: 1000, updatedAt: 1000, finishedAt: 1000, error: null }));
+    expectOk(
+      await w.db.createOne<Job>(JOBS, {
+        state: "done",
+        total: 1,
+        done: 1,
+        failed: 0,
+        cursor: "m1",
+        startedAt: 1000,
+        updatedAt: 1000,
+        finishedAt: 1000,
+        error: null,
+      }),
+    );
 
     const later = await w.open([WIDER], undefined, { now: () => LATER });
     expectOk(await later.resume());
@@ -2687,7 +3195,19 @@ describe("images/default rows a sync job left on an earlier spec", () => {
     const w = await world();
     const images = await w.open([SQUARE]);
     expectOk(await images.generate("m1"));
-    expectOk(await w.db.createOne<Job>(JOBS, { state: "running", total: 1, done: 0, failed: 0, cursor: "zzz", startedAt: LATER, updatedAt: LATER, finishedAt: null, error: null }));
+    expectOk(
+      await w.db.createOne<Job>(JOBS, {
+        state: "running",
+        total: 1,
+        done: 0,
+        failed: 0,
+        cursor: "zzz",
+        startedAt: LATER,
+        updatedAt: LATER,
+        finishedAt: null,
+        error: null,
+      }),
+    );
 
     const later = await w.open([WIDER], undefined, { now: () => LATER });
     expectOk(await later.resume());
@@ -2703,19 +3223,48 @@ describe("images/default variantCounts and a stored framing", () => {
     const w = await world();
     const images = await w.open([THUMB, SQUARE]);
     expectOk(await images.generate("m1"));
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 2, pending: 0, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 2,
+      pending: 0,
+      error: 0,
+      failed: 0,
+    });
 
-    expectOk(await w.db.createOne<FramingRow>(FRAMING, { mediaId: "m1", focus: null, crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } }, width: 1000, height: 600, updatedAt: 1000 }));
+    expectOk(
+      await w.db.createOne<FramingRow>(FRAMING, {
+        mediaId: "m1",
+        focus: null,
+        crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } },
+        width: 1000,
+        height: 600,
+        updatedAt: 1000,
+      }),
+    );
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "", renderedCrop: "" });
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 1, pending: 1, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 1,
+      pending: 1,
+      error: 0,
+      failed: 0,
+    });
 
     expectOk(await images.plan(["m1"]));
     expectOk(await images.generate("m1"));
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", renderedCrop: "0,0,600,600" });
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 2, pending: 0, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 2,
+      pending: 0,
+      error: 0,
+      failed: 0,
+    });
 
     expectOk(await w.db.deleteMany(FRAMING, { mediaId: "m1" }));
-    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({ done: 1, pending: 1, error: 0, failed: 0 });
+    expect(expectOk(await images.variantCounts(["m1"])).get("m1")).toEqual({
+      done: 1,
+      pending: 1,
+      error: 0,
+      failed: 0,
+    });
     await images.close();
   });
 });

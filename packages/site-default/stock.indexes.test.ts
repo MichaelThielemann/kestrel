@@ -19,12 +19,19 @@ describe("site/default path run indexes", () => {
   it("a save and its announcement find the newer and the unannounced runs through an index", async () => {
     probe = probePlans();
     const content = await createContentDefault(SITE_TEST_MODEL, probe.db);
-    const paths = await createSitePaths(routesConfig({ routes: { pages: PAGES_ROUTE } }), { content, db: probe.db, events: recordingEvents([]), logger: silentLogger });
+    const paths = await createSitePaths(routesConfig({ routes: { pages: PAGES_ROUTE } }), {
+      content,
+      db: probe.db,
+      events: recordingEvents([]),
+      logger: silentLogger,
+    });
     probe.reset();
     const page = expectOk(await content.create("pages", { slug: "a", title: "A", status: "published" }));
     expectOk(await paths.index("pages", page.id, "run"));
     await paths.announce("run");
-    for (const statement of probe.serving(RUNS, "SELECT", '"seq" >').filter((s) => !s.sql.includes('"announced"'))) expect(statement.indexes).toEqual([BY_NUMBER]);
-    for (const statement of probe.serving(RUNS, "SELECT", '"announced" =')) expect(statement.indexes).toEqual([UNANNOUNCED]);
+    for (const statement of probe.serving(RUNS, "SELECT", '"seq" >').filter((s) => !s.sql.includes('"announced"')))
+      expect(statement.indexes).toEqual([BY_NUMBER]);
+    for (const statement of probe.serving(RUNS, "SELECT", '"announced" ='))
+      expect(statement.indexes).toEqual([UNANNOUNCED]);
   });
 });

@@ -9,8 +9,23 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import { createRevisionsDefault, type RevisionsConfig } from "@michaelthielemann/kestrel-revisions-default/impl";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
-const CONFIG: RevisionsConfig = { keep: 50, maxSnapshotBytes: 1048576, pruneOnWrite: false, statusField: "status", liveStatuses: ["published"], maxLimit: 100, workingCopies: [] };
-const saved = (title: string): NewRevision => ({ collection: "pages", documentId: "p1", locale: "de", author: { id: "u1", name: "alice" }, kind: "save", fields: { title, status: "draft" } });
+const CONFIG: RevisionsConfig = {
+  keep: 50,
+  maxSnapshotBytes: 1048576,
+  pruneOnWrite: false,
+  statusField: "status",
+  liveStatuses: ["published"],
+  maxLimit: 100,
+  workingCopies: [],
+};
+const saved = (title: string): NewRevision => ({
+  collection: "pages",
+  documentId: "p1",
+  locale: "de",
+  author: { id: "u1", name: "alice" },
+  kind: "save",
+  fields: { title, status: "draft" },
+});
 
 describe("a version history an earlier release stored", () => {
   const dirs: string[] = [];
@@ -54,7 +69,11 @@ describe("a version history an earlier release stored", () => {
     first.close();
     const raw = new DatabaseSync(file);
     raw.prepare("UPDATE revisions_heads SET revisionId = ?, updatedAt = 1").run(stale.id);
-    raw.prepare("INSERT INTO revisions_heads (id, collection, documentId, locale, revisionId, updatedAt) VALUES ('pages' || char(0) || 'p1' || char(0) || 'de', 'pages', 'p1', 'de', ?, 2)").run(newest.id);
+    raw
+      .prepare(
+        "INSERT INTO revisions_heads (id, collection, documentId, locale, revisionId, updatedAt) VALUES ('pages' || char(0) || 'p1' || char(0) || 'de', 'pages', 'p1', 'de', ?, 2)",
+      )
+      .run(newest.id);
     raw.close();
 
     const db = createPersistenceSqlite({ file });

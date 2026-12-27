@@ -1,9 +1,30 @@
-import { CORRECTION_CHANGES, pointerTo, type CorrectedAt, type CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { HTML_ALLOWED_ATTRIBUTES, HTML_ALLOWED_SCHEMES, HTML_ALLOWED_TAGS, HTML_ID_PATTERN, HTML_IMG_SCHEMES, normalizeHtmlAttributes } from "@michaelthielemann/kestrel-contracts/helpers/html-allowlist";
+import {
+  CORRECTION_CHANGES,
+  pointerTo,
+  type CorrectedAt,
+  type CorrectionChange,
+} from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import {
+  HTML_ALLOWED_ATTRIBUTES,
+  HTML_ALLOWED_SCHEMES,
+  HTML_ALLOWED_TAGS,
+  HTML_ID_PATTERN,
+  HTML_IMG_SCHEMES,
+  normalizeHtmlAttributes,
+} from "@michaelthielemann/kestrel-contracts/helpers/html-allowlist";
 import { correctLinkAddress } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { REMOVED_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
-import { cleaningGuard, countFormatting, cutOffElement, MarkupRefused, tallyMarkup, type CleaningCount, type MarkupPart, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import {
+  cleaningGuard,
+  countFormatting,
+  cutOffElement,
+  MarkupRefused,
+  tallyMarkup,
+  type CleaningCount,
+  type MarkupPart,
+  type MarkupReason,
+} from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import sanitizeHtml from "sanitize-html";
@@ -15,14 +36,19 @@ export { HTML_ID_PATTERN };
 
 export const HTML_ALLOWLIST = {
   allowedTags: [...HTML_ALLOWED_TAGS],
-  allowedAttributes: Object.fromEntries(Object.entries(HTML_ALLOWED_ATTRIBUTES).map(([tag, names]) => [tag, [...names]])),
+  allowedAttributes: Object.fromEntries(
+    Object.entries(HTML_ALLOWED_ATTRIBUTES).map(([tag, names]) => [tag, [...names]]),
+  ),
   allowedSchemes: [...HTML_ALLOWED_SCHEMES],
   allowedSchemesByTag: { img: [...HTML_IMG_SCHEMES] },
   allowedSchemesAppliedToAttributes: ["href", "src"],
   allowProtocolRelative: false,
   disallowedTagsMode: "discard" as const,
   transformTags: {
-    "*": (tagName: string, attribs: Record<string, string>) => ({ tagName, attribs: normalizeHtmlAttributes(tagName, attribs) }),
+    "*": (tagName: string, attribs: Record<string, string>) => ({
+      tagName,
+      attribs: normalizeHtmlAttributes(tagName, attribs),
+    }),
   },
 };
 
@@ -38,7 +64,9 @@ export interface CleanedHtml {
 }
 
 const ALLOWED_ON_EVERY = HTML_ALLOWED_ATTRIBUTES["*"] ?? [];
-const ALLOWED_ON = new Map(HTML_ALLOWED_TAGS.map((tag) => [tag, new Set([...ALLOWED_ON_EVERY, ...(HTML_ALLOWED_ATTRIBUTES[tag] ?? [])])]));
+const ALLOWED_ON = new Map(
+  HTML_ALLOWED_TAGS.map((tag) => [tag, new Set([...ALLOWED_ON_EVERY, ...(HTML_ALLOWED_ATTRIBUTES[tag] ?? [])])]),
+);
 
 interface Corrections {
   changes: Set<CorrectionChange>;
@@ -96,13 +124,29 @@ export function cleanHtml(html: string, keepsAddresses = false, read?: CleaningC
     },
     kept(tagName, sent, attribs) {
       const allowed = ALLOWED_ON.get(tagName);
-      if (allowed !== undefined) tally.kept(tagName, Object.keys(sent).filter((name) => sent[name] !== "" || !allowed.has(name)), attribs);
+      if (allowed !== undefined)
+        tally.kept(
+          tagName,
+          Object.keys(sent).filter((name) => sent[name] !== "" || !allowed.has(name)),
+          attribs,
+        );
     },
   });
   const cutOff = cutOffElement(html, opened, (text, onOpenTag) => sanitizeHtml(text, { allowedTags: [], onOpenTag }));
   const { changes, removed } = addresses;
-  const corrected = changes.size === 0 ? undefined : { changes: CORRECTION_CHANGES.filter((change) => changes.has(change)), removed: [...removed].slice(0, REMOVED_LIMIT) };
-  return { html: stored, removed: tally.parts(), ...(corrected === undefined ? {} : { addresses: corrected }), ...(cutOff === undefined ? {} : { cutOff }) };
+  const corrected =
+    changes.size === 0
+      ? undefined
+      : {
+          changes: CORRECTION_CHANGES.filter((change) => changes.has(change)),
+          removed: [...removed].slice(0, REMOVED_LIMIT),
+        };
+  return {
+    html: stored,
+    removed: tally.parts(),
+    ...(corrected === undefined ? {} : { addresses: corrected }),
+    ...(cutOff === undefined ? {} : { cutOff }),
+  };
 }
 
 /** The text of {@link cleanHtml} alone, in less than half its time. */
@@ -150,7 +194,14 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * it refuses this throws `MarkupRefused` with the path, or leaves the text as it is, counts nothing of it towards the limits
  * of the whole value and calls `onRefused`.
  */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, origin?: StoredOrigin, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
+export function sanitizeBySchema(
+  schema: SchemaNode,
+  value: unknown,
+  onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void,
+  isStored = false,
+  origin?: StoredOrigin,
+  onRefused?: (path: ValuePath, reason: MarkupReason) => void,
+): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Map<string, number>();
   const counted = new Set<string>();
@@ -179,7 +230,10 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
     if (known === 0 || !isHtml(judges) || (origin !== undefined && isUndeclared(path))) return text;
     const pointer = pointerTo(...path);
     if (known !== undefined) {
-      if (!counted.has(pointer)) unlessRefused(path, () => { countFormatting(read, known); });
+      if (!counted.has(pointer))
+        unlessRefused(path, () => {
+          countFormatting(read, known);
+        });
       counted.add(pointer);
       return text;
     }
@@ -216,7 +270,15 @@ export function correctedHtml(path: string, { html, removed, addresses, cutOff }
   if (markup.length > 0) found.add("disallowed-markup");
   if (found.size === 0) return [];
   const characters = addresses?.removed ?? [];
-  return [{ path, value: html, changes: CORRECTION_CHANGES.filter((change) => found.has(change)), ...(characters.length === 0 ? {} : { removed: characters }), ...(markup.length === 0 ? {} : { markup }) }];
+  return [
+    {
+      path,
+      value: html,
+      changes: CORRECTION_CHANGES.filter((change) => found.has(change)),
+      ...(characters.length === 0 ? {} : { removed: characters }),
+      ...(markup.length === 0 ? {} : { markup }),
+    },
+  ];
 }
 
 const EVERYTHING = { allowedTags: false, allowedAttributes: false, allowVulnerableTags: true } as const;
@@ -229,9 +291,22 @@ function endsInMarkup(html: string): boolean {
 /** The texts of `value` that lose something when {@link sanitizeBySchema} cleans it, or that it refuses, with the same meaning of `isStored`. */
 export function textsWithLoss(schema: SchemaNode, value: unknown, isStored: boolean): UncleanText[] {
   const found: UncleanText[] = [];
-  sanitizeBySchema(schema, value, (path, { removed }, text) => {
-    if (removed.length > 0) found.push({ path, removed: removed.map(({ element, attribute }) => (attribute === undefined ? `<${element}>` : `${attribute} on <${element}>`)) });
-    else if (endsInMarkup(text)) found.push({ path, removed: ['the text from a "<" on'] });
-  }, isStored, undefined, (path, refused) => void found.push({ path, removed: [], refused }));
+  sanitizeBySchema(
+    schema,
+    value,
+    (path, { removed }, text) => {
+      if (removed.length > 0)
+        found.push({
+          path,
+          removed: removed.map(({ element, attribute }) =>
+            attribute === undefined ? `<${element}>` : `${attribute} on <${element}>`,
+          ),
+        });
+      else if (endsInMarkup(text)) found.push({ path, removed: ['the text from a "<" on'] });
+    },
+    isStored,
+    undefined,
+    (path, refused) => void found.push({ path, removed: [], refused }),
+  );
   return found;
 }

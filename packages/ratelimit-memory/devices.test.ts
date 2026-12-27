@@ -20,9 +20,12 @@ describe("device cookies", () => {
   it("are HttpOnly, SameSite=Strict, Secure with the __Host- name, limited in lifetime, and valid only for the exact account name they were issued for", () => {
     const cookies = createDeviceCookies({ secretKey: KEY, maxAgeSeconds: 3600, secure: true });
     const issued = cookies.issue("owner");
-    expect(issued).toMatch(new RegExp(`^${SECURE_DEVICE_COOKIE}=[^;]+; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Strict$`));
+    expect(issued).toMatch(
+      new RegExp(`^${SECURE_DEVICE_COOKIE}=[^;]+; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Strict$`),
+    );
     expect(cookies.verify(cookieHeader(issued), "owner")).toBeDefined();
-    for (const lookalike of [" OWNER ", "Owner", "ｏｗｎｅｒ", "owner ", "someone-else"]) expect(cookies.verify(cookieHeader(issued), lookalike)).toBeUndefined();
+    for (const lookalike of [" OWNER ", "Owner", "ｏｗｎｅｒ", "owner ", "someone-else"])
+      expect(cookies.verify(cookieHeader(issued), lookalike)).toBeUndefined();
     expect(cookies.verify({}, "owner")).toBeUndefined();
   });
 
@@ -49,7 +52,12 @@ describe("device cookies", () => {
     const forged = (v: string) => ({ cookie: `${name}=${v}` });
     expect(cookies.verify(forged(`${Number(expires) + 1000}.${nonce}.${signature}`), "account")).toBeUndefined();
     expect(cookies.verify(forged(`${expires}.${"A".repeat(22)}.${signature}`), "account")).toBeUndefined();
-    expect(cookies.verify(forged(`${expires}.${nonce}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`), "account")).toBeUndefined();
+    expect(
+      cookies.verify(
+        forged(`${expires}.${nonce}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`),
+        "account",
+      ),
+    ).toBeUndefined();
     expect(cookies.verify(forged(`${expires}.${nonce}.${signature}.x`), "account")).toBeUndefined();
     const other = createDeviceCookies({ secretKey: OTHER_KEY, maxAgeSeconds: 60, secure: true });
     expect(other.verify(forged(value), "account")).toBeUndefined();
@@ -72,9 +80,18 @@ describe("device cookies", () => {
   });
 
   it("stay valid across a key change while the old key is listed as a previous key", () => {
-    const issued = cookieHeader(createDeviceCookies({ secretKey: KEY, maxAgeSeconds: 60, secure: true }).issue("account"));
-    expect(createDeviceCookies({ secretKey: OTHER_KEY, previousSecretKeys: [KEY], maxAgeSeconds: 60, secure: true }).verify(issued, "account")).toBeDefined();
-    expect(createDeviceCookies({ secretKey: OTHER_KEY, maxAgeSeconds: 60, secure: true }).verify(issued, "account")).toBeUndefined();
+    const issued = cookieHeader(
+      createDeviceCookies({ secretKey: KEY, maxAgeSeconds: 60, secure: true }).issue("account"),
+    );
+    expect(
+      createDeviceCookies({ secretKey: OTHER_KEY, previousSecretKeys: [KEY], maxAgeSeconds: 60, secure: true }).verify(
+        issued,
+        "account",
+      ),
+    ).toBeDefined();
+    expect(
+      createDeviceCookies({ secretKey: OTHER_KEY, maxAgeSeconds: 60, secure: true }).verify(issued, "account"),
+    ).toBeUndefined();
   });
 
   it("refuse a key that is not 32 bytes", () => {
@@ -91,36 +108,85 @@ const signIn = defineModule({
     return {};
   },
   steps: () => {
-    const signInBy = (field: "username" | "email", stored: (name: string) => string = (name) => name) => async (ctx: Context) => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      const name = ctx.payload[field];
-      if (typeof name !== "string" || ctx.payload.password !== PASSWORD) return ctx.fail("UNAUTHENTICATED", "invalid credentials");
-      return ok({ ...ctx, identity: { id: `user-${stored(name)}`, claims: { username: stored(name) } }, result: { ok: true } });
+    const signInBy =
+      (field: "username" | "email", stored: (name: string) => string = (name) => name) =>
+      async (ctx: Context) => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const name = ctx.payload[field];
+        if (typeof name !== "string" || ctx.payload.password !== PASSWORD)
+          return ctx.fail("UNAUTHENTICATED", "invalid credentials");
+        return ok({
+          ...ctx,
+          identity: { id: `user-${stored(name)}`, claims: { username: stored(name) } },
+          result: { ok: true },
+        });
+      };
+    return {
+      login: signInBy("username"),
+      loginByEmail: signInBy("email"),
+      loginAnySpelling: signInBy("username", (name) => name.trim().toLowerCase()),
     };
-    return { login: signInBy("username"), loginByEmail: signInBy("email"), loginAnySpelling: signInBy("username", (name) => name.trim().toLowerCase()) };
   },
   describe: () => ({
-    login: { summary: "Signs in to the account named exactly by payload.username, with one fixed password", reads: [], writes: ["identity", "result"], output: { type: "object" } },
-    loginByEmail: { summary: "Signs in to the account named exactly by payload.email, with one fixed password", reads: [], writes: ["identity", "result"], output: { type: "object" } },
-    loginAnySpelling: { summary: "Signs in to the lower-case account named by payload.username in any letter case or with surrounding spaces, with one fixed password", reads: [], writes: ["identity", "result"], output: { type: "object" } },
+    login: {
+      summary: "Signs in to the account named exactly by payload.username, with one fixed password",
+      reads: [],
+      writes: ["identity", "result"],
+      output: { type: "object" },
+    },
+    loginByEmail: {
+      summary: "Signs in to the account named exactly by payload.email, with one fixed password",
+      reads: [],
+      writes: ["identity", "result"],
+      output: { type: "object" },
+    },
+    loginAnySpelling: {
+      summary:
+        "Signs in to the lower-case account named by payload.username in any letter case or with surrounding spaces, with one fixed password",
+      reads: [],
+      writes: ["identity", "result"],
+      output: { type: "object" },
+    },
   }),
 });
 
-const ACCOUNT = { limit: 3, windowSeconds: 300, key: "username", counts: "failures", maxBlockSeconds: 900, knownDevices: { limit: 4, windowSeconds: 300, maxBlockSeconds: 900 } };
+const ACCOUNT = {
+  limit: 3,
+  windowSeconds: 300,
+  key: "username",
+  counts: "failures",
+  maxBlockSeconds: 900,
+  knownDevices: { limit: 4, windowSeconds: 300, maxBlockSeconds: 900 },
+};
 
 async function bootLogin(buckets: Record<string, unknown> = { account: ACCOUNT }, signInStep = "signin.login") {
   const kestrel = await bootKestrel({
     config: {
-      modules: [{ use: "./signin.ts", config: {} }, { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets, deviceCookies: { secretKey: KEY } } }],
+      modules: [
+        { use: "./signin.ts", config: {} },
+        { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets, deviceCookies: { secretKey: KEY } } },
+      ],
       triggers: [],
       http: null,
     },
     modules: { "./signin.ts": signIn, "@michaelthielemann/kestrel-ratelimit-memory": module },
-    pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", signInStep, "ratelimit.rememberDevice:account"] })],
+    pipelines: [
+      definePipeline({
+        name: "login",
+        steps: ["ratelimit.check:account", signInStep, "ratelimit.rememberDevice:account"],
+      }),
+    ],
     logger: silentLogger,
   });
-  const attempt = (username: string, password: string, headers: Record<string, string> = {}) => kestrel.run("login", { trigger: { kind: "http", name: "POST /login" }, ip: "192.0.2.1", headers, body: { username, password } });
-  const send = (body: Record<string, unknown>, headers: Record<string, string> = {}) => kestrel.run("login", { trigger: { kind: "http", name: "POST /login" }, ip: "192.0.2.1", headers, body });
+  const attempt = (username: string, password: string, headers: Record<string, string> = {}) =>
+    kestrel.run("login", {
+      trigger: { kind: "http", name: "POST /login" },
+      ip: "192.0.2.1",
+      headers,
+      body: { username, password },
+    });
+  const send = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    kestrel.run("login", { trigger: { kind: "http", name: "POST /login" }, ip: "192.0.2.1", headers, body });
   return { kestrel, attempt, send };
 }
 
@@ -167,7 +233,11 @@ describe("known devices at sign-in", () => {
   it("keep a parallel wave of guesses at the account limit, and let the owner's device through in the middle of it", async () => {
     const { kestrel, attempt } = await bootLogin();
     const device = await deviceOf(attempt, "owner");
-    const wave = await Promise.all([...Array.from({ length: 50 }, () => attempt("owner", "guess")), attempt("owner", PASSWORD, device), ...Array.from({ length: 50 }, () => attempt("owner", "guess"))]);
+    const wave = await Promise.all([
+      ...Array.from({ length: 50 }, () => attempt("owner", "guess")),
+      attempt("owner", PASSWORD, device),
+      ...Array.from({ length: 50 }, () => attempt("owner", "guess")),
+    ]);
     const owner = wave[50];
     const guesses = [...wave.slice(0, 50), ...wave.slice(51)].map((result) => result.status);
     expect(owner?.status).toBe(200);
@@ -231,8 +301,11 @@ describe("device cookies of look-alike accounts", () => {
   it("do not help against an account whose name only differs in case, width or surrounding space, however many of them are collected", async () => {
     const { kestrel, attempt } = await bootLogin();
     const cookies: Record<string, string>[] = [];
-    for (const lookalike of ["OWNER", "Owner", "ｏｗｎｅｒ", " owner "]) for (let i = 0; i < 5; i++) cookies.push(await deviceOf(attempt, lookalike));
-    const wave = await Promise.all(cookies.flatMap((cookie) => Array.from({ length: 3 }, () => attempt("owner", "guess", cookie))));
+    for (const lookalike of ["OWNER", "Owner", "ｏｗｎｅｒ", " owner "])
+      for (let i = 0; i < 5; i++) cookies.push(await deviceOf(attempt, lookalike));
+    const wave = await Promise.all(
+      cookies.flatMap((cookie) => Array.from({ length: 3 }, () => attempt("owner", "guess", cookie))),
+    );
     expect(wave.filter((result) => result.status === 401)).toHaveLength(3);
     expect(wave.filter((result) => result.status === 429)).toHaveLength(57);
     expect(wave.every((result) => result.cookies === undefined)).toBe(true);
@@ -252,7 +325,9 @@ describe("device cookies of look-alike accounts", () => {
     const issued = await send({ email: "Alice@example.org", password: PASSWORD });
     expect(issued.status).toBe(200);
     const cookie = cookieHeader(issued.cookies?.[0] ?? "");
-    const guesses = await Promise.all(Array.from({ length: 10 }, () => send({ email: "alice@example.org", password: "guess" }, cookie)));
+    const guesses = await Promise.all(
+      Array.from({ length: 10 }, () => send({ email: "alice@example.org", password: "guess" }, cookie)),
+    );
     expect(guesses.filter((result) => result.status === 401)).toHaveLength(3);
     await kestrel.stop();
   });
@@ -260,22 +335,40 @@ describe("device cookies of look-alike accounts", () => {
 
 describe("known devices at boot", () => {
   const bootWith = (config: Record<string, unknown>, steps: string[] = ["ratelimit.check:account"]) =>
-    bootKestrel({ config: { modules: [{ use: "@michaelthielemann/kestrel-ratelimit-memory", config }], triggers: [], http: null }, modules: { "@michaelthielemann/kestrel-ratelimit-memory": module }, pipelines: [definePipeline({ name: "login", steps })], logger: silentLogger });
+    bootKestrel({
+      config: { modules: [{ use: "@michaelthielemann/kestrel-ratelimit-memory", config }], triggers: [], http: null },
+      modules: { "@michaelthielemann/kestrel-ratelimit-memory": module },
+      pipelines: [definePipeline({ name: "login", steps })],
+      logger: silentLogger,
+    });
 
   it("refuse a bucket with knownDevices without deviceCookies", async () => {
-    await expect(bootWith({ buckets: { account: ACCOUNT } })).rejects.toThrow(/knownDevices, which needs deviceCookies/);
+    await expect(bootWith({ buckets: { account: ACCOUNT } })).rejects.toThrow(
+      /knownDevices, which needs deviceCookies/,
+    );
   });
 
   it("refuse knownDevices on a bucket that does not count by username", async () => {
-    await expect(bootWith({ buckets: { account: { ...ACCOUNT, key: "ip" } }, deviceCookies: { secretKey: KEY } })).rejects.toThrow(/only a username bucket/);
+    await expect(
+      bootWith({ buckets: { account: { ...ACCOUNT, key: "ip" } }, deviceCookies: { secretKey: KEY } }),
+    ).rejects.toThrow(/only a username bucket/);
   });
 
   it("refuse rememberDevice for a bucket without knownDevices", async () => {
     const bucket = { limit: 3, windowSeconds: 300, key: "username" };
-    await expect(bootWith({ buckets: { account: bucket }, deviceCookies: { secretKey: KEY } }, ["ratelimit.check:account", "ratelimit.rememberDevice:account"])).rejects.toThrow(/has no knownDevices/);
+    await expect(
+      bootWith({ buckets: { account: bucket }, deviceCookies: { secretKey: KEY } }, [
+        "ratelimit.check:account",
+        "ratelimit.rememberDevice:account",
+      ]),
+    ).rejects.toThrow(/has no knownDevices/);
   });
 
   it("refuse rememberDevice before a step that signs the caller in", async () => {
-    await expect(bootWith({ buckets: { account: ACCOUNT }, deviceCookies: { secretKey: KEY } }, ["ratelimit.rememberDevice:account"])).rejects.toThrow(/identity/);
+    await expect(
+      bootWith({ buckets: { account: ACCOUNT }, deviceCookies: { secretKey: KEY } }, [
+        "ratelimit.rememberDevice:account",
+      ]),
+    ).rejects.toThrow(/identity/);
   });
 });

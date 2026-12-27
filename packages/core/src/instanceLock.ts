@@ -71,7 +71,13 @@ function databasePath(file: string): string | undefined {
   path = decoded(path);
   if (process.platform === "win32" && /^\/[A-Za-z]:/.test(path)) path = path.slice(1);
   const params = new URLSearchParams(query);
-  if (path === "" || path === MEMORY || params.getAll("mode").at(-1) === "memory" || params.getAll("vfs").at(-1) === "memdb") return undefined;
+  if (
+    path === "" ||
+    path === MEMORY ||
+    params.getAll("mode").at(-1) === "memory" ||
+    params.getAll("vfs").at(-1) === "memdb"
+  )
+    return undefined;
   return path;
 }
 
@@ -108,7 +114,10 @@ function windowsPhysicalPath(absolute: string): string {
 
 function followFirstLink(path: string): string | undefined {
   const { root } = parse(path);
-  const parts = path.slice(root.length).split(sep).filter((part) => part !== "");
+  const parts = path
+    .slice(root.length)
+    .split(sep)
+    .filter((part) => part !== "");
   let current = root;
   for (const [index, part] of parts.entries()) {
     const next = join(current, part);

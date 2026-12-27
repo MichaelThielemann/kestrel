@@ -44,10 +44,19 @@ describe("consoleLogger in a host with handlers of its own", { timeout: 60_000 }
     dirs.push(dir);
     writeFileSync(join(dir, "host.mjs"), HOST);
     const full = output === "full" ? openSync("/dev/full", "w") : null;
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(dir, "host.mjs"), join(dir, "caught.json"), lines], { stdio: ["pipe", full ?? "pipe", full ?? "pipe"] });
+    const child = spawn(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", join(dir, "host.mjs"), join(dir, "caught.json"), lines],
+      { stdio: ["pipe", full ?? "pipe", full ?? "pipe"] },
+    );
     const ended = new Promise<number | null>((resolve) => child.once("exit", resolve));
     if (full !== null) closeSync(full);
-    await Promise.all([child.stdout, child.stderr].map((stream) => new Promise<void>((resolve) => (stream === null ? resolve() : stream.once("close", resolve).destroy()))));
+    await Promise.all(
+      [child.stdout, child.stderr].map(
+        (stream) =>
+          new Promise<void>((resolve) => (stream === null ? resolve() : stream.once("close", resolve).destroy())),
+      ),
+    );
     child.stdin?.end();
     expect(await ended).toBe(0);
     return JSON.parse(readFileSync(join(dir, "caught.json"), "utf8"));

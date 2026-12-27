@@ -14,7 +14,12 @@ const LISTEN_CAUSES: Readonly<Record<string, string>> = {
 function listenError(cause: Error, port: number, host: string): KestrelBootError {
   const code: unknown = Reflect.get(cause, "code");
   const known = LISTEN_CAUSES[typeof code === "string" ? code : ""];
-  return new KestrelBootError("kestrel", `http: cannot listen on ${host.includes(":") ? `[${host}]` : host}:${port}: ${known ?? `cause unknown: ${errorData(cause).error}`}`, "listen-failed", { cause });
+  return new KestrelBootError(
+    "kestrel",
+    `http: cannot listen on ${host.includes(":") ? `[${host}]` : host}:${port}: ${known ?? `cause unknown: ${errorData(cause).error}`}`,
+    "listen-failed",
+    { cause },
+  );
 }
 
 export function listen(server: Server, port: number, host: string): Promise<AddressInfo> {

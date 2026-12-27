@@ -7,7 +7,13 @@ import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { WriteCheck } from "./account-write.ts";
 import { createAuthnMulti, USERS, type User } from "./impl.ts";
 
-const config = { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 100, adminPermission: "manage", hashFormat: "scrypt" } as const;
+const config = {
+  identifier: "username",
+  minPasswordLength: 8,
+  sessionTtlSeconds: 100,
+  adminPermission: "manage",
+  hashFormat: "scrypt",
+} as const;
 
 async function site() {
   const db = createFakePersistence();
@@ -22,8 +28,16 @@ async function site() {
   const authn = await createAuthnMulti(config, watched, Date.now);
   const id = expectOk(await authn.createUser({ username: "one", password: "long-enough", roles: ["member"] })).id;
   const stored = async (): Promise<User | null> => expectOk(await db.findOne<User>(USERS, { id }));
-  const onlyAsMember: WriteCheck = async () => ((await stored())?.roles.includes("owner") === true ? failure("FORBIDDEN", "beyond") : undefined);
-  return { authn, db, id, stored, onlyAsMember, beforeWrites: (run: (() => Promise<unknown>) | undefined) => (before = run) };
+  const onlyAsMember: WriteCheck = async () =>
+    (await stored())?.roles.includes("owner") === true ? failure("FORBIDDEN", "beyond") : undefined;
+  return {
+    authn,
+    db,
+    id,
+    stored,
+    onlyAsMember,
+    beforeWrites: (run: (() => Promise<unknown>) | undefined) => (before = run),
+  };
 }
 
 describe("a write of an account that changes in between", () => {
@@ -40,18 +54,26 @@ describe("a write of an account that changes in between", () => {
     const f = await site();
     const identity: Identity = { id: f.id, claims: { username: "one", roles: ["member"] } };
     f.beforeWrites(() => f.db.updateOne(USERS, f.id, { active: false }));
-    expectErr(await f.authn.setActive(f.id, true, async () => {
-      const allowed = await f.authn.mayChange(identity, f.id);
-      return allowed.ok ? undefined : allowed.error;
-    }), "UNAUTHENTICATED");
+    expectErr(
+      await f.authn.setActive(f.id, true, async () => {
+        const allowed = await f.authn.mayChange(identity, f.id);
+        return allowed.ok ? undefined : allowed.error;
+      }),
+      "UNAUTHENTICATED",
+    );
     expect(await f.stored()).toMatchObject({ active: false });
   });
 
   it("goes on with the account as it is now when nothing speaks against it", async () => {
     const f = await site();
     let changes = 1;
-    f.beforeWrites(async () => (changes > 0 ? ((changes -= 1), await f.db.updateOne(USERS, f.id, { roles: ["editor"] })) : undefined));
-    expect(expectOk(await f.authn.updateUser(f.id, { username: "two" }, f.onlyAsMember))).toMatchObject({ username: "two", roles: ["editor"] });
+    f.beforeWrites(async () =>
+      changes > 0 ? ((changes -= 1), await f.db.updateOne(USERS, f.id, { roles: ["editor"] })) : undefined,
+    );
+    expect(expectOk(await f.authn.updateUser(f.id, { username: "two" }, f.onlyAsMember))).toMatchObject({
+      username: "two",
+      roles: ["editor"],
+    });
     expect(await f.stored()).toMatchObject({ username: "two", roles: ["editor"] });
   });
 
@@ -60,7 +82,10 @@ describe("a write of an account that changes in between", () => {
     let round = 0;
     f.beforeWrites(() => f.db.updateOne(USERS, f.id, { roles: [`role-${(round += 1)}`] }));
     const refused = expectErr(await f.authn.updateUser(f.id, { username: "two" }), "TRANSIENT");
-    expect(refused).toMatchObject({ message: expect.stringContaining("kept changing") as unknown, hint: expect.stringContaining("again") as unknown });
+    expect(refused).toMatchObject({
+      message: expect.stringContaining("kept changing") as unknown,
+      hint: expect.stringContaining("again") as unknown,
+    });
     expect(await f.stored()).toMatchObject({ username: "one" });
   });
 });

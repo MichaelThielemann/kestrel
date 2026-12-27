@@ -24,7 +24,9 @@ function matcherOf(template: BlobKeyTemplate): RegExp {
 
 function archiveFile(): Uint8Array {
   const members: Record<string, Uint8Array> = {
-    "media.jsonl": encode(`${JSON.stringify({ id: IMAGE, file: "files/0", filename: "garden.png", folder: "", contentType: "image/png", checksum: sha(PNG), provenance: null, locales: {} })}\n`),
+    "media.jsonl": encode(
+      `${JSON.stringify({ id: IMAGE, file: "files/0", filename: "garden.png", folder: "", contentType: "image/png", checksum: sha(PNG), provenance: null, locales: {} })}\n`,
+    ),
     "files/0": PNG,
   };
   const manifest = {
@@ -33,16 +35,26 @@ function archiveFile(): Uint8Array {
     kestrelVersion: "7.0.0",
     createdAt: "2026-12-01T10:00:00.000Z",
     areas: { media: { count: 1 } },
-    members: Object.fromEntries(Object.entries(members).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }])),
+    members: Object.fromEntries(
+      Object.entries(members).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }]),
+    ),
   };
   return zipSync({ "manifest.json": encode(JSON.stringify(manifest)), ...members });
 }
 
 describe("the blob key templates of transfer/default", () => {
-  it.each([["the default prefix", {}], ["another prefix", { prefix: "staging/transfer/" }]])("match every key an upload in parts and a staged import write, one template each, with %s", async (_, input) => {
+  it.each([
+    ["the default prefix", {}],
+    ["another prefix", { prefix: "staging/transfer/" }],
+  ])("match every key an upload in parts and a staged import write, one template each, with %s", async (_, input) => {
     const config = configSchema.parse(input);
     const blobs = createFakeBlobstore();
-    const transfer = await createTransferDefault(config, { db: createFakePersistence(), blobs, events: { emit: async () => {}, on: () => () => {} }, now: () => 1_000_000 });
+    const transfer = await createTransferDefault(config, {
+      db: createFakePersistence(),
+      blobs,
+      events: { emit: async () => {}, on: () => () => {} },
+      now: () => 1_000_000,
+    });
     const file = archiveFile();
     const staged = expectOk(await transfer.createUpload("user-anna", file.length, sha(file)));
     expectOk(await transfer.appendPart(staged.id, "user-anna", 0, file));
@@ -65,7 +77,8 @@ describe("the blob key templates of transfer/default", () => {
   it("tells a part of an export archive from a part of an upload by its extra segment", () => {
     const [upload, exported] = blobKeyTemplates({}).map(matcherOf);
     const part = "transfer/uploads/6b1f0c4e-2a3d-4e5f-8a9b-0c1d2e3f4a5b/0-9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-    const archivePart = "transfer/uploads/6b1f0c4e-2a3d-4e5f-8a9b-0c1d2e3f4a5b/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d/0-9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    const archivePart =
+      "transfer/uploads/6b1f0c4e-2a3d-4e5f-8a9b-0c1d2e3f4a5b/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d/0-9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
     expect([upload?.test(part), exported?.test(part)]).toEqual([true, false]);
     expect([upload?.test(archivePart), exported?.test(archivePart)]).toEqual([false, true]);
   });

@@ -23,7 +23,10 @@ export function createPublicCopy(rt: Runtime) {
     const pictures = createEntryLoop<string, KestrelError>({
       writes,
       failed: async (mediaId, error) => {
-        logger.error(`images: public-copy sync could not bring media/${mediaId} up to date`, { mediaId, ...errorData(error) });
+        logger.error(`images: public-copy sync could not bring media/${mediaId} up to date`, {
+          mediaId,
+          ...errorData(error),
+        });
         refused.add(mediaId);
         return ok(undefined);
       },
@@ -108,43 +111,74 @@ export function createPublicCopy(rt: Runtime) {
     const privateSizes = new Map(privateListed.value.map((info) => [info.key, info.size]));
 
     const owned = new Set<string>();
-    const ensureCopy = async (media: MediaFile, file: string, expectedSize: number | null | undefined): Promise<Result<void, KestrelError>> => {
+    const ensureCopy = async (
+      media: MediaFile,
+      file: string,
+      expectedSize: number | null | undefined,
+    ): Promise<Result<void, KestrelError>> => {
       const key = rt.copies.copyKey(media.id, file);
       owned.add(key);
       const entry = files.get(key);
-      if (entry !== undefined && (expectedSize === null || expectedSize === undefined || entry.size === expectedSize)) return ok(undefined);
-      const kept = await rt.leases.withItem(media.id, (lease) => rt.copies.writeOwnedCopy(lease, media, file, entry?.size), async (): Promise<Result<CopyOutcome, KestrelError>> => ok("skipped"));
+      if (entry !== undefined && (expectedSize === null || expectedSize === undefined || entry.size === expectedSize))
+        return ok(undefined);
+      const kept = await rt.leases.withItem(
+        media.id,
+        (lease) => rt.copies.writeOwnedCopy(lease, media, file, entry?.size),
+        async (): Promise<Result<CopyOutcome, KestrelError>> => ok("skipped"),
+      );
       if (isErr(kept)) return kept;
       if (kept.value === "written") written += 1;
       if (kept.value === "missing") missing += 1;
       return ok(undefined);
     };
-    const copiedRows = await rt.store.eachRow<Variant>(VARIANTS, {}, (row) => pictures.handle(row.mediaId, async () => {
-      const media = ready.get(row.mediaId);
-      if (media === undefined || row.state === "planned" || hidden.has(row.mediaId)) return ok(undefined);
-      if (row.bytes > 0 && row.updatedAt < privateListedAt && privateSizes.get(row.key) !== row.bytes && names.includes(row.size)) {
-        const requeued = await rt.leases.withItem(row.mediaId, (lease) => rt.copies.requeueUnrecorded(lease, row.id), async () => ok(false));
-        if (isErr(requeued)) return requeued;
-        if (requeued.value) renderOutstanding = true;
-      }
-      return ensureCopy(media, fileOf(row), row.bytes > 0 ? (privateSizes.get(row.key) ?? media.size) : media.size);
-    }));
+    const copiedRows = await rt.store.eachRow<Variant>(VARIANTS, {}, (row) =>
+      pictures.handle(row.mediaId, async () => {
+        const media = ready.get(row.mediaId);
+        if (media === undefined || row.state === "planned" || hidden.has(row.mediaId)) return ok(undefined);
+        if (
+          row.bytes > 0 &&
+          row.updatedAt < privateListedAt &&
+          privateSizes.get(row.key) !== row.bytes &&
+          names.includes(row.size)
+        ) {
+          const requeued = await rt.leases.withItem(
+            row.mediaId,
+            (lease) => rt.copies.requeueUnrecorded(lease, row.id),
+            async () => ok(false),
+          );
+          if (isErr(requeued)) return requeued;
+          if (requeued.value) renderOutstanding = true;
+        }
+        return ensureCopy(media, fileOf(row), row.bytes > 0 ? (privateSizes.get(row.key) ?? media.size) : media.size);
+      }),
+    );
     if (isErr(copiedRows)) return copiedRows;
-    const copiedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, (row) => pictures.handle(row.mediaId, async () => {
-      const media = ready.get(row.mediaId);
-      if (media === undefined || hidden.has(row.mediaId) || owned.has(rt.copies.copyKey(row.mediaId, row.file))) return ok(undefined);
-      if (privateSizes.has(`${config.prefix}${row.mediaId}/${row.file}`)) {
-        const dropped = await rt.leases.withItem(row.mediaId, () => rt.copies.removeRetiredRender(row.mediaId, row.file), async () => ok(undefined));
-        if (isErr(dropped)) return dropped;
-      }
-      return ensureCopy(media, row.file, media.size);
-    }));
+    const copiedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, (row) =>
+      pictures.handle(row.mediaId, async () => {
+        const media = ready.get(row.mediaId);
+        if (media === undefined || hidden.has(row.mediaId) || owned.has(rt.copies.copyKey(row.mediaId, row.file)))
+          return ok(undefined);
+        if (privateSizes.has(`${config.prefix}${row.mediaId}/${row.file}`)) {
+          const dropped = await rt.leases.withItem(
+            row.mediaId,
+            () => rt.copies.removeRetiredRender(row.mediaId, row.file),
+            async () => ok(undefined),
+          );
+          if (isErr(dropped)) return dropped;
+        }
+        return ensureCopy(media, row.file, media.size);
+      }),
+    );
     if (isErr(copiedRetired)) return copiedRetired;
 
     for (const [key, entry] of files) {
       if (owned.has(key)) continue;
       const dropped = await pictures.handle(entry.mediaId, async () => {
-        const gone = await rt.leases.withItem(entry.mediaId, (lease) => rt.copies.removeForeignCopy(lease, key, entry.file), async () => ok(false));
+        const gone = await rt.leases.withItem(
+          entry.mediaId,
+          (lease) => rt.copies.removeForeignCopy(lease, key, entry.file),
+          async () => ok(false),
+        );
         if (isErr(gone)) return gone;
         if (gone.value) removed += 1;
         return ok(undefined);
@@ -156,7 +190,8 @@ export function createPublicCopy(rt: Runtime) {
 
     if (renderOutstanding) {
       const started = await rt.sync.beginSync(false);
-      if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: public-copy sync could not start a sync job", errorData(started.error));
+      if (isErr(started) && started.error.code !== "CONFLICT")
+        logger.error("images: public-copy sync could not start a sync job", errorData(started.error));
     }
     return ok({ written, removed, planned, missing: missing + refused.size });
   };

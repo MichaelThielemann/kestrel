@@ -6,7 +6,13 @@ import { DELIVERY_INSTANCE_STATE } from "./module.ts";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const sources = readdirSync(dir)
-  .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".fixture.ts") && file !== "instanceState.ts")
+  .filter(
+    (file) =>
+      file.endsWith(".ts") &&
+      !file.endsWith(".test.ts") &&
+      !file.endsWith(".fixture.ts") &&
+      file !== "instanceState.ts",
+  )
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
 

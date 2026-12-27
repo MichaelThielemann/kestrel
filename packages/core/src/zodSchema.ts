@@ -1,6 +1,15 @@
 import { globalRegistry, type core } from "zod";
 import { boundaryCast } from "./cast.ts";
-import { canHoldSecret, isSecretName, isSecretSchema, isSecretValue, REDACTED, redactCredentialUrls, snapshotValue, type JsonValue } from "./configValue.ts";
+import {
+  canHoldSecret,
+  isSecretName,
+  isSecretSchema,
+  isSecretValue,
+  REDACTED,
+  redactCredentialUrls,
+  snapshotValue,
+  type JsonValue,
+} from "./configValue.ts";
 import type { JsonSchema } from "./defineModule.ts";
 import { isPlainObject } from "./guards.ts";
 
@@ -68,12 +77,15 @@ interface Unwrapped {
 const MIN_ZOD: readonly [number, number, number] = [4, 6, 6];
 
 function zodVersionOf(internals: unknown): [number, number, number] | undefined {
-  const version: unknown = typeof internals === "object" && internals !== null ? Reflect.get(internals, "version") : undefined;
+  const version: unknown =
+    typeof internals === "object" && internals !== null ? Reflect.get(internals, "version") : undefined;
   if (typeof version !== "object" || version === null) return undefined;
   const major: unknown = Reflect.get(version, "major");
   const minor: unknown = Reflect.get(version, "minor");
   const patch: unknown = Reflect.get(version, "patch");
-  return typeof major === "number" && typeof minor === "number" && typeof patch === "number" ? [major, minor, patch] : undefined;
+  return typeof major === "number" && typeof minor === "number" && typeof patch === "number"
+    ? [major, minor, patch]
+    : undefined;
 }
 
 function nodeProblem(internals: unknown): string | undefined {
@@ -85,7 +97,17 @@ function nodeProblem(internals: unknown): string | undefined {
   return atLeast ? undefined : `was built with zod ${major}.${minor}.${patch}`;
 }
 
-const WRAPPER_TYPES = new Set(["optional", "nullable", "default", "prefault", "nonoptional", "catch", "readonly", "success", "promise"]);
+const WRAPPER_TYPES = new Set([
+  "optional",
+  "nullable",
+  "default",
+  "prefault",
+  "nonoptional",
+  "catch",
+  "readonly",
+  "success",
+  "promise",
+]);
 
 function field(d: object, key: string): unknown {
   return Reflect.get(d, key);
@@ -94,29 +116,45 @@ function field(d: object, key: string): unknown {
 function childNodes(d: object): Array<[string, unknown]> {
   const type = field(d, "type");
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-  const present = (entries: Array<[string, unknown]>): Array<[string, unknown]> => entries.filter(([, child]) => child !== undefined && child !== null);
+  const present = (entries: Array<[string, unknown]>): Array<[string, unknown]> =>
+    entries.filter(([, child]) => child !== undefined && child !== null);
   if (typeof type === "string" && WRAPPER_TYPES.has(type)) return present([["", field(d, "innerType")]]);
   switch (type) {
     case "object": {
       const shape = field(d, "shape");
-      const entries = typeof shape === "object" && shape !== null ? Object.keys(shape).map((key): [string, unknown] => [`.${key}`, Reflect.get(shape, key)]) : [];
+      const entries =
+        typeof shape === "object" && shape !== null
+          ? Object.keys(shape).map((key): [string, unknown] => [`.${key}`, Reflect.get(shape, key)])
+          : [];
       return present([...entries, [".*", field(d, "catchall")]]);
     }
     case "record":
     case "map":
-      return present([[".<key>", field(d, "keyType")], [".*", field(d, "valueType")]]);
+      return present([
+        [".<key>", field(d, "keyType")],
+        [".*", field(d, "valueType")],
+      ]);
     case "set":
       return present([["[]", field(d, "valueType")]]);
     case "array":
       return present([["[]", field(d, "element")]]);
     case "tuple":
-      return present([...list(field(d, "items")).map((item, i): [string, unknown] => [`[${i}]`, item]), ["[]", field(d, "rest")]]);
+      return present([
+        ...list(field(d, "items")).map((item, i): [string, unknown] => [`[${i}]`, item]),
+        ["[]", field(d, "rest")],
+      ]);
     case "union":
       return present(list(field(d, "options")).map((option): [string, unknown] => ["", option]));
     case "intersection":
-      return present([["", field(d, "left")], ["", field(d, "right")]]);
+      return present([
+        ["", field(d, "left")],
+        ["", field(d, "right")],
+      ]);
     case "pipe":
-      return present([["", field(d, "in")], ["", field(d, "out")]]);
+      return present([
+        ["", field(d, "in")],
+        ["", field(d, "out")],
+      ]);
     case "lazy": {
       const getter = field(d, "getter");
       return typeof getter === "function" ? present([["", Reflect.apply(getter, d, [])]]) : [];
@@ -173,7 +211,15 @@ function catchallOf(d: core.$ZodObjectDef): Schema | undefined {
 }
 
 function unwrap(schema: Schema): Unwrapped {
-  const out: Unwrapped = { inner: schema, optional: false, nullable: false, reshapes: false, secret: false, namedKeys: false, lazies: [] };
+  const out: Unwrapped = {
+    inner: schema,
+    optional: false,
+    nullable: false,
+    reshapes: false,
+    secret: false,
+    namedKeys: false,
+    lazies: [],
+  };
   let current = schema;
   let required = false;
   for (;;) {
@@ -214,7 +260,18 @@ function unwrap(schema: Schema): Unwrapped {
   return out;
 }
 
-const STRING_FORMATS: Readonly<Record<string, string>> = { email: "email", url: "url", uuid: "uuid", date: "date", datetime: "date-time", time: "time", ipv4: "ip", ipv6: "ip", cidrv4: "cidr", cidrv6: "cidr" };
+const STRING_FORMATS: Readonly<Record<string, string>> = {
+  email: "email",
+  url: "url",
+  uuid: "uuid",
+  date: "date",
+  datetime: "date-time",
+  time: "time",
+  ipv4: "ip",
+  ipv6: "ip",
+  cidrv4: "cidr",
+  cidrv6: "cidr",
+};
 
 function stringSchema(d: Def): JsonSchema {
   const out: JsonSchema = { type: "string" };
@@ -226,7 +283,8 @@ function stringSchema(d: Def): JsonSchema {
     else if (check.format === "regex" && check.pattern) out.pattern = check.pattern.source;
     else if (check.format === "starts_with") out.pattern = `^${escapeRegex(String(check.prefix))}`;
     else if (check.format === "ends_with") out.pattern = `${escapeRegex(String(check.suffix))}$`;
-    else if (check.format !== undefined && Object.hasOwn(STRING_FORMATS, check.format)) out.format = STRING_FORMATS[check.format];
+    else if (check.format !== undefined && Object.hasOwn(STRING_FORMATS, check.format))
+      out.format = STRING_FORMATS[check.format];
   }
   return out;
 }
@@ -238,7 +296,9 @@ function escapeRegex(value: string): string {
 const INTEGER_FORMATS = new Set(["safeint", "int32", "uint32"]);
 
 function isInteger(d: Def): boolean {
-  return checksOf(d).some((c) => c.check === "number_format" && c.format !== undefined && INTEGER_FORMATS.has(c.format));
+  return checksOf(d).some(
+    (c) => c.check === "number_format" && c.format !== undefined && INTEGER_FORMATS.has(c.format),
+  );
 }
 
 function numberSchema(d: Def): JsonSchema {
@@ -350,7 +410,13 @@ export function toJsonSchema(schema: Schema): JsonSchema {
   }
 }
 
-function annotatedSchema(schema: Schema, inner: Schema, nullable: boolean, defaultValue: (() => unknown) | undefined, description: string | undefined): JsonSchema {
+function annotatedSchema(
+  schema: Schema,
+  inner: Schema,
+  nullable: boolean,
+  defaultValue: (() => unknown) | undefined,
+  description: string | undefined,
+): JsonSchema {
   const secret = isSecretNode(schema);
   let out = bareSchema(inner);
   if (nullable) out = { anyOf: [out, { type: "null" }] };
@@ -375,7 +441,8 @@ function assign(out: Record<string, unknown>, key: string, value: unknown): void
 function containsSecret(schema: Schema, depth: number): boolean {
   if (depth > MAX_REDACT_DEPTH) return true;
   if (descriptionOf(schema) === SECRET) return true;
-  const next = (child: Schema | null | undefined): boolean => child !== undefined && child !== null && containsSecret(child, depth + 1);
+  const next = (child: Schema | null | undefined): boolean =>
+    child !== undefined && child !== null && containsSecret(child, depth + 1);
   const d = def(schema);
   switch (d.type) {
     case "optional":
@@ -391,7 +458,11 @@ function containsSecret(schema: Schema, depth: number): boolean {
     case "lazy":
       return next(d.getter());
     case "object":
-      return Object.entries(d.shape).some(([key, child]) => (isSecretName(key) && canHoldSecret(typeOf(unwrap(child).inner))) || next(child)) || next(catchallOf(d));
+      return (
+        Object.entries(d.shape).some(
+          ([key, child]) => (isSecretName(key) && canHoldSecret(typeOf(unwrap(child).inner))) || next(child),
+        ) || next(catchallOf(d))
+      );
     case "record":
       return next(d.valueType);
     case "array":
@@ -412,11 +483,21 @@ function isSecretNode(schema: Schema): boolean {
   return secret || (reshapes && containsSecret(schema, 0));
 }
 
-function redactEntries(value: Record<string, unknown>, childOf: (key: string) => Schema | undefined, depth: number, namedKeys = false): Record<string, unknown> {
+function redactEntries(
+  value: Record<string, unknown>,
+  childOf: (key: string) => Schema | undefined,
+  depth: number,
+  namedKeys = false,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
     const child = childOf(key);
-    const secret = child === undefined ? isSecretName(key) && canHoldSecret(typeof item) : namedKeys ? isSecretSchema(toJsonSchema(child)) : isSecretField(key, child);
+    const secret =
+      child === undefined
+        ? isSecretName(key) && canHoldSecret(typeof item)
+        : namedKeys
+          ? isSecretSchema(toJsonSchema(child))
+          : isSecretField(key, child);
     assign(out, key, secret ? REDACTED : child === undefined ? item : redactSecrets(child, item, depth + 1));
   }
   if (namedKeys) nameKeyed.add(out);
@@ -537,21 +618,34 @@ interface UnionOption {
 function unionOptions(issue: core.$ZodIssueInvalidUnion, schema: Schema | undefined): UnionOption[] {
   const union = schema === undefined ? undefined : nodeAt(schema, issue.path);
   const unionDef = union === undefined ? undefined : def(unwrap(union).inner);
-  const schemas = unionDef?.type === "union" && unionDef.options.length === issue.errors.length ? unionDef.options : undefined;
+  const schemas =
+    unionDef?.type === "union" && unionDef.options.length === issue.errors.length ? unionDef.options : undefined;
   return issue.errors.map((issues, i) => {
     const optionSchema = schemas?.[i];
-    const unrecognized = new Set(issues.flatMap((one) => (one.code === "unrecognized_keys" && one.path.length === 0 ? one.keys : [])));
-    const rootMismatch = issues.some((one) => one.path.length === 0 && (MISMATCH_ANYWHERE.has(one.code) || one.code === "invalid_type"));
-    const nestedMismatchKeys = issues.filter((one) => one.path.length > 0 && MISMATCH_ANYWHERE.has(one.code)).map((one) => String(one.path[0]));
+    const unrecognized = new Set(
+      issues.flatMap((one) => (one.code === "unrecognized_keys" && one.path.length === 0 ? one.keys : [])),
+    );
+    const rootMismatch = issues.some(
+      (one) => one.path.length === 0 && (MISMATCH_ANYWHERE.has(one.code) || one.code === "invalid_type"),
+    );
+    const nestedMismatchKeys = issues
+      .filter((one) => one.path.length > 0 && MISMATCH_ANYWHERE.has(one.code))
+      .map((one) => String(one.path[0]));
     const declared = optionSchema === undefined ? undefined : declaredKeys(optionSchema);
-    const recognizes = (key: string): boolean => (declared === undefined ? !issues.some((one) => one.path.length === 0 && one.code !== "unrecognized_keys") && !unrecognized.has(key) : declared === "any" || declared.has(key));
+    const recognizes = (key: string): boolean =>
+      declared === undefined
+        ? !issues.some((one) => one.path.length === 0 && one.code !== "unrecognized_keys") && !unrecognized.has(key)
+        : declared === "any" || declared.has(key);
     return { issues, schema: optionSchema, unrecognized, rootMismatch, nestedMismatchKeys, recognizes };
   });
 }
 
 function fittingOption(options: readonly UnionOption[], value: unknown): UnionOption | undefined {
-  const valueKeys = isPlainObject(value) ? Object.keys(value) : [...new Set(options.flatMap((option) => [...option.unrecognized]))];
-  const recognizedElsewhere = (option: UnionOption, key: string): boolean => options.some((other) => other !== option && other.recognizes(key));
+  const valueKeys = isPlainObject(value)
+    ? Object.keys(value)
+    : [...new Set(options.flatMap((option) => [...option.unrecognized]))];
+  const recognizedElsewhere = (option: UnionOption, key: string): boolean =>
+    options.some((other) => other !== option && other.recognizes(key));
   const fits = (option: UnionOption): boolean =>
     option.issues.length > 0 &&
     !option.rootMismatch &&
@@ -582,7 +676,9 @@ export function unionIssues(issue: core.$ZodIssue, schema?: Schema, input?: unkn
   const value = valueAtPath(input, issue.path);
   const chosen = fittingOption(unionOptions(issue, schema), value);
   if (chosen === undefined) return [issue];
-  return chosen.issues.flatMap((inner) => unionIssues(inner, chosen.schema, value).map((one) => ({ ...one, path: [...issue.path, ...one.path] })));
+  return chosen.issues.flatMap((inner) =>
+    unionIssues(inner, chosen.schema, value).map((one) => ({ ...one, path: [...issue.path, ...one.path] })),
+  );
 }
 
 /**
@@ -603,7 +699,8 @@ export function describeConfigIssue(schema: Schema, issue: core.$ZodIssue, input
 function describeOneIssue(schema: Schema, issue: core.$ZodIssue): string {
   const where = issue.path.map(String).join(".") || "(root)";
   if (isSecretPath(schema, issue.path)) return `${where}: ${issue.code}`;
-  if (issue.code === "invalid_value" && isEnumAt(schema, issue.path)) return `${where}: Invalid enum value. Expected ${issue.values.map((o) => `'${String(o)}'`).join(" | ")}`;
+  if (issue.code === "invalid_value" && isEnumAt(schema, issue.path))
+    return `${where}: Invalid enum value. Expected ${issue.values.map((o) => `'${String(o)}'`).join(" | ")}`;
   return `${where}: ${redactCredentialUrls(missingRequiredMessage(schema, issue) ?? innermostMessage(issue))}`;
 }
 
@@ -667,7 +764,13 @@ export function mergeConfigDefaults(values: unknown, config: unknown): unknown {
   if (config === undefined) return values;
   if (!isPlainObject(values) || !isPlainObject(config)) return config;
   const out: Record<string, unknown> = { ...values };
-  for (const [key, value] of Object.entries(config)) Object.defineProperty(out, key, { value: mergeConfigDefaults(values[key], value), enumerable: true, writable: true, configurable: true });
+  for (const [key, value] of Object.entries(config))
+    Object.defineProperty(out, key, {
+      value: mergeConfigDefaults(values[key], value),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   return out;
 }
 
@@ -697,7 +800,15 @@ interface Ancestors {
   expanded: readonly Schema[];
 }
 
-function collectVariables(schema: Schema, raw: unknown, parsedInput: unknown, defaults: ConfigDefaults | undefined, path: string[], out: ConfigVariable[], ancestors: Ancestors): void {
+function collectVariables(
+  schema: Schema,
+  raw: unknown,
+  parsedInput: unknown,
+  defaults: ConfigDefaults | undefined,
+  path: string[],
+  out: ConfigVariable[],
+  ancestors: Ancestors,
+): void {
   const unwrappedSchema = unwrap(schema);
   const { inner, reshapes } = unwrappedSchema;
   const parsed = reshapes ? undefined : parsedInput;
@@ -713,20 +824,47 @@ function collectVariables(schema: Schema, raw: unknown, parsedInput: unknown, de
     const set = rawValue !== undefined;
     const hostValue = hostValueAt(defaults, raw, childPath);
     const fromAncestor = valueAt(inherited, [key]);
-    const effective = hostValue !== undefined ? hostValue : fromAncestor === undefined ? (ancestors.unparsed ? undefined : unwrapped.defaultValue?.()) : fromAncestor;
+    const effective =
+      hostValue !== undefined
+        ? hostValue
+        : fromAncestor === undefined
+          ? ancestors.unparsed
+            ? undefined
+            : unwrapped.defaultValue?.()
+          : fromAncestor;
     const optional = ancestors.optional || unwrapped.optional;
     const status: ConfigStatus = set ? "set" : effective === undefined ? "missing" : "default";
     const parsedValue = valueAt(parsed, childPath);
     const configured = parsedValue !== undefined ? parsedValue : set ? rawValue : effective;
     const type = typeOf(unwrapped.inner);
-    const redacted = secret || ancestors.redacted || (isSecretName(key) && canHoldSecret(type)) || isSecretValue(configured);
-    const variable: ConfigVariable = { path: childPath.join("."), type, required: !optional, secret, set, status, value: redacted ? null : redactedSnapshot(child, configured), redacted };
+    const redacted =
+      secret || ancestors.redacted || (isSecretName(key) && canHoldSecret(type)) || isSecretValue(configured);
+    const variable: ConfigVariable = {
+      path: childPath.join("."),
+      type,
+      required: !optional,
+      secret,
+      set,
+      status,
+      value: redacted ? null : redactedSnapshot(child, configured),
+      redacted,
+    };
     if (!set && hostValue !== undefined && defaults !== undefined) variable.source = defaults.from;
     if (effective !== undefined && !redacted) variable.default = redactedSnapshot(child, effective);
     out.push(variable);
-    const unparsed = !set && hostValue === undefined && (ancestors.unparsed || (fromAncestor === undefined && unwrapped.defaultKind === "default"));
+    const unparsed =
+      !set &&
+      hostValue === undefined &&
+      (ancestors.unparsed || (fromAncestor === undefined && unwrapped.defaultKind === "default"));
     const repeats = recursionKeys(unwrapped).some((key) => expanded.includes(key));
-    if (kind(unwrapped.inner) === "object" && !repeats) collectVariables(child, raw, parsed, defaults, childPath, out, { optional, default: effective, redacted, unparsed, expanded });
+    if (kind(unwrapped.inner) === "object" && !repeats)
+      collectVariables(child, raw, parsed, defaults, childPath, out, {
+        optional,
+        default: effective,
+        redacted,
+        unparsed,
+        expanded,
+      });
   }
 }
 
@@ -739,10 +877,21 @@ function collectVariables(schema: Schema, raw: unknown, parsedInput: unknown, de
  * `defaults` is the host layer merged under `raw`: a path it carries and `raw` does not is a
  * `"default"` with `source` set to `defaults.from`, ahead of any default the schema declares.
  */
-export function describeConfig(schema: Schema, raw: unknown, parsed?: unknown, defaults?: ConfigDefaults): ConfigDescription {
+export function describeConfig(
+  schema: Schema,
+  raw: unknown,
+  parsed?: unknown,
+  defaults?: ConfigDefaults,
+): ConfigDescription {
   if (!isZod4Schema(schema)) return { schema: {}, variables: [] };
   const variables: ConfigVariable[] = [];
-  collectVariables(schema, raw, parsed, defaults, [], variables, { optional: false, default: undefined, redacted: false, unparsed: false, expanded: [] });
+  collectVariables(schema, raw, parsed, defaults, [], variables, {
+    optional: false,
+    default: undefined,
+    redacted: false,
+    unparsed: false,
+    expanded: [],
+  });
   const root = toJsonSchema(schema);
   if (root.writeOnly === true && !unwrap(schema).secret) delete root.writeOnly;
   return { schema: root, variables };

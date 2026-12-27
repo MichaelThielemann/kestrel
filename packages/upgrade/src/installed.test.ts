@@ -22,7 +22,15 @@ function project(dependencies: Record<string, string>): string {
 }
 
 function storagePackage(dir: string, marker: string): void {
-  write(join(dir, "package.json"), JSON.stringify({ name: "@example/storage-module", version: "1.0.0", type: "module", exports: { "./storage": "./storage.js" } }));
+  write(
+    join(dir, "package.json"),
+    JSON.stringify({
+      name: "@example/storage-module",
+      version: "1.0.0",
+      type: "module",
+      exports: { "./storage": "./storage.js" },
+    }),
+  );
   write(join(dir, "storage.js"), `export const marker = ${JSON.stringify(marker)};\n`);
 }
 
@@ -30,16 +38,27 @@ describe("resolving a package the way the project finds it", () => {
   it("prefers the project's own dependency", async () => {
     const root = project({ "@example/storage-module": "1.0.0" });
     storagePackage(join(root, "node_modules", "@example", "storage-module"), "own");
-    expect(resolveInstalled(root, "@example/storage-module/storage")).toBe(join(root, "node_modules", "@example", "storage-module", "storage.js"));
+    expect(resolveInstalled(root, "@example/storage-module/storage")).toBe(
+      join(root, "node_modules", "@example", "storage-module", "storage.js"),
+    );
     expect(await importInstalled(root, "@example/storage-module/storage")).toMatchObject({ marker: "own" });
   });
 
   it("finds a package that only a direct dependency brings along", async () => {
     const root = project({ "example-preset": "1.0.0" });
     const preset = join(root, "node_modules", "example-preset");
-    write(join(preset, "package.json"), JSON.stringify({ name: "example-preset", version: "1.0.0", dependencies: { "@example/storage-module": "1.0.0" } }));
+    write(
+      join(preset, "package.json"),
+      JSON.stringify({
+        name: "example-preset",
+        version: "1.0.0",
+        dependencies: { "@example/storage-module": "1.0.0" },
+      }),
+    );
     storagePackage(join(preset, "node_modules", "@example", "storage-module"), "through the preset");
-    expect(await importInstalled(root, "@example/storage-module/storage")).toMatchObject({ marker: "through the preset" });
+    expect(await importInstalled(root, "@example/storage-module/storage")).toMatchObject({
+      marker: "through the preset",
+    });
   });
 
   it("answers undefined for a package nobody installed", async () => {

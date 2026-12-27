@@ -23,7 +23,12 @@ function refuseRemovedWorkingDirectory(path: string): void {
 
 function missingDirectories(path: string): string[] {
   const missing: string[] = [];
-  for (let directory = resolve(path); !existsSync(directory) && dirname(directory) !== directory; directory = dirname(directory)) missing.unshift(directory);
+  for (
+    let directory = resolve(path);
+    !existsSync(directory) && dirname(directory) !== directory;
+    directory = dirname(directory)
+  )
+    missing.unshift(directory);
   return missing;
 }
 

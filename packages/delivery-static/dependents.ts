@@ -6,7 +6,17 @@ import { canonicalJson } from "./dependencies.ts";
 import { dependencyPrefix, scan, statusIdOf, typePrefix, type OutputRef } from "./keys.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
-import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, MOVED_CHANGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
+import {
+  ALL_OUTPUTS,
+  DEPENDENCIES,
+  DEPENDENCY_SETS,
+  MARKABLE,
+  MARK_CHUNK,
+  MOVED_CHANGE,
+  REMARKABLE,
+  STATUS,
+  WITHHELD_CHANGE,
+} from "./constants.ts";
 import { chunks, idExcludes } from "./helpers.ts";
 import { WITHOUT_RENDER } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
@@ -27,7 +37,12 @@ export function createDependents(rt: Runtime) {
     for (const row of rows) {
       if (row.kind !== "path") continue;
       const key = `${row.depLocale ?? ""}\u0000${canonicalJson(row.rules)}\u0000${row.path ?? ""}`;
-      const group = groups.get(key) ?? { locale: row.depLocale ?? "", rules: row.rules ?? {}, path: row.path, outputs: [] };
+      const group = groups.get(key) ?? {
+        locale: row.depLocale ?? "",
+        rules: row.rules ?? {},
+        path: row.path,
+        outputs: [],
+      };
       group.outputs.push(row.output);
       groups.set(key, group);
     }
@@ -36,7 +51,10 @@ export function createDependents(rt: Runtime) {
 
   const linkedPath = async (type: string, id: string, group: LinkGroup): Promise<{ path: string | null } | null> => {
     const stub = { id: "", createdAt: 0, updatedAt: 0, ref: { type: "internal", collection: type, id } };
-    const resolved = await site.resolveLinks(type, stub, { ...(group.locale === "" ? {} : { locale: group.locale }), rules: group.rules });
+    const resolved = await site.resolveLinks(type, stub, {
+      ...(group.locale === "" ? {} : { locale: group.locale }),
+      rules: group.rules,
+    });
     if (isErr(resolved)) return null;
     const link = resolved.value._links?.[id];
     return { path: link !== undefined && "path" in link && typeof link.path === "string" ? link.path : null };
@@ -57,7 +75,10 @@ export function createDependents(rt: Runtime) {
       for (const group of isModelType ? linkGroups(rows.value) : []) {
         const current = await linkedPath(type, id, group);
         if (current !== null && current.path === group.path) continue;
-        const kept = current === null || current.path === null ? ok(false) : await rt.servedat.isAwaited({ type, docId: id, locale: group.locale }, group.path, current.path);
+        const kept =
+          current === null || current.path === null
+            ? ok(false)
+            : await rt.servedat.isAwaited({ type, docId: id, locale: group.locale }, group.path, current.path);
         if (isErr(kept)) return kept;
         for (const o of group.outputs) (kept.value ? held : readers).add(o);
       }
@@ -70,7 +91,10 @@ export function createDependents(rt: Runtime) {
     for (const row of typeRows.value) outputs.add(row.output);
     const queryRows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("query", type, null));
     if (isErr(queryRows)) return err(dbFailure(queryRows.error));
-    const queryGroups = new Map<string, { locale: string | null; filter: Record<string, unknown>; outputs: string[] }>();
+    const queryGroups = new Map<
+      string,
+      { locale: string | null; filter: Record<string, unknown>; outputs: string[] }
+    >();
     for (const row of queryRows.value) {
       const key = `${row.depLocale ?? ""}\u0000${canonicalJson(row.filter)}`;
       const group = queryGroups.get(key) ?? { locale: row.depLocale, filter: row.filter ?? {}, outputs: [] };
@@ -83,7 +107,11 @@ export function createDependents(rt: Runtime) {
         if (open.length === 0 || idExcludes(group.filter, id)) continue;
         let member = true;
         try {
-          const page = await content.list(type, { ...group.filter, id }, { ...(group.locale === null ? {} : { locale: group.locale }), limit: 2 });
+          const page = await content.list(
+            type,
+            { ...group.filter, id },
+            { ...(group.locale === null ? {} : { locale: group.locale }), limit: 2 },
+          );
           if (!isErr(page)) member = page.value.items.length > 0;
         } catch {
           member = true;
@@ -91,26 +119,37 @@ export function createDependents(rt: Runtime) {
         if (member) for (const o of open) outputs.add(o);
       }
     }
-    const unknown = await pagedRows({ depSet: null, state: { in: MARKABLE }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } }, (rows) => {
-      for (const row of rows) outputs.add(row.id);
-      return ok();
-    });
+    const unknown = await pagedRows(
+      { depSet: null, state: { in: MARKABLE }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } },
+      (rows) => {
+        for (const row of rows) outputs.add(row.id);
+        return ok();
+      },
+    );
     if (isErr(unknown)) return unknown;
     const marked = await rt.marking.markRows([...outputs], MARKABLE);
     if (isErr(marked)) return marked;
     return ok({ marked: marked.value });
   };
 
-  const markLinking = async ({ type, docId, locale }: OutputRef, answersAt?: string): Promise<Result<void, DeliveryError>> => {
+  const markLinking = async (
+    { type, docId, locale }: OutputRef,
+    answersAt?: string,
+  ): Promise<Result<void, DeliveryError>> => {
     const rows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("document", type, docId));
     if (isErr(rows)) return err(dbFailure(rows.error));
     const outputs = new Set<string>();
     for (const group of linkGroups(rows.value).filter((candidate) => candidate.locale === locale)) {
       const current = await linkedPath(type, docId, group);
-      if (current !== null && (current.path === group.path || (answersAt !== undefined && current.path !== answersAt))) continue;
+      if (current !== null && (current.path === group.path || (answersAt !== undefined && current.path !== answersAt)))
+        continue;
       for (const o of group.outputs) outputs.add(o);
     }
-    const marked = await rt.marking.markRows([...outputs], MARKABLE, answersAt === undefined ? undefined : WITHOUT_RENDER);
+    const marked = await rt.marking.markRows(
+      [...outputs],
+      MARKABLE,
+      answersAt === undefined ? undefined : WITHOUT_RENDER,
+    );
     return isErr(marked) ? marked : ok();
   };
 
@@ -120,7 +159,11 @@ export function createDependents(rt: Runtime) {
     const other = rows.value.filter(({ depId }) => depId !== null && !states.has(depId));
     const behind = new Set<string>();
     for (const chunk of chunks([...new Set(other.map(({ output }) => output))], MARK_CHUNK)) {
-      const outputs = await db.findMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: MARKABLE }, staleToken: null }, { limit: chunk.length });
+      const outputs = await db.findMany<StatusRow>(
+        STATUS,
+        { id: { in: chunk }, state: { in: MARKABLE }, staleToken: null },
+        { limit: chunk.length },
+      );
       if (isErr(outputs)) return err(dbFailure(outputs.error));
       const current = outputs.value.items.flatMap(({ depSet }) => depSet ?? []);
       const sets = await db.findMany<DependencySet>(DEPENDENCY_SETS, { id: { in: current } }, { limit: chunk.length });
@@ -175,8 +218,19 @@ export function createDependents(rt: Runtime) {
     typeConfig(type);
     const token = randomUUID();
     const at = now();
-    const mark = { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null };
-    const existing = await db.updateMany<StatusRow>(STATUS, { type, state: { in: ALL_OUTPUTS }, locale: { in: deliveredLocales } }, mark);
+    const mark = {
+      staleAt: at,
+      staleToken: token,
+      staleRetryAt: at,
+      staleAttempts: 0,
+      staleError: null,
+      staleReason: null,
+    };
+    const existing = await db.updateMany<StatusRow>(
+      STATUS,
+      { type, state: { in: ALL_OUTPUTS }, locale: { in: deliveredLocales } },
+      mark,
+    );
     if (isErr(existing)) return err(dbFailure(existing.error));
     const targets = locales.length > 0 ? locales : [""];
     const walked = await eachEntries(type, {}, async (entries) => {
@@ -242,7 +296,11 @@ export function createDependents(rt: Runtime) {
   const markPaths: Delivery["markPaths"] = async (paths) => {
     const outputs = new Set<string>();
     for (const chunk of chunks([...new Set(paths)], MARK_CHUNK)) {
-      const listed = await markListed({ path: { in: chunk }, state: { in: REMARKABLE } }, (row) => row.withheld?.reason !== "redirected", outputs);
+      const listed = await markListed(
+        { path: { in: chunk }, state: { in: REMARKABLE } },
+        (row) => row.withheld?.reason !== "redirected",
+        outputs,
+      );
       if (isErr(listed)) return listed;
     }
     return marked(outputs);
@@ -255,7 +313,11 @@ export function createDependents(rt: Runtime) {
     const listed = await markListed({ state: "withheld" }, (row) => row.withheld?.reason === reason, outputs);
     if (isErr(listed)) return listed;
     const done = await marked(outputs);
-    if (!isErr(done)) logger.info("delivery/static: marked the withheld outputs for a re-render", { reason, marked: done.value.marked });
+    if (!isErr(done))
+      logger.info("delivery/static: marked the withheld outputs for a re-render", {
+        reason,
+        marked: done.value.marked,
+      });
     return done;
   };
 
@@ -269,5 +331,15 @@ export function createDependents(rt: Runtime) {
     return ok({ paths: [...paths] });
   };
 
-  return { markReaders, markLinking, markBehind, markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
+  return {
+    markReaders,
+    markLinking,
+    markBehind,
+    markDependents,
+    markMoved,
+    markAll,
+    markPaths,
+    markWithheld,
+    servedPaths,
+  };
 }

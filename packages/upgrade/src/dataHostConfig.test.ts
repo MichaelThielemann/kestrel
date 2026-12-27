@@ -15,7 +15,10 @@ const MODULES = [
   { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./blobs" } },
   { use: "@michaelthielemann/kestrel-delivery-static", config: { prefix: "site/", media: { target: "media/" } } },
   { use: "@michaelthielemann/kestrel-redirects-default", config: {} },
-  { use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { fields: { title: {}, _hint: {} } } } } },
+  {
+    use: "@michaelthielemann/kestrel-content-default",
+    config: { types: { page: { fields: { title: {}, _hint: {} } } } },
+  },
 ];
 
 let dir: string;
@@ -32,19 +35,37 @@ async function aliasProject(): Promise<string> {
   const root = tempDir(".tmp-data-host-config-", join(PACKAGE_ROOT, "__fixtures__"));
   roots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-  await writeFile(join(root, "kestrel.config.ts"), `import { modules } from "#kestrel/config";\nexport default { modules, triggers: [] };\n`);
+  await writeFile(
+    join(root, "kestrel.config.ts"),
+    `import { modules } from "#kestrel/config";\nexport default { modules, triggers: [] };\n`,
+  );
   return root;
 }
 
-type ModuleList = Array<{ use: string; config: Record<string, unknown>; defaults?: { values: Record<string, unknown> } }>;
+type ModuleList = Array<{
+  use: string;
+  config: Record<string, unknown>;
+  defaults?: { values: Record<string, unknown> };
+}>;
 
-function hostPlugin(root: string, calls: { load: number }, loaded?: LoadResult, modulesFor: (scratch: string) => ModuleList = () => MODULES): UpgradePlugin {
+function hostPlugin(
+  root: string,
+  calls: { load: number },
+  loaded?: LoadResult,
+  modulesFor: (scratch: string) => ModuleList = () => MODULES,
+): UpgradePlugin {
   return {
     kind: "test-host",
     detect: (candidate) => candidate === root,
     load: (_root, scratch) => {
       calls.load += 1;
-      const project = { kind: "test-host", configFile: join(scratch, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: modulesFor(scratch), triggers: [] }, modules: {}, pipelines: [], root: scratch } };
+      const project = {
+        kind: "test-host",
+        configFile: join(scratch, "kestrel.config.ts"),
+        moduleFiles: new Map(),
+        pipelineFiles: [],
+        input: { config: { modules: modulesFor(scratch), triggers: [] }, modules: {}, pipelines: [], root: scratch },
+      };
       return Promise.resolve(loaded ?? { project: boundaryCast<LoadedProject>(project, "host"), issues: [] });
     },
   };
@@ -53,7 +74,11 @@ function hostPlugin(root: string, calls: { load: number }, loaded?: LoadResult, 
 function blobstoreAt(blobRoot: (scratch: string) => string, asDefault = false): (scratch: string) => ModuleList {
   return (scratch) => [
     asDefault
-      ? { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: {}, defaults: { values: { root: blobRoot(scratch) } } }
+      ? {
+          use: "@michaelthielemann/kestrel-blobstore-filesystem",
+          config: {},
+          defaults: { values: { root: blobRoot(scratch) } },
+        }
       : { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: blobRoot(scratch) } },
     { use: "@michaelthielemann/kestrel-delivery-static", config: { prefix: "site/", media: { target: "media/" } } },
   ];
@@ -66,7 +91,12 @@ async function emptyDatabase(): Promise<string> {
 }
 
 function blobRules(findings: Finding[] | undefined): Finding[] {
-  return (findings ?? []).filter((f) => f.rule === "data/site-media-leftovers" || f.rule === "data/blobstore-tmp-suffix" || f.rule === "data/blobstore-scan-incomplete");
+  return (findings ?? []).filter(
+    (f) =>
+      f.rule === "data/site-media-leftovers" ||
+      f.rule === "data/blobstore-tmp-suffix" ||
+      f.rule === "data/blobstore-scan-incomplete",
+  );
 }
 
 async function storedData(root: string): Promise<string> {
@@ -91,7 +121,14 @@ describe("runDataStep with a config that loads only through the host plugin", ()
     const calls = { load: 0 };
     const result = await runDataStep(file, root, [hostPlugin(root, calls)]);
     const rules = new Set(result.report?.findings.map((f) => f.rule));
-    expect(rules).toEqual(new Set(["data/redirect-reserved-paths", "data/site-media-leftovers", "data/blobstore-tmp-suffix", "data/underscore-field-stored"]));
+    expect(rules).toEqual(
+      new Set([
+        "data/redirect-reserved-paths",
+        "data/site-media-leftovers",
+        "data/blobstore-tmp-suffix",
+        "data/underscore-field-stored",
+      ]),
+    );
     expect(result.report?.underscoreFields).toEqual({ "page._hint": { unlocalized: 1 } });
     expect(calls.load).toBe(1);
   });
@@ -100,12 +137,25 @@ describe("runDataStep with a config that loads only through the host plugin", ()
     const root = await aliasProject();
     const file = await storedData(root);
     const calls = { load: 0 };
-    const result = await runDataStep(file, root, [hostPlugin(root, calls, { issues: [{ message: "the host could not read its settings" }] })]);
+    const result = await runDataStep(file, root, [
+      hostPlugin(root, calls, { issues: [{ message: "the host could not read its settings" }] }),
+    ]);
     const failed = result.report?.findings.filter((f) => f.rule === "data/config-load-failed") ?? [];
     expect(failed).toHaveLength(1);
     expect(failed[0]?.severity).toBe("error");
     expect(result.exitCode).toBe(1);
-    for (const text of ["#kestrel/config", "the host could not read its settings", "test-host", "redirects-default", "blobstore-filesystem", "delivery-static", "content-default", "data/redirect-reserved-paths", "data/site-media-leftovers", "data/blobstore-tmp-suffix"]) {
+    for (const text of [
+      "#kestrel/config",
+      "the host could not read its settings",
+      "test-host",
+      "redirects-default",
+      "blobstore-filesystem",
+      "delivery-static",
+      "content-default",
+      "data/redirect-reserved-paths",
+      "data/site-media-leftovers",
+      "data/blobstore-tmp-suffix",
+    ]) {
       expect(failed[0]?.message).toContain(text);
     }
     expect(result.report?.findings.filter((f) => f.rule !== "data/config-load-failed")).toEqual([]);
@@ -115,7 +165,10 @@ describe("runDataStep with a config that loads only through the host plugin", ()
     const root = await aliasProject();
     const file = await storedData(root);
     const calls = { load: 0 };
-    const plugin = { ...hostPlugin(root, calls, { issues: [{ message: "the host could not read its settings" }] }), dataModel: () => Promise.resolve({ types: { page: { fields: { _hint: {} } } } }) };
+    const plugin = {
+      ...hostPlugin(root, calls, { issues: [{ message: "the host could not read its settings" }] }),
+      dataModel: () => Promise.resolve({ types: { page: { fields: { _hint: {} } } } }),
+    };
     const result = await runDataStep(file, root, [plugin]);
     const failed = result.report?.findings.find((f) => f.rule === "data/config-load-failed");
     expect(failed?.message).toContain("redirects-default");
@@ -148,18 +201,38 @@ describe("runDataStep with blob paths the host plugin resolves inside its scratc
   it("reads the blob store under the project when the plugin's blobstore root lies in the scratch copy", async () => {
     const root = await aliasProject();
     await blobData(root);
-    const result = await runDataStep(await emptyDatabase(), root, [hostPlugin(root, { load: 0 }, undefined, blobstoreAt((scratch) => join(scratch, "data", "blobs")))]);
+    const result = await runDataStep(await emptyDatabase(), root, [
+      hostPlugin(
+        root,
+        { load: 0 },
+        undefined,
+        blobstoreAt((scratch) => join(scratch, "data", "blobs")),
+      ),
+    ]);
     const findings = blobRules(result.report?.findings);
     expect(findings.map((f) => f.rule).sort()).toEqual(["data/blobstore-tmp-suffix", "data/site-media-leftovers"]);
     expect(findings.find((f) => f.rule === "data/blobstore-tmp-suffix")?.where.path).toBe(join(root, "data", "blobs"));
-    expect(findings.find((f) => f.rule === "data/site-media-leftovers")?.where.path).toBe(join(root, "data", "blobs", "site", "media"));
+    expect(findings.find((f) => f.rule === "data/site-media-leftovers")?.where.path).toBe(
+      join(root, "data", "blobs", "site", "media"),
+    );
   });
 
   it("reads the blob store under the project when the scratch path comes from the entry's host defaults", async () => {
     const root = await aliasProject();
     await blobData(root);
-    const result = await runDataStep(await emptyDatabase(), root, [hostPlugin(root, { load: 0 }, undefined, blobstoreAt((scratch) => join(scratch, "data", "blobs"), true))]);
-    expect(blobRules(result.report?.findings).map((f) => f.rule).sort()).toEqual(["data/blobstore-tmp-suffix", "data/site-media-leftovers"]);
+    const result = await runDataStep(await emptyDatabase(), root, [
+      hostPlugin(
+        root,
+        { load: 0 },
+        undefined,
+        blobstoreAt((scratch) => join(scratch, "data", "blobs"), true),
+      ),
+    ]);
+    expect(
+      blobRules(result.report?.findings)
+        .map((f) => f.rule)
+        .sort(),
+    ).toEqual(["data/blobstore-tmp-suffix", "data/site-media-leftovers"]);
   });
 });
 
@@ -171,7 +244,14 @@ describe("runDataStep when the blob store cannot be read", () => {
 
   it("names the resolved blobstore root as missing instead of reporting nothing", async () => {
     const root = await aliasProject();
-    const result = await runDataStep(await emptyDatabase(), root, [hostPlugin(root, { load: 0 }, undefined, blobstoreAt(() => "./data/blobs"))]);
+    const result = await runDataStep(await emptyDatabase(), root, [
+      hostPlugin(
+        root,
+        { load: 0 },
+        undefined,
+        blobstoreAt(() => "./data/blobs"),
+      ),
+    ]);
     const findings = blobRules(result.report?.findings);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.rule).toBe("data/blobstore-scan-incomplete");
@@ -188,7 +268,14 @@ describe("runDataStep when the blob store cannot be read", () => {
     const root = await aliasProject();
     await mkdir(join(root, "data"), { recursive: true });
     await writeFile(join(root, "data", "blobs"), "x");
-    const result = await runDataStep(await emptyDatabase(), root, [hostPlugin(root, { load: 0 }, undefined, blobstoreAt(() => "./data/blobs"))]);
+    const result = await runDataStep(await emptyDatabase(), root, [
+      hostPlugin(
+        root,
+        { load: 0 },
+        undefined,
+        blobstoreAt(() => "./data/blobs"),
+      ),
+    ]);
     const findings = blobRules(result.report?.findings);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.rule).toBe("data/blobstore-scan-incomplete");
@@ -200,7 +287,14 @@ describe("runDataStep when the blob store cannot be read", () => {
     const root = await aliasProject();
     await mkdir(join(root, "data", "blobs", "site"), { recursive: true });
     await writeFile(join(root, "data", "blobs", "site", "media"), "x");
-    const result = await runDataStep(await emptyDatabase(), root, [hostPlugin(root, { load: 0 }, undefined, blobstoreAt(() => "./data/blobs"))]);
+    const result = await runDataStep(await emptyDatabase(), root, [
+      hostPlugin(
+        root,
+        { load: 0 },
+        undefined,
+        blobstoreAt(() => "./data/blobs"),
+      ),
+    ]);
     const findings = blobRules(result.report?.findings);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.rule).toBe("data/blobstore-scan-incomplete");
@@ -217,7 +311,14 @@ describe("runDataStep when the blob store cannot be read", () => {
     await writeFile(join(root, "data", "blobs", "hero.jpg.kestrel-tmp"), "x");
     await chmod(hidden, 0o000);
     locked.push(hidden);
-    const result = await runDataStep(await emptyDatabase(), root, [hostPlugin(root, { load: 0 }, undefined, blobstoreAt(() => "./data/blobs"))]);
+    const result = await runDataStep(await emptyDatabase(), root, [
+      hostPlugin(
+        root,
+        { load: 0 },
+        undefined,
+        blobstoreAt(() => "./data/blobs"),
+      ),
+    ]);
     const findings = blobRules(result.report?.findings);
     expect(findings.map((f) => f.rule).sort()).toEqual(["data/blobstore-scan-incomplete", "data/blobstore-tmp-suffix"]);
     const incomplete = findings.find((f) => f.rule === "data/blobstore-scan-incomplete");

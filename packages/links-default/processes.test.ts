@@ -6,10 +6,27 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createLinksDefault, INDEX, LINK_LIMIT_ERROR, type LinkEntry, type Links } from "./impl.ts";
 
-type Point = "before the rows are read" | "before the content is read" | "before the new rows are stored" | "before the old rows go";
-const POINTS: Point[] = ["before the rows are read", "before the content is read", "before the new rows are stored", "before the old rows go"];
+type Point =
+  | "before the rows are read"
+  | "before the content is read"
+  | "before the new rows are stored"
+  | "before the old rows go";
+const POINTS: Point[] = [
+  "before the rows are read",
+  "before the content is read",
+  "before the new rows are stored",
+  "before the old rows go",
+];
 
-const config = { timeoutMs: 1000, concurrency: 1, recheckAfterSeconds: 3600, userAgent: "test", allowPrivate: true, maxLinksPerDocument: 3, checkBudgetSeconds: 3600 };
+const config = {
+  timeoutMs: 1000,
+  concurrency: 1,
+  recheckAfterSeconds: 3600,
+  userAgent: "test",
+  allowPrivate: true,
+  maxLinksPerDocument: 3,
+  checkBudgetSeconds: 3600,
+};
 
 function site() {
   const docs = new Map<string, ContentDocument>();
@@ -28,7 +45,13 @@ function site() {
     remove: notNeeded,
     removeTranslation: notNeeded,
   };
-  const write = (id: string, ...hosts: string[]): void => void docs.set(id, { id, createdAt: 1, updatedAt: 1, text: hosts.map((host) => `https://${host}.example`).join(" ") });
+  const write = (id: string, ...hosts: string[]): void =>
+    void docs.set(id, {
+      id,
+      createdAt: 1,
+      updatedAt: 1,
+      text: hosts.map((host) => `https://${host}.example`).join(" "),
+    });
   return { docs, content, write };
 }
 
@@ -66,7 +89,8 @@ async function processOn(db: Persistence, content: Content) {
 }
 
 const rowsIn = async (db: Persistence): Promise<LinkEntry[]> => expectOk(await db.findMany<LinkEntry>(INDEX, {})).items;
-const hostsIn = async (db: Persistence): Promise<string[]> => (await rowsIn(db)).map(({ url }) => new URL(url).hostname.replace(".example", "")).sort();
+const hostsIn = async (db: Persistence): Promise<string[]> =>
+  (await rowsIn(db)).map(({ url }) => new URL(url).hostname.replace(".example", "")).sort();
 
 describe("two processes that write the links of one document at once", () => {
   async function two(...hosts: string[]) {
@@ -108,10 +132,17 @@ describe("two processes that write the links of one document at once", () => {
   it("remove the links that were stored twice at the next rebuild, and keep the result of the last check", async () => {
     const { db, first } = await two("a");
     expectOk(await first.links.check());
-    expectOk(await db.createMany(INDEX, (await rowsIn(db)).map((row) => ({ ...row, id: "again" }))));
+    expectOk(
+      await db.createMany(
+        INDEX,
+        (await rowsIn(db)).map((row) => ({ ...row, id: "again" })),
+      ),
+    );
     expect(await rowsIn(db)).toHaveLength(2);
     expect(expectOk(await first.links.rebuild())).toEqual({ documents: 1, entries: 1 });
-    expect(await rowsIn(db)).toEqual([expect.objectContaining({ url: "https://a.example", ok: true, status: 200 }) as unknown]);
+    expect(await rowsIn(db)).toEqual([
+      expect.objectContaining({ url: "https://a.example", ok: true, status: 200 }) as unknown,
+    ]);
   });
 
   it("count the links and not the row that marks the ones left out", async () => {
@@ -135,7 +166,12 @@ describe("a process that has the store for itself", () => {
       createMany: (...args) => (calls.push("createMany"), db.createMany(...args)),
       deleteMany: (...args) => (calls.push("deleteMany"), db.deleteMany(...args)),
     };
-    const links = await createLinksDefault(config, { ...pages.content, get: (...args) => (calls.push("content"), pages.content.get(...args)) }, counted, async () => ({ status: 200 }));
+    const links = await createLinksDefault(
+      config,
+      { ...pages.content, get: (...args) => (calls.push("content"), pages.content.get(...args)) },
+      counted,
+      async () => ({ status: 200 }),
+    );
     expectOk(await links.extract("pages", "p"));
     calls.length = 0;
     pages.write("p", "b");

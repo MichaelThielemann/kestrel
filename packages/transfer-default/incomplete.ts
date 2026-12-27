@@ -26,16 +26,25 @@ function merged(found: readonly ImportGaps[]): ImportGaps {
 export function holdSharedOffline(rows: readonly PlanRow[]): Map<number, EntryCheck> {
   const documents = new Map<string, { row: PlanRow; check: EntryCheck }[]>();
   for (const row of rows) {
-    if (row.area !== "content" || row.check === null || row.check.status === "invalid" || row.check.status === "unchanged") continue;
+    if (
+      row.area !== "content" ||
+      row.check === null ||
+      row.check.status === "invalid" ||
+      row.check.status === "unchanged"
+    )
+      continue;
     const key = targetKey(row) ?? `${row.collection ?? ""}:`;
     documents.set(key, [...(documents.get(key) ?? []), { row, check: row.check }]);
   }
   const changed = new Map<number, EntryCheck>();
   for (const entries of documents.values()) {
-    const found = entries.flatMap(({ check }) => (check.incomplete?.action === "offline" && check.incomplete.shared === true ? [check.incomplete] : []));
+    const found = entries.flatMap(({ check }) =>
+      check.incomplete?.action === "offline" && check.incomplete.shared === true ? [check.incomplete] : [],
+    );
     if (found.length === 0) continue;
     const incomplete = merged(found);
-    for (const { row, check } of entries) if (check.incomplete?.action !== "skip") changed.set(row.n, { ...check, incomplete });
+    for (const { row, check } of entries)
+      if (check.incomplete?.action !== "skip") changed.set(row.n, { ...check, incomplete });
   }
   return changed;
 }

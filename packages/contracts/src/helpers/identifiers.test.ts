@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { CORRECTION_CHANGES, correctFolder, correctName, correctRedirectAddress, type CorrectedValue , correctLinkAddress, LINK_ADDRESS_PARTS, type LinkAddressPart } from "./identifiers.ts";
+import {
+  CORRECTION_CHANGES,
+  correctFolder,
+  correctName,
+  correctRedirectAddress,
+  type CorrectedValue,
+  correctLinkAddress,
+  LINK_ADDRESS_PARTS,
+  type LinkAddressPart,
+} from "./identifiers.ts";
 import { controlCharactersIn, removedCharacters } from "./text-characters.ts";
 import { canonicalName } from "./user-names.ts";
 
-const CONTROL = ["\u0000", "\u0007", "\t", "\n", "\u001f", "\u007f", "\u0085", "\u009f", "\ufffe", "\uffff", "\ud800", "\udc00"];
+const CONTROL = [
+  "\u0000",
+  "\u0007",
+  "\t",
+  "\n",
+  "\u001f",
+  "\u007f",
+  "\u0085",
+  "\u009f",
+  "\ufffe",
+  "\uffff",
+  "\ud800",
+  "\udc00",
+];
 
 const from = (address: string) => correctRedirectAddress(address, "from");
 const to = (address: string) => correctRedirectAddress(address, "to");
@@ -78,7 +100,14 @@ const TABLES: Array<[string, (value: string) => CorrectedValue, Row[]]> = [
 
 describe("helpers/identifiers", () => {
   it("knows these changes and no other", () => {
-    expect(CORRECTION_CHANGES).toEqual(["edge-white-space", "control-characters", "unicode-form", "address-form", "shortened", "disallowed-markup"]);
+    expect(CORRECTION_CHANGES).toEqual([
+      "edge-white-space",
+      "control-characters",
+      "unicode-form",
+      "address-form",
+      "shortened",
+      "disallowed-markup",
+    ]);
   });
 
   describe.each(TABLES)("%s", (_name, correct, rows) => {
@@ -94,7 +123,10 @@ describe("helpers/identifiers", () => {
     it("removes every control character wherever it stands", () => {
       for (const character of CONTROL) {
         const { value, changes, removed } = correct(`/a${character}b/c`);
-        expect([value, removed], JSON.stringify(character)).toEqual([correct("/ab/c").value, removedCharacters(controlCharactersIn(character))]);
+        expect([value, removed], JSON.stringify(character)).toEqual([
+          correct("/ab/c").value,
+          removedCharacters(controlCharactersIn(character)),
+        ]);
         expect(changes).toContain("control-characters");
       }
     });
@@ -106,17 +138,23 @@ describe("helpers/identifiers", () => {
     it("says a change exactly when the value differs", () => {
       const alphabet = ["a", " ", "/", "\u0007", "\u0301", "e", ":", "."];
       const texts = [""];
-      for (let length = 0; length < 5; length += 1) for (const text of texts.filter((known) => known.length === length)) for (const letter of alphabet) texts.push(text + letter);
+      for (let length = 0; length < 5; length += 1)
+        for (const text of texts.filter((known) => known.length === length))
+          for (const letter of alphabet) texts.push(text + letter);
       for (const text of texts) {
         const once = correct(text);
-        if (once.changes.length > 0 !== (once.value !== text)) expect.fail(`${JSON.stringify(text)} gives ${JSON.stringify(once)}`);
-        if (correct(once.value).value !== once.value) expect.fail(`${JSON.stringify(text)} is corrected again after ${JSON.stringify(once)}`);
+        if (once.changes.length > 0 !== (once.value !== text))
+          expect.fail(`${JSON.stringify(text)} gives ${JSON.stringify(once)}`);
+        if (correct(once.value).value !== once.value)
+          expect.fail(`${JSON.stringify(text)} is corrected again after ${JSON.stringify(once)}`);
       }
     });
   });
 
   it("gives a name without control characters the form it is stored in today", () => {
-    for (const [given] of NAMES) if (!correctName(given).changes.includes("control-characters")) expect(correctName(given).value).toBe(canonicalName(given));
+    for (const [given] of NAMES)
+      if (!correctName(given).changes.includes("control-characters"))
+        expect(correctName(given).value).toBe(canonicalName(given));
   });
 
   it("corrects a long address in a time that grows with its length", () => {
@@ -130,7 +168,11 @@ describe("correctLinkAddress", () => {
   const change = (value: string, part: LinkAddressPart) => correctLinkAddress(value, part);
 
   it.each(LINK_ADDRESS_PARTS)("removes control characters anywhere and white space at the edges of a %s", (part) => {
-    expect(change("\u00a0 a\tb\nc\ufeff ", part)).toEqual({ value: "abc", changes: ["edge-white-space", "control-characters"], removed: ["U+0009", "U+000A"] });
+    expect(change("\u00a0 a\tb\nc\ufeff ", part)).toEqual({
+      value: "abc",
+      changes: ["edge-white-space", "control-characters"],
+      removed: ["U+0009", "U+000A"],
+    });
     expect(change("A b\u200bc", part)).toEqual({ value: "A b\u200bc", changes: [] });
     expect(change("  ", part)).toEqual({ value: "", changes: ["edge-white-space"] });
     expect(change("", part)).toEqual({ value: "", changes: [] });
@@ -145,10 +187,14 @@ describe("correctLinkAddress", () => {
 
   it("changes nothing a second time", () => {
     const pieces = ["", " ", "#", "a", "\t", "\u00a0", "\u200b", "@", "/"];
-    for (const a of pieces) for (const b of pieces) for (const c of pieces) for (const d of pieces) for (const part of LINK_ADDRESS_PARTS) {
-      const once = change(`${a}${b}${c}${d}`, part).value;
-      expect(change(once, part)).toEqual({ value: once, changes: [] });
-    }
+    for (const a of pieces)
+      for (const b of pieces)
+        for (const c of pieces)
+          for (const d of pieces)
+            for (const part of LINK_ADDRESS_PARTS) {
+              const once = change(`${a}${b}${c}${d}`, part).value;
+              expect(change(once, part)).toEqual({ value: once, changes: [] });
+            }
   });
 
   it("leaves a scheme and a protocol-relative address for the check to judge", () => {

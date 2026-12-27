@@ -54,7 +54,10 @@ interface ClosablePersistence extends Persistence {
 }
 
 interface PersistenceSqliteModule {
-  createPersistenceSqlite(config: { file: string; incompatibleColumns?: "warn" }, deps?: { logger?: unknown }): ClosablePersistence;
+  createPersistenceSqlite(
+    config: { file: string; incompatibleColumns?: "warn" },
+    deps?: { logger?: unknown },
+  ): ClosablePersistence;
 }
 
 interface BlobstoreFilesystemModule {
@@ -63,12 +66,16 @@ interface BlobstoreFilesystemModule {
 
 async function persistenceOf(root: string): Promise<PersistenceSqliteModule | undefined> {
   const mod = await importInstalled(root, "@michaelthielemann/kestrel-persistence-sqlite/impl");
-  return isRecord(mod) && typeof mod.createPersistenceSqlite === "function" ? boundaryCast<PersistenceSqliteModule>(mod, "host") : undefined;
+  return isRecord(mod) && typeof mod.createPersistenceSqlite === "function"
+    ? boundaryCast<PersistenceSqliteModule>(mod, "host")
+    : undefined;
 }
 
 async function blobstoreOf(root: string): Promise<BlobstoreFilesystemModule | undefined> {
   const mod = await importInstalled(root, "@michaelthielemann/kestrel-blobstore-filesystem/impl");
-  return isRecord(mod) && typeof mod.createBlobstoreFilesystem === "function" ? boundaryCast<BlobstoreFilesystemModule>(mod, "host") : undefined;
+  return isRecord(mod) && typeof mod.createBlobstoreFilesystem === "function"
+    ? boundaryCast<BlobstoreFilesystemModule>(mod, "host")
+    : undefined;
 }
 
 async function guarded<T>(task: () => Promise<Result<T, unknown>>): Promise<Result<T, unknown>> {
@@ -79,7 +86,11 @@ async function guarded<T>(task: () => Promise<Result<T, unknown>>): Promise<Resu
   }
 }
 
-const MISSING_ORIGINALS = { migration: "media-default:id-key-layout", question: "media-default:id-key-layout:missing-original", note: "original-missing" } as const;
+const MISSING_ORIGINALS = {
+  migration: "media-default:id-key-layout",
+  question: "media-default:id-key-layout:missing-original",
+  note: "original-missing",
+} as const;
 
 interface OriginalsCheck {
   blobsDir: string;
@@ -98,16 +109,24 @@ const ENTRIES_SHOWN = 5;
 function entriesOf(dir: string): string {
   let entries: string[];
   try {
-    entries = readdirSync(dir, { withFileTypes: true }).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)).sort();
+    entries = readdirSync(dir, { withFileTypes: true })
+      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+      .sort();
   } catch {
     return `--blobs-dir "${dir}" could not be listed`;
   }
   if (entries.length === 0) return `--blobs-dir "${dir}" is empty`;
-  const shown = entries.slice(0, ENTRIES_SHOWN).join(", ") + (entries.length > ENTRIES_SHOWN ? ` and ${entries.length - ENTRIES_SHOWN} more` : "");
+  const shown =
+    entries.slice(0, ENTRIES_SHOWN).join(", ") +
+    (entries.length > ENTRIES_SHOWN ? ` and ${entries.length - ENTRIES_SHOWN} more` : "");
   return `--blobs-dir holds ${shown}`;
 }
 
-function missingOriginals(modules: readonly ModuleRun[], answers: Readonly<Record<string, string>> | undefined, check: OriginalsCheck): MissingOriginals {
+function missingOriginals(
+  modules: readonly ModuleRun[],
+  answers: Readonly<Record<string, string>> | undefined,
+  check: OriginalsCheck,
+): MissingOriginals {
   for (const module of modules) {
     for (const migration of module.migrations) {
       const counts = migration.id === MISSING_ORIGINALS.migration ? migration.plan?.counts : undefined;
@@ -116,13 +135,24 @@ function missingOriginals(modules: readonly ModuleRun[], answers: Readonly<Recor
       const nowhere = (counts.copies ?? 0) === 0 && check.nowhere;
       const answer = answers?.[MISSING_ORIGINALS.question];
       if (answer !== undefined && (!nowhere || check.originalsGone)) {
-        if (nowhere) return { note: `--originals-gone: none of the originals is under --blobs-dir "${check.blobsDir}", and the ${missing} item(s) of ${module.module} without one are answered "${answer}"` };
+        if (nowhere)
+          return {
+            note: `--originals-gone: none of the originals is under --blobs-dir "${check.blobsDir}", and the ${missing} item(s) of ${module.module} without one are answered "${answer}"`,
+          };
         continue;
       }
-      const examples = (migration.plan?.notes ?? []).filter((n) => n.code === MISSING_ORIGINALS.note).slice(0, 3).map((n) => `${n.item} (${n.reason})`);
+      const examples = (migration.plan?.notes ?? [])
+        .filter((n) => n.code === MISSING_ORIGINALS.note)
+        .slice(0, 3)
+        .map((n) => `${n.item} (${n.reason})`);
       const head = `${missing} of ${counts.items ?? missing} item(s) of ${module.module} have no original under --blobs-dir "${check.blobsDir}"${examples.length === 0 ? "" : `, e.g. ${examples.join(", ")}`}`;
-      if (nowhere && !check.originalsGone) return { stop: `${head}; none of the originals is there and no blob is under the media key prefix "${check.prefix}"; ${entriesOf(check.blobsDir)}. It most likely names another directory than the root of the copied blob store, such as one a level too deep, and then an answer to ${MISSING_ORIGINALS.question} does not cover this: name the root of the copy. When it is that root and every original is gone for good, run again with --originals-gone and an answer to ${MISSING_ORIGINALS.question} in an --answers file` };
-      return { stop: `${head}; check that --blobs-dir is the copy of the directory the project's blobstore-filesystem root points at, and when the originals are gone for good, answer ${MISSING_ORIGINALS.question} in an --answers file: "keep" switches the items anyway and media.reconcile lists them, "trash" moves them to the trash` };
+      if (nowhere && !check.originalsGone)
+        return {
+          stop: `${head}; none of the originals is there and no blob is under the media key prefix "${check.prefix}"; ${entriesOf(check.blobsDir)}. It most likely names another directory than the root of the copied blob store, such as one a level too deep, and then an answer to ${MISSING_ORIGINALS.question} does not cover this: name the root of the copy. When it is that root and every original is gone for good, run again with --originals-gone and an answer to ${MISSING_ORIGINALS.question} in an --answers file`,
+        };
+      return {
+        stop: `${head}; check that --blobs-dir is the copy of the directory the project's blobstore-filesystem root points at, and when the originals are gone for good, answer ${MISSING_ORIGINALS.question} in an --answers file: "keep" switches the items anyway and media.reconcile lists them, "trash" moves them to the trash`,
+      };
     }
   }
   return {};
@@ -138,7 +168,14 @@ async function holdsNothingUnder(blobs: Blobstore, prefix: string): Promise<bool
 }
 
 function originalsNowhere(modules: readonly ModuleRun[]): boolean {
-  return modules.some((m) => m.migrations.some((r) => r.id === MISSING_ORIGINALS.migration && (r.plan?.counts.missingOriginals ?? 0) > 0 && (r.plan?.counts.copies ?? 0) === 0));
+  return modules.some((m) =>
+    m.migrations.some(
+      (r) =>
+        r.id === MISSING_ORIGINALS.migration &&
+        (r.plan?.counts.missingOriginals ?? 0) > 0 &&
+        (r.plan?.counts.copies ?? 0) === 0,
+    ),
+  );
 }
 
 function layoutCounts(modules: readonly ModuleRun[]): Record<string, number> | undefined {
@@ -158,11 +195,16 @@ function unknownSanitizer(modules: readonly ModuleRun[], project: ProjectConfig)
   const { sanitizer, problem } = project;
   if (sanitizer?.from !== undefined || demoted === 0) return undefined;
   const head = `${demoted} 5.x SVG(s) would be kept as a .bin download, but`;
-  const cannotTell = "so migrate cannot tell whether a module of the project registers sanitize.svg and would clean them";
+  const cannotTell =
+    "so migrate cannot tell whether a module of the project registers sanitize.svg and would clean them";
   if (problem === undefined && project.missing) {
     return `${head} --root "${project.root}" holds no kestrel.config.ts and no host plugin loads the project, ${cannotTell}; name the project directory that holds kestrel.config.ts with --root and run migrate again`;
   }
-  const why = problem ?? (sanitizer?.unloaded === undefined ? undefined : `not every module entry could be loaded and checked offline: ${sanitizer.unloaded}`);
+  const why =
+    problem ??
+    (sanitizer?.unloaded === undefined
+      ? undefined
+      : `not every module entry could be loaded and checked offline: ${sanitizer.unloaded}`);
   if (why === undefined) return undefined;
   return `${head} ${why}, ${cannotTell}; make every module entry load (kestrel.config.ts with the environment it reads, and the project's dependencies installed) and run migrate again`;
 }
@@ -171,19 +213,30 @@ function svgNotes(modules: readonly ModuleRun[], project: ProjectConfig): string
   const counts = layoutCounts(modules);
   const { sanitizer } = project;
   if (counts === undefined) return [];
-  if (sanitizer?.from !== undefined && (counts.svgSanitized ?? 0) > 0) return [`media/default cleans each 5.x SVG with the sanitize.svg step of ${sanitizer.from} and keeps it an image`];
-  const demotedWithoutSanitizer = sanitizer?.from === undefined && (counts.svgDemoted ?? 0) > 0 && project.problem === undefined && !project.missing && sanitizer?.unloaded === undefined;
+  if (sanitizer?.from !== undefined && (counts.svgSanitized ?? 0) > 0)
+    return [`media/default cleans each 5.x SVG with the sanitize.svg step of ${sanitizer.from} and keeps it an image`];
+  const demotedWithoutSanitizer =
+    sanitizer?.from === undefined &&
+    (counts.svgDemoted ?? 0) > 0 &&
+    project.problem === undefined &&
+    !project.missing &&
+    sanitizer?.unloaded === undefined;
   if (demotedWithoutSanitizer && sanitizer?.factory !== undefined) {
-    return [`${sanitizer.factory} registers sanitize.svg as a step that takes an argument, but media/default cleans only with a plain sanitize.svg step, so every 5.x SVG is kept as a .bin download; make svg a plain step`];
+    return [
+      `${sanitizer.factory} registers sanitize.svg as a step that takes an argument, but media/default cleans only with a plain sanitize.svg step, so every 5.x SVG is kept as a .bin download; make svg a plain step`,
+    ];
   }
-  if (demotedWithoutSanitizer) return ["no module of the project registers sanitize.svg, so every 5.x SVG is kept as a .bin download"];
+  if (demotedWithoutSanitizer)
+    return ["no module of the project registers sanitize.svg, so every 5.x SVG is kept as a .bin download"];
   return [];
 }
 
 function typeNotes(modules: readonly ModuleRun[], applied: boolean): string[] {
   const demoted = layoutCounts(modules)?.typeDemoted ?? 0;
   if (demoted === 0) return [];
-  return [`${demoted} 5.x item(s) of a type media/default does not publish as itself ${applied ? "are" : "would be"} kept as a .bin download and served as application/octet-stream; each is named below`];
+  return [
+    `${demoted} 5.x item(s) of a type media/default does not publish as itself ${applied ? "are" : "would be"} kept as a .bin download and served as application/octet-stream; each is named below`,
+  ];
 }
 
 function finished(run: ModuleRun): boolean {
@@ -211,60 +264,147 @@ function finished(run: ModuleRun): boolean {
  */
 export async function runMigrateStep(options: MigrateStepOptions): Promise<MigrateStepResult> {
   const { dbFile, blobsDir, root } = options;
-  if (!existsSync(dbFile) || !statSync(dbFile).isFile()) return { exitCode: 2, error: `--db "${dbFile}" is not a file` };
-  if (!existsSync(blobsDir) || !statSync(blobsDir).isDirectory()) return { exitCode: 2, error: `--blobs-dir "${blobsDir}" is not a directory` };
+  if (!existsSync(dbFile) || !statSync(dbFile).isFile())
+    return { exitCode: 2, error: `--db "${dbFile}" is not a file` };
+  if (!existsSync(blobsDir) || !statSync(blobsDir).isDirectory())
+    return { exitCode: 2, error: `--blobs-dir "${blobsDir}" is not a directory` };
   const checked = quickCheck(dbFile);
-  if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `"${dbFile}" could not be opened (${checked.reason}), so nothing was converted: SQLite writes its -wal and -shm files next to the database\nhint: give its directory free space and write access, then run migrate again` };
-  if (!checked.ok) return { exitCode: 2, error: `"${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was converted\nhint: ${CONSISTENT_COPY_HINT}` };
+  if (!checked.ok && checked.unreadable)
+    return {
+      exitCode: 2,
+      error: `"${dbFile}" could not be opened (${checked.reason}), so nothing was converted: SQLite writes its -wal and -shm files next to the database\nhint: give its directory free space and write access, then run migrate again`,
+    };
+  if (!checked.ok)
+    return {
+      exitCode: 2,
+      error: `"${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was converted\nhint: ${CONSISTENT_COPY_HINT}`,
+    };
   const persistence = await persistenceOf(root);
-  if (persistence === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was converted\nhint: install the project's dependencies first" };
+  if (persistence === undefined)
+    return {
+      exitCode: 2,
+      error:
+        "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was converted\nhint: install the project's dependencies first",
+    };
   const filesystem = await blobstoreOf(root);
-  if (filesystem === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-blobstore-filesystem could not be resolved from it, so nothing was converted\nhint: install the project's dependencies first" };
-  const { storages, unresolved, configFrom, configProblem, configMissing, mediaPrefix, svgSanitizer } = await projectStorages(root, dbFile, { sanitizeSvg: true, ...(options.plugins === undefined ? {} : { plugins: options.plugins }), ...(options.mediaPrefix === undefined ? {} : { mediaPrefix: options.mediaPrefix }) });
+  if (filesystem === undefined)
+    return {
+      exitCode: 2,
+      error:
+        "the project's own @michaelthielemann/kestrel-blobstore-filesystem could not be resolved from it, so nothing was converted\nhint: install the project's dependencies first",
+    };
+  const { storages, unresolved, configFrom, configProblem, configMissing, mediaPrefix, svgSanitizer } =
+    await projectStorages(root, dbFile, {
+      sanitizeSvg: true,
+      ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+      ...(options.mediaPrefix === undefined ? {} : { mediaPrefix: options.mediaPrefix }),
+    });
   if (unresolved.length > 0) {
-    return { exitCode: 2, error: unresolved.map((u) => `the database holds ${u.collections.join(", ")}, but ${u.package}/storage could not be loaded from the project; install the project's 6.x dependencies first`).join("; ") };
+    return {
+      exitCode: 2,
+      error: unresolved
+        .map(
+          (u) =>
+            `the database holds ${u.collections.join(", ")}, but ${u.package}/storage could not be loaded from the project; install the project's 6.x dependencies first`,
+        )
+        .join("; "),
+    };
   }
   if (configProblem !== undefined && options.mediaPrefix === undefined && storages.length > 0) {
-    return { exitCode: 2, error: `${configProblem}; migrate needs the module config for the media key prefix, so make kestrel.config.ts load (with the environment it reads) or name the prefix with --media-prefix <prefix>; nothing was converted` };
+    return {
+      exitCode: 2,
+      error: `${configProblem}; migrate needs the module config for the media key prefix, so make kestrel.config.ts load (with the environment it reads) or name the prefix with --media-prefix <prefix>; nothing was converted`,
+    };
   }
   if (svgSanitizer?.broken !== undefined) {
-    return { exitCode: 2, error: `${svgSanitizer.from ?? "the module"} registers sanitize.svg, but ${svgSanitizer.broken}; nothing was converted` };
+    return {
+      exitCode: 2,
+      error: `${svgSanitizer.from ?? "the module"} registers sanitize.svg, but ${svgSanitizer.broken}; nothing was converted`,
+    };
   }
-  const project: ProjectConfig = { root, sanitizer: svgSanitizer, problem: configProblem, missing: configMissing === true };
+  const project: ProjectConfig = {
+    root,
+    sanitizer: svgSanitizer,
+    problem: configProblem,
+    missing: configMissing === true,
+  };
   const convertsTo = mediaPrefix ?? "media/";
   const notes: string[] = [];
-  if (mediaPrefix !== undefined) notes.push(`media/default converts to the key prefix "${mediaPrefix}" from ${configFrom}`);
+  if (mediaPrefix !== undefined)
+    notes.push(`media/default converts to the key prefix "${mediaPrefix}" from ${configFrom}`);
   for (const suffix of [".instance", ".instance-lock"]) {
-    if (existsSync(`${dbFile}${suffix}`)) notes.push(`${dbFile}${suffix} exists: migrate neither takes nor honours the instance lock, so make sure no process uses this copy`);
+    if (existsSync(`${dbFile}${suffix}`))
+      notes.push(
+        `${dbFile}${suffix} exists: migrate neither takes nor honours the instance lock, so make sure no process uses this copy`,
+      );
   }
-  const opened = persistence.createPersistenceSqlite({ file: dbFile, incompatibleColumns: "warn" }, { logger: silentLogger });
+  const opened = persistence.createPersistenceSqlite(
+    { file: dbFile, incompatibleColumns: "warn" },
+    { logger: silentLogger },
+  );
   try {
-    const stores: { db: Persistence; blobs: Blobstore } = { db: opened, blobs: filesystem.createBlobstoreFilesystem({ root: blobsDir }) };
+    const stores: { db: Persistence; blobs: Blobstore } = {
+      db: opened,
+      blobs: filesystem.createBlobstoreFilesystem({ root: blobsDir }),
+    };
     const { db, blobs } = options.wrap === undefined ? stores : options.wrap(stores);
-    const shared = { storages, db, blobs, blobWrites: true, ...(options.answers === undefined ? {} : { answers: options.answers }), ...(options.now === undefined ? {} : { now: options.now }) };
+    const shared = {
+      storages,
+      db,
+      blobs,
+      blobWrites: true,
+      ...(options.answers === undefined ? {} : { answers: options.answers }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+    };
     if (options.plan !== true) {
       const preview = await guarded(() => runShapeMigrations({ ...shared, apply: false }));
-      if (isErr(preview)) return { exitCode: 2, error: `${errorText(preview.error)}; nothing was converted${hintLine(preview.error)}` };
+      if (isErr(preview))
+        return { exitCode: 2, error: `${errorText(preview.error)}; nothing was converted${hintLine(preview.error)}` };
       const unknown = unknownSanitizer(preview.value.modules, project);
       if (unknown !== undefined) return { exitCode: 2, error: `${unknown}; nothing was converted` };
       const nowhere = originalsNowhere(preview.value.modules) && (await holdsNothingUnder(stores.blobs, convertsTo));
-      const checked = missingOriginals(preview.value.modules, options.answers, { blobsDir, prefix: convertsTo, nowhere, originalsGone: options.originalsGone === true });
+      const checked = missingOriginals(preview.value.modules, options.answers, {
+        blobsDir,
+        prefix: convertsTo,
+        nowhere,
+        originalsGone: options.originalsGone === true,
+      });
       if (checked.stop !== undefined) return { exitCode: 2, error: `${checked.stop}; nothing was converted` };
       if (checked.note !== undefined) notes.push(checked.note);
     }
     const run = await guarded(() => runShapeMigrations({ ...shared, apply: options.plan !== true }));
-    if (isErr(run)) return { exitCode: 2, error: `${errorText(run.error)}; nothing that ran before this is undone, so running migrate again continues from here${hintLine(run.error)}` };
+    if (isErr(run))
+      return {
+        exitCode: 2,
+        error: `${errorText(run.error)}; nothing that ran before this is undone, so running migrate again continues from here${hintLine(run.error)}`,
+      };
     if (options.plan === true) {
       const nowhere = originalsNowhere(run.value.modules) && (await holdsNothingUnder(stores.blobs, convertsTo));
-      const checked = missingOriginals(run.value.modules, options.answers, { blobsDir, prefix: convertsTo, nowhere, originalsGone: options.originalsGone === true });
-      if (checked.stop !== undefined) notes.push(`${checked.stop}; migrate without --plan refuses to convert anything until then`);
+      const checked = missingOriginals(run.value.modules, options.answers, {
+        blobsDir,
+        prefix: convertsTo,
+        nowhere,
+        originalsGone: options.originalsGone === true,
+      });
+      if (checked.stop !== undefined)
+        notes.push(`${checked.stop}; migrate without --plan refuses to convert anything until then`);
       if (checked.note !== undefined) notes.push(checked.note);
       const unknown = unknownSanitizer(run.value.modules, project);
-      if (unknown !== undefined) notes.push(`${unknown}; migrate without --plan refuses to convert anything until then`);
+      if (unknown !== undefined)
+        notes.push(`${unknown}; migrate without --plan refuses to convert anything until then`);
     }
     notes.push(...svgNotes(run.value.modules, project));
     notes.push(...typeNotes(run.value.modules, options.plan !== true));
-    const report: MigrateReport = { schema: 1, tool: { name: "kestrel-upgrade", version: toolVersion() }, command: "migrate", db: dbFile, blobsDir, applied: options.plan !== true, modules: run.value.modules, notes };
+    const report: MigrateReport = {
+      schema: 1,
+      tool: { name: "kestrel-upgrade", version: toolVersion() },
+      command: "migrate",
+      db: dbFile,
+      blobsDir,
+      applied: options.plan !== true,
+      modules: run.value.modules,
+      notes,
+    };
     return { exitCode: run.value.modules.every(finished) ? 0 : 1, report };
   } finally {
     opened.close();
@@ -272,7 +412,9 @@ export async function runMigrateStep(options: MigrateStepOptions): Promise<Migra
 }
 
 function countsText(counts: Record<string, number>): string {
-  const parts = Object.entries(counts).filter(([, n]) => n !== 0).map(([name, n]) => `${name} ${n}`);
+  const parts = Object.entries(counts)
+    .filter(([, n]) => n !== 0)
+    .map(([name, n]) => `${name} ${n}`);
   return parts.length === 0 ? "nothing to do" : parts.join(", ");
 }
 
@@ -288,7 +430,8 @@ export function renderMigrate(report: MigrateReport): string {
       lines.push(head);
       if (migration.outcome !== undefined) lines.push(`    did: ${countsText(migration.outcome.counts)}`);
       else if (migration.plan !== undefined) lines.push(`    would: ${countsText(migration.plan.counts)}`);
-      for (const note of (migration.outcome ?? migration.plan)?.notes ?? []) lines.push(`    ${note.item}: ${note.reason}`);
+      for (const note of (migration.outcome ?? migration.plan)?.notes ?? [])
+        lines.push(`    ${note.item}: ${note.reason}`);
       if (migration.unanswered.length > 0) lines.push(`    needs an answer: ${migration.unanswered.join(", ")}`);
     }
   }

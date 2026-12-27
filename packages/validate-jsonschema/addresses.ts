@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { correctLinkAddress, LINK_ADDRESS_PARTS, type CorrectedValue, type LinkAddressPart } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import {
+  correctLinkAddress,
+  LINK_ADDRESS_PARTS,
+  type CorrectedValue,
+  type LinkAddressPart,
+} from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { pointerTo, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { ADDRESS_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
@@ -10,7 +15,10 @@ import { undeclaredPaths } from "./undeclared.ts";
 
 const isPart = (value: unknown): value is LinkAddressPart => LINK_ADDRESS_PARTS.some((part) => part === value);
 
-const markedIn = (schema: SchemaNode) => schemaWalk(schema, matchesPattern).nodes().filter(({ node }) => ADDRESS_MARK.marks(node));
+const markedIn = (schema: SchemaNode) =>
+  schemaWalk(schema, matchesPattern)
+    .nodes()
+    .filter(({ node }) => ADDRESS_MARK.marks(node));
 
 export const marksAddresses = (schema: SchemaNode): boolean => markedIn(schema).length > 0;
 
@@ -18,7 +26,9 @@ export function checkAddressParts(schema: SchemaNode): void {
   const wrong = markedIn(schema).find(({ node }) => !isPart(node[ADDRESS_MARK.name]));
   if (wrong !== undefined) {
     const [last, ...rest] = [...LINK_ADDRESS_PARTS].reverse().map((part) => `"${part}"`);
-    throw new Error(`${ADDRESS_MARK.name} at ${wrong.place} is ${JSON.stringify(wrong.node[ADDRESS_MARK.name])}, which names no part of an address, so nothing there would be corrected; give it ${rest.reverse().join(", ")} or ${last}`);
+    throw new Error(
+      `${ADDRESS_MARK.name} at ${wrong.place} is ${JSON.stringify(wrong.node[ADDRESS_MARK.name])}, which names no part of an address, so nothing there would be corrected; give it ${rest.reverse().join(", ")} or ${last}`,
+    );
   }
 }
 
@@ -61,7 +71,12 @@ function rebuilt(value: unknown, { members, below }: Emptied): unknown {
  * that is empty is left out of its link, an object with a `type`; a link of which nothing but `type` then stays is `null`.
  * With `isRestored` every part the schema does not declare stays as it is.
  */
-export function correctAddresses(schema: SchemaNode, field: string, value: unknown, isRestored = false): { value: unknown; corrected: CorrectedAt[] } {
+export function correctAddresses(
+  schema: SchemaNode,
+  field: string,
+  value: unknown,
+  isRestored = false,
+): { value: unknown; corrected: CorrectedAt[] } {
   const corrected = new Map<string, CorrectedAt>();
   const emptied = nothingEmptied();
   let hasEmptied = false;

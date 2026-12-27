@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import { requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
 import { isRecord } from "../guards.ts";
 import { logWarn, type Logger } from "../logger.ts";
@@ -7,16 +13,54 @@ import { publicHealth, type HealthReading } from "../publicHealth.ts";
 import type { Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
 import { createBodyBudget, type BodyBudget, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
-import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody, UnsupportedMediaType, utf8Text } from "./bodyRead.ts";
+import {
+  BodyTooLarge,
+  DEFAULT_MAX_BODY_BYTES,
+  InvalidBody,
+  jsonBodyLimit,
+  readRequestBody,
+  UnsupportedMediaType,
+  utf8Text,
+} from "./bodyRead.ts";
 import { bodyRefusal, type BodyRequest } from "./bodyRefusal.ts";
 import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
-import { answerForRun, buildResponse, crashResponse, errorResponse, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
+import {
+  answerForRun,
+  buildResponse,
+  crashResponse,
+  errorResponse,
+  type HttpResponse,
+  type ResponseMeta,
+} from "./httpResponse.ts";
 
-export { BodyBudgetExceeded, createBodyBudget, type BodyBudget, type BodyBudgetOptions, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
-export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, UnsupportedMediaType } from "./bodyRead.ts";
+export {
+  BodyBudgetExceeded,
+  createBodyBudget,
+  type BodyBudget,
+  type BodyBudgetOptions,
+  type BodyBudgetUse,
+  type BodyLease,
+  type BodyPot,
+} from "./bodyBudget.ts";
+export {
+  BodyTooLarge,
+  readRequestBody,
+  DEFAULT_MAX_JSON_BODY_BYTES,
+  DEFAULT_MAX_BODY_BYTES,
+  jsonBodyLimit,
+  UnsupportedMediaType,
+} from "./bodyRead.ts";
 export { bodyRefusal, type BodyRefusal, type BodyRequest } from "./bodyRefusal.ts";
 export { httpLogLine, logHttpCrash, logHttpLine, type HttpLogEntry } from "./httpLog.ts";
-export { buildResponse, disposition, errorResponse, responseForRun, type ConditionalRequest, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
+export {
+  buildResponse,
+  disposition,
+  errorResponse,
+  responseForRun,
+  type ConditionalRequest,
+  type HttpResponse,
+  type ResponseMeta,
+} from "./httpResponse.ts";
 
 export interface Route {
   method: string;
@@ -31,11 +75,13 @@ export interface Route {
 
 export function parseRoute(http: string, pipeline: string): Route {
   const [method, path] = http.split(" ");
-  if (method === undefined || path === undefined || !path.startsWith("/")) throw new Error(`invalid http trigger "${http}": expected "<METHOD> /<path>"`);
+  if (method === undefined || path === undefined || !path.startsWith("/"))
+    throw new Error(`invalid http trigger "${http}": expected "<METHOD> /<path>"`);
   const segments = path === "/" ? [] : path.slice(1).split("/");
   if (segments.some((s) => s === "")) throw new Error(`invalid http trigger "${http}": empty path segment`);
   const wildcard = segments.findIndex((s) => s.startsWith("*"));
-  if (wildcard !== -1 && wildcard !== segments.length - 1) throw new Error(`invalid http trigger "${http}": wildcard must be the last segment`);
+  if (wildcard !== -1 && wildcard !== segments.length - 1)
+    throw new Error(`invalid http trigger "${http}": wildcard must be the last segment`);
   return { method, segments, pipeline };
 }
 
@@ -105,8 +151,18 @@ function hasPathControl(decoded: string): boolean {
  * not match a segment holding `/`, `\` or NUL but does match `.` and `..` segments, so a direct caller refuses dot
  * segments with `hasDotSegment` first, as the HTTP server and the h3 adapter do.
  */
-export function matchRoute(routes: readonly Route[], method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
-  const parts = pathname === "/" ? [] : pathname.replace(/(?<!\/)\/+$/, "").slice(1).split("/");
+export function matchRoute(
+  routes: readonly Route[],
+  method: string,
+  pathname: string,
+): { route: Route; params: Record<string, string> } | undefined {
+  const parts =
+    pathname === "/"
+      ? []
+      : pathname
+          .replace(/(?<!\/)\/+$/, "")
+          .slice(1)
+          .split("/");
   for (const route of sortedBySpecificity(routes)) {
     if (route.method !== method) continue;
     const last = route.segments[route.segments.length - 1];
@@ -123,7 +179,8 @@ export function matchRoute(routes: readonly Route[], method: string, pathname: s
       }
       const raw = parts[i];
       const part = raw === undefined ? undefined : decodeSegment(raw);
-      if (part === undefined || (seg.startsWith(":") && (hasPathControl(part) || part === "." || part === ".."))) ok = false;
+      if (part === undefined || (seg.startsWith(":") && (hasPathControl(part) || part === "." || part === "..")))
+        ok = false;
       else if (seg.startsWith(":")) params[seg.slice(1)] = part;
       else if (seg !== part) ok = false;
       if (!ok) break;
@@ -172,7 +229,10 @@ function isJson(contentType: string): boolean {
   return JSON_TYPE.test(mediaTypeOf(contentType));
 }
 
-function unsupportedMediaType(contentType: string, accepted = "application/json or multipart/form-data"): UnsupportedMediaType {
+function unsupportedMediaType(
+  contentType: string,
+  accepted = "application/json or multipart/form-data",
+): UnsupportedMediaType {
   return new UnsupportedMediaType(`content type "${mediaTypeOf(contentType)}" is not supported; send ${accepted}`);
 }
 
@@ -217,7 +277,8 @@ function mediaTypeParameters(contentType: string): Map<string, string> {
       at = stop === -1 ? contentType.length : stop;
     }
     while (contentType[at] === " " || contentType[at] === "\t") at += 1;
-    if (at < contentType.length && contentType[at] !== ";") throw new InvalidMultipart("malformed Content-Type parameter");
+    if (at < contentType.length && contentType[at] !== ";")
+      throw new InvalidMultipart("malformed Content-Type parameter");
     if (params.has(name)) throw new InvalidMultipart(`duplicate Content-Type parameter "${name}"`);
     params.set(name, value);
   }
@@ -226,7 +287,8 @@ function mediaTypeParameters(contentType: string): Map<string, string> {
 
 function boundaryOf(contentType: string): string {
   const boundary = mediaTypeParameters(contentType).get("boundary");
-  if (boundary === undefined || boundary.length === 0 || boundary.length > 70) throw new InvalidMultipart("missing or malformed boundary");
+  if (boundary === undefined || boundary.length === 0 || boundary.length > 70)
+    throw new InvalidMultipart("missing or malformed boundary");
   return boundary;
 }
 
@@ -256,14 +318,25 @@ function dispositionOf(headers: string): { name: string; filename?: string } {
 
 function partContentType(headers: string): string {
   const line = headers.split("\r\n").find((l) => /^content-type\s*:/i.test(l));
-  const value = line === undefined ? "" : line.slice(line.indexOf(":") + 1).trim().toLowerCase();
+  const value =
+    line === undefined
+      ? ""
+      : line
+          .slice(line.indexOf(":") + 1)
+          .trim()
+          .toLowerCase();
   return value === "" ? "application/octet-stream" : value;
 }
 
 const CRLF = Buffer.from("\r\n");
 const HEADERS_END = Buffer.from("\r\n\r\n");
 
-function parseMultipart(body: Uint8Array, contentType: string, limits: MultipartLimits, onField: ((bytes: number) => void) | undefined): ParsedBody {
+function parseMultipart(
+  body: Uint8Array,
+  contentType: string,
+  limits: MultipartLimits,
+  onField: ((bytes: number) => void) | undefined,
+): ParsedBody {
   const boundary = boundaryOf(contentType);
   const buf = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   const opening = Buffer.from(`--${boundary}`);
@@ -279,7 +352,8 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
     let cursor = at + opening.length;
     if (buf[cursor] === 0x2d && buf[cursor + 1] === 0x2d) return { payload, files };
     while (buf[cursor] === 0x20 || buf[cursor] === 0x09) cursor += 1;
-    if (!buf.subarray(cursor, cursor + CRLF.length).equals(CRLF)) throw new InvalidMultipart("malformed boundary delimiter");
+    if (!buf.subarray(cursor, cursor + CRLF.length).equals(CRLF))
+      throw new InvalidMultipart("malformed boundary delimiter");
     parts += 1;
     tooMany(parts, limits.maxParts, "parts");
     const headersStart = cursor + CRLF.length;
@@ -298,7 +372,13 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
     if (disposition.filename === undefined) {
       onField?.(data.byteLength);
       payload[disposition.name] = utf8Text(data, `the field "${disposition.name.slice(0, 100)}"`);
-    } else files.push({ field: disposition.name, filename: disposition.filename, contentType: partContentType(headers), data: Uint8Array.prototype.slice.call(data) });
+    } else
+      files.push({
+        field: disposition.name,
+        filename: disposition.filename,
+        contentType: partContentType(headers),
+        data: Uint8Array.prototype.slice.call(data),
+      });
     at = next + CRLF.length;
   }
 }
@@ -310,7 +390,12 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
  * closing delimiter is refused. `onField` gets the bytes of each multipart field before it is decoded; what it
  * throws refuses the body.
  */
-export async function parseRequestBody(contentType: string, body: Uint8Array, limits: MultipartLimits = DEFAULT_MULTIPART_LIMITS, onField?: (bytes: number) => void): Promise<ParsedBody> {
+export async function parseRequestBody(
+  contentType: string,
+  body: Uint8Array,
+  limits: MultipartLimits = DEFAULT_MULTIPART_LIMITS,
+  onField?: (bytes: number) => void,
+): Promise<ParsedBody> {
   if (isMultipart(contentType)) return parseMultipart(body, contentType, limits, onField);
   const text = utf8Text(body, "the body");
   if (text.trim() === "") return { payload: {}, files: [] };
@@ -333,7 +418,10 @@ function responseCookies(response: HttpResponse): string[] {
 
 function write(res: ServerResponse, response: HttpResponse): void {
   const cookies = responseCookies(response);
-  res.writeHead(response.status, cookies.length > 0 ? { ...response.headers, "set-cookie": cookies } : response.headers);
+  res.writeHead(
+    response.status,
+    cookies.length > 0 ? { ...response.headers, "set-cookie": cookies } : response.headers,
+  );
   res.end(typeof response.body === "string" ? response.body : Buffer.from(response.body));
 }
 
@@ -394,7 +482,10 @@ export interface ForwardingWarnerOptions {
  * optional second argument; with `forwardingUnconfigured` set, the line names `trustProxy` and `trustedHeader`
  * instead of `trustedProxies`.
  */
-export function forwardingWarner(warn: (message: string) => void, options: ForwardingWarnerOptions = {}): (peer: string | undefined, client?: ClientAddress) => void {
+export function forwardingWarner(
+  warn: (message: string) => void,
+  options: ForwardingWarnerOptions = {},
+): (peer: string | undefined, client?: ClientAddress) => void {
   const { intervalMs = 60 * 60 * 1000, maxPeers = 1000, now = Date.now } = options;
   const last = new Map<string, number>();
   return (peer, client) => {
@@ -404,9 +495,11 @@ export function forwardingWarner(warn: (message: string) => void, options: Forwa
     if (previous !== undefined && at - previous < intervalMs) return;
     if (!last.has(key) && last.size >= maxPeers) last.clear();
     last.set(key, at);
-    warn(client?.forwardingUnconfigured === true
-      ? `forwarding header from ${key} ignored: no forwarding header is trusted; set trustProxy or trustedHeader if a proxy sits in front of the server`
-      : `forwarding header from ${key} ignored: the peer is not in trustedProxies; list the proxy there if it is one`);
+    warn(
+      client?.forwardingUnconfigured === true
+        ? `forwarding header from ${key} ignored: no forwarding header is trusted; set trustProxy or trustedHeader if a proxy sits in front of the server`
+        : `forwarding header from ${key} ignored: the peer is not in trustedProxies; list the proxy there if it is one`,
+    );
   };
 }
 
@@ -444,13 +537,21 @@ function addressed(ip: string | undefined): ClientAddress {
  * `trustedProxies` entry.
  */
 export function clientIpResolver(options: boolean | ClientIpOptions = {}): (req: PeerRequest) => ClientAddress {
-  const { trustProxy = false, proxyHops = 1, trustedHeader, trustedProxies = LOOPBACK_PROXIES } = typeof options === "boolean" ? { trustProxy: options } : options;
+  const {
+    trustProxy = false,
+    proxyHops = 1,
+    trustedHeader,
+    trustedProxies = LOOPBACK_PROXIES,
+  } = typeof options === "boolean" ? { trustProxy: options } : options;
   const proxies = createAllowlist(trustedProxies);
   const header = trustedHeader?.toLowerCase();
   return (req) => {
     const peer = req.socket?.remoteAddress || undefined;
     const fromProxy = proxies !== null && proxies.check(peer ?? "127.0.0.1");
-    if (header === undefined && !trustProxy) return req.headers["x-forwarded-for"] === undefined ? addressed(peer) : { ...addressed(peer), forwardingUnconfigured: true };
+    if (header === undefined && !trustProxy)
+      return req.headers["x-forwarded-for"] === undefined
+        ? addressed(peer)
+        : { ...addressed(peer), forwardingUnconfigured: true };
     if (!fromProxy) {
       const forwarded = req.headers[header ?? "x-forwarded-for"] !== undefined;
       return forwarded ? { ...addressed(peer), forwardingIgnored: true } : addressed(peer);
@@ -493,9 +594,18 @@ async function refuseAnyBody({ read }: HttpRequestInput, unsupported: Unsupporte
   throw unsupported;
 }
 
-async function receiveBody(request: HttpRequestInput, contentType: string, route: Route, lease: BodyLease | undefined): Promise<ParsedBody> {
+async function receiveBody(
+  request: HttpRequestInput,
+  contentType: string,
+  route: Route,
+  lease: BodyLease | undefined,
+): Promise<ParsedBody> {
   const pot = bodyPot(contentType);
-  if (pot === undefined) return refuseAnyBody(request, unsupportedMediaType(contentType, route.files === false ? "application/json" : undefined));
+  if (pot === undefined)
+    return refuseAnyBody(
+      request,
+      unsupportedMediaType(contentType, route.files === false ? "application/json" : undefined),
+    );
   const jsonLimit = jsonBodyLimit(request.maxBodyBytes, request.maxJsonBodyBytes);
   const body = await request.read(pot === "files" ? request.maxBodyBytes : jsonLimit, pot === "files", lease);
   let fieldBytes = 0;
@@ -556,17 +666,23 @@ export interface HttpHandled {
  */
 export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled> {
   const { method, headers, requestId } = request;
-  if (hasDotSegment(request.target)) return { response: errorResponse(400, "invalid path: dot segment", requestId), reason: "invalid path: dot segment" };
+  if (hasDotSegment(request.target))
+    return {
+      response: errorResponse(400, "invalid path: dot segment", requestId),
+      reason: "invalid path: dot segment",
+    };
   const url = request.url();
   const path = request.path(url);
   const match = path === null ? undefined : matchRoute(request.routes, method, path);
-  if (match === undefined || path === null) return { response: errorResponse(404, `no route for ${method} ${url.pathname}`, requestId), reason: "no route" };
+  if (match === undefined || path === null)
+    return { response: errorResponse(404, `no route for ${method} ${url.pathname}`, requestId), reason: "no route" };
   const pipeline = match.route.pipeline;
   request.routed?.(pipeline);
 
   const contentType = headers["content-type"] ?? "";
   const refusal = multipartRefusal(match.route, contentType, requestId);
-  if (refusal !== undefined) return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
+  if (refusal !== undefined)
+    return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
   const pot = bodyPot(contentType);
   const lease = pot === undefined ? undefined : request.budget?.open(pot);
   try {
@@ -577,9 +693,23 @@ export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled
       return { ...bodyRefusal(err, request.req, requestId), pipeline };
     }
     const query = parseQuery(url.searchParams);
-    const input: ContextInput = { trigger: { kind: "http", name: `${method} ${path}` }, payload: { ...query, ...body.payload }, body: body.payload, query, params: match.params, headers, files: body.files };
+    const input: ContextInput = {
+      trigger: { kind: "http", name: `${method} ${path}` },
+      payload: { ...query, ...body.payload },
+      body: body.payload,
+      query,
+      params: match.params,
+      headers,
+      files: body.files,
+    };
     if (request.ip !== undefined) input.ip = request.ip;
-    return { ...answerForRun(await request.run(pipeline, input), request.inlineTypes, { method, ifNoneMatch: headers["if-none-match"] }), pipeline };
+    return {
+      ...answerForRun(await request.run(pipeline, input), request.inlineTypes, {
+        method,
+        ifNoneMatch: headers["if-none-match"],
+      }),
+      pipeline,
+    };
   } finally {
     lease?.release();
   }
@@ -594,13 +724,23 @@ function refusalReason(client: ClientAddress, ip: string | undefined, trustedHea
   return ip === undefined ? "client address unknown, so not in http.allow" : `${ip} is not in http.allow`;
 }
 
-export function createHttpServer(routes: readonly Route[], run: Runner, logger: Logger, options: HttpOptions = {}): Server {
+export function createHttpServer(
+  routes: readonly Route[],
+  run: Runner,
+  logger: Logger,
+  options: HttpOptions = {},
+): Server {
   const healthPath = options.healthPath === undefined ? "/health" : options.healthPath;
   const allowlist = createAllowlist(options.allow ?? []);
   const resolveClient = clientIpResolver(options);
   const forwardedOnly = options.trustProxy === true && options.trustedHeader === undefined;
   const warnForwarding = forwardingWarner((message) => logWarn(logger, message));
-  const budget = createBodyBudget({ maxBodyBytes: options.maxBodyBytes, maxJsonBodyBytes: options.maxJsonBodyBytes, maxBufferedBodyBytes: options.maxBufferedBodyBytes, setting: "http.maxBufferedBodyBytes" });
+  const budget = createBodyBudget({
+    maxBodyBytes: options.maxBodyBytes,
+    maxJsonBodyBytes: options.maxJsonBodyBytes,
+    maxBufferedBodyBytes: options.maxBufferedBodyBytes,
+    setting: "http.maxBufferedBodyBytes",
+  });
   const requestMs = options.timeouts?.requestMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const bodyReadTimeoutMs = requestMs === 0 ? DEFAULT_REQUEST_TIMEOUT_MS : requestMs;
   const server = createServer((req, res) => {
@@ -609,10 +749,16 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const client = resolveClient(req);
     if (client.forwardingIgnored || client.forwardingUnconfigured) warnForwarding(req.socket.remoteAddress, client);
     const probe = healthPath !== null && req.method === "GET" && rawPath(req) === healthPath;
-    const unforwarded = client.missingHeader || (forwardedOnly && client.ip === undefined && req.headers["x-forwarded-for"] === undefined);
+    const unforwarded =
+      client.missingHeader ||
+      (forwardedOnly && client.ip === undefined && req.headers["x-forwarded-for"] === undefined);
     const ip = unforwarded && probe ? req.socket.remoteAddress : client.ip;
     if ((client.missingHeader && !probe) || (allowlist !== null && !allowlist.check(ip))) {
-      const answer: Answer = { response: errorResponse(403, "forbidden", requestId), reason: refusalReason(client, ip, options.trustedHeader), path: rawPath(req) };
+      const answer: Answer = {
+        response: errorResponse(403, "forbidden", requestId),
+        reason: refusalReason(client, ip, options.trustedHeader),
+        path: rawPath(req),
+      };
       logRequest(req, begin, requestId, ip, answer);
       write(res, answer.response);
       return;
@@ -625,15 +771,37 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
       res.setHeader("vary", "origin");
       if (req.method === "OPTIONS") {
         const runId = randomUUID();
-        res.writeHead(204, { "x-content-type-options": "nosniff", "cache-control": "no-store", "access-control-max-age": "600", "x-kestrel-run-id": runId, ...(requestId === undefined ? {} : { "x-request-id": requestId }) });
+        res.writeHead(204, {
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+          "access-control-max-age": "600",
+          "x-kestrel-run-id": runId,
+          ...(requestId === undefined ? {} : { "x-request-id": requestId }),
+        });
         res.end();
-        logger.info("http", httpLogLine({ runId, requestId, method: req.method, path: rawPath(req), status: 204, begin, ip, reason: "cors preflight" }));
+        logger.info(
+          "http",
+          httpLogLine({
+            runId,
+            requestId,
+            method: req.method,
+            path: rawPath(req),
+            status: 204,
+            begin,
+            ip,
+            reason: "cors preflight",
+          }),
+        );
         return;
       }
     }
     void answer(req, res, begin, requestId, ip).catch((err: unknown) => {
       const response = res.headersSent ? undefined : crashResponse(requestId);
-      logHttpCrash(logger, { runId: response?.headers["x-kestrel-run-id"], requestId, method: req.method, path: rawPath(req) }, err);
+      logHttpCrash(
+        logger,
+        { runId: response?.headers["x-kestrel-run-id"], requestId, method: req.method, path: rawPath(req) },
+        err,
+      );
       if (response !== undefined) write(res, response);
     });
   });
@@ -642,21 +810,50 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
   server.keepAliveTimeout = options.timeouts?.keepAliveMs ?? 5_000;
   return server;
 
-  async function answer(req: IncomingMessage, res: ServerResponse, begin: number, requestId: string | undefined, ip: string | undefined): Promise<void> {
+  async function answer(
+    req: IncomingMessage,
+    res: ServerResponse,
+    begin: number,
+    requestId: string | undefined,
+    ip: string | undefined,
+  ): Promise<void> {
     let pipeline: string | undefined;
     let answered: Answer | undefined;
     try {
-      answered = await handle(req, res, requestId, ip, (name) => { pipeline = name; });
+      answered = await handle(req, res, requestId, ip, (name) => {
+        pipeline = name;
+      });
     } catch (err) {
-      answered = { response: crashResponse(requestId), reason: "handler failed", path: rawPath(req), ...(pipeline === undefined ? {} : { pipeline }) };
-      logHttpCrash(logger, { runId: answered.response.headers["x-kestrel-run-id"], requestId, method: req.method, path: rawPath(req), pipeline }, err);
+      answered = {
+        response: crashResponse(requestId),
+        reason: "handler failed",
+        path: rawPath(req),
+        ...(pipeline === undefined ? {} : { pipeline }),
+      };
+      logHttpCrash(
+        logger,
+        {
+          runId: answered.response.headers["x-kestrel-run-id"],
+          requestId,
+          method: req.method,
+          path: rawPath(req),
+          pipeline,
+        },
+        err,
+      );
     }
     if (answered === undefined) return;
     logRequest(req, begin, requestId, ip, answered);
     if (!res.headersSent) write(res, answered.response);
   }
 
-  async function handle(req: IncomingMessage, res: ServerResponse, requestId: string | undefined, ip: string | undefined, routed: (pipeline: string) => void): Promise<Answer | undefined> {
+  async function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    requestId: string | undefined,
+    ip: string | undefined,
+    routed: (pipeline: string) => void,
+  ): Promise<Answer | undefined> {
     const target = req.url ?? "/";
     const dotSegment = hasDotSegment(target);
     const url = dotSegment ? undefined : new URL(target, "http://localhost");
@@ -667,13 +864,50 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     }
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers[k] = v;
-    const read = (maxBytes: number, _multipart: boolean, lease?: BodyLease): Promise<Uint8Array> => readRequestBody(req, maxBytes, req.headers["content-length"], bodyReadTimeoutMs, lease);
-    const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, budget, maxBodyBytes: options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES, maxJsonBodyBytes: options.maxJsonBodyBytes, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
+    const read = (maxBytes: number, _multipart: boolean, lease?: BodyLease): Promise<Uint8Array> =>
+      readRequestBody(req, maxBytes, req.headers["content-length"], bodyReadTimeoutMs, lease);
+    const handled = await handleHttp({
+      method: req.method ?? "GET",
+      target,
+      url: () => url ?? new URL(target, "http://localhost"),
+      path: (parsed) => parsed.pathname,
+      headers,
+      req,
+      routes,
+      run,
+      read,
+      budget,
+      maxBodyBytes: options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
+      maxJsonBodyBytes: options.maxJsonBodyBytes,
+      multipart: options.multipart,
+      inlineTypes: options.inlineTypes,
+      requestId,
+      ip,
+      routed,
+    });
     return { ...handled, path: url === undefined ? rawPath(req) : url.pathname };
   }
 
-  function logRequest(req: IncomingMessage, begin: number, requestId: string | undefined, ip: string | undefined, answer: Answer): void {
+  function logRequest(
+    req: IncomingMessage,
+    begin: number,
+    requestId: string | undefined,
+    ip: string | undefined,
+    answer: Answer,
+  ): void {
     const { response, pipeline, reason, declaredBytes, budgetUse } = answer;
-    logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"], requestId, method: req.method, path: answer.path ?? rawPath(req), pipeline, status: response.status, begin, ip, reason, declaredBytes, budgetUse });
+    logHttpLine(logger, {
+      runId: response.headers["x-kestrel-run-id"],
+      requestId,
+      method: req.method,
+      path: answer.path ?? rawPath(req),
+      pipeline,
+      status: response.status,
+      begin,
+      ip,
+      reason,
+      declaredBytes,
+      budgetUse,
+    });
   }
 }

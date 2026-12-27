@@ -2,7 +2,10 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { err, ok } from "@michaelthielemann/kestrel-contracts/errors";
-import { storageMigrationFailed, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  storageMigrationFailed,
+  type ModuleStorage,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { messageOf, OpsError } from "../errors.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupt, Interrupted } from "../interrupt.ts";
@@ -18,7 +21,10 @@ import type * as Storages from "./storages.ts";
 import type { DatabaseCheck } from "./types.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
-vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
+vi.mock("./storages.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Storages>()),
+  releaseStorages: async () => storages.list,
+}));
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
@@ -31,7 +37,10 @@ async function seeded(options: UpdateHarnessOptions = {}): Promise<{ h: UpdateHa
   harnesses.push(h);
   const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
   mkdirSync(scope, { recursive: true });
-  symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+  symlinkSync(
+    resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"),
+    join(scope, "kestrel-persistence-sqlite"),
+  );
   await h.target.start();
   await h.target.app?.seed();
   return { h, mark: h.bucket?.writes.length ?? 0 };
@@ -64,7 +73,8 @@ function movingOriginals(failing: boolean): ModuleStorage {
   };
 }
 
-const appWrites = (h: UpdateHarness, mark: number): string[] => (h.bucket?.writes.slice(mark) ?? []).map((w) => w.key).filter((key) => !key.startsWith(LOCATION));
+const appWrites = (h: UpdateHarness, mark: number): string[] =>
+  (h.bucket?.writes.slice(mark) ?? []).map((w) => w.key).filter((key) => !key.startsWith(LOCATION));
 
 describe("preparing an update", { timeout: 30_000 }, () => {
   it("writes one receipt with the version change and the plan hash, which the gate of the deploy matches", async () => {
@@ -116,7 +126,10 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     let read = "";
     ctx.reviewContent = async (database) => {
       read = database;
-      return [{ message: "3 parts are no longer declared", hint: "nothing has to be done", isNote: true }, { message: "one value is too large" }];
+      return [
+        { message: "3 parts are no longer declared", hint: "nothing has to be done", isNote: true },
+        { message: "one value is too large" },
+      ];
     };
     expect((await prepare(ctx, { fullMedia: false })).outcome.exitCode).toBe(0);
     expect(read).toBe(ctx.workspace.path("rehearsal.db"));
@@ -128,7 +141,9 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     const failing = await h.context({ command: "update prepare" });
     failing.reviewContent = async () => Promise.reject(new Error("the config does not load"));
     expect((await prepare(failing, { fullMedia: false })).outcome.exitCode).toBe(0);
-    expect(h.output.warn).toContain("the stored content was not searched for parts the release no longer declares: the config does not load");
+    expect(h.output.warn).toContain(
+      "the stored content was not searched for parts the release no longer declares: the config does not load",
+    );
   });
 
   it("writes no receipt and ends with exit 2 when the target does not check the readiness of the release", async () => {
@@ -188,10 +203,26 @@ createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "127.0.0
 `;
 
   async function prepared(report: string): Promise<{ message: string; starts: number }> {
-    const { h } = await seeded({ update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 3 } } });
+    const { h } = await seeded({
+      update: {
+        localBoot: {
+          command: ["node", "server.mjs"],
+          dir: ".",
+          env: { PORT: "{port}" },
+          readyPath: "/ready",
+          timeoutSeconds: 3,
+        },
+      },
+    });
     writeFileSync(join(h.releaseDir, "server.mjs"), server(report));
     const check: { of: DatabaseCheck | null } = { of: null };
-    const ctx = { ...(await h.context({ command: "update prepare", checkDatabase: async (file) => check.of?.(file) ?? expect.unreachable("no check") })), host: { contentMigrations: ["count-hits"] } };
+    const ctx = {
+      ...(await h.context({
+        command: "update prepare",
+        checkDatabase: async (file) => check.of?.(file) ?? expect.unreachable("no check"),
+      })),
+      host: { contentMigrations: ["count-hits"] },
+    };
     check.of = localBootCheck(() => ctx);
     const message = await prepare(ctx, { fullMedia: false }).then(() => "", messageOf);
     return { message, starts: readFileSync(join(h.releaseDir, "starts.txt"), "utf8").trim().split("\n").length };
@@ -199,16 +230,24 @@ createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "127.0.0
 
   it.each([
     ["writes no boot report", "", "without writing its boot report"],
-    ["does not report the start as a local one", `writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: false, warnings: [] }));`, "its host does not pass localStart to boot()"],
+    [
+      "does not report the start as a local one",
+      `writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: false, warnings: [] }));`,
+      "its host does not pass localStart to boot()",
+    ],
   ])("starts a release that %s once, and rehearses no content migration with it", async (_state, report, refusal) => {
     const { message, starts } = await prepared(report);
     expect(message).toContain(refusal);
-    expect(message).toContain("; content-migrations: not rehearsed, since the release did not pass the start for the database-check");
+    expect(message).toContain(
+      "; content-migrations: not rehearsed, since the release did not pass the start for the database-check",
+    );
     expect(starts).toBe(1);
   });
 
   it("rehearses the content migrations also when a finding of the check is not accepted", async () => {
-    const { message, starts } = await prepared(`writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }] }));`);
+    const { message, starts } = await prepared(
+      `writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [{ module: "a/b", check: "c", message: "m", stopsDeploy: true }] }));`,
+    );
     expect(message).toContain("a/b c: m");
     expect(message).toContain("; content-migrations: the local start became ready without applying count-hits");
     expect(starts).toBe(2);
@@ -223,22 +262,31 @@ describe("the readiness check of the running app in prepare", { timeout: 30_000 
     ["no connection", { outcome: "unverifiable", status: null, reason: "no connection", unanswered: true }],
   ];
 
-  it.each(failures)("warns, writes the receipt and ends with exit 0 when the check answers %s, with and without update.refuseUnreachableReadiness", async (_name, probe) => {
-    for (const refuse of [undefined, true]) {
-      const { h } = await seeded(refuse === undefined ? {} : { update: { refuseUnreachableReadiness: refuse } });
-      h.target.probeReady = async () => probe;
-      const { outcome } = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
-      expect(outcome.exitCode, outcome.message).toBe(0);
-      expect(h.output.warn.filter((line) => line.includes("readiness"))).toHaveLength(1);
-      expect(h.output.warn.join("\n")).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
-      expect((await h.store.list(`${LOCATION}updates/prod/receipts/`)).length).toBeGreaterThan(0);
-    }
-  });
+  it.each(failures)(
+    "warns, writes the receipt and ends with exit 0 when the check answers %s, with and without update.refuseUnreachableReadiness",
+    async (_name, probe) => {
+      for (const refuse of [undefined, true]) {
+        const { h } = await seeded(refuse === undefined ? {} : { update: { refuseUnreachableReadiness: refuse } });
+        h.target.probeReady = async () => probe;
+        const { outcome } = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
+        expect(outcome.exitCode, outcome.message).toBe(0);
+        expect(h.output.warn.filter((line) => line.includes("readiness"))).toHaveLength(1);
+        expect(h.output.warn.join("\n")).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
+        expect((await h.store.list(`${LOCATION}updates/prod/receipts/`)).length).toBeGreaterThan(0);
+      }
+    },
+  );
 
   it("ends the rehearsal when a signal ends one of its checks", async () => {
     const { h, mark } = await seeded();
-    const ctx = await h.context({ command: "update prepare", checkDatabase: () => Promise.reject(new Interrupted("SIGINT")) });
-    await expect(prepare(ctx, { fullMedia: false })).rejects.toMatchObject({ exitCode: 1, message: "rehearsal: interrupted by SIGINT" });
+    const ctx = await h.context({
+      command: "update prepare",
+      checkDatabase: () => Promise.reject(new Interrupted("SIGINT")),
+    });
+    await expect(prepare(ctx, { fullMedia: false })).rejects.toMatchObject({
+      exitCode: 1,
+      message: "rehearsal: interrupted by SIGINT",
+    });
     expect(appWrites(h, mark)).toEqual([]);
   });
 
@@ -249,7 +297,12 @@ describe("the readiness check of the running app in prepare", { timeout: 30_000 
       interrupt.receive("SIGINT");
       throw new Error("the program of a credential source ended");
     };
-    await expect(prepare({ ...(await h.context({ command: "update prepare" })), interrupt }, { fullMedia: false })).rejects.toMatchObject({ exitCode: 1, message: "preflight: the configuration of the release: interrupted by SIGINT" });
+    await expect(
+      prepare({ ...(await h.context({ command: "update prepare" })), interrupt }, { fullMedia: false }),
+    ).rejects.toMatchObject({
+      exitCode: 1,
+      message: "preflight: the configuration of the release: interrupted by SIGINT",
+    });
   });
 
   it("gives no warning when the check answers ready or the app does not run", async () => {
@@ -274,7 +327,9 @@ describe("the running release prepare checks", { timeout: 30_000 }, () => {
     const { outcome } = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
     expect(outcome.exitCode, outcome.message).toBe(0);
     expect(warned(h)).toContain("the running versions are unknown");
-    expect(h.output.hints).toContain("point the target's dir at an installation of the running release and run update prepare again");
+    expect(h.output.hints).toContain(
+      "point the target's dir at an installation of the running release and run update prepare again",
+    );
   });
 
   it("gives no warning when the target names the running versions", async () => {
@@ -285,7 +340,10 @@ describe("the running release prepare checks", { timeout: 30_000 }, () => {
 
   it("refuses a running release before 6 with exit 1, writes no receipt and names the 6.x CLI", async () => {
     const { h } = await seeded({ from: { runtime: "5.8.1" } });
-    const error: unknown = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false }).then(() => null, (cause: unknown) => cause);
+    const error: unknown = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false }).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
     expect(error).toBeInstanceOf(OpsError);
     expect(error instanceof OpsError ? error.exitCode : null).toBe(1);
     expect(String(error)).toContain("the app runs 5.8.1, a release before 6");

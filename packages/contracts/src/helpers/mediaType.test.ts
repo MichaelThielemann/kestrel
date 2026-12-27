@@ -1,5 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { EXTENSION_BY_TYPE, NEUTRAL_EXTENSION, NEUTRAL_TYPE, canonicalMediaType, contentMatchesMediaType, isMediaTypePattern, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, parseMediaType, publicFormOf, sniffMediaType, verifiedMediaType } from "./mediaType.ts";
+import {
+  EXTENSION_BY_TYPE,
+  NEUTRAL_EXTENSION,
+  NEUTRAL_TYPE,
+  canonicalMediaType,
+  contentMatchesMediaType,
+  isMediaTypePattern,
+  mediaTypeAllowed,
+  mediaTypeEssence,
+  mediaTypeMatches,
+  parseMediaType,
+  publicFormOf,
+  sniffMediaType,
+  verifiedMediaType,
+} from "./mediaType.ts";
 
 const neutral = { contentType: NEUTRAL_TYPE, extension: NEUTRAL_EXTENSION };
 
@@ -8,7 +22,7 @@ describe("mediaTypeEssence", () => {
     expect(mediaTypeEssence("image/png")).toBe("image/png");
     expect(mediaTypeEssence("IMAGE/PNG")).toBe("image/png");
     expect(mediaTypeEssence("Image/Svg+Xml; Charset=UTF-8")).toBe("image/svg+xml");
-    expect(mediaTypeEssence(" text/plain ;charset=utf-8; format=\"a;b\" ")).toBe("text/plain");
+    expect(mediaTypeEssence(' text/plain ;charset=utf-8; format="a;b" ')).toBe("text/plain");
     expect(mediaTypeEssence("text/plain;")).toBe("text/plain");
   });
 
@@ -20,7 +34,22 @@ describe("mediaTypeEssence", () => {
   });
 
   it("refuses an empty type and anything that is not type/subtype of token characters", () => {
-    for (const declared of ["", " ", "image", "image/", "/png", "image/png/x", "image /png", "image/png x", "image/png; x", "image/png; x=", "image/png; x=\"open", "image/png\r\n", "image/pn\u0000g", "image/pngé"]) {
+    for (const declared of [
+      "",
+      " ",
+      "image",
+      "image/",
+      "/png",
+      "image/png/x",
+      "image /png",
+      "image/png x",
+      "image/png; x",
+      "image/png; x=",
+      'image/png; x="open',
+      "image/png\r\n",
+      "image/pn\u0000g",
+      "image/pngé",
+    ]) {
       expect(mediaTypeEssence(declared)).toBeNull();
     }
   });
@@ -36,7 +65,9 @@ describe("mediaTypeEssence", () => {
 describe("canonicalMediaType", () => {
   it("keeps a text type's first charset when it is a token, lower-cased, and no other parameter", () => {
     expect(canonicalMediaType("Text/Plain; Charset=UTF-8; format=flowed")).toBe("text/plain; charset=utf-8");
-    expect(canonicalMediaType("text/csv; header=present; charset=ISO-8859-1; charset=utf-8")).toBe("text/csv; charset=iso-8859-1");
+    expect(canonicalMediaType("text/csv; header=present; charset=ISO-8859-1; charset=utf-8")).toBe(
+      "text/csv; charset=iso-8859-1",
+    );
     expect(canonicalMediaType("text/plain")).toBe("text/plain");
   });
 
@@ -108,22 +139,71 @@ describe("mediaTypeMatches", () => {
 
 describe("isMediaTypePattern", () => {
   it("accepts *, type/subtype, type/*, type/*+suffix and their */* forms, in any case and with parameters", () => {
-    for (const pattern of ["*", " * ", "*/*", "*/*; q=1", "video/*", "VIDEO/*", "video/mp4", "Video/MP4; codecs=avc1", "image/svg+xml", "image/*+xml", "*/*+json", "image/*++", "image/*+a+b"]) {
+    for (const pattern of [
+      "*",
+      " * ",
+      "*/*",
+      "*/*; q=1",
+      "video/*",
+      "VIDEO/*",
+      "video/mp4",
+      "Video/MP4; codecs=avc1",
+      "image/svg+xml",
+      "image/*+xml",
+      "*/*+json",
+      "image/*++",
+      "image/*+a+b",
+    ]) {
       expect(isMediaTypePattern(pattern), pattern).toBe(true);
     }
   });
 
   it("refuses a pattern whose * mediaTypeMatches would read as a literal character, and anything that is no media type", () => {
-    for (const pattern of ["*/png", "video/*mp4", "video/*+", "video/mp*4", "vid*o/*", "**/*", "*/*+x*l", "video/**", "**", "*; q=1", "video", "", "video/mp4, image/png", "image/*, text/*", "video/ mp4"]) {
+    for (const pattern of [
+      "*/png",
+      "video/*mp4",
+      "video/*+",
+      "video/mp*4",
+      "vid*o/*",
+      "**/*",
+      "*/*+x*l",
+      "video/**",
+      "**",
+      "*; q=1",
+      "video",
+      "",
+      "video/mp4, image/png",
+      "image/*, text/*",
+      "video/ mp4",
+    ]) {
       expect(isMediaTypePattern(pattern), pattern).toBe(false);
     }
   });
 
   it("accepts exactly the patterns that match at least one media type without a * in its name", () => {
     const patternTypes = ["video", "image", "*", "v*", "*v", "**", ""];
-    const patternSubtypes = ["mp4", "*", "**", "*+xml", "*+", "*++", "*+x*l", "*mp4", "mp*4", "svg+xml", "+xml", "x++", "*+a+b"];
+    const patternSubtypes = [
+      "mp4",
+      "*",
+      "**",
+      "*+xml",
+      "*+",
+      "*++",
+      "*+x*l",
+      "*mp4",
+      "mp*4",
+      "svg+xml",
+      "+xml",
+      "x++",
+      "*+a+b",
+    ];
     const patterns = [
-      ...patternTypes.flatMap((type) => patternSubtypes.flatMap((subtype) => [`${type}/${subtype}`, `${type.toUpperCase()}/${subtype.toUpperCase()}; x=1`])),
+      ...patternTypes.flatMap((type) =>
+        patternSubtypes.flatMap((subtype) => [
+          `${type}/${subtype}`,
+          `${type.toUpperCase()}/${subtype.toUpperCase()}; x=1`,
+        ]),
+      ),
       "*",
       " * ",
       "*; q=1",
@@ -165,12 +245,24 @@ describe("publicFormOf", () => {
   it("publishes a listed type in its canonical form with its extension", () => {
     expect(publicFormOf("image/jpeg")).toEqual({ contentType: "image/jpeg", extension: "jpg" });
     expect(publicFormOf("IMAGE/PNG; x=1")).toEqual({ contentType: "image/png", extension: "png" });
-    expect(publicFormOf("text/plain; Charset=UTF-8; format=flowed")).toEqual({ contentType: "text/plain; charset=utf-8", extension: "txt" });
+    expect(publicFormOf("text/plain; Charset=UTF-8; format=flowed")).toEqual({
+      contentType: "text/plain; charset=utf-8",
+      extension: "txt",
+    });
     expect(publicFormOf("text/html; charset=utf-8")).toEqual(neutral);
   });
 
   it("publishes an unlisted type, a list of types and an empty type as a neutral download", () => {
-    for (const contentType of ["text/html", "application/xhtml+xml", "text/javascript", "application/xml", "image/x-foo", "image/png; x=1, text/html", "image/x-foo, text/html", ""]) {
+    for (const contentType of [
+      "text/html",
+      "application/xhtml+xml",
+      "text/javascript",
+      "application/xml",
+      "image/x-foo",
+      "image/png; x=1, text/html",
+      "image/x-foo, text/html",
+      "",
+    ]) {
       expect(publicFormOf(contentType)).toEqual(neutral);
     }
   });
@@ -178,7 +270,10 @@ describe("publicFormOf", () => {
   it("publishes an SVG as one only when its bytes passed sanitize.svg", () => {
     expect(publicFormOf("image/svg+xml")).toEqual(neutral);
     expect(publicFormOf("image/svg+xml", false)).toEqual(neutral);
-    expect(publicFormOf("IMAGE/SVG+XML; charset=utf-8", true)).toEqual({ contentType: "image/svg+xml", extension: "svg" });
+    expect(publicFormOf("IMAGE/SVG+XML; charset=utf-8", true)).toEqual({
+      contentType: "image/svg+xml",
+      extension: "svg",
+    });
     expect(publicFormOf("image/png", true)).toEqual({ contentType: "image/png", extension: "png" });
   });
 
@@ -195,7 +290,8 @@ describe("publicFormOf", () => {
       "application/vnd.oasis.opendocument.spreadsheet": "ods",
       "application/vnd.oasis.opendocument.presentation": "odp",
     };
-    for (const [contentType, extension] of Object.entries(expected)) expect(publicFormOf(contentType)).toEqual({ contentType, extension });
+    for (const [contentType, extension] of Object.entries(expected))
+      expect(publicFormOf(contentType)).toEqual({ contentType, extension });
   });
 
   it("lists no type a browser runs as a document from a static host, apart from the gated SVG", () => {
@@ -210,7 +306,8 @@ describe("publicFormOf", () => {
   });
 });
 
-const bytes = (...parts: Array<string | number[]>): Uint8Array => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : p)));
+const bytes = (...parts: Array<string | number[]>): Uint8Array =>
+  Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : p)));
 
 describe("sniffMediaType", () => {
   it("recognises image and document signatures", () => {
@@ -229,7 +326,14 @@ describe("sniffMediaType", () => {
 
   it("recognises markup, and svg among it wherever the root element starts", () => {
     expect(sniffMediaType(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe("image/svg+xml");
-    expect(sniffMediaType(bytes([0xef, 0xbb, 0xbf], '\n  <?xml version="1.0"?>\n<!-- drawn by hand -->\n<!DOCTYPE svg>\n<svg width="1"/>'))).toBe("image/svg+xml");
+    expect(
+      sniffMediaType(
+        bytes(
+          [0xef, 0xbb, 0xbf],
+          '\n  <?xml version="1.0"?>\n<!-- drawn by hand -->\n<!DOCTYPE svg>\n<svg width="1"/>',
+        ),
+      ),
+    ).toBe("image/svg+xml");
     expect(sniffMediaType(bytes('<?xml version="1.0"?><feed/>'))).toBe("application/xml");
     expect(sniffMediaType(bytes("<!doctype html><p>hi"))).toBe("text/html");
   });

@@ -70,7 +70,13 @@ export const auditRetentionRule: SourceRule = {
         const id = `${RULE_ID}:${config.relativePath}:${index}`;
         const answer = ctx.answers.get(question);
         if (answer === undefined) {
-          const fix: AskFix = { kind: "ask", question, prompt: "How many days should audit entries be kept? (a whole number of days)", choices: [], defaultValue: YES_RETENTION_DAYS };
+          const fix: AskFix = {
+            kind: "ask",
+            question,
+            prompt: "How many days should audit entries be kept? (a whole number of days)",
+            choices: [],
+            defaultValue: YES_RETENTION_DAYS,
+          };
           findings.push({
             id,
             rule: RULE_ID,
@@ -86,10 +92,24 @@ export const auditRetentionRule: SourceRule = {
         }
         const days = wholeDays(answer);
         if (days === undefined) {
-          findings.push(finding(id, RULE_ID, `the answer "${answer}" for retentionDays of ${use} in ${config.relativePath} is not a whole number of days above zero`, "answer with a number of days such as 365, or set retentionDays in the config by hand", where, undefined, upgradingDocs("audit-retention-days")));
+          findings.push(
+            finding(
+              id,
+              RULE_ID,
+              `the answer "${answer}" for retentionDays of ${use} in ${config.relativePath} is not a whole number of days above zero`,
+              "answer with a number of days such as 365, or set retentionDays in the config by hand",
+              where,
+              undefined,
+              upgradingDocs("audit-retention-days"),
+            ),
+          );
           continue;
         }
-        const edits = setModuleConfigProperties(config.file, config.source, { use, assignments: { retentionDays: days }, occurrence });
+        const edits = setModuleConfigProperties(config.file, config.source, {
+          use,
+          assignments: { retentionDays: days },
+          occurrence,
+        });
         findings.push(
           finding(
             id,

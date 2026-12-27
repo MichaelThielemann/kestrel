@@ -14,7 +14,10 @@ async function platform(): Promise<CloudFoundryRun> {
   const run = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), { version: "6.0.0" });
   runs.push(run);
   run.addRelease({ version: "6.0.1" });
-  writeFileSync(join(run.root, "manifest.yml"), "applications:\n- name: site-api\n  env:\n    KESTREL_DEVICE_KEY: ((device-key))\n");
+  writeFileSync(
+    join(run.root, "manifest.yml"),
+    "applications:\n- name: site-api\n  env:\n    KESTREL_DEVICE_KEY: ((device-key))\n",
+  );
   return run;
 }
 

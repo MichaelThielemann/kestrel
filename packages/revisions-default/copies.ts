@@ -65,14 +65,38 @@ export interface CopyPage {
 
 export interface Copies {
   save(request: SaveCopy): Promise<Result<WorkingCopy, KestrelError>>;
-  read(collection: string, documentId: string, locale: string, callerId: string | null): Promise<Result<WorkingCopy | null, RevisionsError>>;
+  read(
+    collection: string,
+    documentId: string,
+    locale: string,
+    callerId: string | null,
+  ): Promise<Result<WorkingCopy | null, RevisionsError>>;
   /** Whether the caller is one of those who saved into the copy while the apply step tracks editors. */
-  savedBy(collection: string, documentId: string, locale: string, callerId: string): Promise<Result<boolean, RevisionsError>>;
-  list(collection: string, locale: string, callerId: string | null, options: { limit?: number; offset?: number }): Promise<Result<CopyPage, RevisionsError>>;
+  savedBy(
+    collection: string,
+    documentId: string,
+    locale: string,
+    callerId: string,
+  ): Promise<Result<boolean, RevisionsError>>;
+  list(
+    collection: string,
+    locale: string,
+    callerId: string | null,
+    options: { limit?: number; offset?: number },
+  ): Promise<Result<CopyPage, RevisionsError>>;
   /** The documents among `documentIds` that have a copy in `locale`. */
-  pending(collection: string, locale: string, documentIds: readonly string[]): Promise<Result<Set<string>, RevisionsError>>;
+  pending(
+    collection: string,
+    locale: string,
+    documentIds: readonly string[],
+  ): Promise<Result<Set<string>, RevisionsError>>;
   /** Deletes the copy only in the state `updatedAt` names, answering 0 when it was saved again meanwhile. */
-  drop(collection: string, documentId: string, locale: string, updatedAt: number): Promise<Result<number, RevisionsError>>;
+  drop(
+    collection: string,
+    documentId: string,
+    locale: string,
+    updatedAt: number,
+  ): Promise<Result<number, RevisionsError>>;
   dropAll(collection: string, documentId: string, locale?: string): Promise<Result<number, RevisionsError>>;
   reassign(fromId: string, to: RevisionAuthor | null): Promise<Result<number, RevisionsError>>;
   count(): Promise<Result<number, RevisionsError>>;
@@ -83,27 +107,62 @@ function copyKey(collection: string, documentId: string, locale: string): string
 }
 
 function storageError(error: PersistenceError): RevisionsError {
-  return failure(error.code === "NOT_FOUND" ? "NOT_FOUND" : "TRANSIENT", error.message, { cause: error, ...(error.details === undefined ? {} : { details: error.details }) });
+  return failure(error.code === "NOT_FOUND" ? "NOT_FOUND" : "TRANSIENT", error.message, {
+    cause: error,
+    ...(error.details === undefined ? {} : { details: error.details }),
+  });
 }
 
 function viewOf(row: CopyRow, callerId: string | null): WorkingCopy {
   const mine = callerId !== null && (row.authorId === callerId || (row.editorIds ?? []).includes(callerId));
-  return { collection: row.collection, documentId: row.documentId, locale: row.locale, snapshot: row.snapshot, bytes: row.bytes, updatedAt: row.updatedAt, baseUpdatedAt: row.baseUpdatedAt, baseRevisionId: row.baseRevisionId, mine };
+  return {
+    collection: row.collection,
+    documentId: row.documentId,
+    locale: row.locale,
+    snapshot: row.snapshot,
+    bytes: row.bytes,
+    updatedAt: row.updatedAt,
+    baseUpdatedAt: row.baseUpdatedAt,
+    baseRevisionId: row.baseRevisionId,
+    mine,
+  };
 }
 
 function stale(updatedAt: number | null, copy: WorkingCopy | null): KestrelError {
-  return failure("CONFLICT", "revisions/default: the working copy or the document changed since it was read", { details: { reason: "stale" satisfies RevisionsReason, updatedAt, ...(copy === null ? {} : { copy }) } });
+  return failure("CONFLICT", "revisions/default: the working copy or the document changed since it was read", {
+    details: { reason: "stale" satisfies RevisionsReason, updatedAt, ...(copy === null ? {} : { copy }) },
+  });
 }
 
 export async function createCopies(db: Persistence, maxSnapshotBytes: number, nextTime: () => number): Promise<Copies> {
   const prepared = await db.ensureCollection(
     COPIES,
-    { collection: "string", documentId: "string", locale: "string", snapshot: "json", bytes: "number", updatedAt: "number", baseUpdatedAt: "number", baseRevisionId: "string", authorId: "string", editorIds: "json" },
-    { indexes: [["collection", "documentId"], ["collection", "locale", "updatedAt"]] },
+    {
+      collection: "string",
+      documentId: "string",
+      locale: "string",
+      snapshot: "json",
+      bytes: "number",
+      updatedAt: "number",
+      baseUpdatedAt: "number",
+      baseRevisionId: "string",
+      authorId: "string",
+      editorIds: "json",
+    },
+    {
+      indexes: [
+        ["collection", "documentId"],
+        ["collection", "locale", "updatedAt"],
+      ],
+    },
   );
   if (isErr(prepared)) throw new Error(`revisions/default: cannot prepare "${COPIES}": ${prepared.error.message}`);
 
-  const find = async (collection: string, documentId: string, locale: string): Promise<Result<CopyRow | null, RevisionsError>> => {
+  const find = async (
+    collection: string,
+    documentId: string,
+    locale: string,
+  ): Promise<Result<CopyRow | null, RevisionsError>> => {
     const row = await db.findOne<CopyRow>(COPIES, { id: copyKey(collection, documentId, locale) });
     if (isErr(row)) return err(storageError(row.error));
     return ok(row.value);
@@ -112,23 +171,63 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
   return {
     async save(request) {
       const bytes = Buffer.byteLength(JSON.stringify(request.fields));
-      if (bytes > maxSnapshotBytes) return err(failure("VALIDATION", `revisions/default: the working copy has ${bytes} bytes, more than the ${maxSnapshotBytes} allowed, and is not stored`, { details: { reason: "tooLarge" satisfies RevisionsReason, bytes, maxSnapshotBytes }, hint: "raise maxSnapshotBytes of revisions/default" }));
+      if (bytes > maxSnapshotBytes)
+        return err(
+          failure(
+            "VALIDATION",
+            `revisions/default: the working copy has ${bytes} bytes, more than the ${maxSnapshotBytes} allowed, and is not stored`,
+            {
+              details: { reason: "tooLarge" satisfies RevisionsReason, bytes, maxSnapshotBytes },
+              hint: "raise maxSnapshotBytes of revisions/default",
+            },
+          ),
+        );
       const existing = await find(request.collection, request.documentId, request.locale);
       if (isErr(existing)) return existing;
       const id = copyKey(request.collection, request.documentId, request.locale);
       if (existing.value !== null) {
-        if (existing.value.updatedAt !== request.expectedUpdatedAt) return err(stale(existing.value.updatedAt, viewOf(existing.value, request.actorId)));
-        const editors = request.trackEditors && request.actorId !== null ? [...new Set([...(existing.value.editorIds ?? []), request.actorId])] : request.trackEditors ? (existing.value.editorIds ?? []) : null;
-        if (request.rebaseOnto !== undefined && request.rebaseOnto !== request.documentUpdatedAt) return err(stale(request.documentUpdatedAt, viewOf(existing.value, request.actorId)));
-        const rebase = request.rebaseOnto === undefined || request.documentUpdatedAt === null ? {} : { baseUpdatedAt: request.documentUpdatedAt, baseRevisionId: request.headRevisionId };
-        const updated = await db.updateMany<CopyRow>(COPIES, { id, updatedAt: existing.value.updatedAt }, { snapshot: request.fields, bytes, updatedAt: nextTime(), authorId: request.actorId, editorIds: editors, ...rebase });
+        if (existing.value.updatedAt !== request.expectedUpdatedAt)
+          return err(stale(existing.value.updatedAt, viewOf(existing.value, request.actorId)));
+        const editors =
+          request.trackEditors && request.actorId !== null
+            ? [...new Set([...(existing.value.editorIds ?? []), request.actorId])]
+            : request.trackEditors
+              ? (existing.value.editorIds ?? [])
+              : null;
+        if (request.rebaseOnto !== undefined && request.rebaseOnto !== request.documentUpdatedAt)
+          return err(stale(request.documentUpdatedAt, viewOf(existing.value, request.actorId)));
+        const rebase =
+          request.rebaseOnto === undefined || request.documentUpdatedAt === null
+            ? {}
+            : { baseUpdatedAt: request.documentUpdatedAt, baseRevisionId: request.headRevisionId };
+        const updated = await db.updateMany<CopyRow>(
+          COPIES,
+          { id, updatedAt: existing.value.updatedAt },
+          {
+            snapshot: request.fields,
+            bytes,
+            updatedAt: nextTime(),
+            authorId: request.actorId,
+            editorIds: editors,
+            ...rebase,
+          },
+        );
         if (isErr(updated)) return err(storageError(updated.error));
         const fresh = await find(request.collection, request.documentId, request.locale);
         if (isErr(fresh)) return fresh;
-        if (updated.value !== 1 || fresh.value === null) return err(stale(fresh.value?.updatedAt ?? null, fresh.value === null ? null : viewOf(fresh.value, request.actorId)));
+        if (updated.value !== 1 || fresh.value === null)
+          return err(
+            stale(fresh.value?.updatedAt ?? null, fresh.value === null ? null : viewOf(fresh.value, request.actorId)),
+          );
         return ok(viewOf(fresh.value, request.actorId));
       }
-      if (request.documentUpdatedAt === null) return err(failure("NOT_FOUND", `revisions/default: no ${request.collection} "${request.documentId}" in ${request.locale} to keep a working copy of`));
+      if (request.documentUpdatedAt === null)
+        return err(
+          failure(
+            "NOT_FOUND",
+            `revisions/default: no ${request.collection} "${request.documentId}" in ${request.locale} to keep a working copy of`,
+          ),
+        );
       if (request.documentUpdatedAt !== request.expectedUpdatedAt) return err(stale(request.documentUpdatedAt, null));
       const created = await db.createOne<CopyRow>(COPIES, {
         id,
@@ -147,7 +246,9 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
         if (created.error.code !== "CONFLICT") return err(storageError(created.error));
         const winner = await find(request.collection, request.documentId, request.locale);
         if (isErr(winner)) return winner;
-        return err(stale(winner.value?.updatedAt ?? null, winner.value === null ? null : viewOf(winner.value, request.actorId)));
+        return err(
+          stale(winner.value?.updatedAt ?? null, winner.value === null ? null : viewOf(winner.value, request.actorId)),
+        );
       }
       return ok(viewOf(created.value, request.actorId));
     },
@@ -165,7 +266,16 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
     },
 
     async list(collection, locale, callerId, options) {
-      const page = await db.findMany<CopyRow>(COPIES, { collection, locale }, { sort: { updatedAt: "desc" }, withTotal: true, ...(options.limit === undefined ? {} : { limit: options.limit }), ...(options.offset === undefined ? {} : { offset: options.offset }) });
+      const page = await db.findMany<CopyRow>(
+        COPIES,
+        { collection, locale },
+        {
+          sort: { updatedAt: "desc" },
+          withTotal: true,
+          ...(options.limit === undefined ? {} : { limit: options.limit }),
+          ...(options.offset === undefined ? {} : { offset: options.offset }),
+        },
+      );
       if (isErr(page)) return err(storageError(page.error));
       return ok({ items: page.value.items.map((row) => viewOf(row, callerId)), total: page.value.total });
     },

@@ -32,19 +32,55 @@ export type StorageReason =
 
 /** Every {@link StorageReason} with its text, its hint and whether a retry can help. */
 export const STORAGE_REASONS: Readonly<Record<StorageReason, StorageReasonInfo>> = {
-  "storage-access-denied": { retryable: false, text: "access denied", hint: "give the server's account or access key the right to read, write, list and delete there" },
-  "storage-credentials-rejected": { retryable: false, text: "credentials rejected", hint: "enter a valid access key and check the server's clock" },
-  "storage-credentials-expired": { retryable: true, text: "credentials expired", hint: "enter a valid access key, check the server's clock and the rotation of the key" },
+  "storage-access-denied": {
+    retryable: false,
+    text: "access denied",
+    hint: "give the server's account or access key the right to read, write, list and delete there",
+  },
+  "storage-credentials-rejected": {
+    retryable: false,
+    text: "credentials rejected",
+    hint: "enter a valid access key and check the server's clock",
+  },
+  "storage-credentials-expired": {
+    retryable: true,
+    text: "credentials expired",
+    hint: "enter a valid access key, check the server's clock and the rotation of the key",
+  },
   "storage-full": { retryable: false, text: "no space left", hint: "free space or raise the quota" },
-  "storage-name-too-long": { retryable: false, text: "name or path longer than the storage allows", hint: "shorten the address of the page or the name of the file or folder" },
+  "storage-name-too-long": {
+    retryable: false,
+    text: "name or path longer than the storage allows",
+    hint: "shorten the address of the page or the name of the file or folder",
+  },
   "storage-read-only": { retryable: false, text: "storage is read-only", hint: "mount the storage writable" },
   "storage-unreachable": { retryable: true, text: "storage unreachable", hint: "check the endpoint and the network" },
-  "storage-missing": { retryable: false, text: "bucket or folder missing", hint: "create the bucket or folder, or correct the setting that names it" },
-  "storage-misconfigured": { retryable: false, text: "wrong region, endpoint or TLS setup", hint: "correct the region, the endpoint and the TLS setup of the store" },
-  "storage-unsupported": { retryable: false, text: "operation not supported by the storage", hint: "use a storage that supports the operation this line names" },
+  "storage-missing": {
+    retryable: false,
+    text: "bucket or folder missing",
+    hint: "create the bucket or folder, or correct the setting that names it",
+  },
+  "storage-misconfigured": {
+    retryable: false,
+    text: "wrong region, endpoint or TLS setup",
+    hint: "correct the region, the endpoint and the TLS setup of the store",
+  },
+  "storage-unsupported": {
+    retryable: false,
+    text: "operation not supported by the storage",
+    hint: "use a storage that supports the operation this line names",
+  },
   "storage-busy": { retryable: true, text: "storage busy", hint: "wait" },
-  "storage-io-failed": { retryable: false, text: "read or write failed; the stored data may be intact", hint: "free space or raise the quota; check the disk; run PRAGMA integrity_check on a database" },
-  "storage-damaged": { retryable: false, text: "storage damaged; part of the stored data may be unreadable", hint: "check the disk; run PRAGMA integrity_check on a database" },
+  "storage-io-failed": {
+    retryable: false,
+    text: "read or write failed; the stored data may be intact",
+    hint: "free space or raise the quota; check the disk; run PRAGMA integrity_check on a database",
+  },
+  "storage-damaged": {
+    retryable: false,
+    text: "storage damaged; part of the stored data may be unreadable",
+    hint: "check the disk; run PRAGMA integrity_check on a database",
+  },
   "storage-unknown": { retryable: false, text: "cause unknown" },
 };
 
@@ -156,7 +192,8 @@ function isStorageReason(value: string): value is StorageReason {
 
 function signOf(link: object): StorageReason | undefined {
   const errcode: unknown = Reflect.get(link, "errcode");
-  if (typeof errcode === "number") return BY_SQLITE_EXTENDED_RESULT.get(errcode) ?? BY_SQLITE_RESULT.get(errcode & 0xff);
+  if (typeof errcode === "number")
+    return BY_SQLITE_EXTENDED_RESULT.get(errcode) ?? BY_SQLITE_RESULT.get(errcode & 0xff);
   const known = BY_CODE.get(errorCodeOf(link)) ?? BY_NAME.get(Reflect.get(link, "name"));
   if (known !== undefined) return known;
   const metadata: unknown = Reflect.get(link, "$metadata");
@@ -189,7 +226,8 @@ export function storageReasonOf(cause: unknown): StorageReason {
 export function storageErrorText(thrown: unknown): string {
   if (!(thrown instanceof Error)) return isKestrelError(thrown) ? thrown.message : String(thrown);
   const code = errorCodeOf(thrown);
-  const reason = code === undefined || code === Reflect.get(thrown, "code") ? "storage-unknown" : storageReasonOf(thrown);
+  const reason =
+    code === undefined || code === Reflect.get(thrown, "code") ? "storage-unknown" : storageReasonOf(thrown);
   return reason === "storage-unknown" ? thrown.message : `${STORAGE_REASONS[reason].text} (${thrown.message})`;
 }
 
@@ -207,7 +245,11 @@ export interface StorageFailureOptions {
  * the reason: `false` means that the same call fails until the operator changed something. The message goes out in an
  * answer, so `what` names no key and no path; `call` names them, as the first link of the `cause` chain before `cause`.
  */
-export function storageFailure(what: string, cause: unknown, { call, details = {} }: StorageFailureOptions = {}): KestrelError<"TRANSIENT"> {
+export function storageFailure(
+  what: string,
+  cause: unknown,
+  { call, details = {} }: StorageFailureOptions = {},
+): KestrelError<"TRANSIENT"> {
   const reason = storageReasonOf(cause);
   const { retryable, text, hint } = STORAGE_REASONS[reason];
   return customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `${what}: ${text}`, {
@@ -218,7 +260,13 @@ export function storageFailure(what: string, cause: unknown, { call, details = {
   });
 }
 
-const NOTHING_WRITTEN: ReadonlySet<StorageReason> = new Set(["storage-access-denied", "storage-credentials-rejected", "storage-read-only", "storage-missing", "storage-name-too-long"]);
+const NOTHING_WRITTEN: ReadonlySet<StorageReason> = new Set([
+  "storage-access-denied",
+  "storage-credentials-rejected",
+  "storage-read-only",
+  "storage-missing",
+  "storage-name-too-long",
+]);
 
 function attemptsOf(link: object): number | "unknown" | undefined {
   const metadata: unknown = Reflect.get(link, "$metadata");

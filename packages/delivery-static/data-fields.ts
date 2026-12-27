@@ -21,7 +21,11 @@ function pathsOf(cut: JsonCut): string[] {
  * The public object of a file in the media library stands under `media` when a field names one. `images: false` leaves
  * out what only a provider of `images@1` fills, for a composition without one.
  */
-export function publishedDataFields(config: Pick<z.input<typeof configSchema>, "data" | "types">, model: ContentModel, options: { images?: boolean } = {}): Record<string, string[]> {
+export function publishedDataFields(
+  config: Pick<z.input<typeof configSchema>, "data" | "types">,
+  model: ContentModel,
+  options: { images?: boolean } = {},
+): Record<string, string[]> {
   const published = new Map<string, Set<string>>();
   const add = (plan: CollectionPlan, fields: readonly FieldPlan[]): void => {
     const paths = published.get(plan.type) ?? new Set(["id", ...(plan.page ? ["_path"] : [])]);
@@ -29,13 +33,17 @@ export function publishedDataFields(config: Pick<z.input<typeof configSchema>, "
     for (const field of fields) {
       for (const path of field.kind === "json" ? pathsOf(field.cut) : [field.name]) paths.add(path);
       if (field.kind === "relation") add(field.target, field.fields);
-      if (field.kind === "media") published.set(MEDIA_TYPE, new Set([...MEDIA_PATHS, ...(options.images === false ? [] : IMAGE_PATHS)]));
+      if (field.kind === "media")
+        published.set(MEDIA_TYPE, new Set([...MEDIA_PATHS, ...(options.images === false ? [] : IMAGE_PATHS)]));
     }
-    if (plan.fallback && (model.locales?.length ?? 0) > 1 && fields.some((field) => plan.localized.has(field.name))) paths.add("_lang");
+    if (plan.fallback && (model.locales?.length ?? 0) > 1 && fields.some((field) => plan.localized.has(field.name)))
+      paths.add("_lang");
   };
   const parsed = configSchema.parse({ types: config.types, data: config.data });
   const sources = [...planData(parsed, model).values()];
   for (const { plan } of sources) add(plan, plan.fields);
-  if (sources.some((source) => source.linked)) for (const type of Object.keys(parsed.types)) published.set(type, (published.get(type) ?? new Set<string>()).add("_path"));
+  if (sources.some((source) => source.linked))
+    for (const type of Object.keys(parsed.types))
+      published.set(type, (published.get(type) ?? new Set<string>()).add("_path"));
   return Object.fromEntries([...published].map(([type, paths]) => [type, [...paths]]));
 }

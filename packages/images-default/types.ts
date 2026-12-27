@@ -202,7 +202,11 @@ export interface Images extends ImageVariants {
   /** The ids among `mediaIds` that are hidden. */
   hidden(mediaIds: string[]): Promise<Result<Set<string>, KestrelError>>;
   /** Replaces the framing of an eligible, ready, not hidden item (`NOT_FOUND` otherwise; `VALIDATION` for an invalid one, see `parseFraming`; `CONFLICT` with `details` `{ reason: "stale", updatedAt }` when `expectedUpdatedAt` names another version than the stored one, `0` for none, and the content differs) and re-plans the item: each `cover` size whose crop changes renders again at its path. An empty framing removes the stored one. */
-  setFraming(mediaId: string, input: unknown, options?: { expectedUpdatedAt?: number }): Promise<Result<{ id: string; framing: Framing & { updatedAt: number | null } }, KestrelError>>;
+  setFraming(
+    mediaId: string,
+    input: unknown,
+    options?: { expectedUpdatedAt?: number },
+  ): Promise<Result<{ id: string; framing: Framing & { updatedAt: number | null } }, KestrelError>>;
   /** For a replaced original: brings the stored dimensions to the new picture, narrows each crop that does not fit it to the picture or removes it, and raises the stamp; once per original, and without reading it where nothing is stored. `null` when no crop changed. With `bestEffort` a failure is logged and answers `null` too. */
   reframe(mediaId: string, options?: { bestEffort?: boolean }): Promise<Result<FramingRefit | null, KestrelError>>;
   /** The framing of each id with one entry per ratio of the effective `cover` sizes; an id without a stored framing gets the empty one. */
@@ -213,7 +217,28 @@ export interface Images extends ImageVariants {
   close(): Promise<void>;
 }
 
-export type NewVariant = Pick<Variant, "mediaId" | "size" | "slot" | "spec" | "width" | "height" | "format" | "key" | "bytes" | "state" | "error" | "errorCode" | "attempts" | "updatedAt" | "crop" | "renderedCrop" | "renders" | "originalWidth" | "originalHeight">;
+export type NewVariant = Pick<
+  Variant,
+  | "mediaId"
+  | "size"
+  | "slot"
+  | "spec"
+  | "width"
+  | "height"
+  | "format"
+  | "key"
+  | "bytes"
+  | "state"
+  | "error"
+  | "errorCode"
+  | "attempts"
+  | "updatedAt"
+  | "crop"
+  | "renderedCrop"
+  | "renders"
+  | "originalWidth"
+  | "originalHeight"
+>;
 
 export interface Lease {
   mediaId: string;
@@ -223,7 +248,6 @@ export interface Lease {
 }
 
 export type CopyOutcome = "written" | "skipped" | "missing";
-
 
 export interface Content {
   data: Uint8Array;

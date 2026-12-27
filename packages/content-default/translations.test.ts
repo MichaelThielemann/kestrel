@@ -48,17 +48,33 @@ describe("translatedLocales", () => {
   };
 
   it("counts a locale that holds every required localized field, an empty text included", () => {
-    expect(translatedLocales(required, { slug__de: "a", title__de: "A", slug__en: "a-en", title__en: "" }, locales)).toEqual({ de: true, en: true });
-    expect(translatedLocales(required, { slug__de: "a", title__de: "A", slug__en: "a-en", title__en: null, teaser__en: "x" }, locales)).toEqual({ de: true, en: false });
+    expect(
+      translatedLocales(required, { slug__de: "a", title__de: "A", slug__en: "a-en", title__en: "" }, locales),
+    ).toEqual({ de: true, en: true });
+    expect(
+      translatedLocales(
+        required,
+        { slug__de: "a", title__de: "A", slug__en: "a-en", title__en: null, teaser__en: "x" },
+        locales,
+      ),
+    ).toEqual({ de: true, en: false });
   });
 
   it("asks for every localized field where none is required", () => {
-    const optional = { fields: { cards: { type: "json" as const, localized: true }, note: { type: "text" as const, localized: true } } };
-    expect(translatedLocales(optional, { cards__de: [], note__de: "", cards__en: [] }, locales)).toEqual({ de: true, en: false });
+    const optional = {
+      fields: { cards: { type: "json" as const, localized: true }, note: { type: "text" as const, localized: true } },
+    };
+    expect(translatedLocales(optional, { cards__de: [], note__de: "", cards__en: [] }, locales)).toEqual({
+      de: true,
+      en: false,
+    });
   });
 
   it("counts no locale of a collection without localized fields", () => {
-    expect(translatedLocales({ fields: { name: "text" as const } }, { name: "a" }, locales)).toEqual({ de: false, en: false });
+    expect(translatedLocales({ fields: { name: "text" as const } }, { name: "a" }, locales)).toEqual({
+      de: false,
+      en: false,
+    });
   });
 });
 
@@ -69,7 +85,13 @@ describe("translation state", () => {
     expect(found.source).toBe("de");
     expect(found.sourceChangedAt).toBeGreaterThan(0);
     expect(found.locales.de).toMatchObject({ translated: true, stale: false });
-    expect(found.locales.en).toEqual({ translated: false, stored: false, changedAt: null, basedOn: null, stale: false });
+    expect(found.locales.en).toEqual({
+      translated: false,
+      stored: false,
+      changedAt: null,
+      basedOn: null,
+      stale: false,
+    });
   });
 
   it("marks a translation stale once the default locale's localized content changes after it", async () => {
@@ -100,10 +122,26 @@ describe("translation state", () => {
   it("does not count a save of the default locale that stores the same richtext and blocks", async () => {
     const { content, id } = await setup();
     const body = "<p>Absatz <strong>fett</strong></p>";
-    const blocks = [{ id: "a", type: "prose", props: { text: "x", more: { b: 1, a: 2 } } }, { id: "b", type: "prose", props: {} }];
+    const blocks = [
+      { id: "a", type: "prose", props: { text: "x", more: { b: 1, a: 2 } } },
+      { id: "b", type: "prose", props: {} },
+    ];
     expectOk(await content.update("notes", id, { body, blocks }, { locale: "de" }));
     expectOk(await content.update("notes", id, { title: "Hello", body, blocks }, { locale: "en" }));
-    expectOk(await content.update("notes", id, { body, blocks: [{ id: "a", type: "prose", props: { more: { a: 2, b: 1 }, text: "x" } }, { id: "b", type: "prose", props: {} }] }, { locale: "de" }));
+    expectOk(
+      await content.update(
+        "notes",
+        id,
+        {
+          body,
+          blocks: [
+            { id: "a", type: "prose", props: { more: { a: 2, b: 1 }, text: "x" } },
+            { id: "b", type: "prose", props: {} },
+          ],
+        },
+        { locale: "de" },
+      ),
+    );
     expect((await state(content, id)).locales.en?.stale).toBe(false);
     expectOk(await content.update("notes", id, { body: "<p>Absatz</p>" }, { locale: "de" }));
     expect((await state(content, id)).locales.en?.stale).toBe(true);
@@ -135,7 +173,10 @@ describe("translation state", () => {
     expectErr(await content.translations.markCurrent("notes", id, "en"), "NOT_FOUND");
     expectErr(await content.translations.markCurrent("notes", id, "fr"), "VALIDATION");
     expectOk(await content.update("notes", id, { title: "Hello" }, { locale: "en" }));
-    const error = expectErr(await content.translations.markCurrent("notes", id, "en", { expectedUpdatedAt: 1 }), "CONFLICT");
+    const error = expectErr(
+      await content.translations.markCurrent("notes", id, "en", { expectedUpdatedAt: 1 }),
+      "CONFLICT",
+    );
     expect(error.details).toMatchObject({ reason: "stale" });
   });
 
@@ -143,7 +184,13 @@ describe("translation state", () => {
     const { content, id } = await setup();
     expectOk(await content.update("notes", id, { title: "Hello" }, { locale: "en" }));
     expectOk(await content.removeTranslation("notes", id, "en"));
-    expect((await state(content, id)).locales.en).toEqual({ translated: false, stored: false, changedAt: null, basedOn: null, stale: false });
+    expect((await state(content, id)).locales.en).toEqual({
+      translated: false,
+      stored: false,
+      changedAt: null,
+      basedOn: null,
+      stale: false,
+    });
   });
 
   it("answers many ids in order and leaves out an unknown id", async () => {
@@ -157,7 +204,18 @@ describe("translation state", () => {
     const { content, id } = await setup();
     const doc = expectOk(await content.get("notes", id, { locale: "de" }));
     expect(doc).not.toBeNull();
-    expect(Object.keys(doc ?? {}).sort()).toEqual(["_translations", "blocks", "body", "createdAt", "id", "label", "status", "teaser", "title", "updatedAt"]);
+    expect(Object.keys(doc ?? {}).sort()).toEqual([
+      "_translations",
+      "blocks",
+      "body",
+      "createdAt",
+      "id",
+      "label",
+      "status",
+      "teaser",
+      "title",
+      "updatedAt",
+    ]);
   });
 
   it("tracks a single type and refuses a type without a localized field", async () => {

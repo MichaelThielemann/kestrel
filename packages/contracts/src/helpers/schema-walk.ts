@@ -1,7 +1,16 @@
 import { declaresType, isSchemaNode, typeTag, type SchemaNode } from "./json-schema.ts";
 import type { SchemaMark } from "./schema-marks.ts";
 import { stringMapper, type Shape } from "../internal/schema-walk-strings.ts";
-import { beyondAny, beyondEvery, DECLARED, declaredReader, isWhole, type Beyond, type DeclaredRest, type UndeclaredPlace } from "../internal/schema-walk-undeclared.ts";
+import {
+  beyondAny,
+  beyondEvery,
+  DECLARED,
+  declaredReader,
+  isWhole,
+  type Beyond,
+  type DeclaredRest,
+  type UndeclaredPlace,
+} from "../internal/schema-walk-undeclared.ts";
 import type { PatternMatcher } from "./value-rules.ts";
 
 export type { DeclaredRest, UndeclaredPlace } from "../internal/schema-walk-undeclared.ts";
@@ -18,7 +27,13 @@ export type Judge = readonly SchemaNode[];
  * the schemas a condition around the string reads it with, such as an `if` of the object it stands in; see
  * {@link UNKNOWN_READER}.
  */
-export type StringVisit = (text: string, judges: readonly Judge[], path: ValuePath, mayBeNull: () => boolean, readers: () => readonly SchemaNode[]) => string | null;
+export type StringVisit = (
+  text: string,
+  judges: readonly Judge[],
+  path: ValuePath,
+  mayBeNull: () => boolean,
+  readers: () => readonly SchemaNode[],
+) => string | null;
 
 /** Among the `readers` of a {@link StringVisit}: a condition reads the string in a way no schema of its own says, such as a `const` that is the whole object, `uniqueItems`, or a `$ref` nothing can follow. */
 export const UNKNOWN_READER: SchemaNode = Object.freeze({});
@@ -77,7 +92,12 @@ export interface SchemaWalk {
    * Answers `value` itself, and each part of it itself, where `visit` changes nothing. `visit` is asked only about a
    * string whose judges `wants` accepts.
    */
-  mapStrings(value: unknown, visit: StringVisit, isStored?: boolean, wants?: (judges: readonly Judge[]) => boolean): unknown;
+  mapStrings(
+    value: unknown,
+    visit: StringVisit,
+    isStored?: boolean,
+    wants?: (judges: readonly Judge[]) => boolean,
+  ): unknown;
   /**
    * The parts of `value` the schema does not declare, in the order of the value and each without the parts inside it:
    *
@@ -139,29 +159,81 @@ interface Lost {
 }
 
 const CONDITIONS = ["if", "x-kestrel-filled-unless"];
-const SAME_PLACE = ["allOf", "anyOf", "oneOf", "if", "then", "else", "not", "dependentSchemas", "dependencies", "x-kestrel-filled-unless"];
+const SAME_PLACE = [
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "if",
+  "then",
+  "else",
+  "not",
+  "dependentSchemas",
+  "dependencies",
+  "x-kestrel-filled-unless",
+];
 const LISTS: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
 const MAPS: ReadonlySet<string> = new Set(["properties", "patternProperties", "dependentSchemas", "dependencies"]);
-const FOLLOWED: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "properties", "patternProperties", "additionalProperties", "prefixItems", "items"]);
+const FOLLOWED: ReadonlySet<string> = new Set([
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "properties",
+  "patternProperties",
+  "additionalProperties",
+  "prefixItems",
+  "items",
+]);
 
 /**
  * The keywords that decide which schemas `mapStrings` hands over for a string. A change to one of them, or to the place
  * of a schema, can change what a reader of marks finds in the same value.
  */
-export const WALK_KEYWORDS: readonly string[] = [...FOLLOWED, "$ref", "$id", "$anchor", "$dynamicAnchor", "$defs", "definitions", "type", "const", "enum", "x-kestrel-choice"];
+export const WALK_KEYWORDS: readonly string[] = [
+  ...FOLLOWED,
+  "$ref",
+  "$id",
+  "$anchor",
+  "$dynamicAnchor",
+  "$defs",
+  "definitions",
+  "type",
+  "const",
+  "enum",
+  "x-kestrel-choice",
+];
 
-const JUDGED: ReadonlySet<string> = new Set([...FOLLOWED, "if", "then", "else", "contains", "dependentSchemas", "dependencies", "unevaluatedItems", "unevaluatedProperties", "x-kestrel-filled-unless"]);
+const JUDGED: ReadonlySet<string> = new Set([
+  ...FOLLOWED,
+  "if",
+  "then",
+  "else",
+  "contains",
+  "dependentSchemas",
+  "dependencies",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+  "x-kestrel-filled-unless",
+]);
 const KNOWN: ReadonlySet<string> = new Set([...JUDGED, "not", "propertyNames", "contentSchema"]);
 const SINGLE: ReadonlySet<string> = new Set([...KNOWN].filter((keyword) => !LISTS.has(keyword) && !MAPS.has(keyword)));
 const NOT_JUDGING: ReadonlySet<string> = new Set(["$defs", "definitions", "const", "enum", "default", "examples"]);
-const ID_IGNORED: ReadonlySet<string> = new Set(["properties", "patternProperties", "enum", "dependencies", "definitions"]);
+const ID_IGNORED: ReadonlySet<string> = new Set([
+  "properties",
+  "patternProperties",
+  "enum",
+  "dependencies",
+  "definitions",
+]);
 const IGNORED = "__proto__";
 const REFS = ["$ref", "$dynamicRef", "$recursiveRef"];
-const READ = "through properties, patternProperties, additionalProperties, prefixItems, items, allOf, anyOf, oneOf or a $ref";
+const READ =
+  "through properties, patternProperties, additionalProperties, prefixItems, items, allOf, anyOf, oneOf or a $ref";
 
-const holdsEmpty = (value: unknown): boolean => (typeof value === "object" && value !== null ? Object.values(value).some(holdsEmpty) : value === "" || value === null);
+const holdsEmpty = (value: unknown): boolean =>
+  typeof value === "object" && value !== null ? Object.values(value).some(holdsEmpty) : value === "" || value === null;
 
-const under = (place: string, segment: string): string => `${place}/${segment.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+const under = (place: string, segment: string): string =>
+  `${place}/${segment.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 function visitAll<T extends object>(start: readonly T[], next: (item: T) => readonly T[]): void {
@@ -172,17 +244,23 @@ function visitAll<T extends object>(start: readonly T[], next: (item: T) => read
 }
 
 function partsOf(keyword: string, value: unknown, place: string): Part[] {
-  if (LISTS.has(keyword) && Array.isArray(value)) return value.map((node: unknown, index) => ({ node, place: under(place, String(index)), isSchema: true }));
-  if (MAPS.has(keyword) && isSchemaNode(value)) return Object.entries(value).map(([name, node]) => ({ node, place: under(place, name), isSchema: true }));
+  if (LISTS.has(keyword) && Array.isArray(value))
+    return value.map((node: unknown, index) => ({ node, place: under(place, String(index)), isSchema: true }));
+  if (MAPS.has(keyword) && isSchemaNode(value))
+    return Object.entries(value).map(([name, node]) => ({ node, place: under(place, name), isSchema: true }));
   return [{ node: value, place, isSchema: SINGLE.has(keyword) && isSchemaNode(value) }];
 }
 
 function withoutSharedNodes(node: SchemaNode): SchemaNode {
-  const copy = (part: unknown): unknown => (Array.isArray(part) ? part.map(copy) : isSchemaNode(part) ? withoutSharedNodes(part) : part);
+  const copy = (part: unknown): unknown =>
+    Array.isArray(part) ? part.map(copy) : isSchemaNode(part) ? withoutSharedNodes(part) : part;
   return Object.fromEntries(Object.entries(node).map(([key, part]) => [key, copy(part)]));
 }
 
-function originsOf(root: SchemaNode): { origins: Map<object, Origin>; anchors: Map<SchemaNode, Map<string, SchemaNode | undefined>> } {
+function originsOf(root: SchemaNode): {
+  origins: Map<object, Origin>;
+  anchors: Map<SchemaNode, Map<string, SchemaNode | undefined>>;
+} {
   const origins = new Map<object, Origin>();
   const anchors = new Map<SchemaNode, Map<string, SchemaNode | undefined>>();
   const visit = (node: unknown, place: string, around: SchemaNode, name = "", wasDisputed = false): void => {
@@ -193,7 +271,8 @@ function originsOf(root: SchemaNode): { origins: Map<object, Origin>; anchors: M
     origins.set(node, { place, base, isDisputed });
     if (isSchemaNode(node)) {
       const known = anchors.get(base) ?? new Map<string, SchemaNode | undefined>();
-      for (const name of [node.$anchor, node.$dynamicAnchor]) if (typeof name === "string") anchors.set(base, known.set(name, known.has(name) ? undefined : node));
+      for (const name of [node.$anchor, node.$dynamicAnchor])
+        if (typeof name === "string") anchors.set(base, known.set(name, known.has(name) ? undefined : node));
     }
     for (const [key, part] of Object.entries(node)) visit(part, under(place, key), base, key, isDisputed);
   };
@@ -228,8 +307,14 @@ function memoized<K extends object, V>(answer: (key: K) => V): (key: K) => V {
 }
 
 function fixedValues(node: SchemaNode): readonly unknown[] | undefined {
-  const values = Object.hasOwn(node, "const") ? [node.const] : node["x-kestrel-choice"] === true ? undefined : node.enum;
-  return Array.isArray(values) && values.every((value) => typeof value !== "object" || value === null) ? values : undefined;
+  const values = Object.hasOwn(node, "const")
+    ? [node.const]
+    : node["x-kestrel-choice"] === true
+      ? undefined
+      : node.enum;
+  return Array.isArray(values) && values.every((value) => typeof value !== "object" || value === null)
+    ? values
+    : undefined;
 }
 
 function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
@@ -247,12 +332,15 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
 
   const chainOf = memoized((node: SchemaNode): Judge => {
     const chain = [node];
-    for (let next = targetOf(node); isSchemaNode(next) && !chain.includes(next); next = targetOf(next)) chain.push(next);
+    for (let next = targetOf(node); isSchemaNode(next) && !chain.includes(next); next = targetOf(next))
+      chain.push(next);
     return chain;
   });
 
   const fixedOf = memoized((node: SchemaNode): readonly FixedMember[] => {
-    const members = isSchemaNode(node.properties) ? Object.entries(node.properties).filter(([name]) => name !== IGNORED) : [];
+    const members = isSchemaNode(node.properties)
+      ? Object.entries(node.properties).filter(([name]) => name !== IGNORED)
+      : [];
     return members.flatMap(([name, member]) =>
       (isSchemaNode(member) ? chainOf(member) : []).flatMap((part) => {
         const values = fixedValues(part);
@@ -261,18 +349,33 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     );
   });
 
-  const fixedAllow = (node: SchemaNode, value: unknown): boolean => !isSchemaNode(value) || fixedOf(node).every(({ name, values }) => !Object.hasOwn(value, name) || values.includes(value[name]));
-  const meantBy = memoized((schema: SchemaNode): SchemaNode => chainOf(schema).find((node) => Object.keys(node).some((keyword) => keyword !== "$ref")) ?? schema);
-  const distinct = (schemas: readonly unknown[]): unknown[] => [...new Set(schemas.map((schema) => (isSchemaNode(schema) ? meantBy(schema) : schema)))];
+  const fixedAllow = (node: SchemaNode, value: unknown): boolean =>
+    !isSchemaNode(value) ||
+    fixedOf(node).every(({ name, values }) => !Object.hasOwn(value, name) || values.includes(value[name]));
+  const meantBy = memoized(
+    (schema: SchemaNode): SchemaNode =>
+      chainOf(schema).find((node) => Object.keys(node).some((keyword) => keyword !== "$ref")) ?? schema,
+  );
+  const distinct = (schemas: readonly unknown[]): unknown[] => [
+    ...new Set(schemas.map((schema) => (isSchemaNode(schema) ? meantBy(schema) : schema))),
+  ];
   const distinctOnce = memoized(distinct);
 
   const shapeOf = memoized((schema: SchemaNode): Shape => {
     const own = chainOf(schema);
-    const unions = own.flatMap(({ oneOf, anyOf }) => [oneOf, anyOf]).flatMap((union) => (Array.isArray(union) && union.length > 0 ? [distinctOnce(union)] : []));
-    return { own, members: distinct(own.flatMap((node) => list(node.allOf))).filter(isSchemaNode), unions, tag: typeTag(own.find((node) => Object.hasOwn(node, "properties"))) };
+    const unions = own
+      .flatMap(({ oneOf, anyOf }) => [oneOf, anyOf])
+      .flatMap((union) => (Array.isArray(union) && union.length > 0 ? [distinctOnce(union)] : []));
+    return {
+      own,
+      members: distinct(own.flatMap((node) => list(node.allOf))).filter(isSchemaNode),
+      unions,
+      tag: typeTag(own.find((node) => Object.hasOwn(node, "properties"))),
+    };
   });
 
-  const hasType = (schema: SchemaNode, value: unknown): boolean => chainOf(schema).every((node) => node.type === undefined || declaresType(node, value));
+  const hasType = (schema: SchemaNode, value: unknown): boolean =>
+    chainOf(schema).every((node) => node.type === undefined || declaresType(node, value));
 
   const misfitsOf = (schemas: readonly SchemaNode[], value: unknown): ReadonlySet<unknown> => {
     const reached = new Set<SchemaNode>();
@@ -286,9 +389,14 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
       return [...members, ...open.flat().filter(isSchemaNode)];
     });
     const inner = [...reached].reverse();
-    const misfits = new Set<unknown>([false, ...inner.filter((schema) => !hasType(schema, value) || !chainOf(schema).every((node) => fixedAllow(node, value)))]);
-    const isMisfit = ({ members, unions }: Shape): boolean => members.some((member) => misfits.has(member)) || unions.some((branches) => branches.every((branch) => misfits.has(branch)));
-    for (let size = -1; size !== misfits.size; ) {
+    const misfits = new Set<unknown>([
+      false,
+      ...inner.filter((schema) => !hasType(schema, value) || !chainOf(schema).every((node) => fixedAllow(node, value))),
+    ]);
+    const isMisfit = ({ members, unions }: Shape): boolean =>
+      members.some((member) => misfits.has(member)) ||
+      unions.some((branches) => branches.every((branch) => misfits.has(branch)));
+    for (let size = -1; size !== misfits.size;) {
       size = misfits.size;
       for (const schema of inner) if (!misfits.has(schema) && isMisfit(shapeOf(schema))) misfits.add(schema);
     }
@@ -303,12 +411,19 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
   const judgesOf = (schemas: readonly unknown[], value: unknown, isStored: boolean): Judge[] => {
     const start = distinct(schemas).filter(isSchemaNode);
     const misfits = misfitsOf(start, value);
-    const isMisfit = isStored ? start.some((schema) => misfits.has(schema)) : start.every((schema) => misfits.has(schema));
+    const isMisfit = isStored
+      ? start.some((schema) => misfits.has(schema))
+      : start.every((schema) => misfits.has(schema));
     const tag = isSchemaNode(value) ? value.type : undefined;
-    const isMeant = (branch: SchemaNode): boolean => (shapeOf(branch).tag === undefined ? hasType(branch, value) : shapeOf(branch).tag === tag);
+    const isMeant = (branch: SchemaNode): boolean =>
+      shapeOf(branch).tag === undefined ? hasType(branch, value) : shapeOf(branch).tag === tag;
     const taken = (branches: readonly unknown[]): SchemaNode[] => {
       const isLost = isMisfit && branches.every((branch) => misfits.has(branch));
-      return branches.filter(isSchemaNode).filter((branch) => !misfits.has(branch) || (isLost && hasType(branch, value)) || (isStored && isMeant(branch)));
+      return branches
+        .filter(isSchemaNode)
+        .filter(
+          (branch) => !misfits.has(branch) || (isLost && hasType(branch, value)) || (isStored && isMeant(branch)),
+        );
     };
     const judges = new Map<SchemaNode, Judge>();
     const done = new Set<readonly unknown[]>();
@@ -324,14 +439,23 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
   };
 
   const membersOf = (node: SchemaNode, key: string): unknown[] => {
-    const named = isSchemaNode(node.properties) && key !== IGNORED && Object.hasOwn(node.properties, key) ? [node.properties[key]] : [];
-    const patterned = isSchemaNode(node.patternProperties) ? Object.entries(node.patternProperties).flatMap(([pattern, schema]) => (pattern !== IGNORED && matches(pattern, key) ? [schema] : [])) : [];
+    const named =
+      isSchemaNode(node.properties) && key !== IGNORED && Object.hasOwn(node.properties, key)
+        ? [node.properties[key]]
+        : [];
+    const patterned = isSchemaNode(node.patternProperties)
+      ? Object.entries(node.patternProperties).flatMap(([pattern, schema]) =>
+          pattern !== IGNORED && matches(pattern, key) ? [schema] : [],
+        )
+      : [];
     return named.length + patterned.length > 0 ? [...named, ...patterned] : [node.additionalProperties];
   };
 
   const restOf = (judge: Judge, key: string): unknown[] => {
     const named = judge.find((node) => Object.hasOwn(node, "properties"))?.properties;
-    return isSchemaNode(named) && Object.hasOwn(named, key) ? [] : [judge.find((node) => Object.hasOwn(node, "additionalProperties"))?.additionalProperties];
+    return isSchemaNode(named) && Object.hasOwn(named, key)
+      ? []
+      : [judge.find((node) => Object.hasOwn(node, "additionalProperties"))?.additionalProperties];
   };
 
   const entryOf = (node: SchemaNode, index: number): unknown => {
@@ -352,11 +476,15 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
   const typesOf = memoized((schema: SchemaNode): readonly unknown[] =>
     passedFor(schema)
       .flatMap(({ own }) => own)
-      .flatMap((node) => (isSchemaNode(node.properties) && isSchemaNode(node.properties.type) ? chainOf(node.properties.type) : []))
+      .flatMap((node) =>
+        isSchemaNode(node.properties) && isSchemaNode(node.properties.type) ? chainOf(node.properties.type) : [],
+      )
       .flatMap((node) => (Object.hasOwn(node, "const") ? [node.const] : [])),
   );
 
-  const tupleOf = memoized((schema: SchemaNode): number => Math.max(0, ...passedFor(schema).flatMap(({ own }) => own.map((node) => list(node.prefixItems).length))));
+  const tupleOf = memoized((schema: SchemaNode): number =>
+    Math.max(0, ...passedFor(schema).flatMap(({ own }) => own.map((node) => list(node.prefixItems).length))),
+  );
 
   const beyondOf = (whole: unknown): Beyond => {
     const known = new Map<object, Map<SchemaNode, Beyond>>();
@@ -382,7 +510,8 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
       const type = isSchemaNode(part) && typeof part.type === "string" ? part.type : undefined;
       let beyond: Beyond = "type";
       for (const branch of open) {
-        if (type === undefined || typesOf(branch).every((fixed) => fixed === type)) beyond = beyondAny(beyond, bySchema(branch, part));
+        if (type === undefined || typesOf(branch).every((fixed) => fixed === type))
+          beyond = beyondAny(beyond, bySchema(branch, part));
         if (!isWhole(beyond) && beyond.size === 0) break;
       }
       return beyond;
@@ -413,7 +542,9 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
       reached.add(node);
       const target = targetOf(node);
       const isLost = REFS.some((ref) => typeof node[ref] === "string" && (ref !== "$ref" || target === undefined));
-      const parts = SAME_PLACE.flatMap((keyword) => (Object.hasOwn(node, keyword) ? partsOf(keyword, node[keyword], "") : []));
+      const parts = SAME_PLACE.flatMap((keyword) =>
+        Object.hasOwn(node, keyword) ? partsOf(keyword, node[keyword], "") : [],
+      );
       return [...parts.map((part) => part.node), target, ...(isLost ? [UNKNOWN_READER] : [])].filter(isSchemaNode);
     });
     return [...reached];
@@ -421,33 +552,66 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
 
   const readBelow = (node: SchemaNode, key: string | number): unknown[] => {
     if (node === UNKNOWN_READER) return [node];
-    const whole = [node.const, ...list(node.enum)].filter((value) => typeof value === "object" && value !== null).map((value): unknown => Reflect.get(Object(value), key));
-    const isUnknown = whole.some(holdsEmpty) || (typeof key === "number" ? node.uniqueItems === true : list(node["x-kestrel-ascending"]).includes(key));
-    const parts = typeof key === "number" ? [entryOf(node, key), node.items, node.contains, node.unevaluatedItems] : [...membersOf(node, key), node.unevaluatedProperties];
+    const whole = [node.const, ...list(node.enum)]
+      .filter((value) => typeof value === "object" && value !== null)
+      .map((value): unknown => Reflect.get(Object(value), key));
+    const isUnknown =
+      whole.some(holdsEmpty) ||
+      (typeof key === "number" ? node.uniqueItems === true : list(node["x-kestrel-ascending"]).includes(key));
+    const parts =
+      typeof key === "number"
+        ? [entryOf(node, key), node.items, node.contains, node.unevaluatedItems]
+        : [...membersOf(node, key), node.unevaluatedProperties];
     return isUnknown ? [...parts, UNKNOWN_READER] : parts;
   };
 
-  const readersBelow = (judges: readonly SchemaNode[], around: () => readonly SchemaNode[]): ((key: string | number) => () => readonly SchemaNode[]) => {
+  const readersBelow = (
+    judges: readonly SchemaNode[],
+    around: () => readonly SchemaNode[],
+  ): ((key: string | number) => () => readonly SchemaNode[]) => {
     let known: { conditions: readonly SchemaNode[]; contained: readonly unknown[] } | undefined;
     const read = () => {
       const here = judges.flatMap(samePlace);
-      const conditions = [...around(), ...here.flatMap((node) => CONDITIONS.map((keyword) => node[keyword])).filter(isSchemaNode)];
-      known ??= { conditions: [...new Set(conditions.flatMap(samePlace))], contained: here.map((node) => node.contains) };
+      const conditions = [
+        ...around(),
+        ...here.flatMap((node) => CONDITIONS.map((keyword) => node[keyword])).filter(isSchemaNode),
+      ];
+      known ??= {
+        conditions: [...new Set(conditions.flatMap(samePlace))],
+        contained: here.map((node) => node.contains),
+      };
       return known;
     };
     return (key) => () => {
       const { conditions, contained } = read();
-      return [...new Set([...conditions.flatMap((node) => readBelow(node, key)), ...(typeof key === "number" ? contained : [])].filter(isSchemaNode))];
+      return [
+        ...new Set(
+          [...conditions.flatMap((node) => readBelow(node, key)), ...(typeof key === "number" ? contained : [])].filter(
+            isSchemaNode,
+          ),
+        ),
+      ];
     };
   };
 
-  const survey = (followed: ReadonlySet<string>, on: { reached?: (at: NodeAt) => void; lost?: (at: NodeAt, keyword: string) => void; unfollowed?: (place: string, isDisputed: boolean) => void }): void => {
+  const survey = (
+    followed: ReadonlySet<string>,
+    on: {
+      reached?: (at: NodeAt) => void;
+      lost?: (at: NodeAt, keyword: string) => void;
+      unfollowed?: (place: string, isDisputed: boolean) => void;
+    },
+  ): void => {
     const reached = new Set<object>();
     const beside: Lost[] = [];
     const targetsOf = (node: SchemaNode, place: string): Part[] => {
       const target = targetOf(node);
-      for (const ref of REFS) if (typeof node[ref] === "string" && (ref !== "$ref" || target === undefined)) on.unfollowed?.(under(place, ref), origins.get(node)?.isDisputed === true);
-      return typeof target === "object" && target !== null ? [{ node: target, place: origins.get(target)?.place ?? place, isSchema: true }] : [];
+      for (const ref of REFS)
+        if (typeof node[ref] === "string" && (ref !== "$ref" || target === undefined))
+          on.unfollowed?.(under(place, ref), origins.get(node)?.isDisputed === true);
+      return typeof target === "object" && target !== null
+        ? [{ node: target, place: origins.get(target)?.place ?? place, isSchema: true }]
+        : [];
     };
     visitAll<Part>([{ node: root, place: "#", isSchema: true }], ({ node, place }) => {
       if (!isSchemaNode(node) || reached.has(node)) return [];
@@ -466,15 +630,27 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     });
     for (const { part: start, keyword, isKnown } of beside) {
       const seen = new Set<object>();
-      visitAll<{ part: Part; isTarget: boolean }>([{ part: start, isTarget: false }], ({ part: { node, place, isSchema }, isTarget }) => {
-        if (typeof node !== "object" || node === null || seen.has(node)) return [];
-        if (!isKnown && !isTarget && reached.has(node)) return [];
-        seen.add(node);
-        if (!isSchemaNode(node)) return list(node).map((entry, index) => ({ part: { node: entry, place: under(place, String(index)), isSchema: false }, isTarget }));
-        on.lost?.({ node, place }, keyword);
-        const parts = Object.entries(node).flatMap(([key, value]) => (isSchema && NOT_JUDGING.has(key) ? [] : partsOf(key, value, under(place, key))));
-        return [...targetsOf(node, place).map((part) => ({ part, isTarget: true })), ...parts.map((part) => ({ part, isTarget }))];
-      });
+      visitAll<{ part: Part; isTarget: boolean }>(
+        [{ part: start, isTarget: false }],
+        ({ part: { node, place, isSchema }, isTarget }) => {
+          if (typeof node !== "object" || node === null || seen.has(node)) return [];
+          if (!isKnown && !isTarget && reached.has(node)) return [];
+          seen.add(node);
+          if (!isSchemaNode(node))
+            return list(node).map((entry, index) => ({
+              part: { node: entry, place: under(place, String(index)), isSchema: false },
+              isTarget,
+            }));
+          on.lost?.({ node, place }, keyword);
+          const parts = Object.entries(node).flatMap(([key, value]) =>
+            isSchema && NOT_JUDGING.has(key) ? [] : partsOf(key, value, under(place, key)),
+          );
+          return [
+            ...targetsOf(node, place).map((part) => ({ part, isTarget: true })),
+            ...parts.map((part) => ({ part, isTarget })),
+          ];
+        },
+      );
     }
   };
 
@@ -506,19 +682,35 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     },
     unread(marks) {
       const found: UnreadMark[] = [];
-      const lostTo = (readers: readonly SchemaMark[]) => ({ node, place }: NodeAt, keyword: string): void => {
-        for (const { name, marks: on, consequence } of readers) {
-          if (!on(node)) continue;
-          found.push({ place, message: `${name} at ${place} is not read, because nothing looks for it under ${keyword}, so ${consequence}`, hint: `state the mark for the same part of the value ${READ}, not under ${keyword}` });
-        }
-      };
+      const lostTo =
+        (readers: readonly SchemaMark[]) =>
+        ({ node, place }: NodeAt, keyword: string): void => {
+          for (const { name, marks: on, consequence } of readers) {
+            if (!on(node)) continue;
+            found.push({
+              place,
+              message: `${name} at ${place} is not read, because nothing looks for it under ${keyword}, so ${consequence}`,
+              hint: `state the mark for the same part of the value ${READ}, not under ${keyword}`,
+            });
+          }
+        };
       const walked = marks.filter((mark) => mark.byValidator !== true);
-      const present = walked.filter((mark) => [...origins.keys()].some((node) => isSchemaNode(node) && mark.marks(node)));
+      const present = walked.filter((mark) =>
+        [...origins.keys()].some((node) => isSchemaNode(node) && mark.marks(node)),
+      );
       const unfollowed = (place: string, isDisputed: boolean): void => {
-        const cause = isDisputed ? `it stands in a part with an $id that is named ${[...ID_IGNORED].join(", ").replace(/, (?=\w+$)/, " or ")}, where the validator leaves the $id out` : "it cannot be followed";
-        const hint = isDisputed ? "give that part another name, or take its $id out" : "refer by a JSON Pointer such as #/$defs/name";
+        const cause = isDisputed
+          ? `it stands in a part with an $id that is named ${[...ID_IGNORED].join(", ").replace(/, (?=\w+$)/, " or ")}, where the validator leaves the $id out`
+          : "it cannot be followed";
+        const hint = isDisputed
+          ? "give that part another name, or take its $id out"
+          : "refer by a JSON Pointer such as #/$defs/name";
         for (const { name, consequence } of present) {
-          found.push({ place, message: `${name} behind the ${place.endsWith("/$ref") ? "$ref" : "reference"} at ${place} is not read, because ${cause}, so ${consequence}`, hint });
+          found.push({
+            place,
+            message: `${name} behind the ${place.endsWith("/$ref") ? "$ref" : "reference"} at ${place} is not read, because ${cause}, so ${consequence}`,
+            hint,
+          });
         }
       };
       survey(FOLLOWED, { lost: lostTo(walked), unfollowed });

@@ -12,7 +12,10 @@ import type { ReadyProbe } from "./target.ts";
 import type { UpdateContext, UpdatePlan, UpdateReceipt, UpdateRecord, UpdateRun, UpdateRunState } from "./types.ts";
 import type * as Storages from "./storages.ts";
 
-vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => [] }));
+vi.mock("./storages.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Storages>()),
+  releaseStorages: async () => [],
+}));
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
@@ -28,17 +31,71 @@ const harness = (...args: Parameters<typeof createUpdateHarness>): UpdateHarness
 const OLD = { "@michaelthielemann/kestrel": "5.8.1" };
 const NEW = { "@michaelthielemann/kestrel": "6.0.0" };
 
-const plan = (overrides: Partial<UpdatePlan> = {}): UpdatePlan => ({ versions: { from: OLD, to: NEW }, storage: [], content: [], questions: [], ...overrides });
-const pending: UpdatePlan["storage"] = [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 4, introducedIn: "6.0.0", stored: null }];
+const plan = (overrides: Partial<UpdatePlan> = {}): UpdatePlan => ({
+  versions: { from: OLD, to: NEW },
+  storage: [],
+  content: [],
+  questions: [],
+  ...overrides,
+});
+const pending: UpdatePlan["storage"] = [
+  {
+    module: "media/default",
+    id: "media-default:key-layout",
+    kind: "auto",
+    blobWrites: true,
+    pending: 4,
+    introducedIn: "6.0.0",
+    stored: null,
+  },
+];
 
-async function writeReceipt(ctx: UpdateContext, of: UpdatePlan, runId = "prep01", createdAt = 1): Promise<UpdateReceipt> {
+async function writeReceipt(
+  ctx: UpdateContext,
+  of: UpdatePlan,
+  runId = "prep01",
+  createdAt = 1,
+): Promise<UpdateReceipt> {
   const hash = planHash(of);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId, createdAt, tool: ctx.tool, versions: of.versions, planHash: hash, plan: of, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = {
+    schema: "kestrel-ops/update-receipt@1",
+    env: "prod",
+    runId,
+    createdAt,
+    tool: ctx.tool,
+    versions: of.versions,
+    planHash: hash,
+    plan: of,
+    rehearsal: {
+      ok: true,
+      checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }],
+      timings: {},
+      peakRssBytes: null,
+      fullMedia: false,
+    },
+  };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, runId), jsonBytes(receipt));
   return receipt;
 }
 
-const run = (state: UpdateRunState): UpdateRun => ({ runId: "earlier1", env: "prod", records: [], state, lastDone: null, lastSeq: 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, instanceState: [], areas: null, startedAt: 0, lastAt: 0 });
+const run = (state: UpdateRunState): UpdateRun => ({
+  runId: "earlier1",
+  env: "prod",
+  records: [],
+  state,
+  lastDone: null,
+  lastSeq: 0,
+  receipt: null,
+  stagedDroplet: null,
+  previousDroplet: null,
+  cutoverBackup: null,
+  promoted: null,
+  versions: null,
+  instanceState: [],
+  areas: null,
+  startedAt: 0,
+  lastAt: 0,
+});
 
 async function refusal(promise: Promise<unknown>): Promise<OpsError> {
   const error = await promise.then(
@@ -76,7 +133,10 @@ describe("the deploy gate", () => {
     const ordinary = plan({ versions: { from: NEW, to: NEW } });
     const requiredEnv = { EXAMPLE_SITE: "run setenv EXAMPLE_SITE <name of the site>", EXAMPLE_KEY: "" };
 
-    const required = async (env: Record<string, string>, release: Record<string, string | null> = {}): Promise<{ h: UpdateHarness; ctx: UpdateContext }> => {
+    const required = async (
+      env: Record<string, string>,
+      release: Record<string, string | null> = {},
+    ): Promise<{ h: UpdateHarness; ctx: UpdateContext }> => {
       const h = harness({ from: { runtime: "7.0.0" }, to: { env: release } });
       await h.target.start();
       const ctx = await h.context();
@@ -86,15 +146,19 @@ describe("the deploy gate", () => {
       return { h, ctx };
     };
 
-    const TEXT = "the app's own variables and the configuration of the release, the two places looked at, hold no value for EXAMPLE_SITE, EXAMPLE_KEY; unless the app gets one from elsewhere, such as a variable group, a bound service or the start command, the release refuses to start after the stop";
-    const HINT = "run setenv EXAMPLE_SITE <name of the site>; set EXAMPLE_KEY on the app of prod, or in the configuration of the release";
+    const TEXT =
+      "the app's own variables and the configuration of the release, the two places looked at, hold no value for EXAMPLE_SITE, EXAMPLE_KEY; unless the app gets one from elsewhere, such as a variable group, a bound service or the start command, the release refuses to start after the stop";
+    const HINT =
+      "run setenv EXAMPLE_SITE <name of the site>; set EXAMPLE_KEY on the app of prod, or in the configuration of the release";
 
     it("is asked about before the stop when neither the app nor the release's configuration sets it, with the fix the host names, and --yes does not answer it", async () => {
       const { h, ctx } = await required({});
       expect(ctx.answers.yes).toBe(true);
       const ended = await deploy(ctx);
       expect(ended).toMatchObject({ exitCode: 1, state: "untouched" });
-      expect(ended.message).toBe(`the deploy stopped at gate before the app was stopped; production is unchanged: stopped: "missing-env" needs an answer ("missing-env": "accept" in --answers; --yes does not answer it). ${TEXT}`);
+      expect(ended.message).toBe(
+        `the deploy stopped at gate before the app was stopped; production is unchanged: stopped: "missing-env" needs an answer ("missing-env": "accept" in --answers; --yes does not answer it). ${TEXT}`,
+      );
       expect(ended.notes?.hint).toBe(HINT);
       expect(h.output.warn).not.toContain(TEXT);
       expect(h.target.actions).toEqual([]);
@@ -144,7 +208,9 @@ describe("the deploy gate", () => {
       const { h, ctx } = await required({ EXAMPLE_KEY: "k" });
       h.target.checkReleaseConfiguration = async () => ({ fingerprint: "0".repeat(64) });
       expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
-      expect(h.output.warn).toContain("the app's own variables hold no value for EXAMPLE_SITE, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop");
+      expect(h.output.warn).toContain(
+        "the app's own variables hold no value for EXAMPLE_SITE, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop",
+      );
       expect(h.output.hints).toContain("run setenv EXAMPLE_SITE <name of the site>");
       h.target.checkReleaseConfiguration = async () => ({ fingerprint: null });
       expect((await refusal(checkGate(ctx, ordinary, []))).element).toBe("missing-env");
@@ -153,13 +219,19 @@ describe("the deploy gate", () => {
 
   it("refuses a pending storage migration without a matching receipt, also when the versions stay", async () => {
     const ctx = await harness().context();
-    expect((await refusal(checkGate(ctx, plan({ versions: { from: NEW, to: NEW }, storage: pending }), []))).exitCode).toBe(1);
+    expect(
+      (await refusal(checkGate(ctx, plan({ versions: { from: NEW, to: NEW }, storage: pending }), []))).exitCode,
+    ).toBe(1);
   });
 
   it("lets a change through with the receipt of its plan and versions, and refuses one for other versions", async () => {
     const ctx = await harness().context();
     const changing = plan({ storage: pending });
-    await writeReceipt(ctx, { ...changing, versions: { from: OLD, to: { "@michaelthielemann/kestrel": "6.0.1" } } }, "prep00");
+    await writeReceipt(
+      ctx,
+      { ...changing, versions: { from: OLD, to: { "@michaelthielemann/kestrel": "6.0.1" } } },
+      "prep00",
+    );
     expect((await refusal(checkGate(ctx, changing, []))).exitCode).toBe(1);
     await writeReceipt(ctx, changing, "prep01", 1);
     await writeReceipt(ctx, { ...changing, storage: [{ ...pending[0]!, pending: 99 }] }, "prep02", 2);
@@ -167,7 +239,7 @@ describe("the deploy gate", () => {
     expect(passed.ordinary).toBe(false);
     expect(passed.receipt?.runId).toBe("prep02");
     expect(passed.planHash).toBe(planHash(changing));
-    expect((await findReceipt(ctx, passed.planHash, { "@michaelthielemann/kestrel": "7.0.0" }))).toBeNull();
+    expect(await findReceipt(ctx, passed.planHash, { "@michaelthielemann/kestrel": "7.0.0" })).toBeNull();
   });
 
   it("lets an ordinary deploy through without a receipt", async () => {
@@ -192,7 +264,13 @@ describe("the deploy gate", () => {
   it("refuses with exit 2 a target whose readiness check answers ready for any running instance", async () => {
     const h = harness();
     const ctx = await h.context();
-    h.target.preflight = async () => ({ instances: 1, running: 1, activeDeployment: null, healthCheck: "port", readinessChecked: false });
+    h.target.preflight = async () => ({
+      instances: 1,
+      running: 1,
+      activeDeployment: null,
+      healthCheck: "port",
+      readinessChecked: false,
+    });
     const error = await refusal(checkGate(ctx, plan({ versions: { from: NEW, to: NEW } }), []));
     expect(error.exitCode).toBe(2);
     expect(error.message).toContain("readiness");
@@ -201,7 +279,8 @@ describe("the deploy gate", () => {
   it("refuses while an earlier run is open and accepts a verified one implicitly", async () => {
     const ctx = await harness().context();
     const ordinary = plan({ versions: { from: NEW, to: NEW } });
-    for (const state of ["deploying", "down", "verifying", "halted", "rolling-back"] as const) expect((await refusal(checkGate(ctx, ordinary, [run(state)]))).exitCode, state).toBe(1);
+    for (const state of ["deploying", "down", "verifying", "halted", "rolling-back"] as const)
+      expect((await refusal(checkGate(ctx, ordinary, [run(state)]))).exitCode, state).toBe(1);
     expect((await checkGate(ctx, ordinary, [run("verified")])).accepts).toBe("earlier1");
     expect((await checkGate(ctx, ordinary, [run("accepted")])).accepts).toBeNull();
     expect((await checkGate(ctx, ordinary, [run("rolled-back")])).accepts).toBeNull();
@@ -210,7 +289,14 @@ describe("the deploy gate", () => {
   it("refuses while an earlier verified or accepted run has not retired its previous releases, and names update resume", async () => {
     const ctx = await harness().context();
     const ordinary = plan({ versions: { from: NEW, to: NEW } });
-    const at = (step: string, state: UpdateRecord["state"], data: Record<string, unknown> = {}): UpdateRecord => ({ seq: 0, step, state, at: 0, phase: "deploy", data });
+    const at = (step: string, state: UpdateRecord["state"], data: Record<string, unknown> = {}): UpdateRecord => ({
+      seq: 0,
+      step,
+      state,
+      at: 0,
+      phase: "deploy",
+      data,
+    });
     const verify = at("verify", "done", { verdict: "passed" });
     for (const state of ["verified", "accepted"] as const) {
       const pending = { ...run(state), records: [verify, at("retire", "failed", { error: "cf exited 1" })] };
@@ -218,7 +304,9 @@ describe("the deploy gate", () => {
       expect(error.exitCode, state).toBe(1);
       expect(error.message).toContain("kestrel update resume --env prod --run earlier1");
     }
-    expect((await checkGate(ctx, ordinary, [{ ...run("verified"), records: [verify, at("retire", "done")] }])).accepts).toBe("earlier1");
+    expect(
+      (await checkGate(ctx, ordinary, [{ ...run("verified"), records: [verify, at("retire", "done")] }])).accepts,
+    ).toBe("earlier1");
   });
 
   it("refuses while any earlier run is open, also behind later runs it refused, and names the command that finishes it", async () => {
@@ -228,9 +316,13 @@ describe("the deploy gate", () => {
     const halted = await refusal(checkGate(ctx, ordinary, [run("halted"), refused, { ...refused, runId: "later02" }]));
     expect(halted.message).toContain("update run earlier1 is halted");
     expect(halted.message).toContain("kestrel update resume --env prod --run earlier1");
-    expect((await refusal(checkGate(ctx, ordinary, [run("deploying"), refused]))).message).toContain("kestrel update abort --env prod --run earlier1");
+    expect((await refusal(checkGate(ctx, ordinary, [run("deploying"), refused]))).message).toContain(
+      "kestrel update abort --env prod --run earlier1",
+    );
     expect((await checkGate(ctx, ordinary, [run("verified"), refused])).accepts).toBe("earlier1");
-    expect((await checkGate(ctx, ordinary, [run("verified"), { ...run("rolled-back"), runId: "later01" }])).accepts).toBeNull();
+    expect(
+      (await checkGate(ctx, ordinary, [run("verified"), { ...run("rolled-back"), runId: "later01" }])).accepts,
+    ).toBeNull();
   });
 });
 
@@ -267,10 +359,17 @@ describe("the readiness check of the running app in the gate", () => {
     ["ready", { outcome: "ready", status: 200 }],
     ["starting", { outcome: "starting", status: 503 }],
     ["not-ready", { outcome: "not-ready", status: 503 }],
-    ["an unverifiable answer without an instance that runs", { outcome: "unverifiable", status: null, reason: "no instance runs" }],
+    [
+      "an unverifiable answer without an instance that runs",
+      { outcome: "unverifiable", status: null, reason: "no instance runs" },
+    ],
   ];
 
-  async function running(update: UpdateHarnessOptions["update"], probe: ReadyProbe, instances = 1): Promise<{ h: UpdateHarness; ctx: UpdateContext; probed: ReturnType<typeof vi.fn> }> {
+  async function running(
+    update: UpdateHarnessOptions["update"],
+    probe: ReadyProbe,
+    instances = 1,
+  ): Promise<{ h: UpdateHarness; ctx: UpdateContext; probed: ReturnType<typeof vi.fn> }> {
     const h = harness(update === undefined ? {} : { update });
     const preflight = h.target.preflight.bind(h.target);
     h.target.preflight = async () => ({ ...(await preflight()), running: instances });
@@ -279,33 +378,49 @@ describe("the readiness check of the running app in the gate", () => {
     return { h, ctx: await h.context(), probed };
   }
 
-  it.each(failures)("refuses with exit 1 before anything changes and names the reason when the check answers %s and update.refuseUnreachableReadiness is set", async (_name, probe) => {
-    const { h, ctx } = await running({ refuseUnreachableReadiness: true }, probe);
-    const error = await refusal(checkGate(ctx, ordinary, []));
-    expect(error.exitCode).toBe(1);
-    expect(error.message).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
-    expect(error.message).toContain("update.refuseUnreachableReadiness");
-    expect(h.target.actions).toEqual([]);
-  });
+  it.each(failures)(
+    "refuses with exit 1 before anything changes and names the reason when the check answers %s and update.refuseUnreachableReadiness is set",
+    async (_name, probe) => {
+      const { h, ctx } = await running({ refuseUnreachableReadiness: true }, probe);
+      const error = await refusal(checkGate(ctx, ordinary, []));
+      expect(error.exitCode).toBe(1);
+      expect(error.message).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
+      expect(error.message).toContain("update.refuseUnreachableReadiness");
+      expect(h.target.actions).toEqual([]);
+    },
+  );
 
-  it.each(failures)("only warns and lets the gate through when the check answers %s and the option is not set", async (_name, probe) => {
-    const { h, ctx } = await running(undefined, probe);
-    expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
-    expect(h.output.warn).toHaveLength(1);
-    expect(h.output.warn[0]).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
-    expect(h.output.hints).toEqual(["make the readiness check reachable from here, or set update.refuseUnreachableReadiness to true, which ends such a deploy before the stop"]);
-  });
+  it.each(failures)(
+    "only warns and lets the gate through when the check answers %s and the option is not set",
+    async (_name, probe) => {
+      const { h, ctx } = await running(undefined, probe);
+      expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
+      expect(h.output.warn).toHaveLength(1);
+      expect(h.output.warn[0]).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
+      expect(h.output.hints).toEqual([
+        "make the readiness check reachable from here, or set update.refuseUnreachableReadiness to true, which ends such a deploy before the stop",
+      ]);
+    },
+  );
 
-  it.each(passing)("lets the gate through without a warning when the check answers %s, also with the option set", async (_name, probe) => {
-    for (const update of [undefined, { refuseUnreachableReadiness: true }]) {
-      const { h, ctx } = await running(update, probe);
-      await checkGate(ctx, ordinary, []);
-      expect(h.output.warn).toEqual([]);
-    }
-  });
+  it.each(passing)(
+    "lets the gate through without a warning when the check answers %s, also with the option set",
+    async (_name, probe) => {
+      for (const update of [undefined, { refuseUnreachableReadiness: true }]) {
+        const { h, ctx } = await running(update, probe);
+        await checkGate(ctx, ordinary, []);
+        expect(h.output.warn).toEqual([]);
+      }
+    },
+  );
 
   it("probes once more after a timeout and lets the gate through when the second probe answers", async () => {
-    const timeout: ReadyProbe = { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true };
+    const timeout: ReadyProbe = {
+      outcome: "unverifiable",
+      status: null,
+      reason: "no answer within 5000 ms",
+      unanswered: true,
+    };
     const { h, ctx, probed } = await running({ refuseUnreachableReadiness: true }, timeout);
     probed.mockResolvedValueOnce(timeout).mockResolvedValueOnce({ outcome: "ready", status: 200 });
     await checkGate(ctx, ordinary, []);
@@ -314,11 +429,17 @@ describe("the readiness check of the running app in the gate", () => {
   });
 
   it("words a double timeout by its reason and a refused answer as one the machine cannot get", async () => {
-    const timeout = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true });
+    const timeout = await running(
+      { refuseUnreachableReadiness: true },
+      { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true },
+    );
     const timedOut = await refusal(checkGate(timeout.ctx, ordinary, []));
     expect(timeout.probed).toHaveBeenCalledTimes(2);
     expect(timedOut.message).toContain("timed out twice");
-    const refused = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: 302, reason: "the readiness check answered 302" });
+    const refused = await running(
+      { refuseUnreachableReadiness: true },
+      { outcome: "unverifiable", status: 302, reason: "the readiness check answered 302" },
+    );
     const answered = await refusal(checkGate(refused.ctx, ordinary, []));
     expect(refused.probed).toHaveBeenCalledTimes(1);
     expect(answered.message).toContain("cannot be made from this machine (HTTP 302");
@@ -326,7 +447,10 @@ describe("the readiness check of the running app in the gate", () => {
   });
 
   it("leaves the refusals of the configuration, with exit 2, before the readiness check", async () => {
-    const { h, ctx, probed } = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: 403, reason: "forbidden" });
+    const { h, ctx, probed } = await running(
+      { refuseUnreachableReadiness: true },
+      { outcome: "unverifiable", status: 403, reason: "forbidden" },
+    );
     h.target.configurationProblem = "manifest.yml: target.vars names no source for ((device-key))";
     expect((await refusal(checkGate(ctx, ordinary, []))).exitCode).toBe(2);
     expect((await refusal(checkGate(ctx, { ...ordinary, content: ["count-hits"] }, []))).exitCode).toBe(2);
@@ -334,7 +458,11 @@ describe("the readiness check of the running app in the gate", () => {
   });
 
   it("does not probe when no instance runs", async () => {
-    const { h, ctx, probed } = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: 403, reason: "forbidden" }, 0);
+    const { h, ctx, probed } = await running(
+      { refuseUnreachableReadiness: true },
+      { outcome: "unverifiable", status: 403, reason: "forbidden" },
+      0,
+    );
     await checkGate(ctx, ordinary, []);
     expect(probed).not.toHaveBeenCalled();
     expect(h.output.warn).toEqual([]);

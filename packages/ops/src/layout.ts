@@ -8,7 +8,10 @@ export type BackupKind = (typeof BACKUP_KINDS)[number];
 
 /** `yyyymmddThhmmssZ` in UTC, the name format of replica generations and backup ids. */
 export function stamp(ms: number): string {
-  return new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  return new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
 }
 
 /** Epoch milliseconds of a `yyyymmddThhmmssZ` stamp, or NaN. */
@@ -61,15 +64,23 @@ export const keys = {
   object: (sourceKey: string, etag: string) => `objects/${sourceKey}@${etag}`,
   /** Copies of the files `stored.jsonl` lists. They are not under `objects/`, where a kestrel-ops before 7 removes what neither `blobs.jsonl` nor `site.jsonl` lists. */
   storedObject: (sourceKey: string, etag: string) => `stored/${sourceKey}@${etag}`,
-  journal: (runId: string, seq: number, step: string, state: string) => `runs/${runId}/${String(seq).padStart(6, "0")}-${step}-${state}.json`,
-  lock: (runId: string, at: number, what: "start" | "beat" | "released") => `locks/${runId}/${stamp(at)}-${what}-${hex(2)}.json`,
+  journal: (runId: string, seq: number, step: string, state: string) =>
+    `runs/${runId}/${String(seq).padStart(6, "0")}-${step}-${state}.json`,
+  lock: (runId: string, at: number, what: "start" | "beat" | "released") =>
+    `locks/${runId}/${stamp(at)}-${what}-${hex(2)}.json`,
   probe: (runId: string) => `probes/${runId}-${hex(4)}`,
   recent: (day: string, n: number) => `recent/${day}/${String(n).padStart(6, "0")}.json`,
   placement: (env: string, generation: string, runId: string) => `placements/${env}/${generation}/${runId}.json`,
 };
 
 /** A {@link backupId} under which `store` holds nothing at `location` yet, since backups of one kind and second differ only in its random part. */
-export async function unusedBackupId(store: ObjectStore, location: string, env: string, at: number, kind: BackupKind): Promise<string> {
+export async function unusedBackupId(
+  store: ObjectStore,
+  location: string,
+  env: string,
+  at: number,
+  kind: BackupKind,
+): Promise<string> {
   let id = backupId(env, at, kind);
   while ((await store.list(location + keys.backupDir(id))).length > 0) id = backupId(env, at, kind);
   return id;
@@ -139,11 +150,23 @@ export interface Manifest {
   /** Null for a backup taken while the replica could not be read: it holds originals and delivery keys only. */
   db: { bytes: number; sha256: string; integrity: string; rows: Record<string, number> } | null;
   /** `mismatchAtBackup` lists originals a `pre-restore` backup found not hashing to the checksum of their row, with the sha256 it found; every other kind of backup stops on such an original. */
-  blobs: { count: number; bytes: number; missingAtBackup: string[]; mismatchAtBackup?: Array<{ key: string; sha256: string }> };
+  blobs: {
+    count: number;
+    bytes: number;
+    missingAtBackup: string[];
+    mismatchAtBackup?: Array<{ key: string; sha256: string }>;
+  };
   site: { prefix: string; count: number; bytes: number; pathsSha256: string };
   derived: Record<string, { count: number; bytes: number }>;
   /** Files outside the originals, the public site and the derived prefixes, listed in `stored.jsonl`, by where they are. The backup lacks the files in `changing`, which changed each time they were copied, and, only in a `pre-restore` backup, those in `unreadable`, which could not be copied; a key there that ends with `/` stands for an area that could not be listed. `incomplete` says why the whole store could not be listed; the backup then lacks the files outside the named areas, and nothing tells which. Absent in a backup of a release before 7. */
-  stored?: { count: number; bytes: number; groups: StoredGroup[]; changing?: string[]; unreadable?: FileFailure[]; incomplete?: string };
+  stored?: {
+    count: number;
+    bytes: number;
+    groups: StoredGroup[];
+    changing?: string[];
+    unreadable?: FileFailure[];
+    incomplete?: string;
+  };
   /** The areas the backup was taken with; absent in a backup of a release before 7. */
   areas?: SiteAreas;
   target: Record<string, unknown>;

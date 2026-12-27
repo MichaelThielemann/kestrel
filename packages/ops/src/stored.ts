@@ -1,5 +1,14 @@
 import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
-import { amountOf, AreaMap, describeGroups, joined, movedAreas, prefixesOf, type SiteAreas, type StoredGroup } from "./areas.ts";
+import {
+  amountOf,
+  AreaMap,
+  describeGroups,
+  joined,
+  movedAreas,
+  prefixesOf,
+  type SiteAreas,
+  type StoredGroup,
+} from "./areas.ts";
 import type { OpsContext } from "./context.ts";
 import { copyInto, holdsVersion, KEPT_CHANGING } from "./copies.ts";
 import { messageOf, OpsError } from "./errors.ts";
@@ -12,10 +21,15 @@ import { listMap, stableList, transfer, type ObjectInfo } from "./store.ts";
 const SHOWN = 5;
 
 /** The first keys of `named`, for a line of output. */
-export const firstOf = (named: readonly string[]): string => fixedText`${named.slice(0, SHOWN).join(", ")}${literal(named.length > SHOWN ? ", …" : "")}`;
+export const firstOf = (named: readonly string[]): string =>
+  fixedText`${named.slice(0, SHOWN).join(", ")}${literal(named.length > SHOWN ? ", …" : "")}`;
 
 /** The first of `failures` with their reasons, for a line of output. */
-export const describeFailures = (failures: readonly FileFailure[]): string => fixedText`${joined(failures.slice(0, SHOWN).map(({ key, reason }) => fixedText`${key} (${reason})`), "; ")}${literal(failures.length > SHOWN ? "; …" : "")}`;
+export const describeFailures = (failures: readonly FileFailure[]): string =>
+  fixedText`${joined(
+    failures.slice(0, SHOWN).map(({ key, reason }) => fixedText`${key} (${reason})`),
+    "; ",
+  )}${literal(failures.length > SHOWN ? "; …" : "")}`;
 
 async function unlessFailed(failures: FileFailure[], key: string, step: () => Promise<void>): Promise<void> {
   try {
@@ -53,8 +67,10 @@ export async function listStore(ctx: Pick<OpsContext, "app" | "env">, tolerant =
   const add = async (prefix: string): Promise<void> => {
     for (const info of await ctx.app.list(prefix)) files.set(info.key, info);
   };
-  for (const prefix of [areas.originals, areas.delivery, ...prefixesOf(areas.furtherDelivery)]) if (prefix !== null) await add(prefix);
-  for (const prefix of prefixesOf([...areas.derived, ...areas.stored])) await (tolerant ? unlessFailed(unlisted, prefix, () => add(prefix)) : add(prefix));
+  for (const prefix of [areas.originals, areas.delivery, ...prefixesOf(areas.furtherDelivery)])
+    if (prefix !== null) await add(prefix);
+  for (const prefix of prefixesOf([...areas.derived, ...areas.stored]))
+    await (tolerant ? unlessFailed(unlisted, prefix, () => add(prefix)) : add(prefix));
   return { files: [...files.values()], incomplete: { denied, reason: problem }, unlisted };
 }
 
@@ -67,7 +83,8 @@ export const PARTIAL_LISTING_HINT = fixedText`give the access key of storage.cre
 /** The files of the public site, as {@link stableList} lists them: those under the delivery areas that no other area holds. */
 export async function deliveryFiles(ctx: Pick<OpsContext, "app" | "env" | "poll">): Promise<ObjectInfo[]> {
   const files: ObjectInfo[] = [];
-  for (const prefix of [ctx.env.app.deliveryPrefix, ...prefixesOf(ctx.env.app.areas.furtherDelivery)]) files.push(...(await stableList(ctx.app, prefix, ctx.poll)));
+  for (const prefix of [ctx.env.app.deliveryPrefix, ...prefixesOf(ctx.env.app.areas.furtherDelivery)])
+    files.push(...(await stableList(ctx.app, prefix, ctx.poll)));
   return AreaMap.of(ctx.env).only("delivery", files);
 }
 
@@ -79,13 +96,22 @@ export async function precopy(ctx: OpsContext): Promise<number> {
   let copied = 0;
   for (const info of (await listStore(ctx)).files) {
     const role = areas.roleOf(info.key);
-    const copy = role === "originals" || role === "delivery" ? await copyInto(ctx, info, objects) : role === "stored" ? await orNoBackup(info.key, () => copyStored(ctx, info, stored)) : null;
+    const copy =
+      role === "originals" || role === "delivery"
+        ? await copyInto(ctx, info, objects)
+        : role === "stored"
+          ? await orNoBackup(info.key, () => copyStored(ctx, info, stored))
+          : null;
     if (copy !== null && copy !== "changing" && copy.copied) copied += 1;
   }
   return copied;
 }
 
-async function copyStored(ctx: OpsContext, info: ObjectInfo, existing: Map<string, ObjectInfo>): Promise<{ entry: StoredEntry; copied: boolean } | "changing" | null> {
+async function copyStored(
+  ctx: OpsContext,
+  info: ObjectInfo,
+  existing: Map<string, ObjectInfo>,
+): Promise<{ entry: StoredEntry; copied: boolean } | "changing" | null> {
   try {
     return await copyInto(ctx, info, existing, { objectOf: keys.storedObject });
   } catch (cause) {
@@ -99,7 +125,12 @@ async function orNoBackup<T>(key: string, copy: () => Promise<T>): Promise<T> {
     return await copy();
   } catch (cause) {
     if (cause instanceof OpsError || cause instanceof Interrupted) throw cause;
-    throw new OpsError(fixedText`the stored file ${key} could not be copied, so there is no backup: ${messageOf(cause)}`, 1, key, { code: "stored-file-uncopied", cause, hint: UNCOPIED_HINT });
+    throw new OpsError(
+      fixedText`the stored file ${key} could not be copied, so there is no backup: ${messageOf(cause)}`,
+      1,
+      key,
+      { code: "stored-file-uncopied", cause, hint: UNCOPIED_HINT },
+    );
   }
 }
 
@@ -110,7 +141,12 @@ const UNCOPIED_HINT = fixedText`give the access key of the environment the right
  * and says where they are, with a warning about files in no area. A file that cannot be copied ends the backup, or, with
  * `tolerant`, is named in a warning and in `unreadable` of the section.
  */
-export async function backUpStored(ctx: OpsContext, listing: StoreListing, held: ReadonlySet<string>, tolerant = false): Promise<{ entries: StoredEntry[]; section: NonNullable<Manifest["stored"]> }> {
+export async function backUpStored(
+  ctx: OpsContext,
+  listing: StoreListing,
+  held: ReadonlySet<string>,
+  tolerant = false,
+): Promise<{ entries: StoredEntry[]; section: NonNullable<Manifest["stored"]> }> {
   const areas = AreaMap.of(ctx.env);
   const existing = await listMap(ctx.backups, `${ctx.location}stored/`);
   const entries: StoredEntry[] = [];
@@ -128,15 +164,34 @@ export async function backUpStored(ctx: OpsContext, listing: StoreListing, held:
   const groups = areas.storedGroups(entries);
   const unnamed = groups.filter((group) => group.module === null);
   if (unnamed.length > 0) ctx.out.warn(unnamedFiles(unnamed), { hint: UNNAMED_HINT });
-  if (changing.length > 0) ctx.out.warn(fixedText`${changing.length} stored file(s) changed each time they were copied, so the backup lacks them: ${firstOf(changing)}`, { hint: fixedText`when another system writes there, add the prefix to app.foreignPrefixes of the environment` });
-  if (unreadable.length > 0) ctx.out.warn(fixedText`${unreadable.length} stored file(s) could not be copied, so the backup lacks them: ${describeFailures(unreadable)}`, { hint: UNCOPIED_HINT });
+  if (changing.length > 0)
+    ctx.out.warn(
+      fixedText`${changing.length} stored file(s) changed each time they were copied, so the backup lacks them: ${firstOf(changing)}`,
+      { hint: fixedText`when another system writes there, add the prefix to app.foreignPrefixes of the environment` },
+    );
+  if (unreadable.length > 0)
+    ctx.out.warn(
+      fixedText`${unreadable.length} stored file(s) could not be copied, so the backup lacks them: ${describeFailures(unreadable)}`,
+      { hint: UNCOPIED_HINT },
+    );
   const { incomplete } = listing;
   if (incomplete?.denied === true) ctx.out.warn(PARTIAL_LISTING, { hint: PARTIAL_LISTING_HINT });
   else if (incomplete !== null) ctx.out.warn(unlistedStore(incomplete.reason));
-  return { entries, section: { count: entries.length, bytes: entries.reduce((n, entry) => n + entry.size, 0), groups, ...(changing.length > 0 ? { changing } : {}), ...(unreadable.length > 0 ? { unreadable } : {}), ...(incomplete === null ? {} : { incomplete: incomplete.reason }) } };
+  return {
+    entries,
+    section: {
+      count: entries.length,
+      bytes: entries.reduce((n, entry) => n + entry.size, 0),
+      groups,
+      ...(changing.length > 0 ? { changing } : {}),
+      ...(unreadable.length > 0 ? { unreadable } : {}),
+      ...(incomplete === null ? {} : { incomplete: incomplete.reason }),
+    },
+  };
 }
 
-const unlistedStore = (reason: string): string => fixedText`the whole store could not be listed, so files outside the areas the environment and the modules name are unknown, and the backup lacks them: ${reason}`;
+const unlistedStore = (reason: string): string =>
+  fixedText`the whole store could not be listed, so files outside the areas the environment and the modules name are unknown, and the backup lacks them: ${reason}`;
 
 const UNNAMED = "stored.jsonl";
 
@@ -151,18 +206,36 @@ export function lackingStored({ stored }: Pick<Manifest, "stored">): Lack[] {
   if (stored === undefined) return [];
   return [
     ...(stored.incomplete === undefined ? [] : [{ element: UNNAMED, message: unlistedStore(stored.incomplete) }]),
-    ...(stored.unreadable ?? []).map(({ key, reason }) => ({ element: key, message: fixedText`it could not be copied and is not in the backup: ${reason}` })),
-    ...(stored.changing ?? []).map((key) => ({ element: key, message: "it changed each time it was copied and is not in the backup" })),
+    ...(stored.unreadable ?? []).map(({ key, reason }) => ({
+      element: key,
+      message: fixedText`it could not be copied and is not in the backup: ${reason}`,
+    })),
+    ...(stored.changing ?? []).map((key) => ({
+      element: key,
+      message: "it changed each time it was copied and is not in the backup",
+    })),
   ];
 }
 
 /** Warns that `what`, such as `the restore`, does not bring back the stored files backup `manifest` lacks. */
-export function warnLacking(ctx: Pick<OpsContext, "out">, manifest: Pick<Manifest, "id" | "stored">, what: string): void {
+export function warnLacking(
+  ctx: Pick<OpsContext, "out">,
+  manifest: Pick<Manifest, "id" | "stored">,
+  what: string,
+): void {
   const lacks = lackingStored(manifest);
   const named = lacks.filter(({ element }) => element !== UNNAMED).map(({ element }) => element);
   const hint = fixedText`backup verify ${literal(manifest.id)} names each with its reason; when one of them is gone from the store, look for it in another backup`;
-  if (named.length > 0) ctx.out.warn(fixedText`backup ${literal(manifest.id)} lacks ${named.length} stored file(s), so ${literal(what)} does not bring them back: ${firstOf(named)}`, { hint });
-  if (named.length < lacks.length) ctx.out.warn(fixedText`the whole store could not be listed when backup ${literal(manifest.id)} was taken, so the files it lacks outside the areas of that time are unknown, and ${literal(what)} does not bring them back`, { hint });
+  if (named.length > 0)
+    ctx.out.warn(
+      fixedText`backup ${literal(manifest.id)} lacks ${named.length} stored file(s), so ${literal(what)} does not bring them back: ${firstOf(named)}`,
+      { hint },
+    );
+  if (named.length < lacks.length)
+    ctx.out.warn(
+      fixedText`the whole store could not be listed when backup ${literal(manifest.id)} was taken, so the files it lacks outside the areas of that time are unknown, and ${literal(what)} does not bring them back`,
+      { hint },
+    );
 }
 
 /** What backup `manifest` lacks as a journal record names it; empty when it is not known to lack anything. */
@@ -180,11 +253,16 @@ export function unnamedFiles(groups: readonly StoredGroup[]): string {
 }
 
 /** The files a backup lists in `stored.jsonl`; none for a backup of a release before 7, which has no such list. */
-export async function storedEntries(ctx: Pick<OpsContext, "backups" | "location">, manifest: Manifest): Promise<StoredEntry[]> {
+export async function storedEntries(
+  ctx: Pick<OpsContext, "backups" | "location">,
+  manifest: Manifest,
+): Promise<StoredEntry[]> {
   if (manifest.stored === undefined) return [];
   const list = await readJsonl<StoredEntry>(ctx, ctx.location + keys.stored(manifest.id));
   if ("entries" in list) return list.entries;
-  throw new OpsError(`backup ${manifest.id}: stored.jsonl is ${problemOf(list) ?? "missing"}`, 1, "stored.jsonl", { hint: OTHER_BACKUP_HINT });
+  throw new OpsError(`backup ${manifest.id}: stored.jsonl is ${problemOf(list) ?? "missing"}`, 1, "stored.jsonl", {
+    hint: OTHER_BACKUP_HINT,
+  });
 }
 
 /** The files of a backup besides the originals its database references, by what they are to this environment. */
@@ -204,22 +282,39 @@ export interface BackedUpFiles {
  * a restore does not write, naming them. With `keepStored`, for a rollback, which undoes what one release did, every file
  * of `stored` stays one to put back, whatever the environment names by now.
  */
-export function sortBackedUp(ctx: Pick<OpsContext, "env" | "out">, manifest: Manifest, site: readonly SiteEntry[], stored: readonly StoredEntry[], keepStored = false): BackedUpFiles {
+export function sortBackedUp(
+  ctx: Pick<OpsContext, "env" | "out">,
+  manifest: Manifest,
+  site: readonly SiteEntry[],
+  stored: readonly StoredEntry[],
+  keepStored = false,
+): BackedUpFiles {
   const now = AreaMap.of(ctx.env);
   const then = new AreaMap(manifest.areas ?? { ...NOWHERE, delivery: manifest.site.prefix }, null);
-  const files: BackedUpFiles = { site: [], stored: keepStored ? [...stored] : [], left: [], removable: (key) => now.roleOf(key) === "delivery" && then.roleOf(key) === "delivery" };
+  const files: BackedUpFiles = {
+    site: [],
+    stored: keepStored ? [...stored] : [],
+    left: [],
+    removable: (key) => now.roleOf(key) === "delivery" && then.roleOf(key) === "delivery",
+  };
   for (const entry of keepStored ? site : [...site, ...stored]) {
     const role = now.roleOf(entry.key);
     if (role === "delivery" && then.roleOf(entry.key) === "delivery") files.site.push(entry);
     else if (role === "delivery" || role === "originals" || role === "stored") files.stored.push(entry);
     else files.left.push(entry.key);
   }
-  if (files.left.length > 0) ctx.out.warn(fixedText`${files.left.length} file(s) of backup ${literal(manifest.id)} are not put back, since the areas of today keep the replica, files the app writes again or files of another system there: ${firstOf(files.left)}`);
+  if (files.left.length > 0)
+    ctx.out.warn(
+      fixedText`${files.left.length} file(s) of backup ${literal(manifest.id)} are not put back, since the areas of today keep the replica, files the app writes again or files of another system there: ${firstOf(files.left)}`,
+    );
   return files;
 }
 
 /** The files `stored.jsonl` lists by `read`, for a step after the stop that must not end over them: when they cannot be read, none, and `failed` names the list `key` with the reason. */
-export async function readableEntries(key: string, read: () => Promise<StoredEntry[]>): Promise<{ entries: StoredEntry[]; failed: FileFailure[] }> {
+export async function readableEntries(
+  key: string,
+  read: () => Promise<StoredEntry[]>,
+): Promise<{ entries: StoredEntry[]; failed: FileFailure[] }> {
   const failed: FileFailure[] = [];
   let entries: StoredEntry[] = [];
   await unlessFailed(failed, key, async () => {
@@ -228,7 +323,16 @@ export async function readableEntries(key: string, read: () => Promise<StoredEnt
   return { entries, failed };
 }
 
-const NOWHERE: SiteAreas = { replica: null, originals: null, delivery: null, furtherDelivery: [], derived: [], transient: [], stored: [], foreign: [] };
+const NOWHERE: SiteAreas = {
+  replica: null,
+  originals: null,
+  delivery: null,
+  furtherDelivery: [],
+  derived: [],
+  transient: [],
+  stored: [],
+  foreign: [],
+};
 
 /** What {@link restoreStored} did: the keys it put back, the keys whose file differs from the backup and stays, the files it could neither compare nor put back, and the keys the areas of the environment left out ({@link sortBackedUp}). */
 export interface StoredRestore {
@@ -239,14 +343,24 @@ export interface StoredRestore {
 }
 
 /** The versions of the files the `pre-restore` backup `id` holds besides the originals, as ETags by key; none, with a warning, when its lists cannot be read, since the app is stopped by then. */
-export async function heldVersions(ctx: Pick<OpsContext, "backups" | "location" | "out">, id: string): Promise<Map<string, string>> {
+export async function heldVersions(
+  ctx: Pick<OpsContext, "backups" | "location" | "out">,
+  id: string,
+): Promise<Map<string, string>> {
   try {
     const manifest = await readManifest(ctx, id);
     const site = await readJsonl<SiteEntry>(ctx, ctx.location + keys.site(id));
-    return new Map([...("entries" in site ? site.entries : []), ...(manifest === null ? [] : await storedEntries(ctx, manifest))].map((entry) => [entry.key, entry.etag]));
+    return new Map(
+      [
+        ...("entries" in site ? site.entries : []),
+        ...(manifest === null ? [] : await storedEntries(ctx, manifest)),
+      ].map((entry) => [entry.key, entry.etag]),
+    );
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
-    ctx.out.warn(fixedText`the lists of the pre-restore backup ${literal(id)} could not be read again, so no stored file that changed since is replaced: ${messageOf(cause)}`);
+    ctx.out.warn(
+      fixedText`the lists of the pre-restore backup ${literal(id)} could not be read again, so no stored file that changed since is replaced: ${messageOf(cause)}`,
+    );
     return new Map();
   }
 }
@@ -257,11 +371,18 @@ export async function heldVersions(ctx: Pick<OpsContext, "backups" | "location" 
  * compare or write is `failed` and does not end the restore, since the app is stopped meanwhile. In a dry run it only
  * names the files.
  */
-export async function restoreStored(ctx: OpsContext, { stored: entries, left }: Pick<BackedUpFiles, "stored" | "left">, options: { replaces: (current: ObjectInfo) => boolean; dryRun?: boolean; beforeWrite?: () => void }): Promise<StoredRestore> {
+export async function restoreStored(
+  ctx: OpsContext,
+  { stored: entries, left }: Pick<BackedUpFiles, "stored" | "left">,
+  options: { replaces: (current: ObjectInfo) => boolean; dryRun?: boolean; beforeWrite?: () => void },
+): Promise<StoredRestore> {
   const result: StoredRestore = { written: [], kept: [], failed: [], left };
   const live = new Map<string, ObjectInfo>();
   const unlisted: FileFailure[] = [];
-  if (entries.length > 0) await unlessFailed(unlisted, "", async () => (await listStore(ctx, true)).files.forEach((info) => live.set(info.key, info)));
+  if (entries.length > 0)
+    await unlessFailed(unlisted, "", async () =>
+      (await listStore(ctx, true)).files.forEach((info) => live.set(info.key, info)),
+    );
   for (const entry of entries) {
     await unlessFailed(result.failed, entry.key, async () => {
       const current = live.get(entry.key) ?? (await ctx.app.head(entry.key));
@@ -282,12 +403,22 @@ export async function restoreStored(ctx: OpsContext, { stored: entries, left }: 
 
 /** Says which files of backup `id` {@link restoreStored} could neither compare nor put back. */
 export function warnFailed(ctx: Pick<OpsContext, "out">, id: string, failed: readonly FileFailure[]): void {
-  if (failed.length > 0) ctx.out.warn(fixedText`${failed.length} stored file(s) could not be compared or put back: ${describeFailures(failed)}`, { hint: fixedText`once the cause is gone, put back what is missing from the copies stored.jsonl of backup ${literal(id)} names` });
+  if (failed.length > 0)
+    ctx.out.warn(
+      fixedText`${failed.length} stored file(s) could not be compared or put back: ${describeFailures(failed)}`,
+      {
+        hint: fixedText`once the cause is gone, put back what is missing from the copies stored.jsonl of backup ${literal(id)} names`,
+      },
+    );
 }
 
 /** Says which stored files differ from backup `id` and stay as they are, and `why`. */
 export function warnKept(ctx: Pick<OpsContext, "out">, id: string, kept: readonly string[], why: string): void {
-  if (kept.length > 0) ctx.out.warn(fixedText`${kept.length} stored file(s) changed since backup ${literal(id)} and stay as they are, since ${literal(why)}: ${firstOf(kept)}`, { hint: fixedText`compare them with the copies stored.jsonl of the backup names` });
+  if (kept.length > 0)
+    ctx.out.warn(
+      fixedText`${kept.length} stored file(s) changed since backup ${literal(id)} and stay as they are, since ${literal(why)}: ${firstOf(kept)}`,
+      { hint: fixedText`compare them with the copies stored.jsonl of the backup names` },
+    );
 }
 
 async function newestManifest(ctx: Pick<OpsContext, "backups" | "location" | "envName">): Promise<Manifest | null> {
@@ -312,5 +443,11 @@ export async function warnMovedAreas(ctx: OpsContext): Promise<void> {
   const now = ctx.env.app.areas;
   const before: SiteAreas = manifest.areas ?? { ...now, delivery: manifest.site.prefix };
   const moved = movedAreas(before, now);
-  if (moved.length > 0) ctx.out.warn(fixedText`since backup ${literal(manifest.id)} the places of the files changed: ${joined(moved, "; ")}`, { hint: fixedText`check that the project here is the release that runs; files under the earlier prefix count as stored content` });
+  if (moved.length > 0)
+    ctx.out.warn(
+      fixedText`since backup ${literal(manifest.id)} the places of the files changed: ${joined(moved, "; ")}`,
+      {
+        hint: fixedText`check that the project here is the release that runs; files under the earlier prefix count as stored content`,
+      },
+    );
 }

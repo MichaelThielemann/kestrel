@@ -56,14 +56,21 @@ async function booted(file: string, links: ModuleDefinition = linksModule): Prom
   return kestrel;
 }
 
-async function done<T>(kestrel: Kestrel, name: string, params: Record<string, string> = {}, payload: Record<string, unknown> = {}): Promise<T> {
+async function done<T>(
+  kestrel: Kestrel,
+  name: string,
+  params: Record<string, string> = {},
+  payload: Record<string, unknown> = {},
+): Promise<T> {
   const answer = await kestrel.run(name, { trigger: { kind: "http", name }, params, payload, body: payload });
   expect(answer.status, `${name}: ${answer.error ?? ""}`).toBe(200);
   return boundaryCast<T>(answer.result, "json");
 }
 
-const create = async (kestrel: Kestrel, name: string): Promise<string> => (await done<{ id: string }>(kestrel, "create", {}, { title: name, source: `${origin}/${name}` })).id;
-const broken = async (kestrel: Kestrel): Promise<string[]> => (await done<Array<{ url: string }>>(kestrel, "report")).map(({ url }) => url.slice(origin.length + 1)).sort();
+const create = async (kestrel: Kestrel, name: string): Promise<string> =>
+  (await done<{ id: string }>(kestrel, "create", {}, { title: name, source: `${origin}/${name}` })).id;
+const broken = async (kestrel: Kestrel): Promise<string[]> =>
+  (await done<Array<{ url: string }>>(kestrel, "report")).map(({ url }) => url.slice(origin.length + 1)).sort();
 
 describe("links.rebuild beside the server", () => {
   it("leaves the report of broken links complete while it runs, and with the results of the last check afterwards", async () => {
@@ -88,29 +95,35 @@ describe("links.rebuild beside the server", () => {
     expect(await broken(kestrel)).toEqual(before);
   });
 
-  it.each(["before", "after"] as const)("keeps what a save writes meanwhile, when it commits %s the entries are read, and drops the rows of a missing entry", async (moment) => {
-    const opened = new Promise<void>((resolve) => {
-      open = resolve;
-    });
-    let reached = (): void => {};
-    const standing = new Promise<void>((resolve) => {
-      reached = resolve;
-    });
-    const kestrel = await booted(join(tempDir("kestrel-links-"), "site.db"), withStandingWalk(linksModule, { type: "posts", moment, opened, reached }));
-    const changed = await create(kestrel, "changed");
-    const removed = await create(kestrel, "removed");
-    const forgotten = await create(kestrel, "forgotten");
-    await create(kestrel, "kept");
-    await done(kestrel, "forget", { id: forgotten });
+  it.each(["before", "after"] as const)(
+    "keeps what a save writes meanwhile, when it commits %s the entries are read, and drops the rows of a missing entry",
+    async (moment) => {
+      const opened = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      let reached = (): void => {};
+      const standing = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const kestrel = await booted(
+        join(tempDir("kestrel-links-"), "site.db"),
+        withStandingWalk(linksModule, { type: "posts", moment, opened, reached }),
+      );
+      const changed = await create(kestrel, "changed");
+      const removed = await create(kestrel, "removed");
+      const forgotten = await create(kestrel, "forgotten");
+      await create(kestrel, "kept");
+      await done(kestrel, "forget", { id: forgotten });
 
-    const rebuilding = done(kestrel, "rebuild");
-    await standing;
-    await done(kestrel, "update", { id: changed }, { source: `${origin}/changed-now` });
-    await done(kestrel, "remove", { id: removed });
-    await create(kestrel, "added");
-    open();
-    await rebuilding;
-    await done(kestrel, "check");
-    expect(await broken(kestrel)).toEqual(["added", "changed-now", "kept"]);
-  });
+      const rebuilding = done(kestrel, "rebuild");
+      await standing;
+      await done(kestrel, "update", { id: changed }, { source: `${origin}/changed-now` });
+      await done(kestrel, "remove", { id: removed });
+      await create(kestrel, "added");
+      open();
+      await rebuilding;
+      await done(kestrel, "check");
+      expect(await broken(kestrel)).toEqual(["added", "changed-now", "kept"]);
+    },
+  );
 });

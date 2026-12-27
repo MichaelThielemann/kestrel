@@ -73,7 +73,10 @@ const MEDIA_PACKAGE = "@michaelthielemann/kestrel-media-default";
 function tablesOf(file: string): Set<string> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = boundaryCast<Array<{ name: string }>>(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all(), "host");
+    const rows = boundaryCast<Array<{ name: string }>>(
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all(),
+      "host",
+    );
     return new Set(rows.map((r) => r.name));
   } finally {
     db.close();
@@ -107,7 +110,10 @@ export interface BodyLimits {
 
 function bodyLimitsOf(http: unknown): BodyLimits {
   if (!isRecord(http)) return {};
-  return { maxBodyBytes: typeof http.maxBodyBytes === "number" ? http.maxBodyBytes : undefined, maxJsonBodyBytes: typeof http.maxJsonBodyBytes === "number" ? http.maxJsonBodyBytes : undefined };
+  return {
+    maxBodyBytes: typeof http.maxBodyBytes === "number" ? http.maxBodyBytes : undefined,
+    maxJsonBodyBytes: typeof http.maxJsonBodyBytes === "number" ? http.maxJsonBodyBytes : undefined,
+  };
 }
 
 function messageOf(thrown: unknown): string {
@@ -132,7 +138,8 @@ async function scratchRebase(scratch: string, root: string): Promise<Rebase> {
       return value;
     }
     if (Array.isArray(value)) return value.map(rebase);
-    if (isPlainRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, rebase(inner)]));
+    if (isPlainRecord(value))
+      return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, rebase(inner)]));
     return value;
   };
   return rebase;
@@ -151,7 +158,8 @@ async function pluginConfigs(root: string, plugin: UpgradePlugin): Promise<Modul
   const scratch = await createScratchCopy(root);
   try {
     const loaded = await plugin.load(root, scratch.dir, new Map());
-    if (loaded.project === undefined) return `the "${plugin.kind}" plugin could not load the project${loaded.issues.length === 0 ? "" : `: ${loaded.issues.map((i) => i.message).join("; ")}`}`;
+    if (loaded.project === undefined)
+      return `the "${plugin.kind}" plugin could not load the project${loaded.issues.length === 0 ? "" : `: ${loaded.issues.map((i) => i.message).join("; ")}`}`;
     const definitions = loaded.project.input.modules;
     const rebase = await scratchRebase(scratch.dir, root);
     const modules = loaded.project.input.config.modules.map((entry): ConfiguredModule => ({
@@ -163,7 +171,13 @@ async function pluginConfigs(root: string, plugin: UpgradePlugin): Promise<Modul
         return definition;
       },
     }));
-    return { configs: byToken(loaded.project.input.config.modules, rebase), modules, steps: stepsOf(loaded.project.input.pipelines), from: `the "${plugin.kind}" plugin`, bodyLimits: bodyLimitsOf(loaded.project.input.config.http) };
+    return {
+      configs: byToken(loaded.project.input.config.modules, rebase),
+      modules,
+      steps: stepsOf(loaded.project.input.pipelines),
+      from: `the "${plugin.kind}" plugin`,
+      bodyLimits: bodyLimitsOf(loaded.project.input.config.http),
+    };
   } catch (thrown) {
     return `the "${plugin.kind}" plugin's load() threw: ${messageOf(thrown)}`;
   } finally {
@@ -181,8 +195,18 @@ export async function loadModuleConfigs(root: string, plugin: UpgradePlugin | un
   if (existsSync(file)) {
     try {
       const config = await loadConfig(file);
-      const modules = config.modules.map((entry): ConfiguredModule => ({ use: entry.use, config: setupConfig(entry), definition: () => loadModule(root, entry) }));
-      return { configs: byToken(config.modules), modules, steps: await stepsIn(root, config.pipelinesDir ?? "./pipelines"), from: "kestrel.config.ts", bodyLimits: bodyLimitsOf(config.http) };
+      const modules = config.modules.map((entry): ConfiguredModule => ({
+        use: entry.use,
+        config: setupConfig(entry),
+        definition: () => loadModule(root, entry),
+      }));
+      return {
+        configs: byToken(config.modules),
+        modules,
+        steps: await stepsIn(root, config.pipelinesDir ?? "./pipelines"),
+        from: "kestrel.config.ts",
+        bodyLimits: bodyLimitsOf(config.http),
+      };
     } catch (thrown) {
       problems.push(`kestrel.config.ts could not be loaded: ${messageOf(thrown)}`);
     }
@@ -192,7 +216,9 @@ export async function loadModuleConfigs(root: string, plugin: UpgradePlugin | un
     if (typeof fromPlugin !== "string") return fromPlugin;
     problems.push(fromPlugin);
   }
-  return problems.length === 0 ? { configs: new Map(), modules: [], from: "the defaults, without a kestrel.config.ts", missing: true } : { configs: new Map(), modules: [], from: "the defaults", problem: problems.join("; ") };
+  return problems.length === 0
+    ? { configs: new Map(), modules: [], from: "the defaults, without a kestrel.config.ts", missing: true }
+    : { configs: new Map(), modules: [], from: "the defaults", problem: problems.join("; ") };
 }
 
 function storageFactory(mod: unknown): ((config: unknown, deps?: unknown) => ModuleStorage) | undefined {
@@ -207,9 +233,14 @@ function storageFactory(mod: unknown): ((config: unknown, deps?: unknown) => Mod
  * and the defaults when there is neither. A module whose collections are absent has no data to
  * convert and is left out; one whose `./storage` export cannot be loaded is listed under `unresolved`.
  */
-export async function projectStorages(root: string, dbFile: string, options: ProjectStoragesOptions = {}): Promise<ProjectStorages> {
+export async function projectStorages(
+  root: string,
+  dbFile: string,
+  options: ProjectStoragesOptions = {},
+): Promise<ProjectStorages> {
   const tables = tablesOf(dbFile);
-  const { configs, modules, from, problem, missing } = options.moduleConfigs ?? (await loadModuleConfigs(root, (await detectPlugin(options.plugins ?? [], root)).plugin));
+  const { configs, modules, from, problem, missing } =
+    options.moduleConfigs ?? (await loadModuleConfigs(root, (await detectPlugin(options.plugins ?? [], root)).plugin));
   const storages: ModuleStorage[] = [];
   const unresolved: UnresolvedStorage[] = [];
   let mediaPrefix: string | undefined;
@@ -236,5 +267,13 @@ export async function projectStorages(root: string, dbFile: string, options: Pro
     }
     storages.push(factory(config));
   }
-  return { storages, unresolved, configFrom: options.mediaPrefix === undefined ? from : "--media-prefix", ...(problem === undefined ? {} : { configProblem: problem }), ...(missing === undefined ? {} : { configMissing: missing }), ...(mediaPrefix === undefined ? {} : { mediaPrefix }), ...(svgSanitizer === undefined ? {} : { svgSanitizer }) };
+  return {
+    storages,
+    unresolved,
+    configFrom: options.mediaPrefix === undefined ? from : "--media-prefix",
+    ...(problem === undefined ? {} : { configProblem: problem }),
+    ...(missing === undefined ? {} : { configMissing: missing }),
+    ...(mediaPrefix === undefined ? {} : { mediaPrefix }),
+    ...(svgSanitizer === undefined ? {} : { svgSanitizer }),
+  };
 }

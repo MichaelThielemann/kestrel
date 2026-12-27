@@ -2,7 +2,15 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { customFailure, STATUS_OF, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
+import {
+  FrameScanner,
+  frameSize,
+  parseWalHeader,
+  WAL_HEADER_SIZE,
+  walHeaderChecksum,
+  type WalChecksum,
+  type WalHeader,
+} from "./wal.ts";
 import type { CommittedLog, WalIndexFault } from "./walIndex.ts";
 
 /** The index of a write-ahead log. */
@@ -61,35 +69,51 @@ const INDEX_ATTEMPTS = 20;
 const INDEX_RETRY_MS = 5;
 const DIVERGED_STATUS = 500;
 
-const NOT_IN_THE_REPLICA = "so neither changes nor snapshots reach the replica, and a start on an empty disk loses the missing changes";
+const NOT_IN_THE_REPLICA =
+  "so neither changes nor snapshots reach the replica, and a start on an empty disk loses the missing changes";
 const OTHER_LOG = "it belongs to another log than the -wal file";
 
 /** The failure of a database without the WAL index `file`: only the index tells which frames of the log are committed. */
 export function indexMissing(file: string): KestrelError<"TRANSIENT"> {
-  return customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `replication/sqlite: the database has no -shm file, which tells how far the write-ahead log is committed, ${NOT_IN_THE_REPLICA}`, {
-    retryable: false,
-    details: { reason: "wal-index-missing" },
-    cause: new Error(`${file} does not exist`),
-    hint: "put the database on a local disk, where SQLite can keep a write-ahead log",
-  });
+  return customFailure(
+    "TRANSIENT",
+    STATUS_OF.TRANSIENT,
+    `replication/sqlite: the database has no -shm file, which tells how far the write-ahead log is committed, ${NOT_IN_THE_REPLICA}`,
+    {
+      retryable: false,
+      details: { reason: "wal-index-missing" },
+      cause: new Error(`${file} does not exist`),
+      hint: "put the database on a local disk, where SQLite can keep a write-ahead log",
+    },
+  );
 }
 
 /** The failure of a WAL index whose header does not become valid, with the reason of the last read. */
 export function indexInvalid(file: string, fault: WalIndexFault | typeof OTHER_LOG): KestrelError<"TRANSIENT"> {
-  return customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `replication/sqlite: the header of the -shm file, which tells how far the write-ahead log is committed, is not valid, ${NOT_IN_THE_REPLICA}`, {
-    retryable: true,
-    details: { reason: "wal-index-invalid" },
-    cause: new Error(`${file}: ${fault}`),
-    hint: "read or save something in the app, which makes SQLite rebuild it; keep other programs away from the database files",
-  });
+  return customFailure(
+    "TRANSIENT",
+    STATUS_OF.TRANSIENT,
+    `replication/sqlite: the header of the -shm file, which tells how far the write-ahead log is committed, is not valid, ${NOT_IN_THE_REPLICA}`,
+    {
+      retryable: true,
+      details: { reason: "wal-index-invalid" },
+      cause: new Error(`${file}: ${fault}`),
+      hint: "read or save something in the app, which makes SQLite rebuild it; keep other programs away from the database files",
+    },
+  );
 }
 
 /** What the log says when the write-ahead log does not go on after `shipped`, the position the replica holds. */
 export function diverged(shipped: WalPosition | null): KestrelError<"REPLICA_DIVERGED"> {
-  return customFailure("REPLICA_DIVERGED", DIVERGED_STATUS, "replication/sqlite: the write-ahead log does not go on where the replica ends: a change in the replica was rolled back, or another program rewrote the log; a new generation starts, and the one before can hold changes the database never had or fail its check", {
-    cause: new Error(`the log has no committed frame ${shipped?.frame ?? 0} with the checksum the replica ends with`),
-    hint: "restore from the new generation, or to a point in time well before this line",
-  });
+  return customFailure(
+    "REPLICA_DIVERGED",
+    DIVERGED_STATUS,
+    "replication/sqlite: the write-ahead log does not go on where the replica ends: a change in the replica was rolled back, or another program rewrote the log; a new generation starts, and the one before can hold changes the database never had or fail its check",
+    {
+      cause: new Error(`the log has no committed frame ${shipped?.frame ?? 0} with the checksum the replica ends with`),
+      hint: "restore from the new generation, or to a point in time well before this line",
+    },
+  );
 }
 
 /** The start of the WAL `bytes` begins with; null when it is short, torn or no WAL. */
@@ -114,7 +138,11 @@ export function sameChecksum(a: WalChecksum, b: WalChecksum): boolean {
  * frame, `"moved"` when the log started over between the two reads, and `"diverged"` when less is committed than
  * `position` holds, so that it holds a commit that was rolled back.
  */
-export function tailAfter(position: WalPosition | null, committed: CommittedLog, head: WalHead | null): LogTail | "nothing" | "moved" | "diverged" {
+export function tailAfter(
+  position: WalPosition | null,
+  committed: CommittedLog,
+  head: WalHead | null,
+): LogTail | "nothing" | "moved" | "diverged" {
   if (position !== null && sameLog(position.header, committed) && committed.frames < position.frame) return "diverged";
   if (committed.frames === 0) return "nothing";
   if (head === null || !sameLog(head.header, committed)) return "moved";
@@ -136,7 +164,9 @@ export class TailReader {
   constructor(tail: LogTail) {
     this.tail = tail;
     this.size = frameSize(tail.at.header.pageSize);
-    this.buffer = new Uint8Array(Math.max(1, Math.min(tail.frames, Math.floor(READ_CHUNK_BYTES / this.size))) * this.size);
+    this.buffer = new Uint8Array(
+      Math.max(1, Math.min(tail.frames, Math.floor(READ_CHUNK_BYTES / this.size))) * this.size,
+    );
     this.scanner = new FrameScanner(tail.at.header, tail.at.checksum);
   }
 
@@ -144,7 +174,10 @@ export class TailReader {
   next(): { length: number; position: number } | null {
     const left = this.tail.frames - this.read;
     if (left <= 0 || this.short || this.scanner.stopped) return null;
-    return { length: Math.min(this.buffer.byteLength, left * this.size), position: WAL_HEADER_SIZE + (this.tail.at.frame + this.read) * this.size };
+    return {
+      length: Math.min(this.buffer.byteLength, left * this.size),
+      position: WAL_HEADER_SIZE + (this.tail.at.frame + this.read) * this.size,
+    };
   }
 
   /** Takes the `bytesRead` bytes the last read put into `buffer`. */
@@ -166,7 +199,11 @@ export class TailReader {
  * Looks for the committed frames after `position` in `wal`. Tries again for a moment while a writer updates the index
  * or the log starts over, and answers {@link indexInvalid} when that does not end.
  */
-export async function findTail(position: WalPosition | null, index: WalIndexReader, wal: WalReader): Promise<Result<LogTail | "nothing" | "diverged", KestrelError<"TRANSIENT">>> {
+export async function findTail(
+  position: WalPosition | null,
+  index: WalIndexReader,
+  wal: WalReader,
+): Promise<Result<LogTail | "nothing" | "diverged", KestrelError<"TRANSIENT">>> {
   try {
     let fault: WalIndexFault | typeof OTHER_LOG = OTHER_LOG;
     for (let attempt = 0; attempt < INDEX_ATTEMPTS; attempt++) {
@@ -186,7 +223,11 @@ export async function findTail(position: WalPosition | null, index: WalIndexRead
 }
 
 /** Reads the committed frames after `position` at once. Call it while the write lock is held, so that nothing moves; {@link indexInvalid} when the index does not fit even so. */
-export function readTail(position: WalPosition | null, index: WalIndexReader, walFile: string): Result<CommittedTail | "nothing" | "diverged", KestrelError<"TRANSIENT">> {
+export function readTail(
+  position: WalPosition | null,
+  index: WalIndexReader,
+  walFile: string,
+): Result<CommittedTail | "nothing" | "diverged", KestrelError<"TRANSIENT">> {
   const committed = index.read();
   if (typeof committed === "string") return err(indexInvalid(index.file, committed));
   const fd = openSync(walFile, "r");
@@ -196,8 +237,13 @@ export function readTail(position: WalPosition | null, index: WalIndexReader, wa
     if (tail === "moved") return err(indexInvalid(index.file, OTHER_LOG));
     if (typeof tail === "string") return ok(tail);
     const reader = new TailReader(tail);
-    for (let wanted = reader.next(); wanted !== null; wanted = reader.next()) reader.add(readSync(fd, reader.buffer, 0, wanted.length, wanted.position));
-    return ok(reader.complete() ? { at: tail.at, ...reader.scanner.takeSegment(tail.at.headerBytes), checksum: reader.scanner.checksum } : "diverged");
+    for (let wanted = reader.next(); wanted !== null; wanted = reader.next())
+      reader.add(readSync(fd, reader.buffer, 0, wanted.length, wanted.position));
+    return ok(
+      reader.complete()
+        ? { at: tail.at, ...reader.scanner.takeSegment(tail.at.headerBytes), checksum: reader.scanner.checksum }
+        : "diverged",
+    );
   } finally {
     closeSync(fd);
   }

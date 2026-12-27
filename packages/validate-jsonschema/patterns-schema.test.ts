@@ -9,7 +9,10 @@ function validator(schema: Record<string, unknown>) {
 }
 
 describe("patterns of a project's schemas", () => {
-  const places = (schema: unknown) => schemaPatterns(schema).map(({ place }) => place).sort();
+  const places = (schema: unknown) =>
+    schemaPatterns(schema)
+      .map(({ place }) => place)
+      .sort();
 
   it("finds a pattern under every keyword that holds a schema, and no other", () => {
     const at = (name: string) => ({ pattern: name });
@@ -43,16 +46,55 @@ describe("patterns of a project's schemas", () => {
       examples: [at("no")],
       "x-other": at("no"),
     };
-    expect(schemaPatterns(schema).map(({ pattern }) => pattern).sort()).toEqual(
-      ["^x", "additionalItems", "additionalProperties", "allOf", "anyOf", "contains", "contentSchema", "definitions", "defs", "dependencies", "dependentSchemas", "else", "escaped", "filledUnless", "if", "items", "not", "oneOf", "patternProperties", "prefixItems", "properties", "propertyNames", "then", "tuple", "unevaluatedItems", "unevaluatedProperties"],
-    );
+    expect(
+      schemaPatterns(schema)
+        .map(({ pattern }) => pattern)
+        .sort(),
+    ).toEqual([
+      "^x",
+      "additionalItems",
+      "additionalProperties",
+      "allOf",
+      "anyOf",
+      "contains",
+      "contentSchema",
+      "definitions",
+      "defs",
+      "dependencies",
+      "dependentSchemas",
+      "else",
+      "escaped",
+      "filledUnless",
+      "if",
+      "items",
+      "not",
+      "oneOf",
+      "patternProperties",
+      "prefixItems",
+      "properties",
+      "propertyNames",
+      "then",
+      "tuple",
+      "unevaluatedItems",
+      "unevaluatedProperties",
+    ]);
     expect(places({ properties: { "a/b~": at("x") } })).toEqual(["#/properties/a~1b~0/pattern"]);
   });
 
   it("follows local references into any container, once each, also in a cycle", () => {
     const schema = {
-      properties: { a: { $ref: "#/components/schemas/x" }, b: { $ref: "#/shared/a%20b~1c" }, c: { $ref: "#/components/schemas/x" }, d: { $ref: "#/missing/x" }, e: { $ref: "other.json#/x" } },
-      components: { schemas: { x: { pattern: "x", properties: { again: { $ref: "#/components/schemas/x" }, deeper: { $ref: "#" } } } } },
+      properties: {
+        a: { $ref: "#/components/schemas/x" },
+        b: { $ref: "#/shared/a%20b~1c" },
+        c: { $ref: "#/components/schemas/x" },
+        d: { $ref: "#/missing/x" },
+        e: { $ref: "other.json#/x" },
+      },
+      components: {
+        schemas: {
+          x: { pattern: "x", properties: { again: { $ref: "#/components/schemas/x" }, deeper: { $ref: "#" } } },
+        },
+      },
       shared: { "a b/c": { pattern: "s" } },
       default: { $ref: "#/components/schemas/y" },
     };
@@ -60,8 +102,15 @@ describe("patterns of a project's schemas", () => {
   });
 
   it("stops the boot for a pattern behind a reference into another container", async () => {
-    const schema = { type: "object", properties: { a: { $ref: "#/components/schemas/x" } }, components: { schemas: { x: { type: "string", pattern: "(?=a)" } } } };
-    const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
+    const schema = {
+      type: "object",
+      properties: { a: { $ref: "#/components/schemas/x" } },
+      components: { schemas: { x: { type: "string", pattern: "(?=a)" } } },
+    };
+    const failure = await validator(schema).then(
+      () => "",
+      (err: unknown) => String(err),
+    );
     expect(failure).toContain("the pattern at #/components/schemas/x/pattern does not compile");
   });
 
@@ -72,24 +121,41 @@ describe("patterns of a project's schemas", () => {
   ] as const;
 
   it.each(unfollowable)("names the place of a reference through %s, which it cannot follow", (_name, ref, target) => {
-    expect(unfollowedRefs({ type: "object", properties: { a: ref }, $defs: { t: { type: "string", ...target } } })).toEqual(["#/properties/a/$ref"]);
+    expect(
+      unfollowedRefs({ type: "object", properties: { a: ref }, $defs: { t: { type: "string", ...target } } }),
+    ).toEqual(["#/properties/a/$ref"]);
   });
 
   it("says where the reference stands and what to write when only the engine finds the pattern", async () => {
-    const schema = { type: "object", properties: { a: { $ref: "#text" } }, components: { t: { $anchor: "text", type: "string", pattern: "(?=a)" } } };
-    const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
+    const schema = {
+      type: "object",
+      properties: { a: { $ref: "#text" } },
+      components: { t: { $anchor: "text", type: "string", pattern: "(?=a)" } },
+    };
+    const failure = await validator(schema).then(
+      () => "",
+      (err: unknown) => String(err),
+    );
     expect(failure).toContain("notes.field");
     expect(failure).toContain('the pattern "(?=a)" does not compile: ');
-    expect(failure).toContain("the $ref at #/properties/a/$ref cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name");
+    expect(failure).toContain(
+      "the $ref at #/properties/a/$ref cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name",
+    );
   });
 
   it.each(["(a+)+$", "(.*a){12}$"])("runs %s as pattern and patternProperties in linear time", async (pattern) => {
-    const v = await validator({ type: "object", properties: { text: { type: "string", pattern } }, patternProperties: { [pattern]: false } });
+    const v = await validator({
+      type: "object",
+      properties: { text: { type: "string", pattern } },
+      patternProperties: { [pattern]: false },
+    });
     const value = `${"a".repeat(199)}!`;
     const data = { text: value, [value]: 1 };
     v.check("notes.field", data);
     const started = performance.now();
-    expect(v.check("notes.field", data).problems).toEqual([{ path: "/text", message: `must match pattern "${pattern}"` }]);
+    expect(v.check("notes.field", data).problems).toEqual([
+      { path: "/text", message: `must match pattern "${pattern}"` },
+    ]);
     expect(performance.now() - started).toBeLessThan(50);
   });
 
@@ -106,10 +172,17 @@ describe("patterns of a project's schemas", () => {
   });
 
   it.each([
-    ["pattern", { type: "object", properties: { code: { type: "string", pattern: "(?=a)" } } }, "#/properties/code/pattern"],
+    [
+      "pattern",
+      { type: "object", properties: { code: { type: "string", pattern: "(?=a)" } } },
+      "#/properties/code/pattern",
+    ],
     ["patternProperties", { type: "object", patternProperties: { "(?!a)": true } }, "#/patternProperties/(?!a)"],
   ])("stops the boot for a lookahead in %s, with schema, place, cause and fix", async (_name, schema, place) => {
-    const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
+    const failure = await validator(schema).then(
+      () => "",
+      (err: unknown) => String(err),
+    );
     expect(failure).toContain("notes.field");
     expect(failure).toContain(`the pattern at ${place} does not compile: `);
     expect(failure).toContain("invalid or unsupported Perl syntax");

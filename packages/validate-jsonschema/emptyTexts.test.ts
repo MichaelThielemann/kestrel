@@ -4,8 +4,10 @@ import { createValidator, withoutEmptyTexts, type Validator } from "./impl.ts";
 
 type Schema = Record<string, unknown>;
 
-const validatorOf = (schema: Schema): Promise<Validator> => createValidator({ schemas: { "notes.body": schema }, maxDepth: 32, maxNodes: 20_000 }, ".", silentLogger);
-const without = async (schema: Schema, value: unknown): Promise<unknown> => (await validatorOf(schema)).withoutEmptyTexts("notes.body", value);
+const validatorOf = (schema: Schema): Promise<Validator> =>
+  createValidator({ schemas: { "notes.body": schema }, maxDepth: 32, maxNodes: 20_000 }, ".", silentLogger);
+const without = async (schema: Schema, value: unknown): Promise<unknown> =>
+  (await validatorOf(schema)).withoutEmptyTexts("notes.body", value);
 
 const TEXT: Schema = { type: ["string", "null"] };
 const member = (schema: Schema): Schema => ({ type: "object", properties: { text: schema } });
@@ -40,20 +42,49 @@ describe("which places are texts that may be null", () => {
 
 describe("the way to a text", () => {
   it("follows a $ref, one into itself included", async () => {
-    const tree: Schema = { $defs: { node: { type: "object", properties: { text: { $ref: "#/$defs/line" }, children: { type: "array", items: { $ref: "#/$defs/node" } } } }, line: TEXT }, $ref: "#/$defs/node" };
-    expect(await without(tree, { text: "", children: [{ text: "a", children: [{ text: "" }] }] })).toEqual({ text: null, children: [{ text: "a", children: [{ text: null }] }] });
+    const tree: Schema = {
+      $defs: {
+        node: {
+          type: "object",
+          properties: { text: { $ref: "#/$defs/line" }, children: { type: "array", items: { $ref: "#/$defs/node" } } },
+        },
+        line: TEXT,
+      },
+      $ref: "#/$defs/node",
+    };
+    expect(await without(tree, { text: "", children: [{ text: "a", children: [{ text: "" }] }] })).toEqual({
+      text: null,
+      children: [{ text: "a", children: [{ text: null }] }],
+    });
   });
 
   it("follows patternProperties, additionalProperties and prefixItems", async () => {
-    const schema: Schema = { type: "object", patternProperties: { "^t_": TEXT }, additionalProperties: { type: "array", prefixItems: [{ type: "string" }, TEXT], items: TEXT } };
+    const schema: Schema = {
+      type: "object",
+      patternProperties: { "^t_": TEXT },
+      additionalProperties: { type: "array", prefixItems: [{ type: "string" }, TEXT], items: TEXT },
+    };
     expect(await without(schema, { t_a: "", list: ["", "", ""] })).toEqual({ t_a: null, list: ["", null, null] });
   });
 
   it("asks the branch of a union that the type member names", async () => {
-    const block = (type: string, text: Schema): Schema => ({ type: "object", properties: { type: { const: type }, props: { type: "object", properties: { text } } }, required: ["type"] });
-    const schema: Schema = { type: "array", items: { anyOf: [block("hero", TEXT), block("code", { type: "string" })] } };
-    const value = [{ type: "hero", props: { text: "" } }, { type: "code", props: { text: "" } }];
-    expect(await without(schema, value)).toEqual([{ type: "hero", props: { text: null } }, { type: "code", props: { text: "" } }]);
+    const block = (type: string, text: Schema): Schema => ({
+      type: "object",
+      properties: { type: { const: type }, props: { type: "object", properties: { text } } },
+      required: ["type"],
+    });
+    const schema: Schema = {
+      type: "array",
+      items: { anyOf: [block("hero", TEXT), block("code", { type: "string" })] },
+    };
+    const value = [
+      { type: "hero", props: { text: "" } },
+      { type: "code", props: { text: "" } },
+    ];
+    expect(await without(schema, value)).toEqual([
+      { type: "hero", props: { text: null } },
+      { type: "code", props: { text: "" } },
+    ]);
   });
 
   it("keeps the empty text where the branches a value can match disagree", async () => {
@@ -64,7 +95,11 @@ describe("the way to a text", () => {
 });
 
 describe("a composed schema", () => {
-  const $defs = { line: TEXT, fixed: { const: "hero" }, base: { type: "object", properties: { id: { type: "string" }, text: { $ref: "#/$defs/line" } } } };
+  const $defs = {
+    line: TEXT,
+    fixed: { const: "hero" },
+    base: { type: "object", properties: { id: { type: "string" }, text: { $ref: "#/$defs/line" } } },
+  };
   const object = (properties: Schema): Schema => ({ type: "object", properties });
 
   it.each<[string, Schema]>([
@@ -72,7 +107,10 @@ describe("a composed schema", () => {
     ["a $ref in an allOf", { allOf: [{ $ref: "#/$defs/base" }, { properties: { text: { maxLength: 80 } } }] }],
     ["a $ref as the branch of a union", { oneOf: [{ $ref: "#/$defs/base" }, { type: "array" }] }],
     ["a $ref to a union", object({ text: { anyOf: [{ $ref: "#/$defs/line" }, { type: "number" }] } })],
-    ["a union in an allOf in a union", { anyOf: [{ allOf: [{ oneOf: [{ $ref: "#/$defs/base" }] }] }, { type: "null" }] }],
+    [
+      "a union in an allOf in a union",
+      { anyOf: [{ allOf: [{ oneOf: [{ $ref: "#/$defs/base" }] }] }, { type: "null" }] },
+    ],
   ])("replaces the empty text behind %s, and only that one", async (_name, schema) => {
     expect(await without({ $defs, ...schema }, { id: "", text: "" })).toEqual({ id: "", text: null });
   });
@@ -80,30 +118,55 @@ describe("a composed schema", () => {
   it.each<[string, Schema]>([
     ["a $ref has a type beside it", object({ text: { $ref: "#/$defs/line", type: "string" } })],
     ["another part of an allOf has", { allOf: [{ $ref: "#/$defs/base" }, object({ text: { type: "string" } })] }],
-    ["one of two branches the value matches has", { anyOf: [{ $ref: "#/$defs/base" }, object({ text: { type: "string" } })] }],
+    [
+      "one of two branches the value matches has",
+      { anyOf: [{ $ref: "#/$defs/base" }, object({ text: { type: "string" } })] },
+    ],
   ])("keeps the empty text where %s that refuses null", async (_name, schema) => {
     const value = { text: "" };
     expect(await without({ $defs, ...schema }, value)).toBe(value);
   });
 
   it("tells branches apart by a constant behind a $ref", async () => {
-    const schema: Schema = { $defs, anyOf: [object({ type: { $ref: "#/$defs/fixed" }, text: TEXT }), object({ type: { const: "code" }, text: { type: "string" } })] };
+    const schema: Schema = {
+      $defs,
+      anyOf: [
+        object({ type: { $ref: "#/$defs/fixed" }, text: TEXT }),
+        object({ type: { const: "code" }, text: { type: "string" } }),
+      ],
+    };
     expect(await without(schema, { type: "hero", text: "" })).toEqual({ type: "hero", text: null });
     expect(await without(schema, { type: "code", text: "" })).toEqual({ type: "code", text: "" });
   });
 
   it("reads a value that no longer fits in every branch it may have been saved for", async () => {
-    const branch = (size: Schema, text: Schema): Schema => ({ type: "object", properties: { size, text }, required: ["size"] });
+    const branch = (size: Schema, text: Schema): Schema => ({
+      type: "object",
+      properties: { size, text },
+      required: ["size"],
+    });
     const old = { size: "xl", text: "" };
     const sizes: [Schema, Schema] = [{ const: "s" }, { const: "m" }];
-    expect(await without({ anyOf: [branch(sizes[0], TEXT), branch(sizes[1], TEXT)] }, old)).toEqual({ size: "xl", text: null });
+    expect(await without({ anyOf: [branch(sizes[0], TEXT), branch(sizes[1], TEXT)] }, old)).toEqual({
+      size: "xl",
+      text: null,
+    });
     expect(await without({ anyOf: [branch(sizes[0], TEXT), branch(sizes[1], { type: "string" })] }, old)).toBe(old);
-    expect(await without({ anyOf: [branch(sizes[0], TEXT), branch(sizes[1], { type: "string" })] }, { ...old, size: "s" })).toEqual({ size: "s", text: null });
+    expect(
+      await without({ anyOf: [branch(sizes[0], TEXT), branch(sizes[1], { type: "string" })] }, { ...old, size: "s" }),
+    ).toEqual({ size: "s", text: null });
   });
 });
 
 describe("a text a condition of the schema reads", () => {
-  const LAYOUT = { type: "object", properties: { layout: TEXT, title: TEXT, rows: { type: "array", items: { type: "object", properties: { kind: TEXT } } } } };
+  const LAYOUT = {
+    type: "object",
+    properties: {
+      layout: TEXT,
+      title: TEXT,
+      rows: { type: "array", items: { type: "object", properties: { kind: TEXT } } },
+    },
+  };
   const holds = (schema: Schema): Schema => ({ properties: { layout: schema }, required: ["layout"] });
   const EMPTY: Schema = { anyOf: [{ type: "null" }, { const: "" }, { type: "array", maxItems: 0 }] };
   const then = { "x-kestrel-filled": ["title"] };
@@ -128,17 +191,34 @@ describe("a text a condition of the schema reads", () => {
     ["if in an anyOf of the condition", { if: { anyOf: [holds({ const: "" }), holds({ const: "wide" })] }, then }],
   ])("stays as it is where %s tells it from null", (_name, schema) => {
     const read = { ...LAYOUT, ...schema };
-    expect(withoutEmptyTexts(read, { layout: "", rows: [{ kind: "" }] })).toEqual({ layout: "", rows: [{ kind: null }] });
+    expect(withoutEmptyTexts(read, { layout: "", rows: [{ kind: "" }] })).toEqual({
+      layout: "",
+      rows: [{ kind: null }],
+    });
   });
 
   it.each<[string, Schema]>([
-    ["contains", { if: { properties: { rows: { contains: { properties: { kind: { const: "" } }, required: ["kind"] } } } }, then }],
-    ["a contains beside the entries", { properties: { ...LAYOUT.properties, rows: { ...LAYOUT.properties.rows, contains: { properties: { kind: { const: "" } } }, minContains: 0 } } }],
+    [
+      "contains",
+      { if: { properties: { rows: { contains: { properties: { kind: { const: "" } }, required: ["kind"] } } } }, then },
+    ],
+    [
+      "a contains beside the entries",
+      {
+        properties: {
+          ...LAYOUT.properties,
+          rows: { ...LAYOUT.properties.rows, contains: { properties: { kind: { const: "" } } }, minContains: 0 },
+        },
+      },
+    ],
     ["items", { if: { properties: { rows: { items: { properties: { kind: { const: "" } } } } } }, then }],
     ["uniqueItems", { if: { properties: { rows: { uniqueItems: true } } }, then }],
   ])("stays as it is in the entries of a list %s reads", (_name, schema) => {
     const read = { ...LAYOUT, ...schema };
-    expect(withoutEmptyTexts(read, { layout: "", rows: [{ kind: "" }] })).toEqual({ layout: null, rows: [{ kind: "" }] });
+    expect(withoutEmptyTexts(read, { layout: "", rows: [{ kind: "" }] })).toEqual({
+      layout: null,
+      rows: [{ kind: "" }],
+    });
   });
 
   it.each<[string, Schema]>([
@@ -152,16 +232,24 @@ describe("a text a condition of the schema reads", () => {
     const validator = await validatorOf(read);
     const value = { layout: "", title: "", rows: [] };
     expect(validator.withoutEmptyTexts("notes.body", value)).toEqual({ layout: null, title: null, rows: [] });
-    expect(validator.gaps("notes.body", { ...value, layout: null, title: null }, 9)).toEqual(validator.gaps("notes.body", value, 9));
+    expect(validator.gaps("notes.body", { ...value, layout: null, title: null }, 9)).toEqual(
+      validator.gaps("notes.body", value, 9),
+    );
   });
 
   it("stays as it is everywhere below a condition behind a $ref nothing can follow", () => {
     const value = { layout: "", rows: [{ kind: "" }] };
-    expect(withoutEmptyTexts({ ...LAYOUT, if: { $ref: "https://example.com/plain.json" }, then: true }, value)).toBe(value);
+    expect(withoutEmptyTexts({ ...LAYOUT, if: { $ref: "https://example.com/plain.json" }, then: true }, value)).toBe(
+      value,
+    );
   });
 
   it("keeps a complete entry without a gap", async () => {
-    const validator = await validatorOf({ ...LAYOUT, "x-kestrel-filled": ["title"], "x-kestrel-filled-unless": holds({ const: "" }) });
+    const validator = await validatorOf({
+      ...LAYOUT,
+      "x-kestrel-filled": ["title"],
+      "x-kestrel-filled-unless": holds({ const: "" }),
+    });
     const value = { layout: "", title: "" };
     expect(validator.gaps("notes.body", value, 9).total).toBe(0);
     const after = validator.withoutEmptyTexts("notes.body", value);
@@ -172,7 +260,11 @@ describe("a text a condition of the schema reads", () => {
 
 describe("the value after it", () => {
   it("is as valid as before, where null would break a rule beside the place", async () => {
-    const schema: Schema = { type: "object", properties: { text: TEXT, link: TEXT }, not: { properties: { link: { type: "null" } }, required: ["link"] } };
+    const schema: Schema = {
+      type: "object",
+      properties: { text: TEXT, link: TEXT },
+      not: { properties: { link: { type: "null" } }, required: ["link"] },
+    };
     const validator = await validatorOf(schema);
     const value = { text: "", link: "" };
     expect(validator.check("notes.body", value).ok).toBe(true);
@@ -181,17 +273,39 @@ describe("the value after it", () => {
 
   describe("of one that is only over a bound or holds an option that is not offered any more", () => {
     const tone: Schema = { type: "string", enum: ["kept"], "x-kestrel-choice": true };
-    const card = (more: Schema): Schema => ({ type: "object", properties: { type: { const: "card" }, tone, title: { type: "string", maxLength: 2 }, text: TEXT, link: TEXT }, required: ["type"], additionalProperties: false, ...more });
-    const prose: Schema = { type: "object", properties: { type: { const: "prose" }, text: { type: "string" } }, required: ["type"], additionalProperties: false };
-    const NO_NULL_LINK: Schema = { allOf: [{ if: { properties: { type: { const: "card" } } }, then: { properties: { link: { type: "string" } } } }] };
-
-    it.each([{ tone: "old" }, { title: "long" }])("is null where the branch it was saved for lets it be, %o", async (more) => {
-      const cards: Schema = { type: "array", items: { oneOf: [card({}), prose] } };
-      const validator = await validatorOf(cards);
-      const after = validator.withoutEmptyTexts("notes.body", [{ type: "card", ...more, text: "" }, { type: "prose", text: "" }]);
-      expect(after).toEqual([{ type: "card", ...more, text: null }, { type: "prose", text: "" }]);
-      expect(validator.restoredInspector("notes.body", "trash")(after).ok).toBe(true);
+    const card = (more: Schema): Schema => ({
+      type: "object",
+      properties: { type: { const: "card" }, tone, title: { type: "string", maxLength: 2 }, text: TEXT, link: TEXT },
+      required: ["type"],
+      additionalProperties: false,
+      ...more,
     });
+    const prose: Schema = {
+      type: "object",
+      properties: { type: { const: "prose" }, text: { type: "string" } },
+      required: ["type"],
+      additionalProperties: false,
+    };
+    const NO_NULL_LINK: Schema = {
+      allOf: [{ if: { properties: { type: { const: "card" } } }, then: { properties: { link: { type: "string" } } } }],
+    };
+
+    it.each([{ tone: "old" }, { title: "long" }])(
+      "is null where the branch it was saved for lets it be, %o",
+      async (more) => {
+        const cards: Schema = { type: "array", items: { oneOf: [card({}), prose] } };
+        const validator = await validatorOf(cards);
+        const after = validator.withoutEmptyTexts("notes.body", [
+          { type: "card", ...more, text: "" },
+          { type: "prose", text: "" },
+        ]);
+        expect(after).toEqual([
+          { type: "card", ...more, text: null },
+          { type: "prose", text: "" },
+        ]);
+        expect(validator.restoredInspector("notes.body", "trash")(after).ok).toBe(true);
+      },
+    );
 
     it("stays where null would break a rule beside the place", async () => {
       const schema = card(NO_NULL_LINK);

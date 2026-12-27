@@ -11,7 +11,9 @@ import { parseStepArgument } from "./step-argument.ts";
  * and answers `409` but stores no document. A provider's write steps follow this convention so that a module can
  * find every write of a type in a booted manifest.
  */
-export function isContentWrite(description: Pick<StepDescription, "writes" | "input" | "errors" | "effect" | "storesDocument">): boolean {
+export function isContentWrite(
+  description: Pick<StepDescription, "writes" | "input" | "errors" | "effect" | "storesDocument">,
+): boolean {
   if (description.storesDocument === false) return false;
   if (description.effect !== undefined && description.effect !== "write") return false;
   if (!description.writes.includes("result")) return false;
@@ -63,11 +65,17 @@ export interface MissingWriteCompanion {
   hint: string;
 }
 
-const targetOf = (spec: string): string => parseStepArgument(spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : "").target;
+const targetOf = (spec: string): string =>
+  parseStepArgument(spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : "").target;
 
-const contentModulesOf = ({ modules }: WritePipelines): ReadonlySet<string> => new Set(modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
+const contentModulesOf = ({ modules }: WritePipelines): ReadonlySet<string> =>
+  new Set(modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
 
-function placesFor({ after, before }: WriteCompanion, steps: readonly ManifestStep[], change: number): readonly ManifestStep[] {
+function placesFor(
+  { after, before }: WriteCompanion,
+  steps: readonly ManifestStep[],
+  change: number,
+): readonly ManifestStep[] {
   if (after) return steps.slice(change + 1);
   return before === true ? steps.slice(0, change) : steps;
 }
@@ -89,10 +97,18 @@ export function contentChangeOf(step: ManifestStep, contentModules: ReadonlySet<
  * the change or running ahead of it where the companion asks for that. Only types that some pipeline names in one of the
  * companion steps are checked, or those the companion lists in `types`, so a type the module is not used for never warns. The companion does not have to share the change's atomic group.
  */
-export function missingWriteCompanions(manifest: WritePipelines, check: string, companions: Readonly<Partial<Record<ContentChange, WriteCompanion>>>): MissingWriteCompanion[] {
+export function missingWriteCompanions(
+  manifest: WritePipelines,
+  check: string,
+  companions: Readonly<Partial<Record<ContentChange, WriteCompanion>>>,
+): MissingWriteCompanion[] {
   const contentModules = contentModulesOf(manifest);
   const names = new Set(Object.values(companions).map((companion) => companion.step));
-  const kept = new Set(manifest.pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => names.has(step.name)).map((step) => targetOf(step.spec))));
+  const kept = new Set(
+    manifest.pipelines.flatMap((pipeline) =>
+      pipeline.steps.filter((step) => names.has(step.name)).map((step) => targetOf(step.spec)),
+    ),
+  );
   const out: MissingWriteCompanion[] = [];
   for (const pipeline of manifest.pipelines) {
     pipeline.steps.forEach((step, index) => {
@@ -100,11 +116,28 @@ export function missingWriteCompanions(manifest: WritePipelines, check: string, 
       const companion = change === undefined ? undefined : companions[change];
       const type = targetOf(step.spec);
       if (companion === undefined || !(companion.types?.includes(type) ?? kept.has(type))) return;
-      if (placesFor(companion, pipeline.steps, index).some((other) => other.name === companion.step && targetOf(other.spec) === type)) return;
-      if (pipeline.steps.some((other) => (companion.instead ?? []).includes(other.name) && targetOf(other.spec) === type)) return;
-      const [where, place] = companion.after ? [" after it", ` after ${step.spec}`] : companion.before === true ? [" before it", ` before ${step.spec}`] : ["", ""];
+      if (
+        placesFor(companion, pipeline.steps, index).some(
+          (other) => other.name === companion.step && targetOf(other.spec) === type,
+        )
+      )
+        return;
+      if (
+        pipeline.steps.some((other) => (companion.instead ?? []).includes(other.name) && targetOf(other.spec) === type)
+      )
+        return;
+      const [where, place] = companion.after
+        ? [" after it", ` after ${step.spec}`]
+        : companion.before === true
+          ? [" before it", ` before ${step.spec}`]
+          : ["", ""];
       const message = `pipeline "${pipeline.name}" runs ${step.spec} without ${companion.step}:${type}${where}; ${companion.consequence}`;
-      out.push({ check, pipeline: pipeline.name, message, hint: `${companion.purpose === undefined ? "" : `${companion.purpose}, `}add ${companion.step}:${type}${place}` });
+      out.push({
+        check,
+        pipeline: pipeline.name,
+        message,
+        hint: `${companion.purpose === undefined ? "" : `${companion.purpose}, `}add ${companion.step}:${type}${place}`,
+      });
     });
   }
   return out;
@@ -115,7 +148,11 @@ export function missingWriteCompanions(manifest: WritePipelines, check: string, 
  * group with it, so a process that ends between the two leaves one of them undone. The answer is empty where no module
  * provides an atomic scope. A companion that is not there at all is left to {@link missingWriteCompanions}.
  */
-export function splitWriteCompanions(manifest: WritePipelines, check: string, companions: Readonly<Partial<Record<ContentChange, WriteCompanion>>>): MissingWriteCompanion[] {
+export function splitWriteCompanions(
+  manifest: WritePipelines,
+  check: string,
+  companions: Readonly<Partial<Record<ContentChange, WriteCompanion>>>,
+): MissingWriteCompanion[] {
   if (!manifest.modules.some(({ atomicScope }) => atomicScope === true)) return [];
   const contentModules = contentModulesOf(manifest);
   return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
@@ -124,10 +161,19 @@ export function splitWriteCompanions(manifest: WritePipelines, check: string, co
       const companion = change === undefined ? undefined : companions[change];
       if (companion === undefined) return [];
       const type = targetOf(step.spec);
-      const beside = placesFor(companion, steps, index).filter((other) => other.name === companion.step && targetOf(other.spec) === type);
+      const beside = placesFor(companion, steps, index).filter(
+        (other) => other.name === companion.step && targetOf(other.spec) === type,
+      );
       if (beside.length === 0 || beside.some(({ atomic }) => atomic !== undefined && atomic === step.atomic)) return [];
       const both = `${step.spec} and ${companion.step}:${type}`;
-      return [{ check, pipeline, message: `pipeline "${pipeline}" does not run ${both} in one atomic group; ${companion.consequence}`, hint: `put ${both} into one { atomic: [...] } group` }];
+      return [
+        {
+          check,
+          pipeline,
+          message: `pipeline "${pipeline}" does not run ${both} in one atomic group; ${companion.consequence}`,
+          hint: `put ${both} into one { atomic: [...] } group`,
+        },
+      ];
     }),
   );
 }

@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, KestrelBootError } from "@michaelthielemann/kestrel";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE, type CollectionOptions, type Document, type Persistence, type Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import {
+  PERSISTENCE,
+  type CollectionOptions,
+  type Document,
+  type Persistence,
+  type Schema,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
@@ -13,10 +19,15 @@ import module, { configSchema } from "./module.ts";
 
 type Fields = ContentModel["types"][string]["fields"];
 
-const types = (fields: Fields, extra: Partial<ContentModel> = {}, name = "article"): ContentModel => ({ ...extra, types: { [name]: { kind: "multi", fields } } });
-const start = async (db: Persistence, model: ContentModel, acknowledged: Partial<Acknowledgements> = {}) => createContentDefault(model, db, Date.now, { acknowledged });
+const types = (fields: Fields, extra: Partial<ContentModel> = {}, name = "article"): ContentModel => ({
+  ...extra,
+  types: { [name]: { kind: "multi", fields } },
+});
+const start = async (db: Persistence, model: ContentModel, acknowledged: Partial<Acknowledgements> = {}) =>
+  createContentDefault(model, db, Date.now, { acknowledged });
 const checks = (content: { modelFindings: readonly { check: string }[] }) => content.modelFindings.map((f) => f.check);
-const stored = async (db: Persistence, type = "article") => expectOk(await db.findOne<Document>(MODEL_COLLECTION, { type }));
+const stored = async (db: Persistence, type = "article") =>
+  expectOk(await db.findOne<Document>(MODEL_COLLECTION, { type }));
 
 interface Ensured {
   name: string;
@@ -73,12 +84,22 @@ describe("content/default: the stored content model", () => {
 
   it("records every declared type on the first start and reports nothing", async () => {
     const db = createFakePersistence();
-    const content = await start(db, types({ title: "text", views: { type: "number" }, body: { type: "richtext", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" }));
+    const content = await start(
+      db,
+      types(
+        { title: "text", views: { type: "number" }, body: { type: "richtext", localized: true } },
+        { locales: ["de", "en"], defaultLocale: "de" },
+      ),
+    );
     expect(content.modelFindings).toEqual([]);
     expect(await stored(db)).toMatchObject({
       type: "article",
       format: 1,
-      fields: { title: { type: "text", localized: false }, views: { type: "number", localized: false }, body: { type: "richtext", localized: true } },
+      fields: {
+        title: { type: "text", localized: false },
+        views: { type: "number", localized: false },
+        body: { type: "richtext", localized: true },
+      },
       locales: ["de", "en"],
     });
   });
@@ -103,7 +124,9 @@ describe("content/default: the stored content model", () => {
       expect(checks(content)).toEqual(["model-field-removed"]);
       expect(content.modelFindings[0]?.message).toContain("article.teaser");
     }
-    expect(await stored(db)).toMatchObject({ fields: { title: { type: "text" }, teaser: { type: "text", removed: true } } });
+    expect(await stored(db)).toMatchObject({
+      fields: { title: { type: "text" }, teaser: { type: "text", removed: true } },
+    });
   });
 
   it("names the way over two releases as the fix of a removed and a renamed field", async () => {
@@ -117,7 +140,9 @@ describe("content/default: the stored content model", () => {
       expect(finding.hint).toMatch(/the next release/);
       expect(finding.hint).toContain("renames");
     }
-    expect(content.modelFindings.find((f) => f.check === "model-field-removed")?.hint).toMatch(/once its values are no longer needed, list it under dropped/);
+    expect(content.modelFindings.find((f) => f.check === "model-field-removed")?.hint).toMatch(
+      /once its values are no longer needed, list it under dropped/,
+    );
     const renamed = content.modelFindings.find((f) => f.check === "model-field-renamed");
     expect(renamed?.message).toContain("teaser");
     expect(renamed?.message).toContain("summary");
@@ -153,11 +178,18 @@ describe("content/default: the stored content model", () => {
 
   it("reports a stored locale that is no longer declared until droppedLocales names it", async () => {
     const db = createFakePersistence();
-    await start(db, types({ title: { type: "text", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" }));
+    await start(
+      db,
+      types({ title: { type: "text", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" }),
+    );
     const model = types({ title: { type: "text", localized: true } }, { locales: ["de"], defaultLocale: "de" });
     const content = await start(db, model);
     expect(checks(content)).toEqual(["model-locale-removed"]);
-    expect(content.modelFindings[0]).toMatchObject({ message: 'content/default: the locale "en" is stored for "article" but no longer declared; its translations stay in the database and no step reads them', hint: 'declare the locale again, or, once those translations are no longer needed, list it under droppedLocales' });
+    expect(content.modelFindings[0]).toMatchObject({
+      message:
+        'content/default: the locale "en" is stored for "article" but no longer declared; its translations stay in the database and no step reads them',
+      hint: "declare the locale again, or, once those translations are no longer needed, list it under droppedLocales",
+    });
     expect(checks(await start(db, model))).toEqual(["model-locale-removed"]);
     expect((await start(db, model, { droppedLocales: ["en"] })).modelFindings).toEqual([]);
     expect((await stored(db))?.locales).toEqual(["de"]);
@@ -165,11 +197,20 @@ describe("content/default: the stored content model", () => {
 
   it("reports a stored type that is no longer declared until dropped gives it up", async () => {
     const db = createFakePersistence();
-    await start(db, { types: { article: { kind: "multi", fields: { title: "text" } }, note: { kind: "multi", fields: { text: "text" } } } });
+    await start(db, {
+      types: {
+        article: { kind: "multi", fields: { title: "text" } },
+        note: { kind: "multi", fields: { text: "text" } },
+      },
+    });
     const model = types({ title: "text" });
     const content = await start(db, model);
     expect(checks(content)).toEqual(["model-type-removed"]);
-    expect(content.modelFindings[0]).toMatchObject({ message: 'content/default: the content type "note" is stored but no longer declared; its documents stay in the database and no step reads them', hint: 'declare the type again, or, once its documents are no longer needed, set dropped: { note: true }' });
+    expect(content.modelFindings[0]).toMatchObject({
+      message:
+        'content/default: the content type "note" is stored but no longer declared; its documents stay in the database and no step reads them',
+      hint: "declare the type again, or, once its documents are no longer needed, set dropped: { note: true }",
+    });
     expect((await start(db, model, { dropped: { note: true } })).modelFindings).toEqual([]);
     expect(await stored(db, "note")).toBeNull();
   });
@@ -178,7 +219,12 @@ describe("content/default: the stored content model", () => {
     const db = createFakePersistence();
     await start(db, types({ title: "text" }));
     const row = await stored(db);
-    expectOk(await db.updateOne(MODEL_COLLECTION, String(row?.id), { format: 2, fields: { other: { type: "text", localized: false } } }));
+    expectOk(
+      await db.updateOne(MODEL_COLLECTION, String(row?.id), {
+        format: 2,
+        fields: { other: { type: "text", localized: false } },
+      }),
+    );
     const content = await start(db, types({ title: "text" }));
     expect(checks(content)).toEqual(["model-format-unknown"]);
     expect(await stored(db)).toMatchObject({ format: 2, fields: { other: { type: "text" } } });
@@ -216,7 +262,9 @@ describe("content/default: the stored content model", () => {
         const content = await start(db, renamedModel, renames);
         expect(checks(content)).toEqual(["model-rename-uncopied"]);
         expect(content.modelFindings[0]?.message).toMatch(/no value of "teaser" was copied$/);
-        expect(content.modelFindings[0]?.hint).toMatch(/^declare "teaser" again and copy its values into "summary" with a migration, then set renames in the next release/);
+        expect(content.modelFindings[0]?.hint).toMatch(
+          /^declare "teaser" again and copy its values into "summary" with a migration, then set renames in the next release/,
+        );
       }
     });
 
@@ -225,7 +273,8 @@ describe("content/default: the stored content model", () => {
         const [first, second] = [createFakePersistence(), createFakePersistence()];
         for (const db of [first, second]) {
           await start(db, withTeaser);
-          for (let i = 0; i < documents; i += 1) expectOk(await db.createOne("article", { id: String(i), title: "a", teaser: "x" }));
+          for (let i = 0; i < documents; i += 1)
+            expectOk(await db.createOne("article", { id: String(i), title: "a", teaser: "x" }));
         }
         const uncopied = await start(first, renamedModel, renames);
         const removed = await start(second, types({ title: "text" }));
@@ -271,10 +320,17 @@ describe("content/default: the stored content model", () => {
   describe("retired fields", () => {
     it("tells the provider which columns an acknowledged field occupied, localized and tracked columns included", async () => {
       const { db, ensured } = recording();
-      const before = types({ title: { type: "text", localized: true }, gone: { type: "text", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" });
+      const before = types(
+        { title: { type: "text", localized: true }, gone: { type: "text", localized: true } },
+        { locales: ["de", "en"], defaultLocale: "de" },
+      );
       await start(db, before);
       ensured.length = 0;
-      await start(db, types({ title: { type: "text", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" }), { dropped: { article: ["gone"] } });
+      await start(
+        db,
+        types({ title: { type: "text", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" }),
+        { dropped: { article: ["gone"] } },
+      );
       const retired = ensured.find((e) => e.name === "article")?.options?.retiredFields ?? [];
       expect(retired).toEqual(expect.arrayContaining(["gone", "gone__de", "gone__en"]));
       expect(retired.some((name) => name.startsWith("title"))).toBe(false);
@@ -285,7 +341,9 @@ describe("content/default: the stored content model", () => {
       const wide = types({ title: { type: "text", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" });
       await start(db, wide);
       ensured.length = 0;
-      await start(db, types({ title: { type: "text", localized: true } }, { locales: ["de"], defaultLocale: "de" }), { droppedLocales: ["en"] });
+      await start(db, types({ title: { type: "text", localized: true } }, { locales: ["de"], defaultLocale: "de" }), {
+        droppedLocales: ["en"],
+      });
       const retired = ensured.find((e) => e.name === "article")?.options?.retiredFields ?? [];
       expect(retired).toContain("title__en");
       expect(retired.some((name) => name.includes("en") && name !== "title__en")).toBe(true);
@@ -304,7 +362,10 @@ describe("content/default: the stored content model", () => {
       const db = createFakePersistence();
       await start(db, types({ meta: "text" }));
       expectOk(await db.createOne("article", { id: "1", meta: "plain" }));
-      const failure = await start(db, types({ meta: "json" })).then(() => undefined, (e: unknown) => e);
+      const failure = await start(db, types({ meta: "json" })).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
       expect(failure).toBeInstanceOf(KestrelBootError);
       expect(failure instanceof Error ? failure.message : "").toMatch(/article\.meta.*json.*two releases/s);
       expect(await stored(db)).toMatchObject({ fields: { meta: { type: "text" } } });
@@ -334,7 +395,13 @@ describe("content/default: the stored content model", () => {
     };
 
     it("accepts the acknowledgements", () => {
-      expect(issues({ renames: { article: { summary: "teaser" } }, dropped: { article: ["old"], gone: true }, droppedLocales: ["fr"] })).toEqual([]);
+      expect(
+        issues({
+          renames: { article: { summary: "teaser" } },
+          dropped: { article: ["old"], gone: true },
+          droppedLocales: ["fr"],
+        }),
+      ).toEqual([]);
     });
 
     it("refuses a rename of an undeclared type, an undeclared new field and a still declared old field", () => {
@@ -345,7 +412,9 @@ describe("content/default: the stored content model", () => {
 
     it("refuses an old field named twice or also dropped", () => {
       expect(issues({ renames: { article: { summary: "teaser", title: "teaser" } } }).join()).toContain("teaser");
-      expect(issues({ renames: { article: { summary: "teaser" } }, dropped: { article: ["teaser"] } }).join()).toContain("teaser");
+      expect(
+        issues({ renames: { article: { summary: "teaser" } }, dropped: { article: ["teaser"] } }).join(),
+      ).toContain("teaser");
     });
 
     it("refuses to drop a declared type and a locale that is still declared", () => {
@@ -359,20 +428,49 @@ describe("content/default: the stored content model", () => {
   });
 
   it("reserves the collection name for the stored model", () => {
-    expect(() => validateModel(types({ title: "text" }, {}, MODEL_COLLECTION))).toThrow(/reserved for the stored content model/);
+    expect(() => validateModel(types({ title: "text" }, {}, MODEL_COLLECTION))).toThrow(
+      /reserved for the stored content model/,
+    );
   });
 
   it("reaches kestrel.warnings with the stable check name and stopsDeploy", async () => {
     const db = createFakePersistence();
-    const persistence = defineModule({ name: "persistence/shared", provides: [PERSISTENCE], requires: [], configSchema: z.object({}).strict(), async setup() { return db; } });
+    const persistence = defineModule({
+      name: "persistence/shared",
+      provides: [PERSISTENCE],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return db;
+      },
+    });
     await start(db, types({ title: "text", teaser: "text" }));
     const kestrel = await bootKestrel({
-      config: { modules: [{ use: "./persistence.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: { types: { article: { kind: "multi", fields: { title: "text" } } } } }], triggers: [] },
-      modules: { "./persistence.ts": persistence, "@michaelthielemann/kestrel-content-default": boundaryCast<typeof module>(module, "host") },
+      config: {
+        modules: [
+          { use: "./persistence.ts" },
+          {
+            use: "@michaelthielemann/kestrel-content-default",
+            config: { types: { article: { kind: "multi", fields: { title: "text" } } } },
+          },
+        ],
+        triggers: [],
+      },
+      modules: {
+        "./persistence.ts": persistence,
+        "@michaelthielemann/kestrel-content-default": boundaryCast<typeof module>(module, "host"),
+      },
       pipelines: [],
       logger: silentLogger,
     });
-    expect(kestrel.warnings).toEqual([expect.objectContaining({ code: "module-warning", module: "content/default", check: "model-field-removed", stopsDeploy: true })]);
+    expect(kestrel.warnings).toEqual([
+      expect.objectContaining({
+        code: "module-warning",
+        module: "content/default",
+        check: "model-field-removed",
+        stopsDeploy: true,
+      }),
+    ]);
     await kestrel.stop();
   });
 });

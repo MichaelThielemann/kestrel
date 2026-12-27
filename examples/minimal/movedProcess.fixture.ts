@@ -7,7 +7,8 @@ const kill = () => process.kill(process.pid, "SIGKILL");
 const site = await bootMovedSite({
   dir,
   queued: mode === "queue",
-  onRender: (path) => void ((at === "render" && path === `/${slug}`) || (at === "linking" && path === "/linking") ? kill() : undefined),
+  onRender: (path) =>
+    void ((at === "render" && path === `/${slug}`) || (at === "linking" && path === "/linking") ? kill() : undefined),
   ...(at === "delivered" ? { delayMs: LONGER_THAN_THE_PROCESS_MS } : {}),
 });
 await site.run("updatePage", { id: page, payload: { slug } });

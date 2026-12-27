@@ -55,7 +55,8 @@ export interface MigrationRef {
   introducedIn: string;
 }
 
-export type ChangeKind = "added collection" | "removed collection" | "added field" | "removed field" | "changed type" | "changed uniqueness";
+export type ChangeKind =
+  "added collection" | "removed collection" | "added field" | "removed field" | "changed type" | "changed uniqueness";
 
 export interface ShapeChange {
   collection: string;
@@ -92,7 +93,10 @@ export function sortedKeys<T>(record: Readonly<Record<string, T>>): Record<strin
 
 function sortDeep(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortDeep);
-  if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(sortedKeys(Object.fromEntries(Object.entries(value)))).map(([k, v]) => [k, sortDeep(v)]));
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(
+      Object.entries(sortedKeys(Object.fromEntries(Object.entries(value)))).map(([k, v]) => [k, sortDeep(v)]),
+    );
   return value;
 }
 
@@ -114,7 +118,12 @@ function isField(value: unknown): value is RecordedField {
 }
 
 function isColumn(value: unknown): value is RecordedColumn {
-  return isRecord(value) && typeof value.type === "string" && typeof value.notNull === "boolean" && typeof value.primaryKey === "boolean";
+  return (
+    isRecord(value) &&
+    typeof value.type === "string" &&
+    typeof value.notNull === "boolean" &&
+    typeof value.primaryKey === "boolean"
+  );
 }
 
 function everyValue<T>(value: unknown, guard: (v: unknown) => v is T): value is Record<string, T> {
@@ -122,11 +131,22 @@ function everyValue<T>(value: unknown, guard: (v: unknown) => v is T): value is 
 }
 
 function isCollection(value: unknown): value is RecordedCollection {
-  return isRecord(value) && typeof value.package === "string" && everyValue(value.schema, isField) && everyValue(value.columns, isColumn) && everyValue(value.unique, isStringArray);
+  return (
+    isRecord(value) &&
+    typeof value.package === "string" &&
+    everyValue(value.schema, isField) &&
+    everyValue(value.columns, isColumn) &&
+    everyValue(value.unique, isStringArray)
+  );
 }
 
 function isAdditive(value: unknown): value is AdditiveEntry {
-  return isRecord(value) && typeof value.collection === "string" && typeof value.note === "string" && (value.fields === undefined || isStringArray(value.fields));
+  return (
+    isRecord(value) &&
+    typeof value.collection === "string" &&
+    typeof value.note === "string" &&
+    (value.fields === undefined || isStringArray(value.fields))
+  );
 }
 
 function isMigrated(value: unknown): value is MigratedEntry {
@@ -136,7 +156,15 @@ function isMigrated(value: unknown): value is MigratedEntry {
 /** Parses the lock file's text; throws when it does not hold a lock. */
 export function parseLock(text: string): StorageLock {
   const value: unknown = JSON.parse(text);
-  if (!isRecord(value) || typeof value.version !== "string" || !everyValue(value.collections, isCollection) || !Array.isArray(value.additive) || !value.additive.every(isAdditive) || !Array.isArray(value.migrated) || !value.migrated.every(isMigrated)) {
+  if (
+    !isRecord(value) ||
+    typeof value.version !== "string" ||
+    !everyValue(value.collections, isCollection) ||
+    !Array.isArray(value.additive) ||
+    !value.additive.every(isAdditive) ||
+    !Array.isArray(value.migrated) ||
+    !value.migrated.every(isMigrated)
+  ) {
     throw new Error(`${LOCK_FILE} is not a storage-shape lock ({ version, collections, additive, migrated })`);
   }
   return { version: value.version, collections: value.collections, additive: value.additive, migrated: value.migrated };
@@ -145,12 +173,20 @@ export function parseLock(text: string): StorageLock {
 function fieldShape(collection: RecordedCollection, field: string): string {
   const declared = collection.schema[field];
   const column = collection.columns[field];
-  const parts = [declared === undefined ? "undeclared" : declared.type, column === undefined ? "no column" : `${column.type}${column.notNull ? " NOT NULL" : ""}${column.primaryKey ? " PRIMARY KEY" : ""}`];
+  const parts = [
+    declared === undefined ? "undeclared" : declared.type,
+    column === undefined
+      ? "no column"
+      : `${column.type}${column.notNull ? " NOT NULL" : ""}${column.primaryKey ? " PRIMARY KEY" : ""}`,
+  ];
   return parts.join(", ");
 }
 
 function uniqueOf(collection: RecordedCollection, field: string): boolean {
-  return collection.schema[field]?.unique === true || Object.values(collection.unique).some((columns) => columns.length === 1 && columns[0] === field);
+  return (
+    collection.schema[field]?.unique === true ||
+    Object.values(collection.unique).some((columns) => columns.length === 1 && columns[0] === field)
+  );
 }
 
 function fieldsOf(collection: RecordedCollection): Set<string> {
@@ -169,7 +205,13 @@ function collectionChanges(name: string, before: RecordedCollection, after: Reco
       const from = fieldShape(before, field);
       const to = fieldShape(after, field);
       if (from !== to) changes.push({ ...base, kind: "changed type", field, detail: `${from} -> ${to}` });
-      if (uniqueOf(before, field) !== uniqueOf(after, field)) changes.push({ ...base, kind: "changed uniqueness", field, detail: uniqueOf(after, field) ? "now unique" : "no longer unique" });
+      if (uniqueOf(before, field) !== uniqueOf(after, field))
+        changes.push({
+          ...base,
+          kind: "changed uniqueness",
+          field,
+          detail: uniqueOf(after, field) ? "now unique" : "no longer unique",
+        });
     }
   }
   const reported = new Set(changes.map((c) => c.field));
@@ -178,7 +220,11 @@ function collectionChanges(name: string, before: RecordedCollection, after: Reco
     const to = after.unique[index];
     if (JSON.stringify(from) === JSON.stringify(to)) continue;
     if ([...(from ?? []), ...(to ?? [])].every((column) => reported.has(column))) continue;
-    changes.push({ ...base, kind: "changed uniqueness", detail: `unique index ${index}: ${from === undefined ? "none" : `(${from.join(", ")})`} -> ${to === undefined ? "none" : `(${to.join(", ")})`}` });
+    changes.push({
+      ...base,
+      kind: "changed uniqueness",
+      detail: `unique index ${index}: ${from === undefined ? "none" : `(${from.join(", ")})`} -> ${to === undefined ? "none" : `(${to.join(", ")})`}`,
+    });
   }
   return changes;
 }
@@ -189,8 +235,10 @@ export function diffShapes(locked: Recording, current: Recording): ShapeChange[]
   for (const name of [...new Set([...Object.keys(locked), ...Object.keys(current)])].sort()) {
     const before = locked[name];
     const after = current[name];
-    if (before === undefined && after !== undefined) changes.push({ collection: name, package: after.package, kind: "added collection" });
-    else if (before !== undefined && after === undefined) changes.push({ collection: name, package: before.package, kind: "removed collection" });
+    if (before === undefined && after !== undefined)
+      changes.push({ collection: name, package: after.package, kind: "added collection" });
+    else if (before !== undefined && after === undefined)
+      changes.push({ collection: name, package: before.package, kind: "removed collection" });
     else if (before !== undefined && after !== undefined) changes.push(...collectionChanges(name, before, after));
   }
   return changes;
@@ -210,8 +258,10 @@ function additiveCovers(entry: AdditiveEntry, change: ShapeChange): boolean {
 
 function remedy(change: ShapeChange, version: string): string {
   const migration = `add a storage migration to the ./storage export of ${change.package} whose introducedIn is newer than ${version} and an entry { "collection": "${change.collection}", "migration": "<its id>" } to "migrated" in ${LOCK_FILE}`;
-  if (change.kind === "added field") return `${migration}, or an entry { "collection": "${change.collection}", "fields": ["${change.field ?? ""}"], "note": "..." } to "additive" in ${LOCK_FILE}`;
-  if (change.kind === "added collection") return `${migration}, or an entry { "collection": "${change.collection}", "note": "..." } to "additive" in ${LOCK_FILE}`;
+  if (change.kind === "added field")
+    return `${migration}, or an entry { "collection": "${change.collection}", "fields": ["${change.field ?? ""}"], "note": "..." } to "additive" in ${LOCK_FILE}`;
+  if (change.kind === "added collection")
+    return `${migration}, or an entry { "collection": "${change.collection}", "note": "..." } to "additive" in ${LOCK_FILE}`;
   return `${migration}; an "additive" entry in ${LOCK_FILE} covers only added fields and new collections, not this change`;
 }
 
@@ -241,28 +291,62 @@ export function checkStorage(input: CheckInput): CheckResult {
     const entry = lock.migrated.find((e) => e.collection === change.collection && usable(e) !== undefined);
     const migration = entry === undefined ? undefined : usable(entry);
     const additive = lock.additive.find((entry) => additiveCovers(entry, change));
-    if (migration !== undefined) justified.push({ ...change, justifiedBy: `storage migration ${migration.id} (introduced in ${migration.introducedIn})` });
+    if (migration !== undefined)
+      justified.push({
+        ...change,
+        justifiedBy: `storage migration ${migration.id} (introduced in ${migration.introducedIn})`,
+      });
     else if (additive !== undefined) justified.push({ ...change, justifiedBy: `additive entry: ${additive.note}` });
-    else unjustified.push(`${describeChange(change)} has no storage migration and no additive entry: ${remedy(change, lock.version)}`);
+    else
+      unjustified.push(
+        `${describeChange(change)} has no storage migration and no additive entry: ${remedy(change, lock.version)}`,
+      );
   }
   const problems = [...unjustified];
   const covering = (entry: AdditiveEntry): boolean => changes.some((change) => additiveCovers(entry, change));
   for (const entry of lock.additive) {
-    const idle = entry.fields === undefined ? (covering(entry) ? [] : [""]) : entry.fields.length === 0 ? [""] : entry.fields.filter((field) => !covering({ ...entry, fields: [field] })).map((field) => ` names field "${field}", which`);
-    for (const which of idle) problems.push(`the additive entry for collection "${entry.collection}"${which} covers no change; remove it from ${LOCK_FILE}`);
+    const idle =
+      entry.fields === undefined
+        ? covering(entry)
+          ? []
+          : [""]
+        : entry.fields.length === 0
+          ? [""]
+          : entry.fields
+              .filter((field) => !covering({ ...entry, fields: [field] }))
+              .map((field) => ` names field "${field}", which`);
+    for (const which of idle)
+      problems.push(
+        `the additive entry for collection "${entry.collection}"${which} covers no change; remove it from ${LOCK_FILE}`,
+      );
   }
   for (const entry of lock.migrated) {
     const migration = migrationOf(input, entry);
     const owner = ownerOf(lock, recording, entry.collection) ?? "no package";
-    if (migration === undefined) problems.push(`the migrated entry for collection "${entry.collection}" names "${entry.migration}", which is not a storage migration of ${owner}; fix or remove it in ${LOCK_FILE}`);
-    else if (compareVersions(migration.introducedIn, lock.version) <= 0) problems.push(`the migrated entry for collection "${entry.collection}" names "${entry.migration}", introduced in ${migration.introducedIn}, not newer than the lock's ${lock.version}; remove it from ${LOCK_FILE}`);
-    else if (!changes.some((change) => change.collection === entry.collection)) problems.push(`the migrated entry for collection "${entry.collection}" covers no change; remove it from ${LOCK_FILE}`);
+    if (migration === undefined)
+      problems.push(
+        `the migrated entry for collection "${entry.collection}" names "${entry.migration}", which is not a storage migration of ${owner}; fix or remove it in ${LOCK_FILE}`,
+      );
+    else if (compareVersions(migration.introducedIn, lock.version) <= 0)
+      problems.push(
+        `the migrated entry for collection "${entry.collection}" names "${entry.migration}", introduced in ${migration.introducedIn}, not newer than the lock's ${lock.version}; remove it from ${LOCK_FILE}`,
+      );
+    else if (!changes.some((change) => change.collection === entry.collection))
+      problems.push(
+        `the migrated entry for collection "${entry.collection}" covers no change; remove it from ${LOCK_FILE}`,
+      );
   }
   for (const [name, locked] of Object.entries(lock.collections)) {
     const current = recording[name];
-    if (current !== undefined && current.package !== locked.package) problems.push(`collection "${name}" belongs to ${current.package}, the lock names ${locked.package}; run ${WRITE_COMMAND}`);
+    if (current !== undefined && current.package !== locked.package)
+      problems.push(
+        `collection "${name}" belongs to ${current.package}, the lock names ${locked.package}; run ${WRITE_COMMAND}`,
+      );
   }
-  if (compareVersions(workspaceVersion, lock.version) > 0) problems.push(`the lock was written for ${lock.version}, the workspace is at ${workspaceVersion}; run ${WRITE_COMMAND}`);
+  if (compareVersions(workspaceVersion, lock.version) > 0)
+    problems.push(
+      `the lock was written for ${lock.version}, the workspace is at ${workspaceVersion}; run ${WRITE_COMMAND}`,
+    );
   return { ok: problems.length === 0, justified, unjustified, problems };
 }
 
@@ -279,11 +363,16 @@ export function nextLock(input: CheckInput): { lock: StorageLock } | { refused: 
     if (changes.length > 0) {
       return {
         refused: [
-          ...changes.map((change) => `${describeChange(change)} changes a collection the lock holds for ${input.lock.version}, the workspace's version`),
+          ...changes.map(
+            (change) =>
+              `${describeChange(change)} changes a collection the lock holds for ${input.lock.version}, the workspace's version`,
+          ),
           `keep the justifying migrated or additive entry in ${LOCK_FILE} until the version is bumped; run ${WRITE_COMMAND} only with the bump`,
         ],
       };
     }
   }
-  return { lock: { version: input.workspaceVersion, collections: sortedKeys(input.recording), additive: [], migrated: [] } };
+  return {
+    lock: { version: input.workspaceVersion, collections: sortedKeys(input.recording), additive: [], migrated: [] },
+  };
 }

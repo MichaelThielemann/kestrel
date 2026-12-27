@@ -192,7 +192,14 @@ export interface RuleContext {
    * tier, or the reload itself failing), which carries no such reason. `undefined` under the same
    * conditions `previewBoot` is.
    */
-  verifyEdits?: (edits: readonly Edit[], options?: { pipelines?: readonly string[] }) => Promise<{ verified: boolean; newErrors: readonly BootProblem[]; unchecked: readonly { name: string; because: string }[] }>;
+  verifyEdits?: (
+    edits: readonly Edit[],
+    options?: { pipelines?: readonly string[] },
+  ) => Promise<{
+    verified: boolean;
+    newErrors: readonly BootProblem[];
+    unchecked: readonly { name: string; because: string }[];
+  }>;
 }
 
 /**
@@ -202,9 +209,20 @@ export interface RuleContext {
  * read) and `answers` to none; the optional members stay absent. `overrides` replaces any of them.
  * A member `RuleContext` gains gets its default here, so a test built on this keeps compiling.
  */
-export function createRuleContext(project: LoadedProject, overrides: Partial<Omit<RuleContext, "project">> = {}): RuleContext {
+export function createRuleContext(
+  project: LoadedProject,
+  overrides: Partial<Omit<RuleContext, "project">> = {},
+): RuleContext {
   const root = dirname(project.configFile);
-  return { root, scratch: root, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), ...overrides, project };
+  return {
+    root,
+    scratch: root,
+    bootCheck: { errors: [], warnings: [], notChecked: [] },
+    readFile: readFileOrUndefined,
+    answers: new Map(),
+    ...overrides,
+    project,
+  };
 }
 
 /** A rule needing the loaded project, its boot check, or a preview — the default when `needs` is absent. */

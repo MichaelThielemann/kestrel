@@ -7,7 +7,8 @@ import { OPEN_STATES, type UpdateRecord, type UpdateRun } from "./types.ts";
  * a run whose verification or whose step after the stop failed before its rollback began, `verify` verifies a halted run
  * again, `deploy` continues a deploy.
  */
-export type ResumeAction = "retire" | "rollback" | "rollback-failed-verify" | "rollback-failed-step" | "verify" | "deploy";
+export type ResumeAction =
+  "retire" | "rollback" | "rollback-failed-verify" | "rollback-failed-step" | "verify" | "deploy";
 
 /** The records of `run` after its last `accept` done record, or all of them when it has none. */
 export function afterLastAccept(run: Pick<UpdateRun, "records">): UpdateRecord[] {
@@ -17,7 +18,9 @@ export function afterLastAccept(run: Pick<UpdateRun, "records">): UpdateRecord[]
 
 /** The newest `rollback` started record of `run` after its last `accept`, or undefined when no rollback began since. */
 export function begunRollback(run: Pick<UpdateRun, "records">): UpdateRecord | undefined {
-  return afterLastAccept(run).filter((r) => r.step === "rollback" && r.state === "started").at(-1);
+  return afterLastAccept(run)
+    .filter((r) => r.step === "rollback" && r.state === "started")
+    .at(-1);
 }
 
 /**
@@ -26,8 +29,12 @@ export function begunRollback(run: Pick<UpdateRun, "records">): UpdateRecord | u
  * accepted. Undefined otherwise.
  */
 export function passedGuard(run: Pick<UpdateRun, "records">): UpdateRecord | undefined {
-  const last = afterLastAccept(run).filter((r) => r.step === ROLLBACK_GUARD_STEP || (r.step === "rollback" && r.state === "started")).at(-1);
-  return last?.step === ROLLBACK_GUARD_STEP && last.state === "done" && typeof last.data.reason === "string" ? last : undefined;
+  const last = afterLastAccept(run)
+    .filter((r) => r.step === ROLLBACK_GUARD_STEP || (r.step === "rollback" && r.state === "started"))
+    .at(-1);
+  return last?.step === ROLLBACK_GUARD_STEP && last.state === "done" && typeof last.data.reason === "string"
+    ? last
+    : undefined;
 }
 
 /**
@@ -36,7 +43,14 @@ export function passedGuard(run: Pick<UpdateRun, "records">): UpdateRecord | und
  * without discarding what it saved.
  */
 export function abortStartedPrevious(run: Pick<UpdateRun, "state" | "records">): boolean {
-  const last = run.records.filter((r) => r.state === "started" && r.step !== RUN_STEP && (r.phase === "deploy" || r.phase === "rollback" || (r.phase === "abort" && r.step === "start"))).at(-1);
+  const last = run.records
+    .filter(
+      (r) =>
+        r.state === "started" &&
+        r.step !== RUN_STEP &&
+        (r.phase === "deploy" || r.phase === "rollback" || (r.phase === "abort" && r.step === "start")),
+    )
+    .at(-1);
   return OPEN_STATES.has(run.state) && last?.phase === "abort";
 }
 
@@ -46,7 +60,9 @@ export function abortStartedPrevious(run: Pick<UpdateRun, "state" | "records">):
  */
 export function failedAfterStop(run: Pick<UpdateRun, "state" | "records">): string | null {
   if (run.state !== "down" && run.state !== "verifying") return null;
-  const last = run.records.filter((r) => r.phase === "deploy" && r.step !== RUN_STEP && r.step !== "run-done" && r.step !== "run-failed").at(-1);
+  const last = run.records
+    .filter((r) => r.phase === "deploy" && r.step !== RUN_STEP && r.step !== "run-done" && r.step !== "run-failed")
+    .at(-1);
   if (last === undefined || last.state !== "failed" || last.step === "stop") return null;
   return `${last.step}: ${typeof last.data.error === "string" ? last.data.error : "failed"}`;
 }
@@ -64,7 +80,13 @@ export function resumeAction(run: Pick<UpdateRun, "state" | "records">): ResumeA
     case "rolling-back": {
       if (begunRollback(run) !== undefined || passedGuard(run) !== undefined) return "rollback";
       const since = afterLastAccept(run);
-      const verifyFailed = since.some((r) => r.step === "verify" && r.state === "done" && (r.phase === "deploy" || r.phase === "verify") && r.data.verdict === "failed");
+      const verifyFailed = since.some(
+        (r) =>
+          r.step === "verify" &&
+          r.state === "done" &&
+          (r.phase === "deploy" || r.phase === "verify") &&
+          r.data.verdict === "failed",
+      );
       return verifyFailed && since.length === run.records.length ? "rollback-failed-verify" : null;
     }
     case "halted":

@@ -7,23 +7,36 @@ import { boundedPointer, CORRECTIONS_LIMIT, WRITTEN_LIMIT, withCorrections } fro
 const TYPED = "\u0007 \u001b[2J\t\r\n\u0085\u2028\ufffe\u200b ";
 const LONG = "x".repeat(WRITTEN_LIMIT + 1);
 
-const context = (body: Record<string, unknown>, query: Record<string, unknown> = {}): Context => createContext({ trigger: { kind: "http", name: "test" }, body, query });
+const context = (body: Record<string, unknown>, query: Record<string, unknown> = {}): Context =>
+  createContext({ trigger: { kind: "http", name: "test" }, body, query });
 
 describe("a text on its way into the store", () => {
   it("loses U+0000 and a surrogate without its partner and keeps every other character, white space at its edges too", () => {
     expect(correctText(`${TYPED}\u{1f600}`)).toEqual({ value: `${TYPED}\u{1f600}`, changes: [] });
-    expect(correctText(` a\u0000b\ud800\u0007 `)).toEqual({ value: " ab\u0007 ", changes: ["control-characters"], removed: ["U+0000", "U+D800"] });
+    expect(correctText(` a\u0000b\ud800\u0007 `)).toEqual({
+      value: " ab\u0007 ",
+      changes: ["control-characters"],
+      removed: ["U+0000", "U+D800"],
+    });
   });
 
   it("is corrected wherever it stands in a value, with the place of each", () => {
-    const value = { title: "a\u0000", blocks: [{ text: TYPED }, { "a/b": ["ok", "\udc00c"], n: 1, off: null, on: true }] };
+    const value = {
+      title: "a\u0000",
+      blocks: [{ text: TYPED }, { "a/b": ["ok", "\udc00c"], n: 1, off: null, on: true }],
+    };
     const { value: stored, corrected } = correctTexts(value, "/body");
-    expect(stored).toEqual({ title: "a", blocks: [{ text: TYPED }, { "a/b": ["ok", "c"], n: 1, off: null, on: true }] });
+    expect(stored).toEqual({
+      title: "a",
+      blocks: [{ text: TYPED }, { "a/b": ["ok", "c"], n: 1, off: null, on: true }],
+    });
     expect(corrected.map((one) => ({ ...one, path: boundedPointer(one.path) }))).toEqual([
       { path: "/body/title", value: "a", changes: ["control-characters"], removed: ["U+0000"] },
       { path: "/body/blocks/1/a~1b/1", value: "c", changes: ["control-characters"], removed: ["U+DC00"] },
     ]);
-    expect(correctTexts("a\u0000", "").corrected).toEqual([{ path: "", value: "a", changes: ["control-characters"], removed: ["U+0000"] }]);
+    expect(correctTexts("a\u0000", "").corrected).toEqual([
+      { path: "", value: "a", changes: ["control-characters"], removed: ["U+0000"] },
+    ]);
   });
 
   it("answers the value itself when nothing is to be corrected, and leaves names of members, bytes and dates alone", () => {
@@ -55,7 +68,9 @@ describe("the texts a request sends", () => {
     const ctx = correctSentTexts(context({ blocks: Array.from({ length: CORRECTIONS_LIMIT + 7 }, () => "a\u0000") }));
     const { _corrected } = withCorrections(ctx, {});
     expect([_corrected?.corrections.length, _corrected?.total]).toEqual([CORRECTIONS_LIMIT, CORRECTIONS_LIMIT + 7]);
-    expect(correctSentTexts(context({ blocks: Array.from({ length: 200_000 }, () => "\u0000") })).corrections?.total).toBe(200_000);
+    expect(
+      correctSentTexts(context({ blocks: Array.from({ length: 200_000 }, () => "\u0000") })).corrections?.total,
+    ).toBe(200_000);
   });
 
   it("leave a value alone that only the query carries, and a member another step corrects", () => {
@@ -68,11 +83,30 @@ describe("the texts a request sends", () => {
 
   it("become lines of the report in the run of an import, with the value of the file", () => {
     const lines: TransferReportLine[] = [];
-    const ctx: Context = { ...context({ title: "a\u0000", text: `${LONG}\u0000` }), transferJob: { mode: "import", report: (line) => void lines.push(line) } };
+    const ctx: Context = {
+      ...context({ title: "a\u0000", text: `${LONG}\u0000` }),
+      transferJob: { mode: "import", report: (line) => void lines.push(line) },
+    };
     correctSentTexts(ctx, { document: "settings" });
     expect(lines).toEqual([
-      { reason: "corrected", document: "settings", field: "title", value: "a\u0000", written: "a", path: "/title", changes: ["control-characters"], removed: ["U+0000"] },
-      { reason: "corrected", document: "settings", field: "text", path: "/text", changes: ["control-characters"], removed: ["U+0000"] },
+      {
+        reason: "corrected",
+        document: "settings",
+        field: "title",
+        value: "a\u0000",
+        written: "a",
+        path: "/title",
+        changes: ["control-characters"],
+        removed: ["U+0000"],
+      },
+      {
+        reason: "corrected",
+        document: "settings",
+        field: "text",
+        path: "/text",
+        changes: ["control-characters"],
+        removed: ["U+0000"],
+      },
     ]);
   });
 });

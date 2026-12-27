@@ -1,7 +1,9 @@
 import { constants } from "node:os";
 import { memberOf, stringMember } from "./causes.ts";
 
-const NAMES: ReadonlyMap<number, string> = new Map(Object.entries(constants.errno).map(([name, number]) => [number, name]));
+const NAMES: ReadonlyMap<number, string> = new Map(
+  Object.entries(constants.errno).map(([name, number]) => [number, name]),
+);
 const UNNAMED = /^(?:UNKNOWN|Unknown system error -\d+)$/;
 
 /**

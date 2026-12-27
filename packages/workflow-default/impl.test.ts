@@ -3,7 +3,10 @@ import { createContentDefault } from "@michaelthielemann/kestrel-content-default
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { WORKFLOW_TEST_MODEL, workflowContractTests } from "@michaelthielemann/kestrel-contracts/workflow.contract.test";
+import {
+  WORKFLOW_TEST_MODEL,
+  workflowContractTests,
+} from "@michaelthielemann/kestrel-contracts/workflow.contract.test";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { configSchema, expandWorkflows, type WorkflowConfigInput } from "./definitions.ts";
 import { createWorkflowDefault, SCHEDULES } from "./impl.ts";
@@ -41,7 +44,9 @@ describe("workflow/default conditions", () => {
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
     const doc = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
     const target = { collection: "articles", documentId: doc.id, locale: "de" };
-    expect(expectOk(await workflow.status(target, ALICE))?.options.find((o) => o.transition === "approve")?.blocked?.code).toBe("unknownActor");
+    expect(
+      expectOk(await workflow.status(target, ALICE))?.options.find((o) => o.transition === "approve")?.blocked?.code,
+    ).toBe("unknownActor");
     expectOk(await workflow.run({ target, transition: "reject", actor: BOB, comment: "again" }));
     expectOk(await workflow.run({ target, transition: "submit", actor: ALICE }));
     const refused = expectErr(await workflow.run({ target, transition: "approve", actor: ALICE }), "CONFLICT");
@@ -50,21 +55,41 @@ describe("workflow/default conditions", () => {
   });
 
   it("blocks publish while a required field of the locale is empty", async () => {
-    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, { collections: { articles: { transitions: { publish: { from: "draft", to: "published", when: ["complete"] } } } } }, Date.now);
+    const { content, workflow } = await harness(
+      WORKFLOW_TEST_MODEL,
+      {
+        collections: { articles: { transitions: { publish: { from: "draft", to: "published", when: ["complete"] } } } },
+      },
+      Date.now,
+    );
     const doc = expectOk(await content.create("articles", { title: "Spring", status: "draft" }, { locale: "de" }));
     expectOk(await content.update("articles", doc.id, { status: "draft" }, { locale: "en" }));
     const en = { collection: "articles", documentId: doc.id, locale: "en" };
-    expect(expectErr(await workflow.run({ target: en, transition: "publish", actor: ALICE }), "CONFLICT").details).toMatchObject({ code: "incomplete" });
+    expect(
+      expectErr(await workflow.run({ target: en, transition: "publish", actor: ALICE }), "CONFLICT").details,
+    ).toMatchObject({ code: "incomplete" });
     expectOk(await workflow.run({ target: { ...en, locale: "de" }, transition: "publish", actor: ALICE }));
   });
 
   it("publishes a translation only after the default locale with defaultLocaleIn", async () => {
-    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, { collections: { articles: { transitions: { publish: { from: "draft", to: "published", when: [{ defaultLocaleIn: ["published"] }] } } } } }, Date.now);
+    const { content, workflow } = await harness(
+      WORKFLOW_TEST_MODEL,
+      {
+        collections: {
+          articles: {
+            transitions: { publish: { from: "draft", to: "published", when: [{ defaultLocaleIn: ["published"] }] } },
+          },
+        },
+      },
+      Date.now,
+    );
     const doc = expectOk(await content.create("articles", { title: "Spring", status: "draft" }, { locale: "de" }));
     expectOk(await content.update("articles", doc.id, { title: "Spring", status: "draft" }, { locale: "en" }));
     const de = { collection: "articles", documentId: doc.id, locale: "de" };
     const en = { ...de, locale: "en" };
-    expect(expectErr(await workflow.run({ target: en, transition: "publish", actor: ALICE }), "CONFLICT").details).toMatchObject({ code: "defaultLocale" });
+    expect(
+      expectErr(await workflow.run({ target: en, transition: "publish", actor: ALICE }), "CONFLICT").details,
+    ).toMatchObject({ code: "defaultLocale" });
     expectOk(await workflow.run({ target: de, transition: "publish", actor: ALICE }));
     expectOk(await workflow.run({ target: en, transition: "publish", actor: ALICE }));
   });
@@ -73,21 +98,43 @@ describe("workflow/default conditions", () => {
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
     const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
     const target = { collection: "notes", documentId: doc.id, locale: "de" };
-    expect(expectErr(await workflow.run({ target, transition: "publish", actor: ALICE, expectedUpdatedAt: doc.updatedAt - 1 }), "CONFLICT").details).toMatchObject({ reason: "stale", updatedAt: doc.updatedAt });
+    expect(
+      expectErr(
+        await workflow.run({ target, transition: "publish", actor: ALICE, expectedUpdatedAt: doc.updatedAt - 1 }),
+        "CONFLICT",
+      ).details,
+    ).toMatchObject({ reason: "stale", updatedAt: doc.updatedAt });
     expectOk(await workflow.run({ target, transition: "publish", actor: ALICE, expectedUpdatedAt: doc.updatedAt }));
     const article = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
-    expectErr(await workflow.run({ target: { collection: "articles", documentId: article.id, locale: "de" }, transition: "reject", actor: BOB }), "VALIDATION");
+    expectErr(
+      await workflow.run({
+        target: { collection: "articles", documentId: article.id, locale: "de" },
+        transition: "reject",
+        actor: BOB,
+      }),
+      "VALIDATION",
+    );
   });
 
   it("keeps a comment as it was typed, and takes one of white space alone for none where a comment is required", async () => {
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
     const commented = async (comment: string) => {
-      const article = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
-      return workflow.run({ target: { collection: "articles", documentId: article.id, locale: "de" }, transition: "reject", actor: BOB, comment });
+      const article = expectOk(
+        await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }),
+      );
+      return workflow.run({
+        target: { collection: "articles", documentId: article.id, locale: "de" },
+        transition: "reject",
+        actor: BOB,
+        comment,
+      });
     };
-    expect(expectOk(await commented("  Two lines\n\tand a bell \u0007 \n")).entry.comment).toBe("  Two lines\n\tand a bell \u0007 \n");
+    expect(expectOk(await commented("  Two lines\n\tand a bell \u0007 \n")).entry.comment).toBe(
+      "  Two lines\n\tand a bell \u0007 \n",
+    );
     expect(expectOk(await commented("Fix\u0000 it \ud800")).entry.comment).toBe("Fix it ");
-    for (const blank of ["", " \n\t", "\u00a0", "\u0000"]) expect(expectErr(await commented(blank), "VALIDATION").details).toMatchObject({ reason: "comment" });
+    for (const blank of ["", " \n\t", "\u00a0", "\u0000"])
+      expect(expectErr(await commented(blank), "VALIDATION").details).toMatchObject({ reason: "comment" });
   });
 
   it("refuses a comment the transition does not take, naming the way out, and changes nothing", async () => {
@@ -95,7 +142,10 @@ describe("workflow/default conditions", () => {
     const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
     const target = { collection: "notes", documentId: doc.id, locale: "de" };
     for (const comment of ["New hours", " ", "\n", "Fix\u0000 it"]) {
-      const refused = expectErr(await workflow.run({ target, transition: "publish", actor: ALICE, comment }), "VALIDATION");
+      const refused = expectErr(
+        await workflow.run({ target, transition: "publish", actor: ALICE, comment }),
+        "VALIDATION",
+      );
       expect(refused, JSON.stringify(comment)).toMatchObject({
         message: 'workflow/default: "publish" of "notes" takes no comment, and one was sent',
         details: { reason: "comment-not-taken", transition: "publish" },
@@ -111,7 +161,17 @@ describe("workflow/default conditions", () => {
     for (const comment of ["", null, undefined, "\u0000"]) {
       const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
       const target = { collection: "notes", documentId: doc.id, locale: "de" };
-      expect(expectOk(await workflow.run({ target, transition: "publish", actor: ALICE, ...(comment === undefined ? {} : { comment }) })).entry.comment, JSON.stringify(comment)).toBeNull();
+      expect(
+        expectOk(
+          await workflow.run({
+            target,
+            transition: "publish",
+            actor: ALICE,
+            ...(comment === undefined ? {} : { comment }),
+          }),
+        ).entry.comment,
+        JSON.stringify(comment),
+      ).toBeNull();
     }
   });
 
@@ -150,7 +210,12 @@ describe("workflow/default schedules", () => {
     clock.now += 2 * MINUTE;
     const [first, second] = await Promise.all([workflow.claimDue(), workflow.claimDue()]);
     expect([...expectOk(first).won, ...expectOk(second).won]).toHaveLength(1);
-    const ran = await Promise.all([...expectOk(first).won, ...expectOk(second).won].flatMap((s) => [workflow.applyScheduled(s.id), workflow.applyScheduled(s.id)]));
+    const ran = await Promise.all(
+      [...expectOk(first).won, ...expectOk(second).won].flatMap((s) => [
+        workflow.applyScheduled(s.id),
+        workflow.applyScheduled(s.id),
+      ]),
+    );
     expect(ran.map((outcome) => Object.keys(expectOk(outcome))[0]).sort()).toEqual(["ran", "skipped"]);
     expect(expectOk(await workflow.history(target)).items).toHaveLength(1);
   });
@@ -227,35 +292,74 @@ describe("workflow/default schedules", () => {
 describe("workflow/default refusals", () => {
   it("tells a collection without a workflow from a locale the content model does not declare", async () => {
     const { workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
-    const unconfigured = expectErr(await workflow.run({ target: { collection: "pages", documentId: "a", locale: "de" }, transition: "publish", actor: ALICE }), "NOT_FOUND");
-    expect([unconfigured.message, unconfigured.details]).toEqual([`workflow/default: "pages" has no workflow`, { reason: "no-workflow" }]);
-    const foreign = expectErr(await workflow.schedule({ collection: "notes", documentId: "a", locale: "xx" }, "publish", Date.now() + 1000, ALICE), "NOT_FOUND");
-    expect([foreign.message, foreign.details]).toEqual([`workflow/default: locale "xx" is not configured`, { reason: "unknown-locale" }]);
+    const unconfigured = expectErr(
+      await workflow.run({
+        target: { collection: "pages", documentId: "a", locale: "de" },
+        transition: "publish",
+        actor: ALICE,
+      }),
+      "NOT_FOUND",
+    );
+    expect([unconfigured.message, unconfigured.details]).toEqual([
+      `workflow/default: "pages" has no workflow`,
+      { reason: "no-workflow" },
+    ]);
+    const foreign = expectErr(
+      await workflow.schedule(
+        { collection: "notes", documentId: "a", locale: "xx" },
+        "publish",
+        Date.now() + 1000,
+        ALICE,
+      ),
+      "NOT_FOUND",
+    );
+    expect([foreign.message, foreign.details]).toEqual([
+      `workflow/default: locale "xx" is not configured`,
+      { reason: "unknown-locale" },
+    ]);
   });
 
   it("names the states a schedule starts from and the states the document will be in", async () => {
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
     const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
-    const error = expectErr(await workflow.schedule({ collection: "notes", documentId: doc.id, locale: "de" }, "unpublish", Date.now() + 60_000, ALICE), "CONFLICT");
-    expect([error.message, error.details]).toEqual([`workflow/default: "unpublish" starts from published; the document will be in draft`, { reason: "state" }]);
+    const error = expectErr(
+      await workflow.schedule(
+        { collection: "notes", documentId: doc.id, locale: "de" },
+        "unpublish",
+        Date.now() + 60_000,
+        ALICE,
+      ),
+      "CONFLICT",
+    );
+    expect([error.message, error.details]).toEqual([
+      `workflow/default: "unpublish" starts from published; the document will be in draft`,
+      { reason: "state" },
+    ]);
   });
 
   it("says in words what blocks a transition, without naming a person", async () => {
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
     const doc = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
     const target = { collection: "articles", documentId: doc.id, locale: "de" };
-    const approve = async () => expectErr(await workflow.run({ target, transition: "approve", actor: ALICE }), "CONFLICT").message;
+    const approve = async () =>
+      expectErr(await workflow.run({ target, transition: "approve", actor: ALICE }), "CONFLICT").message;
     expect(await approve()).toBe("workflow/default: transition blocked: who ran submit is not recorded");
     expectOk(await workflow.run({ target, transition: "reject", actor: BOB, comment: "again" }));
     expectOk(await workflow.run({ target, transition: "submit", actor: ALICE }));
-    expect(await approve()).toBe("workflow/default: transition blocked: the person who ran submit cannot run this one as well");
+    expect(await approve()).toBe(
+      "workflow/default: transition blocked: the person who ran submit cannot run this one as well",
+    );
   });
 
   it("keeps the text of a storage error out of the answer and in the cause", async () => {
     const { db, content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
     const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
-    db.findMany = async () => err(failure("TRANSIENT", "SQLITE_IOERR: /srv/data/site.db", { details: { reason: "storage-damaged" } }));
-    const error = expectErr(await workflow.history({ collection: "notes", documentId: doc.id, locale: "de" }), "TRANSIENT");
+    db.findMany = async () =>
+      err(failure("TRANSIENT", "SQLITE_IOERR: /srv/data/site.db", { details: { reason: "storage-damaged" } }));
+    const error = expectErr(
+      await workflow.history({ collection: "notes", documentId: doc.id, locale: "de" }),
+      "TRANSIENT",
+    );
     expect(error.message).toBe("workflow/default: could not read or write the workflow state");
     expect(error.details).toEqual({ reason: "storage-damaged" });
     expect(error.cause).toMatchObject({ message: "SQLITE_IOERR: /srv/data/site.db" });

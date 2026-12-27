@@ -34,7 +34,9 @@ describe("startCron", () => {
     const { logger, warnings } = collectingLogger();
     let started = 0;
     let release = () => {};
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const run: Runner = async () => {
       started++;
       await gate;
@@ -63,7 +65,9 @@ describe("startCron", () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     const { logger, warnings, errorLines } = collectingLogger();
     let release = () => {};
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const run: Runner = async () => {
       await gate;
       return { runId: "r1", status: 200 };
@@ -148,7 +152,9 @@ describe("startCron", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(minutes).toEqual(["00:11", "00:02"]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toMatch(/clock stepped back from 2026-01-01T00:11:00.000Z to 2026-01-01T00:02:00.000Z/);
+    expect(warnings[0]?.message).toMatch(
+      /clock stepped back from 2026-01-01T00:11:00.000Z to 2026-01-01T00:02:00.000Z/,
+    );
     await vi.advanceTimersByTimeAsync(60_000);
     expect(minutes).toEqual(["00:11", "00:02", "00:03"]);
     expect(warnings).toHaveLength(1);
@@ -175,7 +181,11 @@ describe("startCron", () => {
     expect(minutes).toEqual(["00:01", "00:05"]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toMatch(/skipped 3 minutes from 2026-01-01T00:02:00.000Z to 2026-01-01T00:04:00.000Z/);
-    expect(warnings[0]?.data).toEqual({ skippedMinutes: 3, from: "2026-01-01T00:02:00.000Z", to: "2026-01-01T00:04:00.000Z" });
+    expect(warnings[0]?.data).toEqual({
+      skippedMinutes: 3,
+      from: "2026-01-01T00:02:00.000Z",
+      to: "2026-01-01T00:04:00.000Z",
+    });
     stop();
   });
 
@@ -183,13 +193,33 @@ describe("startCron", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     const { logger, errors, errorLines } = collectingLogger();
-    const run: Runner = async (pipeline) => (pipeline === "sync" ? { runId: "r1", status: 400, error: "no source", code: "VALIDATION", step: "sync.read", details: { reason: "no-source" } } : { runId: "r2", status: 503, error: "busy", code: "TRANSIENT" });
+    const run: Runner = async (pipeline) =>
+      pipeline === "sync"
+        ? {
+            runId: "r1",
+            status: 400,
+            error: "no source",
+            code: "VALIDATION",
+            step: "sync.read",
+            details: { reason: "no-source" },
+          }
+        : { runId: "r2", status: 503, error: "busy", code: "TRANSIENT" };
 
     const stop = startCron([createCronEntry("* * * * *", "sync"), createCronEntry("* * * * *", "backup")], run, logger);
     await vi.advanceTimersByTimeAsync(60_000);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(errors).toHaveLength(2);
-    expect(errorLines[0]).toEqual({ message: 'cron "* * * * *" pipeline "sync" ended with 400', data: { runId: "r1", pipeline: "sync", step: "sync.read", error: "no source", code: "VALIDATION", reason: "no-source" } });
+    expect(errorLines[0]).toEqual({
+      message: 'cron "* * * * *" pipeline "sync" ended with 400',
+      data: {
+        runId: "r1",
+        pipeline: "sync",
+        step: "sync.read",
+        error: "no source",
+        code: "VALIDATION",
+        reason: "no-source",
+      },
+    });
     stop();
   });
 
@@ -197,8 +227,19 @@ describe("startCron", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     const { logger, warnings, errorLines } = collectingLogger();
-    const atomicScope: AtomicScope = async () => ({ kind: "failed", phase: "begin", error: failure("TRANSIENT", "no connection within 5 s", { details: { reason: "storage-busy" } }) });
-    const steps = [{ name: "page.publish", description: { summary: "test", reads: [], writes: [] }, fn: async (ctx: Context) => ok(ctx), atomic: 1 }];
+    const atomicScope: AtomicScope = async () => ({
+      kind: "failed",
+      phase: "begin",
+      error: failure("TRANSIENT", "no connection within 5 s", { details: { reason: "storage-busy" } }),
+    });
+    const steps = [
+      {
+        name: "page.publish",
+        description: { summary: "test", reads: [], writes: [] },
+        fn: async (ctx: Context) => ok(ctx),
+        atomic: 1,
+      },
+    ];
     const run: Runner = (name, input) => runPipeline({ name, steps }, input, logger, {}, { atomicScope });
 
     const stop = startCron([createCronEntry("* * * * *", "publishDue")], run, logger);
@@ -206,7 +247,18 @@ describe("startCron", () => {
     stop();
     expect(warnings).toEqual([]);
     expect(errorLines).toEqual([
-      { message: "atomic group could not begin", data: { runId: expect.any(String) as unknown, pipeline: "publishDue", step: "page.publish", trigger: "cron * * * * *", error: "no connection within 5 s", code: "TRANSIENT", reason: "storage-busy" } },
+      {
+        message: "atomic group could not begin",
+        data: {
+          runId: expect.any(String) as unknown,
+          pipeline: "publishDue",
+          step: "page.publish",
+          trigger: "cron * * * * *",
+          error: "no connection within 5 s",
+          code: "TRANSIENT",
+          reason: "storage-busy",
+        },
+      },
     ]);
   });
 
@@ -219,7 +271,11 @@ describe("startCron", () => {
     const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(errors[0]).toMatch(/threw$/);
-    expect(errorLines[0]?.data).toEqual({ pipeline: "sync", error: "unknown pipeline", stack: expect.stringContaining("Error: unknown pipeline") as unknown });
+    expect(errorLines[0]?.data).toEqual({
+      pipeline: "sync",
+      error: "unknown pipeline",
+      stack: expect.stringContaining("Error: unknown pipeline") as unknown,
+    });
     stop();
   });
 });

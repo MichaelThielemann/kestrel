@@ -52,13 +52,30 @@ describe("ownedPersistence", () => {
     it(`${method} on another collection throws a wiring error naming the owner, the collection and its own collections, and never reaches the store`, async () => {
       const { db, calls } = spied(await store());
       const view = ownedPersistence(db, "things/default", OWN);
-      await expect(call(view)).rejects.toThrow('things/default: collection "foreign_rows" is not one of this module\'s collections (things, thing_parts); read another module\'s data through its contract');
+      await expect(call(view)).rejects.toThrow(
+        "things/default: collection \"foreign_rows\" is not one of this module's collections (things, thing_parts); read another module's data through its contract",
+      );
       expect(calls).toEqual([]);
     });
   }
 
   it("covers every method of persistence@2", () => {
-    expect(foreignCalls.map(([method]) => method).sort()).toEqual(["count", "createMany", "createOne", "deleteMany", "deleteOne", "ensureCollection", "findMany", "findOne", "readUndeclared", "takenUndeclared", "undeclaredFields", "updateMany", "updateOne", "writeUndeclared"]);
+    expect(foreignCalls.map(([method]) => method).sort()).toEqual([
+      "count",
+      "createMany",
+      "createOne",
+      "deleteMany",
+      "deleteOne",
+      "ensureCollection",
+      "findMany",
+      "findOne",
+      "readUndeclared",
+      "takenUndeclared",
+      "undeclaredFields",
+      "updateMany",
+      "updateOne",
+      "writeUndeclared",
+    ]);
   });
 
   it("passes the arguments and results of its own collections through unchanged", async () => {
@@ -67,9 +84,20 @@ describe("ownedPersistence", () => {
     expectOk(await view.ensureCollection("things", { name: "string" }));
     const one = expectOk(await view.createOne("things", { id: "t1", name: "first" }));
     expect(one).toEqual({ id: "t1", name: "first" });
-    expect(expectOk(await view.createMany("thing_parts", [{ id: "p1", thing: "t1" }, { id: "p2", thing: "t1" }])).map((row) => row.id)).toEqual(["p1", "p2"]);
+    expect(
+      expectOk(
+        await view.createMany("thing_parts", [
+          { id: "p1", thing: "t1" },
+          { id: "p2", thing: "t1" },
+        ]),
+      ).map((row) => row.id),
+    ).toEqual(["p1", "p2"]);
     expect(expectOk(await view.findOne("things", { id: "t1" }))).toEqual({ id: "t1", name: "first" });
-    expect(expectOk(await view.findMany("thing_parts", { thing: "t1" }, { sort: { id: "desc" }, limit: 1 })).items.map((row) => row.id)).toEqual(["p2"]);
+    expect(
+      expectOk(await view.findMany("thing_parts", { thing: "t1" }, { sort: { id: "desc" }, limit: 1 })).items.map(
+        (row) => row.id,
+      ),
+    ).toEqual(["p2"]);
     expect(expectOk(await view.count("thing_parts", {}))).toBe(2);
     expect(expectOk(await view.updateOne("things", "t1", { name: "renamed" }))).toEqual({ id: "t1", name: "renamed" });
     expect(expectOk(await view.updateMany("thing_parts", { id: "p1" }, { thing: "t2" }))).toBe(1);
@@ -111,8 +139,12 @@ describe("ownedPersistence", () => {
     const options = { indexes: [["name"]] };
     expectOk(await view.ensureCollection("things", { name: "string" }, options));
     expect(received).toEqual([options]);
-    await expect(view.ensureCollection("things", { name: "string" }, { indexes: [["missing"]] })).rejects.toThrow(/index field "missing"/);
-    await expect(view.ensureCollection("foreign_rows", { name: "string" }, options)).rejects.toThrow(/not one of this module's collections/);
+    await expect(view.ensureCollection("things", { name: "string" }, { indexes: [["missing"]] })).rejects.toThrow(
+      /index field "missing"/,
+    );
+    await expect(view.ensureCollection("foreign_rows", { name: "string" }, options)).rejects.toThrow(
+      /not one of this module's collections/,
+    );
   });
 
   it("passes an error result of the store through as it is", async () => {

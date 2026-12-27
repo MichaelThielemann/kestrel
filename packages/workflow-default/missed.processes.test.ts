@@ -31,13 +31,25 @@ interface Ended {
 }
 
 function cron(file: string, at: number, death: CronDeath = "never", ready = "", barrier = ""): Promise<Ended> {
-  const child = spawn(process.execPath, ["--no-warnings", CRON, file, String(at), death, ready, barrier], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--no-warnings", CRON, file, String(at), death, ready, barrier], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let [output, errors] = ["", ""];
-  child.stdout.on("data", (data: Buffer) => { output += data.toString(); });
-  child.stderr.on("data", (data: Buffer) => { errors += data.toString(); });
+  child.stdout.on("data", (data: Buffer) => {
+    output += data.toString();
+  });
+  child.stderr.on("data", (data: Buffer) => {
+    errors += data.toString();
+  });
   return new Promise((resolve, reject) => {
     child.on("error", reject);
-    child.on("close", (_code, signal) => resolve({ signal, errors, report: output === "" ? null : boundaryCast<Ended["report"]>(JSON.parse(output), "json") }));
+    child.on("close", (_code, signal) =>
+      resolve({
+        signal,
+        errors,
+        report: output === "" ? null : boundaryCast<Ended["report"]>(JSON.parse(output), "json"),
+      }),
+    );
   });
 }
 
@@ -72,13 +84,23 @@ afterEach(() => {
 });
 
 describe("a missed schedule and processes that end", () => {
-  it.each<[CronDeath, number]>([["marked", 0], ["claimed", 0], ["delivered", 1]])("gives one message when the process ends once it is %s", async (death, before) => {
+  it.each<[CronDeath, number]>([
+    ["marked", 0],
+    ["claimed", 0],
+    ["delivered", 1],
+  ])("gives one message when the process ends once it is %s", async (death, before) => {
     const { file, plans } = await planned(1);
     expect(await cron(file, DUE, death)).toMatchObject({ signal: "SIGKILL", report: null });
     expect(await messages(file)).toHaveLength(before);
     const next = await cron(file, CLAIM_OVER);
     expect(next.errors).toBe("");
-    expect(next.report).toEqual({ passes: [{ emitted: 0, late: 0, failed: [], missed: { emitted: 1, failed: [] } }, { emitted: 0, late: 0, failed: [], missed: { emitted: 0, failed: [] } }], raised: plans });
+    expect(next.report).toEqual({
+      passes: [
+        { emitted: 0, late: 0, failed: [], missed: { emitted: 1, failed: [] } },
+        { emitted: 0, late: 0, failed: [], missed: { emitted: 0, failed: [] } },
+      ],
+      raised: plans,
+    });
     expect(await messages(file)).toHaveLength(1);
   });
 
@@ -87,7 +109,10 @@ describe("a missed schedule and processes that end", () => {
     const go = join(dir, "go");
     const ready = [join(dir, "first"), join(dir, "second")];
     const running = ready.map((mark) => cron(file, DUE, "never", mark, go));
-    await vi.waitFor(() => expect(ready.map((mark) => existsSync(mark))).toEqual([true, true]), { timeout: 20_000, interval: 5 });
+    await vi.waitFor(() => expect(ready.map((mark) => existsSync(mark))).toEqual([true, true]), {
+      timeout: 20_000,
+      interval: 5,
+    });
     writeFileSync(go, "");
     const ended = await Promise.all(running);
     expect(ended.map(({ errors }) => errors)).toEqual(["", ""]);

@@ -21,7 +21,17 @@ interface Phase {
 }
 
 const signedIn = (permission: string) => ["authn.requireUser", "authz.requireRole", `authz.require:${permission}`];
-const write = (name: string, permission: string, ...atomic: string[]) => definePipeline({ name, steps: [...signedIn(permission), "validate.check:pages.body", "validate.sanitize:pages.body", { atomic }, "site.announcePaths"] });
+const write = (name: string, permission: string, ...atomic: string[]) =>
+  definePipeline({
+    name,
+    steps: [
+      ...signedIn(permission),
+      "validate.check:pages.body",
+      "validate.sanitize:pages.body",
+      { atomic },
+      "site.announcePaths",
+    ],
+  });
 
 const EXTRA: PipelineDefinition[] = [
   write("transitionPagePublish", "pages.publish", "workflow.apply:pages?transition=publish", "site.indexPath:pages"),
@@ -31,7 +41,17 @@ const EXTRA: PipelineDefinition[] = [
   definePipeline({ name: "listPageTrash", steps: [...signedIn("pages.write"), "content.listTrash:pages"] }),
   definePipeline({
     name: "restorePage",
-    steps: [...signedIn("pages.write"), "content.loadTrash:pages?kind=document", "validate.check:pages.body?origin=trash", "validate.sanitize:pages.body", "content.planImport:pages", "site.planImport:pages", "content.requireRestorable:pages", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] }, "site.announcePaths"],
+    steps: [
+      ...signedIn("pages.write"),
+      "content.loadTrash:pages?kind=document",
+      "validate.check:pages.body?origin=trash",
+      "validate.sanitize:pages.body",
+      "content.planImport:pages",
+      "site.planImport:pages",
+      "content.requireRestorable:pages",
+      { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] },
+      "site.announcePaths",
+    ],
   }),
 ];
 
@@ -55,7 +75,9 @@ function fitted(pipeline: PipelineDefinition, home: string): PipelineDefinition 
       const write = entry.atomic.find((spec) => GUARDED.test(spec));
       if (write === undefined) return entry;
       const judge = entry.atomic.findIndex((spec) => spec.startsWith("content.complete:pages"));
-      const guard = write.startsWith("content.removeTranslation") ? "workflow.guard:pages?write=removeTranslation" : "workflow.guard:pages";
+      const guard = write.startsWith("content.removeTranslation")
+        ? "workflow.guard:pages?write=removeTranslation"
+        : "workflow.guard:pages";
       const at = judge < 0 ? entry.atomic.indexOf(write) : judge;
       return { atomic: [...entry.atomic.slice(0, at), guard, ...entry.atomic.slice(at)] };
     }),
@@ -70,11 +92,16 @@ async function bootExample(dataDir: string, { home, maxDepth }: Phase): Promise<
     triggers: [...loaded.triggers, ...TRIGGERS],
     modules: loaded.modules.map((m) => {
       const own = boundaryCast<Record<string, unknown>>(m.config, "host");
-      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...own, file: join(dataDir, "content.db") } };
-      if (m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...own, file: join(dataDir, "replication.db") } };
-      if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...own, root: join(dataDir, "blobs") } };
-      if (m.use === "@michaelthielemann/kestrel-content-default") return { ...m, config: { ...own, trashRetentionDays: 30 } };
-      if (m.use === "@michaelthielemann/kestrel-workflow-default") return { ...m, config: { collections: { news: "default", pages: "default" } } };
+      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite")
+        return { ...m, config: { ...own, file: join(dataDir, "content.db") } };
+      if (m.use === "@michaelthielemann/kestrel-replication-sqlite")
+        return { ...m, config: { ...own, file: join(dataDir, "replication.db") } };
+      if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem")
+        return { ...m, config: { ...own, root: join(dataDir, "blobs") } };
+      if (m.use === "@michaelthielemann/kestrel-content-default")
+        return { ...m, config: { ...own, trashRetentionDays: 30 } };
+      if (m.use === "@michaelthielemann/kestrel-workflow-default")
+        return { ...m, config: { collections: { news: "default", pages: "default" } } };
       if (m.use === "@michaelthielemann/kestrel-site-default") {
         const site = boundaryCast<{ routes: { pages: Record<string, unknown> } }>(own, "host");
         return { ...m, config: { ...own, maxDepth, routes: { pages: { ...site.routes.pages, home } } } };
@@ -83,7 +110,12 @@ async function bootExample(dataDir: string, { home, maxDepth }: Phase): Promise<
     }),
   };
   const shipped = await loadPipelines(root, "pipelines");
-  return boot({ config, modules: await loadModules(root, config), pipelines: [...shipped, ...EXTRA].map((pipeline) => fitted(pipeline, home)), root });
+  return boot({
+    config,
+    modules: await loadModules(root, config),
+    pipelines: [...shipped, ...EXTRA].map((pipeline) => fitted(pipeline, home)),
+    root,
+  });
 }
 
 describe("examples/minimal: every way of saving a page in a tree that already breaks the rules", () => {
@@ -97,7 +129,11 @@ describe("examples/minimal: every way of saving a page in a tree that already br
   const request = async (method: string, path: string, json?: unknown): Promise<Answer> => {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     if (json !== undefined) headers["content-type"] = "application/json";
-    const response = await fetch(`${base}${path}`, { method, headers, ...(json === undefined ? {} : { body: JSON.stringify(json) }) });
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers,
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    });
     return { status: response.status, json: boundaryCast<Record<string, unknown>>(await response.json(), "json") };
   };
   const saved = async (method: string, path: string, json?: unknown): Promise<Record<string, unknown>> => {
@@ -115,15 +151,25 @@ describe("examples/minimal: every way of saving a page in a tree that already br
   const tooDeep = (count: number) => ({ field: "parent", reason: "tooDeep", maxDepth: 3, count });
   const belowHome = { field: "parent", reason: "homeHasNoChildren" };
 
-  const fields = (slug: string, parent: string | null = null) => ({ locale: "de", slug, title: slug, status: "draft", parent });
+  const fields = (slug: string, parent: string | null = null) => ({
+    locale: "de",
+    slug,
+    title: slug,
+    status: "draft",
+    parent,
+  });
   const create = async (slug: string, parent?: string): Promise<string> => {
     const id = String((await saved("POST", "/pages", fields(slug, parent === undefined ? null : ids[parent]))).id);
     ids[slug] = id;
     return id;
   };
-  const patch = (slug: string, change: Record<string, unknown>) => saved("PATCH", `/pages/${ids[slug]}`, { locale: "de", ...change });
+  const patch = (slug: string, change: Record<string, unknown>) =>
+    saved("PATCH", `/pages/${ids[slug]}`, { locale: "de", ...change });
   const firstRevision = async (slug: string): Promise<string> => {
-    const list = boundaryCast<{ items: Array<{ id: string; createdAt: number; parentId: string | null }> }>(await saved("GET", `/admin/pages/${ids[slug]}/revisions?locale=de`), "json");
+    const list = boundaryCast<{ items: Array<{ id: string; createdAt: number; parentId: string | null }> }>(
+      await saved("GET", `/admin/pages/${ids[slug]}/revisions?locale=de`),
+      "json",
+    );
     return list.items.find((item) => item.parentId === null)!.id;
   };
   const start = async (phase: Phase) => {
@@ -147,11 +193,18 @@ describe("examples/minimal: every way of saving a page in a tree that already br
     await patch("kept", { title: "Kept again" });
     await create("moved", "d3");
     await patch("moved", { parent: null });
-    for (const [slug, parent] of [["gone-shallow", "d2"], ["gone-deep", "d3"], ["gone-below-home", "home"]] as const) {
+    for (const [slug, parent] of [
+      ["gone-shallow", "d2"],
+      ["gone-deep", "d3"],
+      ["gone-below-home", "home"],
+    ] as const) {
       await create(slug, parent);
       await saved("POST", `/admin/pages/${ids[slug]}/trash`);
     }
-    const trash = boundaryCast<{ items: Array<{ id: string; documentId: string }> }>(await saved("GET", "/admin/trash/pages"), "json");
+    const trash = boundaryCast<{ items: Array<{ id: string; documentId: string }> }>(
+      await saved("GET", "/admin/trash/pages"),
+      "json",
+    );
     for (const entry of trash.items) trashed[entry.documentId] = entry.id;
     await kestrel!.stop();
     await start({ home: "home", maxDepth: 3 });
@@ -176,12 +229,20 @@ describe("examples/minimal: every way of saving a page in a tree that already br
 
   it("refuses an update that takes a subtree further down", async () => {
     await create("under-aside", "aside");
-    expect(await refusal("PATCH", `/pages/${ids.d2}`, { locale: "de", parent: ids["under-aside"] })).toEqual(tooDeep(4));
+    expect(await refusal("PATCH", `/pages/${ids.d2}`, { locale: "de", parent: ids["under-aside"] })).toEqual(
+      tooDeep(4),
+    );
   });
 
   it("restores a revision that leaves the page where it is, not one that takes it further down", async () => {
-    await saved("POST", `/admin/pages/${ids.kept}/revisions/${await firstRevision("kept")}/restore?locale=de`, { locale: "de" });
-    expect(await refusal("POST", `/admin/pages/${ids.moved}/revisions/${await firstRevision("moved")}/restore?locale=de`, { locale: "de" })).toEqual(tooDeep(0));
+    await saved("POST", `/admin/pages/${ids.kept}/revisions/${await firstRevision("kept")}/restore?locale=de`, {
+      locale: "de",
+    });
+    expect(
+      await refusal("POST", `/admin/pages/${ids.moved}/revisions/${await firstRevision("moved")}/restore?locale=de`, {
+        locale: "de",
+      }),
+    ).toEqual(tooDeep(0));
   });
 
   it("restores a page from the trash only where a new page would be allowed", async () => {
@@ -193,9 +254,17 @@ describe("examples/minimal: every way of saving a page in a tree that already br
 
   it("imports new and changed pages by the same rules", async () => {
     await saved("POST", "/admin/import/pages/11111111-1111-4111-8111-111111111111", fields("imported", ids.d2));
-    expect(await refusal("POST", "/admin/import/pages/22222222-2222-4222-8222-222222222222", fields("imported-deep", ids.d3))).toEqual(tooDeep(0));
+    expect(
+      await refusal(
+        "POST",
+        "/admin/import/pages/22222222-2222-4222-8222-222222222222",
+        fields("imported-deep", ids.d3),
+      ),
+    ).toEqual(tooDeep(0));
     await saved("PATCH", `/admin/import/pages/${ids.d4}`, { locale: "de", title: "Imported" });
-    expect(await refusal("PATCH", `/admin/import/pages/${ids.aside}`, { locale: "de", slug: "aside", parent: ids.home })).toEqual(belowHome);
+    expect(
+      await refusal("PATCH", `/admin/import/pages/${ids.aside}`, { locale: "de", slug: "aside", parent: ids.home }),
+    ).toEqual(belowHome);
   });
 
   it("is repaired page by page, in any order", async () => {
@@ -203,6 +272,10 @@ describe("examples/minimal: every way of saving a page in a tree that already br
     await patch("d3", { parent: null });
     await patch("home", { slug: "start" });
     await patch("below-home", { parent: ids.d1 });
-    expect(await refusal("PATCH", `/pages/${ids.d1}`, { locale: "de", slug: "home" })).toEqual({ field: "slug", reason: "homeHasSubpages", count: 3 });
+    expect(await refusal("PATCH", `/pages/${ids.d1}`, { locale: "de", slug: "home" })).toEqual({
+      field: "slug",
+      reason: "homeHasSubpages",
+      count: 3,
+    });
   });
 });

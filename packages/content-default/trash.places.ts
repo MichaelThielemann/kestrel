@@ -55,14 +55,17 @@ export function languageOf(name: string, locales: readonly string[]): string | u
   return locales.find((locale) => name.endsWith(endOf(locale)));
 }
 
-const isStamp = (column: string): boolean => [CHANGED, BASED_ON].some((stamp) => column.startsWith(localizedColumn(stamp, "")));
+const isStamp = (column: string): boolean =>
+  [CHANGED, BASED_ON].some((stamp) => column.startsWith(localizedColumn(stamp, "")));
 
 function columnsOf(model: ContentModel, type: string): Map<string, Column> {
   const columns = new Map<string, Column>();
   for (const [field, raw] of Object.entries(model.types[type]?.fields ?? {})) {
     const { type: kind, localized } = contentFieldDefinition(raw);
     if (localized !== true) columns.set(field, { field, locale: null, type: kind });
-    else for (const locale of model.locales ?? []) columns.set(localizedColumn(field, locale), { field, locale, type: kind });
+    else
+      for (const locale of model.locales ?? [])
+        columns.set(localizedColumn(field, locale), { field, locale, type: kind });
   }
   return columns;
 }
@@ -88,7 +91,8 @@ function parsed(value: StoredValue): unknown {
 
 function decoded(type: FieldType, value: StoredValue): unknown {
   const storage = FIELD_STORAGE[type];
-  const read = storage === "json" ? parsed(value) : storage === "boolean" && (value === 0 || value === 1) ? value === 1 : value;
+  const read =
+    storage === "json" ? parsed(value) : storage === "boolean" && (value === 0 || value === 1) ? value === 1 : value;
   return fits(type, read) ? read : undefined;
 }
 
@@ -112,20 +116,33 @@ function omissionsOf(displaced: readonly Displaced[], written: Readonly<Record<s
  * field the site has made localized or shared since, goes into that field when nothing else of the entry belongs there; of
  * a translation, and into another language, it does not. What has no place is an omission, and nothing is dropped without one.
  */
-export function placed({ model, ledger, accepts, undeclared, taken }: Places, entry: Pick<TrashEntry, "type" | "kind" | "locale" | "fields" | "forms" | "stored" | "stamps">): PlacedEntry {
+export function placed(
+  { model, ledger, accepts, undeclared, taken }: Places,
+  entry: Pick<TrashEntry, "type" | "kind" | "locale" | "fields" | "forms" | "stored" | "stamps">,
+): PlacedEntry {
   const { type, kind, locale: own } = entry;
   const declared = model.types[type]?.fields ?? {};
-  const declaredAs = (field: string): FieldDefinition | undefined => (Object.hasOwn(declared, field) ? contentFieldDefinition(declared[field] ?? "json") : undefined);
+  const declaredAs = (field: string): FieldDefinition | undefined =>
+    Object.hasOwn(declared, field) ? contentFieldDefinition(declared[field] ?? "json") : undefined;
   const known = ledger(type);
   const isRemovedLanguage = own !== null && !(model.locales ?? []).includes(own);
-  const out: PlacedEntry = { locale: isRemovedLanguage ? null : own, fields: {}, undeclared: {}, translations: new Map(), omissions: [] };
+  const out: PlacedEntry = {
+    locale: isRemovedLanguage ? null : own,
+    fields: {},
+    undeclared: {},
+    translations: new Map(),
+    omissions: [],
+  };
   const language = out.locale ?? model.defaultLocale ?? null;
   const columns = columnsOf(model, type);
   const isOwn = ({ locale }: Column): boolean => locale === null || locale === language;
   const claimed = new Set<string>();
   const displaced: Displaced[] = [];
 
-  const lastTypeOf = (column: string): FieldType | undefined => Object.entries(known).find(([field, { localized }]) => (localized ? column.startsWith(localizedColumn(field, "")) : column === field))?.[1].type;
+  const lastTypeOf = (column: string): FieldType | undefined =>
+    Object.entries(known).find(([field, { localized }]) =>
+      localized ? column.startsWith(localizedColumn(field, "")) : column === field,
+    )?.[1].type;
   const write = (field: string, value: unknown, locale: string | null): boolean => {
     if (value === undefined || !accepts(type, field, value, locale ?? undefined)) return false;
     out.fields[field] = value;
@@ -151,15 +168,19 @@ export function placed({ model, ledger, accepts, undeclared, taken }: Places, en
     const read = decoded(column.type, value);
     if (isOwn(column)) {
       claimed.add(column.field);
-      if (!write(column.field, read, column.locale)) displaced.push({ field: column.field, column: name, reason: "value-mismatch" });
-    } else if (column.locale !== null && read !== undefined && accepts(type, column.field, read, column.locale)) out.translations.set(column.locale, { ...out.translations.get(column.locale), [column.field]: read });
+      if (!write(column.field, read, column.locale))
+        displaced.push({ field: column.field, column: name, reason: "value-mismatch" });
+    } else if (column.locale !== null && read !== undefined && accepts(type, column.field, read, column.locale))
+      out.translations.set(column.locale, { ...out.translations.get(column.locale), [column.field]: read });
     else displaced.push({ field: name, column: name, reason: "value-mismatch" });
   }
 
   const moved: { field: string; value: unknown; type: FieldType; from: string }[] = [];
   for (const [field, value] of Object.entries(entry.fields)) {
     if (value === undefined || value === null) continue;
-    const form = Object.hasOwn(entry.forms, field) ? entry.forms[field] : (declaredAs(field) ?? (Object.hasOwn(known, field) ? known[field] : undefined));
+    const form = Object.hasOwn(entry.forms, field)
+      ? entry.forms[field]
+      : (declaredAs(field) ?? (Object.hasOwn(known, field) ? known[field] : undefined));
     if (form === undefined) {
       displaced.push({ field, column: field, reason: "no-field" });
       continue;
@@ -176,14 +197,20 @@ export function placed({ model, ledger, accepts, undeclared, taken }: Places, en
 
   for (const { field, value, type: was, from } of moved) {
     const now = declaredAs(field);
-    const isFree = now !== undefined && kind === "document" && !claimed.has(field) && !(now.localized === true && isRemovedLanguage);
+    const isFree =
+      now !== undefined && kind === "document" && !claimed.has(field) && !(now.localized === true && isRemovedLanguage);
     if (isFree && write(field, value, now.localized === true ? language : null)) continue;
     const reason = besides(from, encoded(was, value));
-    if (reason !== undefined) displaced.push({ field, column: from, reason: isFree && reason === "no-field" ? "value-mismatch" : reason });
+    if (reason !== undefined)
+      displaced.push({ field, column: from, reason: isFree && reason === "no-field" ? "value-mismatch" : reason });
   }
 
   if (isRemovedLanguage) {
-    for (const [stamp, at] of [[CHANGED, entry.stamps.changedAt], [BASED_ON, entry.stamps.basedOn]] as const) if (at !== null) besides(stampColumn(stamp, own), at);
+    for (const [stamp, at] of [
+      [CHANGED, entry.stamps.changedAt],
+      [BASED_ON, entry.stamps.basedOn],
+    ] as const)
+      if (at !== null) besides(stampColumn(stamp, own), at);
   }
   out.omissions = omissionsOf(displaced, out.fields);
   return out;

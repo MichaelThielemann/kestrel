@@ -51,17 +51,33 @@ export interface BulkDefault {
 /** Sets up the module's collections and returns its operations. */
 export async function createBulkDefault(config: BulkConfig, deps: BulkDeps): Promise<BulkDefault> {
   const forMedia = config.routes.find((route) => !DOCUMENT_KINDS.includes(route.kind));
-  if (forMedia !== undefined && deps.media === undefined) throw new Error(`bulk/default: the route ${forMedia.pipeline} is for media, and no media@1 provider tells whether a medium was deleted or moved before a restart; add a provider of media@1 or remove the route`);
+  if (forMedia !== undefined && deps.media === undefined)
+    throw new Error(
+      `bulk/default: the route ${forMedia.pipeline} is for media, and no media@1 provider tells whether a medium was deleted or moved before a restart; add a provider of media@1 or remove the route`,
+    );
   const forTranslations = config.routes.find((route) => route.kind === "restoreTranslation");
-  if (forTranslations !== undefined && deps.content === undefined) throw new Error(`bulk/default: the route ${forTranslations.pipeline} restores translations, and no content@1 provider tells the version of the document each is written onto; add a provider of content@1 or remove the route`);
+  if (forTranslations !== undefined && deps.content === undefined)
+    throw new Error(
+      `bulk/default: the route ${forTranslations.pipeline} restores translations, and no content@1 provider tells the version of the document each is written onto; add a provider of content@1 or remove the route`,
+    );
   const db = ownedPersistence(deps.db, "bulk/default", COLLECTIONS);
-  for (const [name, schema, indexes] of [[JOBS, JOBS_SCHEMA, JOBS_INDEXES], [ENTRIES, ENTRIES_SCHEMA, ENTRIES_INDEXES]] as const) {
+  for (const [name, schema, indexes] of [
+    [JOBS, JOBS_SCHEMA, JOBS_INDEXES],
+    [ENTRIES, ENTRIES_SCHEMA, ENTRIES_INDEXES],
+  ] as const) {
     const ensured = await db.ensureCollection(name, schema, { indexes });
     if (isErr(ensured)) throw new Error(`bulk/default: cannot create ${name}: ${ensured.error.message}`);
   }
   const attached: BulkDefault["attached"] = { facts: new Map() };
   const rests = deps.localStart === true;
-  const shared = { db, events: deps.events, logger: deps.logger, now: deps.now ?? Date.now, facts: () => attached.facts, rests };
+  const shared = {
+    db,
+    events: deps.events,
+    logger: deps.logger,
+    now: deps.now ?? Date.now,
+    facts: () => attached.facts,
+    rests,
+  };
   const lifecycle = createLifecycle(config, shared);
   const runs = createRuns(config, { ...shared, lifecycle, content: deps.content, media: deps.media });
   const control = createControl(config, { ...shared, lifecycle, nudge: runs.nudge });

@@ -1,9 +1,27 @@
-import type { BootWarning, HostWarning, JsonSchema, Logger, Manifest, ModuleManifest, ModuleWarning, StepDescription, StepManifest, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "../packages/core/src/index.ts";
+import type {
+  BootWarning,
+  HostWarning,
+  JsonSchema,
+  Logger,
+  Manifest,
+  ModuleManifest,
+  ModuleWarning,
+  StepDescription,
+  StepManifest,
+  UnemittedEventWarning,
+  UnwrittenOptionalReadWarning,
+} from "../packages/core/src/index.ts";
 import { STEP_SETS } from "../packages/contracts/src/helpers/steps.ts";
 
 export const START = "<!-- kestrel-docs:start -->";
 export const END = "<!-- kestrel-docs:end -->";
-export const ROOT_ORDER = ["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-cli", "@michaelthielemann/kestrel-contracts", "@michaelthielemann/kestrel-h3", "@michaelthielemann/kestrel-openapi"];
+export const ROOT_ORDER = [
+  "@michaelthielemann/kestrel",
+  "@michaelthielemann/kestrel-cli",
+  "@michaelthielemann/kestrel-contracts",
+  "@michaelthielemann/kestrel-h3",
+  "@michaelthielemann/kestrel-openapi",
+];
 const MAX_LISTED_PIPELINES = 12;
 
 export interface Section {
@@ -23,7 +41,8 @@ export function cell(text: string): string {
 
 export function brief(schema: JsonSchema | undefined, depth = 0): string {
   if (schema === undefined) return "–";
-  if (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf)) return [...new Set(((schema.oneOf ?? schema.anyOf) as JsonSchema[]).map((s) => brief(s, depth + 1)))].join(" | ");
+  if (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf))
+    return [...new Set(((schema.oneOf ?? schema.anyOf) as JsonSchema[]).map((s) => brief(s, depth + 1)))].join(" | ");
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (Array.isArray(schema.enum)) return (schema.enum as unknown[]).map((v) => JSON.stringify(v)).join(" | ");
   const type = Array.isArray(schema.type) ? (schema.type as string[]).join(" | ") : (schema.type as string | undefined);
@@ -35,7 +54,9 @@ export function brief(schema: JsonSchema | undefined, depth = 0): string {
     const properties = schema.properties as Record<string, JsonSchema> | undefined;
     if (!properties || depth > 0) return "object";
     const required = new Set((schema.required as string[] | undefined) ?? []);
-    const members = Object.entries(properties).map(([k, v]) => `${k}${required.has(k) ? "" : "?"}: ${brief(v, depth + 1)}`);
+    const members = Object.entries(properties).map(
+      ([k, v]) => `${k}${required.has(k) ? "" : "?"}: ${brief(v, depth + 1)}`,
+    );
     if (schema.additionalProperties !== false) members.push("…");
     return `{ ${members.join(", ")} }`;
   }
@@ -47,7 +68,8 @@ export function inputCell(description: StepDescription): string {
   if (description.input !== undefined) parts.push(brief(description.input));
   const entries = Object.entries(description.query ?? {});
   const required = new Set(description.requiredQuery ?? []);
-  if (entries.length > 0) parts.push(`?${entries.map(([k, v]) => `${k}${required.has(k) ? " (required)" : ""}: ${brief(v, 1)}`).join(", ")}`);
+  if (entries.length > 0)
+    parts.push(`?${entries.map(([k, v]) => `${k}${required.has(k) ? " (required)" : ""}: ${brief(v, 1)}`).join(", ")}`);
   return parts.length === 0 ? "–" : parts.join(" ");
 }
 
@@ -59,7 +81,10 @@ export function errors(description: StepDescription): string {
 
 export function configTable(module: ModuleManifest): string[] {
   if (module.config.variables.length === 0) return ["Config: `{}` – nothing to set.", ""];
-  const rows = module.config.variables.map((v) => `| \`${v.path}\` | ${v.type} | ${v.required ? "yes" : "no"} | ${v.secret ? "*(secret)*" : v.default === undefined ? "–" : `\`${cell(JSON.stringify(v.default))}\``} |`);
+  const rows = module.config.variables.map(
+    (v) =>
+      `| \`${v.path}\` | ${v.type} | ${v.required ? "yes" : "no"} | ${v.secret ? "*(secret)*" : v.default === undefined ? "–" : `\`${cell(JSON.stringify(v.default))}\``} |`,
+  );
   return ["| Config | Type | Required | Default |", "|---|---|---|---|", ...rows, ""];
 }
 
@@ -88,11 +113,19 @@ export function stepTable(steps: StepManifest[]): string[] {
     const portable = portabilityOf(s.name);
     return `| ${name} | ${cell(d.summary)} | ${paths(d.reads)} | ${paths(d.writes)} | ${cell(inputCell(d))} | ${cell(outputCell(d))} | ${cell(errors(d)) || "–"} | ${portable === "none" ? "–" : portable} | ${d.atomicSafe === true ? "yes" : "no"} |`;
   });
-  return ["| Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |", "|---|---|---|---|---|---|---|---|---|", ...rows, ""];
+  return [
+    "| Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |",
+    "|---|---|---|---|---|---|---|---|---|",
+    ...rows,
+    "",
+  ];
 }
 
 /** Folds a flat, ordered step list into an arrow chain: consecutive steps sharing the same `atomic` ordinal render as one `[ a → b → c ]` segment. */
-export function groupedArrowChain<S extends { atomic?: number }>(steps: readonly S[], render: (step: S) => string): string {
+export function groupedArrowChain<S extends { atomic?: number }>(
+  steps: readonly S[],
+  render: (step: S) => string,
+): string {
   const parts: string[] = [];
   let group: string[] | null = null;
   let ordinal: number | undefined;
@@ -118,20 +151,42 @@ export function groupedArrowChain<S extends { atomic?: number }>(steps: readonly
 export function pipelineList(module: ModuleManifest, manifest: Manifest): string[] {
   const owned = new Set(module.steps);
   const routes = new Map<string, string[]>();
-  for (const t of manifest.triggers.http) routes.set(t.pipeline, [...(routes.get(t.pipeline) ?? []), `${t.method} ${t.path}`]);
-  for (const t of manifest.triggers.events) routes.set(t.pipeline, [...(routes.get(t.pipeline) ?? []), `event ${t.event}`]);
-  for (const t of manifest.triggers.crons) routes.set(t.pipeline, [...(routes.get(t.pipeline) ?? []), `cron ${t.expression}`]);
+  for (const t of manifest.triggers.http)
+    routes.set(t.pipeline, [...(routes.get(t.pipeline) ?? []), `${t.method} ${t.path}`]);
+  for (const t of manifest.triggers.events)
+    routes.set(t.pipeline, [...(routes.get(t.pipeline) ?? []), `event ${t.event}`]);
+  for (const t of manifest.triggers.crons)
+    routes.set(t.pipeline, [...(routes.get(t.pipeline) ?? []), `cron ${t.expression}`]);
   const using = manifest.pipelines.filter((p) => p.steps.some((s) => owned.has(s.name)));
   if (using.length === 0) return [];
-  if (using.length > MAX_LISTED_PIPELINES) return [`Used by ${using.length} of ${manifest.pipelines.length} pipelines in \`examples/minimal\`.`, ""];
-  const lines = using.map((p) => `- **${p.name}** (${(routes.get(p.name) ?? ["no trigger"]).join(", ")}): ${groupedArrowChain(p.steps, (s) => (owned.has(s.name) ? `**\`${s.spec}\`**` : `\`${s.spec}\``))}`);
+  if (using.length > MAX_LISTED_PIPELINES)
+    return [`Used by ${using.length} of ${manifest.pipelines.length} pipelines in \`examples/minimal\`.`, ""];
+  const lines = using.map(
+    (p) =>
+      `- **${p.name}** (${(routes.get(p.name) ?? ["no trigger"]).join(", ")}): ${groupedArrowChain(p.steps, (s) => (owned.has(s.name) ? `**\`${s.spec}\`**` : `\`${s.spec}\``))}`,
+  );
   return ["Pipelines in `examples/minimal` using these steps:", "", ...lines, ""];
 }
 
 export function render(section: Section): string {
   const { module, steps, manifest } = section;
-  const contracts = [`provides ${module.provides.length === 0 ? "no contract" : module.provides.map((c) => `\`${c}\``).join(", ")}`, module.requires.length === 0 ? "" : `requires ${module.requires.map((c) => `\`${c}\``).join(", ")}`, module.optional.length === 0 ? "" : `optional ${module.optional.map((c) => `\`${c}\``).join(", ")}`].filter(Boolean).join("; ");
-  const lines = [START, "## Generated from the manifest", `\`${module.use}\` – module \`${module.name}\`: ${contracts}${module.eventHook ? "; provides the event trigger hook" : ""}.`, "", ...configTable(module), ...stepTable(steps), ...(manifest ? pipelineList(module, manifest) : []), END];
+  const contracts = [
+    `provides ${module.provides.length === 0 ? "no contract" : module.provides.map((c) => `\`${c}\``).join(", ")}`,
+    module.requires.length === 0 ? "" : `requires ${module.requires.map((c) => `\`${c}\``).join(", ")}`,
+    module.optional.length === 0 ? "" : `optional ${module.optional.map((c) => `\`${c}\``).join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+  const lines = [
+    START,
+    "## Generated from the manifest",
+    `\`${module.use}\` – module \`${module.name}\`: ${contracts}${module.eventHook ? "; provides the event trigger hook" : ""}.`,
+    "",
+    ...configTable(module),
+    ...stepTable(steps),
+    ...(manifest ? pipelineList(module, manifest) : []),
+    END,
+  ];
   return lines.join("\n");
 }
 
@@ -158,7 +213,11 @@ export function rootTable(packages: PackageInfo[]): string {
   return [START, "| Package | Purpose |", "|---|---|", ...rows, END].join("\n");
 }
 
-export type BootWarningKey = Pick<UnemittedEventWarning, "code" | "pipeline" | "event"> | Pick<UnwrittenOptionalReadWarning, "code" | "pipeline" | "step" | "key"> | Pick<ModuleWarning, "code" | "module" | "check" | "pipeline"> | Pick<HostWarning, "code" | "check" | "pipeline">;
+export type BootWarningKey =
+  | Pick<UnemittedEventWarning, "code" | "pipeline" | "event">
+  | Pick<UnwrittenOptionalReadWarning, "code" | "pipeline" | "step" | "key">
+  | Pick<ModuleWarning, "code" | "module" | "check" | "pipeline">
+  | Pick<HostWarning, "code" | "check" | "pipeline">;
 
 function bootWarningKey(warning: BootWarningKey): string {
   switch (warning.code) {
@@ -177,7 +236,10 @@ function bootWarningKey(warning: BootWarningKey): string {
   }
 }
 
-export function unexpectedBootWarnings(warnings: readonly BootWarning[], allowlist: readonly BootWarningKey[]): BootWarning[] {
+export function unexpectedBootWarnings(
+  warnings: readonly BootWarning[],
+  allowlist: readonly BootWarningKey[],
+): BootWarning[] {
   const allowed = new Set(allowlist.map(bootWarningKey));
   return warnings.filter((warning) => !allowed.has(bootWarningKey(warning)));
 }
@@ -223,13 +285,31 @@ export function collectingLogger(entries: LogEntry[]): Logger {
 function matchesBootWarning(entry: LogEntry, warning: BootWarning): boolean {
   switch (warning.code) {
     case "unemitted-event":
-      return entry.message === warning.message && entry.data?.pipeline === warning.pipeline && entry.data?.event === warning.event;
+      return (
+        entry.message === warning.message &&
+        entry.data?.pipeline === warning.pipeline &&
+        entry.data?.event === warning.event
+      );
     case "unwritten-optional-read":
-      return entry.message === warning.message && entry.data?.pipeline === warning.pipeline && entry.data?.step === warning.step && entry.data?.key === warning.key;
+      return (
+        entry.message === warning.message &&
+        entry.data?.pipeline === warning.pipeline &&
+        entry.data?.step === warning.step &&
+        entry.data?.key === warning.key
+      );
     case "module-warning":
-      return entry.message === warning.message && entry.data?.module === warning.module && entry.data?.check === warning.check && entry.data?.pipeline === warning.pipeline;
+      return (
+        entry.message === warning.message &&
+        entry.data?.module === warning.module &&
+        entry.data?.check === warning.check &&
+        entry.data?.pipeline === warning.pipeline
+      );
     case "host-warning":
-      return entry.message === warning.message && entry.data?.check === warning.check && entry.data?.pipeline === warning.pipeline;
+      return (
+        entry.message === warning.message &&
+        entry.data?.check === warning.check &&
+        entry.data?.pipeline === warning.pipeline
+      );
     default: {
       const exhaustive: never = warning;
       return exhaustive;

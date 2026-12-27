@@ -14,14 +14,25 @@ describe("the steps of jobs", () => {
     expectOk(await db.ensureCollection(JOBS, SCHEMA));
   });
 
-  const job = async (id: string, more: Partial<JobState> = {}): Promise<JobState> => expectOk(await db.createOne<JobState>(JOBS, { id, phase: "running", generation: 1, updatedAt: 1, ...more }));
-  const under = (limit = 100) => ({ jobs: JOBS, phases: ["running"], limit, atOnce: 20, reach: "every" as const, stopped: () => false });
+  const job = async (id: string, more: Partial<JobState> = {}): Promise<JobState> =>
+    expectOk(await db.createOne<JobState>(JOBS, { id, phase: "running", generation: 1, updatedAt: 1, ...more }));
+  const under = (limit = 100) => ({
+    jobs: JOBS,
+    phases: ["running"],
+    limit,
+    atOnce: 20,
+    reach: "every" as const,
+    stopped: () => false,
+  });
 
   it("are taken in turn, one step of each job, also when one job has more steps to go", async () => {
     await job("first", { updatedAt: 1 });
     await job("second", { updatedAt: 2 });
     await job("ended", { phase: "finished" });
-    const toGo = new Map([["first", 3], ["second", 2]]);
+    const toGo = new Map([
+      ["first", 3],
+      ["second", 2],
+    ]);
     const steps: string[] = [];
     const advanced = await advanceInSteps(db, under(), ({ id }) => {
       steps.push(id);
@@ -83,6 +94,9 @@ describe("the steps of jobs", () => {
     expect(expectOk(await moveJob(db, JOBS, read, { phase: "finished" }, { updatedAt: 7 }))).toBe(false);
     expect(expectOk(await moveJob(db, JOBS, read, { generation: 2 }))).toBe(true);
     expect(expectOk(await moveJob(db, JOBS, read, { phase: "finished" }))).toBe(false);
-    expect(expectOk(await db.findOne<JobState>(JOBS, { id: "one" }))).toMatchObject({ phase: "running", generation: 2 });
+    expect(expectOk(await db.findOne<JobState>(JOBS, { id: "one" }))).toMatchObject({
+      phase: "running",
+      generation: 2,
+    });
   });
 });

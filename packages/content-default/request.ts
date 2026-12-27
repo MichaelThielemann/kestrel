@@ -19,7 +19,11 @@ export function payloadOf(ctx: Context): Record<string, unknown> {
 }
 
 /** {@link payloadOf}, or the refusal of a request that sends a field of `type` it must not change. */
-export function writtenOf(ctx: Context, model: ContentModel, type: string): Result<Record<string, unknown>, KestrelError> {
+export function writtenOf(
+  ctx: Context,
+  model: ContentModel,
+  type: string,
+): Result<Record<string, unknown>, KestrelError> {
   const refusal = refusedSentFields(ctx, type, Object.keys(model.types[type]?.fields ?? {}));
   return refusal === undefined ? ok(payloadOf(ctx)) : ctx.fail(refusal);
 }
@@ -42,8 +46,19 @@ export function localeOf(ctx: Context, fixed: Record<string, unknown> = {}): { l
 /** The ids a request lists in `ids`, as an array or separated by commas. */
 export function idsOf(ctx: Context): string[] {
   const raw: unknown = ctx.payload.ids;
-  const parts = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : typeof raw === "string" ? [raw] : [];
-  return [...new Set(parts.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
+  const parts = Array.isArray(raw)
+    ? raw.filter((id): id is string => typeof id === "string")
+    : typeof raw === "string"
+      ? [raw]
+      : [];
+  return [
+    ...new Set(
+      parts
+        .flatMap((id) => id.split(","))
+        .map((id) => id.trim())
+        .filter((id) => id !== ""),
+    ),
+  ];
 }
 
 interface ListOptions {
@@ -58,12 +73,21 @@ export function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number },
   if (raw === undefined) return ok({});
   if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) return ok({ expectedUpdatedAt: raw });
   const text = first(raw);
-  if (text === undefined || !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "content/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");
+  if (text === undefined || !/^\d+$/.test(text))
+    return ctx.fail(
+      "VALIDATION",
+      "content/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer",
+    );
   return ok({ expectedUpdatedAt: Number(text) });
 }
 
 /** The page and the order a list request asks for, within the limits of the module. */
-export function listOptions(ctx: Context, maxLimit: number, defaultLimit: number, sortable?: readonly string[]): Result<ListOptions, KestrelError> {
+export function listOptions(
+  ctx: Context,
+  maxLimit: number,
+  defaultLimit: number,
+  sortable?: readonly string[],
+): Result<ListOptions, KestrelError> {
   const options: ListOptions = { limit: defaultLimit };
   const integerParam = (key: string): Result<number | undefined, KestrelError> => {
     const raw = ctx.payload[key];
@@ -87,7 +111,8 @@ export function listOptions(ctx: Context, maxLimit: number, defaultLimit: number
   }
   const sort = first(ctx.payload.sort);
   if (sort !== undefined && sort !== "") {
-    if (sortable !== undefined && !sortValues(sortable).includes(sort)) return ctx.fail("VALIDATION", `content/default: sort must be one of ${sortValues(sortable).join(", ")}`);
+    if (sortable !== undefined && !sortValues(sortable).includes(sort))
+      return ctx.fail("VALIDATION", `content/default: sort must be one of ${sortValues(sortable).join(", ")}`);
     const desc = sort.startsWith("-");
     options.sort = { [desc ? sort.slice(1) : sort]: desc ? "desc" : "asc" };
   }

@@ -39,7 +39,9 @@ beforeEach(async () => {
       response.writeHead(answer?.status ?? 404, answer?.headers).end("{}");
       return;
     }
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ workflow_runs: answer.runs ?? [] }));
+    response
+      .writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ workflow_runs: answer.runs ?? [] }));
   });
   await new Promise<void>((ready) => server?.listen(0, "127.0.0.1", ready));
   const address = server.address();
@@ -56,8 +58,18 @@ function wait(args: string[] = FAST, env: Record<string, string> = {}): Promise<
     execFile(
       process.execPath,
       [SCRIPT, ...args],
-      { env: { ...process.env, GITHUB_API_URL: apiUrl, GITHUB_REPOSITORY: "owner/repo", GITHUB_SHA: SHA, GITHUB_TOKEN: "token-1", ...env } },
-      (error, stdout, stderr) => finish({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr }),
+      {
+        env: {
+          ...process.env,
+          GITHUB_API_URL: apiUrl,
+          GITHUB_REPOSITORY: "owner/repo",
+          GITHUB_SHA: SHA,
+          GITHUB_TOKEN: "token-1",
+          ...env,
+        },
+      },
+      (error, stdout, stderr) =>
+        finish({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr }),
     );
   });
 }
@@ -85,7 +97,11 @@ describe("waiting for the ci workflow of a commit", () => {
   });
 
   it("waits for a running run and passes once it succeeded", async () => {
-    answers = [{ status: 200, runs: [running(1)] }, { status: 200, runs: [running(1)] }, { status: 200, runs: [done(1, "success")] }];
+    answers = [
+      { status: 200, runs: [running(1)] },
+      { status: 200, runs: [running(1)] },
+      { status: 200, runs: [done(1, "success")] },
+    ];
     const outcome = await wait(["--interval", "0.02", "--timeout", "60"]);
     expect(outcome.code).toBe(0);
     expect(requests.length).toBeGreaterThanOrEqual(3);
@@ -106,7 +122,11 @@ describe("waiting for the ci workflow of a commit", () => {
   });
 
   it("waits for a run that appears after the tag", async () => {
-    answers = [{ status: 200, runs: [] }, { status: 200, runs: [running(1)] }, { status: 200, runs: [done(1, "success")] }];
+    answers = [
+      { status: 200, runs: [] },
+      { status: 200, runs: [running(1)] },
+      { status: 200, runs: [done(1, "success")] },
+    ];
     expect((await wait(["--interval", "0.02", "--no-run-timeout", "60", "--timeout", "60"])).code).toBe(0);
   });
 
@@ -136,7 +156,10 @@ describe("waiting for the ci workflow of a commit", () => {
   it("retries a 403 that is a rate limit and fails on one that is not", async () => {
     const limited: Array<Record<string, string>> = [{ "retry-after": "1" }, { "x-ratelimit-remaining": "0" }];
     for (const headers of limited) {
-      answers = [{ status: 403, headers }, { status: 200, runs: [done(1, "success")] }];
+      answers = [
+        { status: 403, headers },
+        { status: 200, runs: [done(1, "success")] },
+      ];
       expect((await wait(["--interval", "0.02", "--timeout", "60"])).code, JSON.stringify(headers)).toBe(0);
     }
     answers = [{ status: 403, headers: { "x-ratelimit-remaining": "42" } }];

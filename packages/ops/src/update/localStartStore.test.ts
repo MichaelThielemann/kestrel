@@ -9,7 +9,10 @@ import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const source = (...parts: string[]): string => JSON.stringify(pathToFileURL(join(PACKAGES, ...parts)).href);
 
-const releaseOnStore = (root: string, option = ", localStart: localStartRequested()"): string => `import { boot, localStartRequested, writeBootReport } from ${source("core", "src", "index.ts")};
+const releaseOnStore = (
+  root: string,
+  option = ", localStart: localStartRequested()",
+): string => `import { boot, localStartRequested, writeBootReport } from ${source("core", "src", "index.ts")};
 import blobstore from ${source("blobstore-filesystem", "module.ts")};
 import replication from ${source("replication-sqlite", "module.ts")};
 import persistence from ${source("persistence-sqlite", "module.ts")};
@@ -29,7 +32,17 @@ afterEach(async () => {
 });
 
 async function release(marker: string | null, option?: string) {
-  const h = createUpdateHarness({ update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 30 } } });
+  const h = createUpdateHarness({
+    update: {
+      localBoot: {
+        command: ["node", "server.mjs"],
+        dir: ".",
+        env: { DB: "{database}", PORT: "{port}" },
+        readyPath: "/ready",
+        timeoutSeconds: 30,
+      },
+    },
+  });
   harnesses.push(h);
   mkdirSync(h.releaseDir, { recursive: true });
   const store = join(h.releaseDir, "..", "deployed-store");
@@ -45,21 +58,27 @@ async function release(marker: string | null, option?: string) {
   return { store, markerFile, check: () => localBootCheck(() => ctx)(database) };
 }
 
-describe("the local start of a release whose configuration names the store of the deployed app", { timeout: 60_000 }, () => {
-  it.each([
-    ["holds no marker of a site", null],
-    ["belongs to the deployed site", '{"siteId":"deployed-site"}'],
-  ])("checks the copy and leaves the store as it is when it %s", async (_state, marker) => {
-    const { store, markerFile, check } = await release(marker);
-    expect(await check()).toMatchObject({ problems: [], refusal: null });
-    expect(readdirSync(store, { recursive: true })).toEqual(marker === null ? ["replica"] : ["replica", join("replica", "replica.json")]);
-    expect(existsSync(markerFile) ? readFileSync(markerFile, "utf8") : null).toBe(marker);
-  });
+describe(
+  "the local start of a release whose configuration names the store of the deployed app",
+  { timeout: 60_000 },
+  () => {
+    it.each([
+      ["holds no marker of a site", null],
+      ["belongs to the deployed site", '{"siteId":"deployed-site"}'],
+    ])("checks the copy and leaves the store as it is when it %s", async (_state, marker) => {
+      const { store, markerFile, check } = await release(marker);
+      expect(await check()).toMatchObject({ problems: [], refusal: null });
+      expect(readdirSync(store, { recursive: true })).toEqual(
+        marker === null ? ["replica"] : ["replica", join("replica", "replica.json")],
+      );
+      expect(existsSync(markerFile) ? readFileSync(markerFile, "utf8") : null).toBe(marker);
+    });
 
-  it("refuses the release whose host does not pass localStart to boot()", async () => {
-    const { check } = await release(null, "");
-    const { problems, refusal } = await check();
-    expect(problems).toEqual([]);
-    expect(refusal).toContain("its host does not pass localStart to boot()");
-  });
-});
+    it("refuses the release whose host does not pass localStart to boot()", async () => {
+      const { check } = await release(null, "");
+      const { problems, refusal } = await check();
+      expect(problems).toEqual([]);
+      expect(refusal).toContain("its host does not pass localStart to boot()");
+    });
+  },
+);

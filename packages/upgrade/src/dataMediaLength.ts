@@ -37,7 +37,11 @@ function longItems(file: string): string[] {
     for (const row of boundaryCast<Iterable<Record<string, unknown>>>(rows, "host")) {
       const { tool, model } = provenanceIn(row.provenance);
       const found = [
-        ...tooLong("folder", typeof row.folder === "string" ? correctFolder(row.folder).value : undefined, LENGTH_LIMITS.mediaFolder),
+        ...tooLong(
+          "folder",
+          typeof row.folder === "string" ? correctFolder(row.folder).value : undefined,
+          LENGTH_LIMITS.mediaFolder,
+        ),
         ...tooLong("filename", row.filename, LENGTH_LIMITS.fileName),
         ...tooLong("provenance.tool", tool, LENGTH_LIMITS.aiTool),
         ...tooLong("provenance.model", model, LENGTH_LIMITS.aiTool),
@@ -67,7 +71,8 @@ export function mediaLengthFindings(file: string): Finding[] {
       tier: "data",
       where: { path: COLLECTION },
       message: `${long.length} item(s) of ${COLLECTION} have a folder of more than ${LENGTH_LIMITS.mediaFolder} characters, a file name of more than ${LENGTH_LIMITS.fileName} or an AI tool or model of more than ${LENGTH_LIMITS.aiTool}, which 7.0 takes for no new value: ${listed}. They stay as they are, but an export fails while there is one with a longer folder, tool or model`,
-      suggestion: "give each item a shorter value with media.update, or its folder a shorter name with media.renameFolder, before or after the update",
+      suggestion:
+        "give each item a shorter value with media.update, or its folder a shorter name with media.renameFolder, before or after the update",
       fix: { kind: "none" },
       docs: upgradingDocs("data-media-length"),
     },

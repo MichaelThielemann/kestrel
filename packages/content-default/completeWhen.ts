@@ -17,16 +17,33 @@ export interface Unmet {
  * empty before stands in the way of no other change. `null` when there are none. `before` is the stored row and `after`
  * holds the columns as the write leaves them.
  */
-export function unmetCompleteWhen(types: ContentModel["types"], typeName: string, before: Document | null, after: Readonly<Record<string, unknown>>, locale: string | undefined, emptyTexts: EmptyTexts): Unmet | null {
-  const { completeWhen: rule, fields }: Pick<TypeDefinition, "completeWhen" | "fields"> = types[typeName] ?? { fields: {} };
+export function unmetCompleteWhen(
+  types: ContentModel["types"],
+  typeName: string,
+  before: Document | null,
+  after: Readonly<Record<string, unknown>>,
+  locale: string | undefined,
+  emptyTexts: EmptyTexts,
+): Unmet | null {
+  const { completeWhen: rule, fields }: Pick<TypeDefinition, "completeWhen" | "fields"> = types[typeName] ?? {
+    fields: {},
+  };
   if (rule === undefined || locale === undefined) return null;
   const state = localizedColumn(rule.field, locale);
   if (after[state] !== rule.equals) return null;
-  const holds = (row: Readonly<Record<string, unknown>> | null, name: string): boolean => (emptyTexts.stored(typeName, name, row?.[localizedColumn(name, locale)], locale) ?? null) !== null;
+  const holds = (row: Readonly<Record<string, unknown>> | null, name: string): boolean =>
+    (emptyTexts.stored(typeName, name, row?.[localizedColumn(name, locale)], locale) ?? null) !== null;
   const reaches = before === null || before[state] !== rule.equals;
   const missing = Object.entries(fields)
     .map(([name, raw]): [string, FieldDefinition] => [name, contentFieldDefinition(raw)])
-    .filter(([name, { localized, required }]) => localized === true && required === true && name !== rule.field && !holds(after, name) && (reaches || holds(before, name)))
+    .filter(
+      ([name, { localized, required }]) =>
+        localized === true &&
+        required === true &&
+        name !== rule.field &&
+        !holds(after, name) &&
+        (reaches || holds(before, name)),
+    )
     .map(([name]) => name);
   return missing.length === 0 ? null : { ...rule, missing };
 }

@@ -61,7 +61,8 @@ describe("ratelimit/memory behind the core http server", () => {
     try {
       const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
       const statuses: number[] = [];
-      for (const address of ["10.9.9.1", "10.9.9.2", "10.9.9.3", "10.9.9.4"]) statuses.push((await fetch(`${base}/login`, { method: "POST", headers: { "x-real-ip": address } })).status);
+      for (const address of ["10.9.9.1", "10.9.9.2", "10.9.9.3", "10.9.9.4"])
+        statuses.push((await fetch(`${base}/login`, { method: "POST", headers: { "x-real-ip": address } })).status);
       expect(statuses).toEqual([200, 200, 429, 429]);
     } finally {
       await kestrel.stop();

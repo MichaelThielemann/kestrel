@@ -2,7 +2,15 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { listReplica } from "./impl.ts";
-import { FRAME_HEADER_SIZE, FrameScanner, frameSize, parseFrameHeader, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum } from "./wal.ts";
+import {
+  FRAME_HEADER_SIZE,
+  FrameScanner,
+  frameSize,
+  parseFrameHeader,
+  parseWalHeader,
+  WAL_HEADER_SIZE,
+  walHeaderChecksum,
+} from "./wal.ts";
 
 /**
  * Applies the committed frames of a WAL segment to a database image in the plainest way the replica format
@@ -42,7 +50,9 @@ export function referenceCommittedWal(file: string): Uint8Array | null {
   if (!header || !checksum) return null;
   const scanner = new FrameScanner(header, checksum);
   const size = frameSize(header.pageSize);
-  scanner.push(wal.subarray(WAL_HEADER_SIZE, WAL_HEADER_SIZE + Math.floor((wal.byteLength - WAL_HEADER_SIZE) / size) * size));
+  scanner.push(
+    wal.subarray(WAL_HEADER_SIZE, WAL_HEADER_SIZE + Math.floor((wal.byteLength - WAL_HEADER_SIZE) / size) * size),
+  );
   return scanner.takeSegment(wal).segment;
 }
 
@@ -54,11 +64,21 @@ export function referenceSnapshot(file: string): Uint8Array {
 }
 
 /** Rebuilds a generation of the replica under `prefix` (the newest one with a snapshot unless named) with {@link referenceApplySegment}. */
-export async function referenceRestore(blobs: Blobstore, prefix: string, generation?: string): Promise<{ generation: string; image: Uint8Array }> {
+export async function referenceRestore(
+  blobs: Blobstore,
+  prefix: string,
+  generation?: string,
+): Promise<{ generation: string; image: Uint8Array }> {
   const listed = await listReplica(blobs, prefix);
   if (isErr(listed)) throw new Error(listed.error.message);
   const points = listed.value.points;
-  const chosen = generation ?? points.filter((p) => p.kind === "snapshot").map((p) => p.generation).sort().at(-1);
+  const chosen =
+    generation ??
+    points
+      .filter((p) => p.kind === "snapshot")
+      .map((p) => p.generation)
+      .sort()
+      .at(-1);
   const snapshot = points.find((p) => p.generation === chosen && p.kind === "snapshot");
   if (chosen === undefined || !snapshot) throw new Error("reference: no snapshot");
   const read = async (key: string): Promise<Uint8Array> => {
@@ -67,6 +87,7 @@ export async function referenceRestore(blobs: Blobstore, prefix: string, generat
     return new Uint8Array(blob.value);
   };
   let image = await read(snapshot.key);
-  for (const point of points.filter((p) => p.generation === chosen && p.kind === "wal")) image = referenceApplySegment(image, await read(point.key));
+  for (const point of points.filter((p) => p.generation === chosen && p.kind === "wal"))
+    image = referenceApplySegment(image, await read(point.key));
   return { generation: chosen, image };
 }

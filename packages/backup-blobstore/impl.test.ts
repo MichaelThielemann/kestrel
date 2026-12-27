@@ -10,12 +10,23 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { errorData, silentLogger } from "@michaelthielemann/kestrel/logger";
-import { checksumDocument, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
+import {
+  checksumDocument,
+  checksumKey,
+  createBackupBlobstore,
+  exists,
+  pendingRestoreFile,
+  restoreMarker,
+  versionKey,
+} from "./impl.ts";
 import module from "./module.ts";
 import { applyModuleRestore } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
-function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
+function fakeBlobstore(): Blobstore & {
+  blobs: Map<string, { data: Uint8Array; contentType: string }>;
+  failNext(code: "TRANSIENT"): void;
+} {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   let pending: "TRANSIENT" | null = null;
   const injected = (): BlobstoreError | null => {
@@ -87,7 +98,10 @@ describe("backup/blobstore", () => {
     const file = join(dir, "data", "kestrel.db");
     const blobs = fakeBlobstore();
     await writeFile(join(dir, "src.db"), "hello");
-    const src = createBackupBlobstore({ file: join(dir, "src.db"), key: "backups/kestrel.db", restoreOnStart: true, versions: 0 }, blobs);
+    const src = createBackupBlobstore(
+      { file: join(dir, "src.db"), key: "backups/kestrel.db", restoreOnStart: true, versions: 0 },
+      blobs,
+    );
     expect(expectOk(await src.backup())).toEqual({ key: "backups/kestrel.db", size: 5, versions: [] });
 
     const dst = createBackupBlobstore({ file, key: "backups/kestrel.db", restoreOnStart: true, versions: 0 }, blobs);
@@ -103,7 +117,10 @@ describe("backup/blobstore", () => {
     const blobs = fakeBlobstore();
     await writeFile(file, "live");
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("stale"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("stale")), contentType: "application/json" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("stale")),
+      contentType: "application/json",
+    });
     const b = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: true, versions: 0 }, blobs);
     expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "backups/db", size: 0 });
     expect(await readFile(file, "utf8")).toBe("live");
@@ -112,7 +129,10 @@ describe("backup/blobstore", () => {
   it("restore without a backup answers NOT_FOUND and does nothing", async () => {
     const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
-    const b = createBackupBlobstore({ file: join(dir, "x.db"), key: "none", restoreOnStart: true, versions: 0 }, fakeBlobstore());
+    const b = createBackupBlobstore(
+      { file: join(dir, "x.db"), key: "none", restoreOnStart: true, versions: 0 },
+      fakeBlobstore(),
+    );
     expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "none", size: 0 });
     const error = expectErr(await b.prepareRestore(), "NOT_FOUND");
     expect(error.message).toMatch(/no backup at none/);
@@ -125,13 +145,24 @@ describe("backup/blobstore", () => {
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
     await writeFile(file, "live");
     await writeFile(`${file}-wal`, "wal");
     const b = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 0 }, blobs);
 
-    expect(expectOk(await b.prepareRestore())).toEqual({ prepared: true, key: "backups/db", size: 11, file: pendingRestoreFile(file) });
+    expect(expectOk(await b.prepareRestore())).toEqual({
+      prepared: true,
+      key: "backups/db",
+      size: 11,
+      file: pendingRestoreFile(file),
+    });
     expect(await readFile(file, "utf8")).toBe("live");
     expect(await readFile(restoreMarker(file), "utf8")).toBe("backups/db");
 
@@ -159,17 +190,47 @@ describe("backup/blobstore", () => {
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
     await writeFile(file, "live");
-    const instance = await module.setup(module.configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: true, versions: 0 }), deps(blobs, dir));
+    const instance = await module.setup(
+      module.configSchema.parse({
+        file,
+        source: join(dir, "snapshot.db"),
+        key: "backups/db",
+        restoreOnStart: true,
+        versions: 0,
+      }),
+      deps(blobs, dir),
+    );
     const restore = module.steps!(instance).restore;
 
     const result = expectOk(await restore(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })));
-    expect(result.result).toEqual({ key: "backups/db", size: 11, file: pendingRestoreFile(file), pending: true, appliedOnRestart: true });
+    expect(result.result).toEqual({
+      key: "backups/db",
+      size: 11,
+      file: pendingRestoreFile(file),
+      pending: true,
+      appliedOnRestart: true,
+    });
     expect(await readFile(file, "utf8")).toBe("live");
 
-    await module.setup(module.configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: true, versions: 0 }), deps(blobs, dir));
+    await module.setup(
+      module.configSchema.parse({
+        file,
+        source: join(dir, "snapshot.db"),
+        key: "backups/db",
+        restoreOnStart: true,
+        versions: 0,
+      }),
+      deps(blobs, dir),
+    );
     expect(await readFile(file, "utf8")).toBe("from-backup");
   });
 
@@ -186,7 +247,10 @@ describe("backup/blobstore", () => {
       t += 60_000;
     }
     const versions = expectOk(await b.versions());
-    expect(versions).toEqual([versionKey("backups/db", Date.UTC(2026, 0, 1) + 120_000), versionKey("backups/db", Date.UTC(2026, 0, 1) + 60_000)]);
+    expect(versions).toEqual([
+      versionKey("backups/db", Date.UTC(2026, 0, 1) + 120_000),
+      versionKey("backups/db", Date.UTC(2026, 0, 1) + 60_000),
+    ]);
     expect(blobs.blobs.size).toBe(6);
     expect(expectOk(await b.prepareRestore(versions[1]))).toMatchObject({ prepared: true, key: versions[1], size: 2 });
     expect(await applyModuleRestore(file, "backup")).toMatchObject({ key: versions[1] });
@@ -201,12 +265,37 @@ describe("backup/blobstore", () => {
     const dir = tempDir("kestrel-backup-");
     dirs.push(dir);
     const blobsA = fakeBlobstore();
-    const first = await module.setup(module.configSchema.parse({ file: join(dir, "a.db"), source: join(dir, "snapshot.db"), key: "backups/a", restoreOnStart: false, versions: 0 }), deps(blobsA, dir));
-    await module.setup(module.configSchema.parse({ file: join(dir, "b.db"), source: join(dir, "snapshot.db"), key: "backups/b", restoreOnStart: false, versions: 0 }), deps(fakeBlobstore(), dir));
+    const first = await module.setup(
+      module.configSchema.parse({
+        file: join(dir, "a.db"),
+        source: join(dir, "snapshot.db"),
+        key: "backups/a",
+        restoreOnStart: false,
+        versions: 0,
+      }),
+      deps(blobsA, dir),
+    );
+    await module.setup(
+      module.configSchema.parse({
+        file: join(dir, "b.db"),
+        source: join(dir, "snapshot.db"),
+        key: "backups/b",
+        restoreOnStart: false,
+        versions: 0,
+      }),
+      deps(fakeBlobstore(), dir),
+    );
     await writeFile(join(dir, "src.db"), "hello");
-    expectOk(await createBackupBlobstore({ file: join(dir, "src.db"), key: "backups/a", restoreOnStart: false, versions: 0 }, blobsA).backup());
+    expectOk(
+      await createBackupBlobstore(
+        { file: join(dir, "src.db"), key: "backups/a", restoreOnStart: false, versions: 0 },
+        blobsA,
+      ).backup(),
+    );
     const restore = module.steps!(first).restore;
-    const result = expectOk(await restore(createContext({ trigger: { kind: "http", name: "t" }, payload: { key: "backups/a" } })));
+    const result = expectOk(
+      await restore(createContext({ trigger: { kind: "http", name: "t" }, payload: { key: "backups/a" } })),
+    );
     expect(result.result).toMatchObject({ key: "backups/a", pending: true, appliedOnRestart: true });
   });
 
@@ -215,9 +304,21 @@ describe("backup/blobstore", () => {
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
-    const instance = await module.setup(module.configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false, versions: 0 }), deps(blobs, dir));
+    const instance = await module.setup(
+      module.configSchema.parse({
+        file,
+        source: join(dir, "snapshot.db"),
+        key: "backups/db",
+        restoreOnStart: false,
+        versions: 0,
+      }),
+      deps(blobs, dir),
+    );
     const restore = module.steps!(instance).restore;
-    const error = expectErr(await restore(createContext({ trigger: { kind: "http", name: "t" }, payload: { key: "backups/db.nope" } })), "VALIDATION");
+    const error = expectErr(
+      await restore(createContext({ trigger: { kind: "http", name: "t" }, payload: { key: "backups/db.nope" } })),
+      "VALIDATION",
+    );
     expect(error.message).toMatch(/unknown backup version/);
   });
 
@@ -228,10 +329,22 @@ describe("backup/blobstore", () => {
     await writeFile(file, "hello");
     await writeFile(join(dir, "snapshot.db"), "hello");
     const blobs = fakeBlobstore();
-    const instance = await module.setup(module.configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false, versions: 0 }), deps(blobs, dir));
+    const instance = await module.setup(
+      module.configSchema.parse({
+        file,
+        source: join(dir, "snapshot.db"),
+        key: "backups/db",
+        restoreOnStart: false,
+        versions: 0,
+      }),
+      deps(blobs, dir),
+    );
     const run = module.steps!(instance).run;
     blobs.failNext("TRANSIENT");
-    const error = expectErr(await run(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })), "TRANSIENT");
+    const error = expectErr(
+      await run(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })),
+      "TRANSIENT",
+    );
     expect(error.status).toBe(503);
     expect(error.retryable).toBe(true);
   });
@@ -262,7 +375,10 @@ describe("backup/blobstore without a snapshot source", () => {
   it("refuses the same way when source names the file itself", async () => {
     const { file, blobs } = await workspace();
     await writeFile(`${file}-wal`, "frames");
-    const backup = createBackupBlobstore({ file, source: file, key: "backups/db", restoreOnStart: false, versions: 0 }, blobs);
+    const backup = createBackupBlobstore(
+      { file, source: file, key: "backups/db", restoreOnStart: false, versions: 0 },
+      blobs,
+    );
     expectErr(await backup.backup(), "INTERNAL");
     expect(blobs.blobs.size).toBe(0);
   });
@@ -279,7 +395,10 @@ describe("backup/blobstore without a snapshot source", () => {
     const { dir, file, blobs } = await workspace();
     await writeFile(`${file}-wal`, "frames");
     await writeFile(join(dir, "snapshot.db"), "snapshot");
-    const backup = createBackupBlobstore({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false, versions: 0 }, blobs);
+    const backup = createBackupBlobstore(
+      { file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false, versions: 0 },
+      blobs,
+    );
     expect(expectOk(await backup.backup())).toMatchObject({ key: "backups/db", size: 8 });
     expect(new TextDecoder().decode(blobs.blobs.get("backups/db")?.data)).toBe("snapshot");
   });
@@ -298,15 +417,20 @@ describe("backup/blobstore without a snapshot source", () => {
 
   it("answers INTERNAL, with the file and the error code for the log, and uploads nothing, when the source is no file", async () => {
     const { dir, file, blobs } = await workspace();
-    const backup = createBackupBlobstore({ file, source: dir, key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
+    const backup = createBackupBlobstore(
+      { file, source: dir, key: "backups/db", restoreOnStart: false, versions: 2 },
+      blobs,
+    );
     const error = expectErr(await backup.backup(), "INTERNAL");
     expect(errorData(error).cause).toContain(`read ${dir}`);
     expect(errorData(error).cause).toContain("EISDIR");
     expect(blobs.blobs.size).toBe(0);
-    const missing = createBackupBlobstore({ file, source: join(dir, "missing.db"), key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
+    const missing = createBackupBlobstore(
+      { file, source: join(dir, "missing.db"), key: "backups/db", restoreOnStart: false, versions: 2 },
+      blobs,
+    );
     const absent = expectErr(await missing.backup(), "INTERNAL");
     expect(absent.details).toEqual({ reason: "source-missing" });
     expect(errorData(absent).cause).toContain(join(dir, "missing.db"));
   });
 });
-

@@ -34,13 +34,21 @@ function opened(image: Uint8Array): { check: string; rows: unknown[] } {
   writeFileSync(file, image);
   const db = new DatabaseSync(file);
   try {
-    return { check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host").integrity_check, rows: rowsOf(db) };
+    return {
+      check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host")
+        .integrity_check,
+      rows: rowsOf(db),
+    };
   } finally {
     db.close();
   }
 }
 
-function capturedWal(options: { autoVacuum?: boolean; seed?: (db: DatabaseSync) => void; write: (db: DatabaseSync) => void }): { base: Uint8Array; wal: Uint8Array; rows: unknown[] } {
+function capturedWal(options: {
+  autoVacuum?: boolean;
+  seed?: (db: DatabaseSync) => void;
+  write: (db: DatabaseSync) => void;
+}): { base: Uint8Array; wal: Uint8Array; rows: unknown[] } {
   const file = join(tempDir(), "live.db");
   const db = new DatabaseSync(file);
   if (options.autoVacuum) db.exec("PRAGMA auto_vacuum = INCREMENTAL");
@@ -82,7 +90,11 @@ function replaced<O extends object, K extends keyof O>(object: O, key: K, wrap: 
   };
 }
 
-async function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T | Promise<T>): Promise<{ value: T; copiedBytes: number; hashedBytes: number; allocations: number }> {
+async function copiesDuring<T>(
+  imageBytes: number,
+  inputs: Uint8Array[],
+  task: () => T | Promise<T>,
+): Promise<{ value: T; copiedBytes: number; hashedBytes: number; allocations: number }> {
   let copiedBytes = 0;
   let hashedBytes = 0;
   let allocations = 0;
@@ -95,27 +107,44 @@ async function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: (
   const bytes = Uint8Array;
   const hash = boundaryCast<Hash>(Object.getPrototypeOf(createHash("sha256")), "host");
   const restore = [
-    replaced(bytes.prototype, "set", (set) => function (this: Uint8Array, ...args: Parameters<typeof set>) {
-      copiedBytes += args[0].length;
-      set.apply(this, args);
-    }),
-    replaced(bytes.prototype, "slice", (slice) => function (this: Uint8Array, ...args: Parameters<typeof slice>) {
-      const made = slice.apply(this, args);
-      copiedBytes += made.byteLength;
-      note(made);
-      return made;
-    }),
-    replaced(hash, "update", (update) => function (this: Hash, ...args: unknown[]) {
-      const data = args[0];
-      if (ArrayBuffer.isView(data)) hashedBytes += data.byteLength;
-      return boundaryCast<Hash>(Reflect.apply(update, this, args), "host");
-    }),
+    replaced(
+      bytes.prototype,
+      "set",
+      (set) =>
+        function (this: Uint8Array, ...args: Parameters<typeof set>) {
+          copiedBytes += args[0].length;
+          set.apply(this, args);
+        },
+    ),
+    replaced(
+      bytes.prototype,
+      "slice",
+      (slice) =>
+        function (this: Uint8Array, ...args: Parameters<typeof slice>) {
+          const made = slice.apply(this, args);
+          copiedBytes += made.byteLength;
+          note(made);
+          return made;
+        },
+    ),
+    replaced(
+      hash,
+      "update",
+      (update) =>
+        function (this: Hash, ...args: unknown[]) {
+          const data = args[0];
+          if (ArrayBuffer.isView(data)) hashedBytes += data.byteLength;
+          return boundaryCast<Hash>(Reflect.apply(update, this, args), "host");
+        },
+    ),
     ...(["from", "alloc", "allocUnsafe", "allocUnsafeSlow", "concat"] as const).map((name) =>
-      replaced(Buffer, name, (make) => boundaryCast<typeof make>((...args: unknown[]) => {
-        const made: unknown = Reflect.apply(make, Buffer, args);
-        note(made);
-        return made;
-      }, "host")),
+      replaced(Buffer, name, (make) =>
+        boundaryCast<typeof make>((...args: unknown[]) => {
+          const made: unknown = Reflect.apply(make, Buffer, args);
+          note(made);
+          return made;
+        }, "host"),
+      ),
     ),
   ];
   vi.stubGlobal(
@@ -153,7 +182,11 @@ describe("applySegment", () => {
         db.exec("UPDATE t SET v = v || 'u' WHERE id % 3 = 0; COMMIT");
       },
     });
-    const sizes = new Set(commitsOf(wal).map((end) => parseFrameHeader(wal, end - frameSize(parseWalHeader(wal)?.pageSize ?? 0)).commitSize));
+    const sizes = new Set(
+      commitsOf(wal).map(
+        (end) => parseFrameHeader(wal, end - frameSize(parseWalHeader(wal)?.pageSize ?? 0)).commitSize,
+      ),
+    );
     expect(sizes.size).toBeGreaterThan(3);
     const applied = applySegment(base.slice(), wal);
     expect(Buffer.from(applied).equals(Buffer.from(referenceApplySegment(base.slice(), wal)))).toBe(true);
@@ -161,14 +194,24 @@ describe("applySegment", () => {
   });
 
   it("leaves out the frames of a transaction whose commit frame the segment does not hold", () => {
-    const { base, wal } = capturedWal({ seed: (db) => insertEach(db, 20, 500), write: (db) => { for (let i = 0; i < 30; i++) insertEach(db, 3, 3000, i * 10); } });
+    const { base, wal } = capturedWal({
+      seed: (db) => insertEach(db, 20, 500),
+      write: (db) => {
+        for (let i = 0; i < 30; i++) insertEach(db, 3, 3000, i * 10);
+      },
+    });
     const ends = commitsOf(wal);
     const cut = wal.subarray(0, (ends.at(-2) ?? 0) + frameSize(parseWalHeader(wal)?.pageSize ?? 0));
-    expect(Buffer.from(applySegment(base.slice(), cut)).equals(Buffer.from(referenceApplySegment(base.slice(), cut)))).toBe(true);
+    expect(
+      Buffer.from(applySegment(base.slice(), cut)).equals(Buffer.from(referenceApplySegment(base.slice(), cut))),
+    ).toBe(true);
   });
 
   it("leaves the image as it is for a segment that holds a WAL header alone, also between segments that grow the image in place", () => {
-    const { base, wal, rows } = capturedWal({ seed: (db) => insertEach(db, 20, 500), write: (db) => insertEach(db, 120, 3800, 1000) });
+    const { base, wal, rows } = capturedWal({
+      seed: (db) => insertEach(db, 20, 500),
+      write: (db) => insertEach(db, 120, 3800, 1000),
+    });
     const header = wal.subarray(0, WAL_HEADER_SIZE);
     const ends = commitsOf(wal);
     const middle = ends[Math.floor(ends.length / 2)] ?? WAL_HEADER_SIZE;
@@ -179,7 +222,8 @@ describe("applySegment", () => {
       return bytes;
     };
     const pageSize = parseWalHeader(wal)?.pageSize ?? 0;
-    for (const alone of [header.slice(), emptyWalHeader(pageSize)]) expect(Buffer.from(applySegment(base.slice(), alone)).equals(Buffer.from(base))).toBe(true);
+    for (const alone of [header.slice(), emptyWalHeader(pageSize)])
+      expect(Buffer.from(applySegment(base.slice(), alone)).equals(Buffer.from(base))).toBe(true);
     let image = applySegment(base.slice(), segment(WAL_HEADER_SIZE, middle));
     expect(image.byteLength).toBeGreaterThan(base.byteLength);
     const grown = image.slice();
@@ -201,7 +245,11 @@ describe("applySegment", () => {
     });
     expect(commitsOf(wal).length).toBeGreaterThanOrEqual(3000);
     expect(base.byteLength).toBeGreaterThan(30 * 1024 * 1024);
-    const { value: applied, copiedBytes, allocations } = await copiesDuring(base.byteLength, [base, wal], () => applySegment(base, wal));
+    const {
+      value: applied,
+      copiedBytes,
+      allocations,
+    } = await copiesDuring(base.byteLength, [base, wal], () => applySegment(base, wal));
     expect(copiedBytes).toBeGreaterThan(0);
     expect(copiedBytes).toBeLessThanOrEqual(base.byteLength + wal.byteLength);
     expect(allocations).toBe(1);
@@ -232,12 +280,18 @@ function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.byteLength })),
+      );
     },
   };
 }
 
-function segmentedReplica(base: Uint8Array, wal: Uint8Array, commitsPerSegment: number): { blobs: ReturnType<typeof memoryBlobs>; segments: number } {
+function segmentedReplica(
+  base: Uint8Array,
+  wal: Uint8Array,
+  commitsPerSegment: number,
+): { blobs: ReturnType<typeof memoryBlobs>; segments: number } {
   const header = wal.subarray(0, WAL_HEADER_SIZE);
   const blobs = memoryBlobs();
   const generation = "20260101T000000Z";
@@ -292,7 +346,12 @@ describe("restoreFromBlobs", () => {
     const { blobs, segments } = segmentedReplica(base, wal, 3);
     expect(segments).toBeGreaterThan(350);
     const out = join(tempDir(), "restored.db");
-    const { value: restored, copiedBytes, hashedBytes, allocations } = await copiesDuring(base.byteLength, [base, wal], () => restoreFromBlobs(blobs, "replica/", {}, out));
+    const {
+      value: restored,
+      copiedBytes,
+      hashedBytes,
+      allocations,
+    } = await copiesDuring(base.byteLength, [base, wal], () => restoreFromBlobs(blobs, "replica/", {}, out));
     expectOk(restored);
     expect(copiedBytes).toBeLessThan(3 * (base.byteLength + wal.byteLength));
     expect(hashedBytes).toBeGreaterThanOrEqual(base.byteLength);
@@ -305,7 +364,9 @@ describe("restoreFromBlobs", () => {
 const FIXTURE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "fixtures", "upgrade", "5.8.1");
 
 function filesUnder(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]));
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)],
+  );
 }
 
 function allRows(file: string): Record<string, unknown[]> {
@@ -313,8 +374,15 @@ function allRows(file: string): Record<string, unknown[]> {
   copyFileSync(file, copy);
   const db = new DatabaseSync(copy);
   try {
-    const tables = boundaryCast<Array<{ name: string }>>(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all(), "host");
-    return Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]));
+    const tables = boundaryCast<Array<{ name: string }>>(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .all(),
+      "host",
+    );
+    return Object.fromEntries(
+      tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]),
+    );
   } finally {
     db.close();
   }
@@ -324,10 +392,14 @@ describe("restoreFromBlobs on the replica of a 5.8.1 instance", () => {
   it("refuses the 5.8.1 replica, whose objects carry no checksum, and rebuilds it with a checksum next to every object row for row and byte for byte as the plain rebuild does", async () => {
     const blobs = memoryBlobs();
     const root = join(FIXTURE, "blobs");
-    for (const path of filesUnder(join(root, "replica"))) blobs.blobs.set(relative(root, path).split(sep).join("/"), new Uint8Array(readFileSync(path)));
+    for (const path of filesUnder(join(root, "replica")))
+      blobs.blobs.set(relative(root, path).split(sep).join("/"), new Uint8Array(readFileSync(path)));
     const out = join(tempDir(), "restored.db");
-    expect(expectErr(await restoreFromBlobs(blobs, "replica/", {}, out), "CONFLICT").message).toContain("has no checksum");
-    for (const [key, data] of [...blobs.blobs]) if (/\/(snapshot\.db|wal\/[^/]+\.wal)$/.test(key)) blobs.blobs.set(checksumKey(key), checksumDocument(data));
+    expect(expectErr(await restoreFromBlobs(blobs, "replica/", {}, out), "CONFLICT").message).toContain(
+      "has no checksum",
+    );
+    for (const [key, data] of [...blobs.blobs])
+      if (/\/(snapshot\.db|wal\/[^/]+\.wal)$/.test(key)) blobs.blobs.set(checksumKey(key), checksumDocument(data));
     expectOk(await restoreFromBlobs(blobs, "replica/", {}, out));
     const restored = new Uint8Array(readFileSync(out));
     expect(Buffer.from(restored).equals(Buffer.from((await referenceRestore(blobs, "replica/")).image))).toBe(true);

@@ -78,7 +78,17 @@ describe("cron", () => {
   });
 
   it("finds no problem in the documented syntax and leaves a wrong field count to parseCron", () => {
-    for (const expression of ["* * * * *", "0 3 * * *", "*/15 9-17 1,15 * 1-5", "0 0 13 * 5", "0 0 * * 7", "5-1 * * * *", "60 * * * *", "  0  3 * * *  ", "0-30/5 * * * *"]) {
+    for (const expression of [
+      "* * * * *",
+      "0 3 * * *",
+      "*/15 9-17 1,15 * 1-5",
+      "0 0 13 * 5",
+      "0 0 * * 7",
+      "5-1 * * * *",
+      "60 * * * *",
+      "  0  3 * * *  ",
+      "0-30/5 * * * *",
+    ]) {
       expect(cronSyntaxProblems(expression), expression).toEqual([]);
     }
     expect(cronSyntaxProblems("* * * *")).toEqual([]);

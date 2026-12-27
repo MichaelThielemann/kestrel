@@ -25,12 +25,34 @@ function work(): Work {
 }
 
 const converting = (own: Work, name = "convert/a", torndown: string[] = []): ModuleDefinition =>
-  defineModule({ name, provides: [], requires: [], configSchema: z.object({}), setup: async () => own, settled: (instance) => instance.done, teardown: () => void torndown.push(name) });
+  defineModule({
+    name,
+    provides: [],
+    requires: [],
+    configSchema: z.object({}),
+    setup: async () => own,
+    settled: (instance) => instance.done,
+    teardown: () => void torndown.push(name),
+  });
 
-const booting = (modules: Record<string, ModuleDefinition>, localStart: boolean, warn: (message: string) => void = () => undefined): Promise<Kestrel> =>
-  boot({ config: { modules: Object.keys(modules).map((use) => ({ use })), triggers: [], http: null }, modules, pipelines: [], localStart, logger: { ...silentLogger, warn } });
+const booting = (
+  modules: Record<string, ModuleDefinition>,
+  localStart: boolean,
+  warn: (message: string) => void = () => undefined,
+): Promise<Kestrel> =>
+  boot({
+    config: { modules: Object.keys(modules).map((use) => ({ use })), triggers: [], http: null },
+    modules,
+    pipelines: [],
+    localStart,
+    logger: { ...silentLogger, warn },
+  });
 
-const settledWithin = async (promise: Promise<unknown>): Promise<boolean> => Promise.race([promise.then(() => true), new Promise<boolean>((resolve) => setImmediate(() => setImmediate(() => resolve(false))))]);
+const settledWithin = async (promise: Promise<unknown>): Promise<boolean> =>
+  Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => setImmediate(() => setImmediate(() => resolve(false)))),
+  ]);
 
 describe("the work a module goes on with beside the running server", () => {
   it("is waited for by a local start, module by module", async () => {
@@ -54,7 +76,12 @@ describe("the work a module goes on with beside the running server", () => {
     const torndown: string[] = [];
     const kestrel = booting({ a: converting(own, "convert/a", torndown) }, true);
     own.fail(new Error("entry 17 could not be converted"));
-    await expect(kestrel).rejects.toMatchObject({ code: "settle-failed", module: "convert/a", message: "[convert/a] its work on the stored data failed, so this copy does not hold the result: entry 17 could not be converted" });
+    await expect(kestrel).rejects.toMatchObject({
+      code: "settle-failed",
+      module: "convert/a",
+      message:
+        "[convert/a] its work on the stored data failed, so this copy does not hold the result: entry 17 could not be converted",
+    });
     expect(torndown).toEqual(["convert/a"]);
   });
 
@@ -66,13 +93,24 @@ describe("the work a module goes on with beside the running server", () => {
     await vi.advanceTimersByTimeAsync(4000);
     expect(warnings).toEqual([]);
     await vi.advanceTimersByTimeAsync(2000);
-    expect(warnings).toEqual(["local start: convert/a still works on the stored data, and the start is ready only once that is done"]);
+    expect(warnings).toEqual([
+      "local start: convert/a still works on the stored data, and the start is ready only once that is done",
+    ]);
     own.finish();
     await (await kestrel).stop();
   });
 
   it("is not waited for by a check of the boot", async () => {
-    const checked = await checkBoot({ config: { modules: [{ use: "a" }], triggers: [], http: null }, modules: { a: converting(work()) }, pipelines: [], logger: silentLogger, localStart: true }, { setup: "all" });
+    const checked = await checkBoot(
+      {
+        config: { modules: [{ use: "a" }], triggers: [], http: null },
+        modules: { a: converting(work()) },
+        pipelines: [],
+        logger: silentLogger,
+        localStart: true,
+      },
+      { setup: "all" },
+    );
     expect(checked.errors).toEqual([]);
   });
 });

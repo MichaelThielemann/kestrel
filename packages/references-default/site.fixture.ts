@@ -5,7 +5,21 @@ import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 
-const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", parent: { type: "ref", to: "pages" }, hero: { type: "ref", to: "media" }, text: "richtext", body: "json" } }, notes: { kind: "multi", fields: { text: "text" } } } };
+const model: ContentModel = {
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        title: "text",
+        parent: { type: "ref", to: "pages" },
+        hero: { type: "ref", to: "media" },
+        text: "richtext",
+        body: "json",
+      },
+    },
+    notes: { kind: "multi", fields: { text: "text" } },
+  },
+};
 export const targets = { pages: { content: "pages" }, media: { media: true as const } };
 
 export interface Hooks {
@@ -43,7 +57,10 @@ export function site(count = 0): Site {
       const all = [...docs.values()].filter((doc) => doc.type === type && matchesFilter(doc, filter));
       if (options.sort?.id !== undefined) all.sort((a, b) => (a.id < b.id ? -1 : 1));
       const offset = options.offset ?? 0;
-      return ok({ items: all.slice(offset, options.limit === undefined ? undefined : offset + options.limit), total: all.length });
+      return ok({
+        items: all.slice(offset, options.limit === undefined ? undefined : offset + options.limit),
+        total: all.length,
+      });
     },
     create: notNeeded,
     set: notNeeded,

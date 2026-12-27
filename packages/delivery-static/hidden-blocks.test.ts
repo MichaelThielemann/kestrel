@@ -16,7 +16,13 @@ const model: ContentModel = {
   types: {
     pages: {
       kind: "multi",
-      fields: { slug: { type: "slug", required: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, body: "json", aside: "json" },
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+        body: "json",
+        aside: "json",
+      },
     },
   },
 };
@@ -46,7 +52,9 @@ function memoryBlobs(): Blobstore & { text(key: string): string | undefined } {
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
 }
@@ -55,7 +63,12 @@ function documentDump(): Renderer {
   return {
     formats: () => ["html"],
     async render(input) {
-      return ok({ kind: "rendered", data: `<pre>${JSON.stringify(input.document)}</pre>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<pre>${JSON.stringify(input.document)}</pre>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
 }
@@ -65,10 +78,29 @@ const text = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: "
 async function published(pages: Record<string, unknown>) {
   const content = await createContentDefault(model, createFakePersistence());
   const target = expectOk(await content.create("pages", { slug: "ziel", title: "Ziel", status: "published" }));
-  const body = [text("intro"), { id: "teaser", type: "link", props: { href: `kestrel:pages:${target.id}` }, hidden: true }, { id: "cols", type: "columns", slots: { left: [text("secret", { hidden: true })], right: [text("visible")] } }];
-  const page = expectOk(await content.create("pages", { slug: "start", title: "Start", status: "published", body, aside: [text("note", { hidden: true })] }));
+  const body = [
+    text("intro"),
+    { id: "teaser", type: "link", props: { href: `kestrel:pages:${target.id}` }, hidden: true },
+    { id: "cols", type: "columns", slots: { left: [text("secret", { hidden: true })], right: [text("visible")] } },
+  ];
+  const page = expectOk(
+    await content.create("pages", {
+      slug: "start",
+      title: "Start",
+      status: "published",
+      body,
+      aside: [text("note", { hidden: true })],
+    }),
+  );
   const blobs = memoryBlobs();
-  const delivery = await createDeliveryStatic(configSchema.parse({ types: { pages } }), { content, site: createSiteDefault(content), renderer: documentDump(), blobs, db: createFakePersistence(), logger: silentLogger });
+  const delivery = await createDeliveryStatic(configSchema.parse({ types: { pages } }), {
+    content,
+    site: createSiteDefault(content),
+    renderer: documentDump(),
+    blobs,
+    db: createFakePersistence(),
+    logger: silentLogger,
+  });
   expectOk(await delivery.publish("pages", page.id));
   const html = blobs.text("start/index.html");
   if (html === undefined) throw new Error("the page was not written");
@@ -78,8 +110,14 @@ async function published(pages: Record<string, unknown>) {
 describe("delivery/static: omitHiddenBlocks", () => {
   it("gives the renderer the document without hidden blocks in the named fields, before links are resolved", async () => {
     const { html, targetId, stored } = await published({ omitHiddenBlocks: ["body", "aside"] });
-    const document = boundaryCast<Record<string, unknown>>(JSON.parse(html.slice("<pre>".length, -"</pre>".length)), "json");
-    expect(document.body).toEqual([text("intro"), { id: "cols", type: "columns", slots: { left: [], right: [text("visible")] } }]);
+    const document = boundaryCast<Record<string, unknown>>(
+      JSON.parse(html.slice("<pre>".length, -"</pre>".length)),
+      "json",
+    );
+    expect(document.body).toEqual([
+      text("intro"),
+      { id: "cols", type: "columns", slots: { left: [], right: [text("visible")] } },
+    ]);
     expect(document.aside).toEqual([]);
     expect(html).not.toContain("secret");
     expect(html).not.toContain(targetId);
@@ -102,9 +140,20 @@ describe("delivery/static: omitHiddenBlocks", () => {
 
   it("refuses a field that does not exist or is not json, and an empty list", async () => {
     const content = await createContentDefault(model, createFakePersistence());
-    const deps = { content, site: createSiteDefault(content), renderer: documentDump(), blobs: memoryBlobs(), db: createFakePersistence(), logger: silentLogger };
-    await expect(createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["blocks"] } } }), deps)).rejects.toThrow(/types\.pages\.omitHiddenBlocks: "pages" has no field "blocks"/);
-    await expect(createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["title"] } } }), deps)).rejects.toThrow(/types\.pages\.omitHiddenBlocks: "pages\.title" is not a json field/);
+    const deps = {
+      content,
+      site: createSiteDefault(content),
+      renderer: documentDump(),
+      blobs: memoryBlobs(),
+      db: createFakePersistence(),
+      logger: silentLogger,
+    };
+    await expect(
+      createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["blocks"] } } }), deps),
+    ).rejects.toThrow(/types\.pages\.omitHiddenBlocks: "pages" has no field "blocks"/);
+    await expect(
+      createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["title"] } } }), deps),
+    ).rejects.toThrow(/types\.pages\.omitHiddenBlocks: "pages\.title" is not a json field/);
     expect(configSchema.safeParse({ types: { pages: { omitHiddenBlocks: [] } } }).success).toBe(false);
   });
 });

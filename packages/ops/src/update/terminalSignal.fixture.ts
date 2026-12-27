@@ -34,10 +34,27 @@ export async function signalledCommands({ release = {}, commands }: SignalledCom
     if (commands[0]?.args[0] !== "prepare") await run.update(["prepare"]);
     const results: SignalledResult[] = [];
     for (const { args, signal } of commands) {
-      const { code, stdout, stderr } = await run.update(args, { json: false, answers: { "rollback-accepted": "prod" }, ...(signal === undefined ? {} : { signal }) });
-      const latest = await latestDeployRun({ backups: run.store, location: RUN_LOCATION, poll: { delayMs: 20, attempts: 150 } }, "prod");
-      const earlier = results.filter((result) => result.runId === latest?.runId).flatMap((result) => result.records).length;
-      results.push({ code, output: stdout + stderr, state: latest?.state ?? null, runId: latest?.runId ?? null, records: (latest?.records ?? []).slice(earlier).map((r) => `${r.step} ${r.state}`), app: run.api.state, release: run.current().version });
+      const { code, stdout, stderr } = await run.update(args, {
+        json: false,
+        answers: { "rollback-accepted": "prod" },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      const latest = await latestDeployRun(
+        { backups: run.store, location: RUN_LOCATION, poll: { delayMs: 20, attempts: 150 } },
+        "prod",
+      );
+      const earlier = results
+        .filter((result) => result.runId === latest?.runId)
+        .flatMap((result) => result.records).length;
+      results.push({
+        code,
+        output: stdout + stderr,
+        state: latest?.state ?? null,
+        runId: latest?.runId ?? null,
+        records: (latest?.records ?? []).slice(earlier).map((r) => `${r.step} ${r.state}`),
+        app: run.api.state,
+        release: run.current().version,
+      });
     }
     return results;
   } finally {

@@ -21,7 +21,8 @@ async function running(options: UpdateHarnessOptions = {}): Promise<UpdateHarnes
   return h;
 }
 
-const gateVersions = (run: UpdateRun): unknown => run.records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data.versions;
+const gateVersions = (run: UpdateRun): unknown =>
+  run.records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data.versions;
 
 describe("the running versions of an update", { timeout: 60_000 }, () => {
   it("never come from the installed packages of the release's own project, which prepare then reports as unknown", async () => {
@@ -50,21 +51,29 @@ describe("the running versions of an update", { timeout: 60_000 }, () => {
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.done);
     const run = await readUpdateRun(ctx, ctx.run.id);
     expect(gateVersions(run)).toMatchObject({ from: { "@michaelthielemann/kestrel": "6.0.0" } });
-    expect(run.records.find((r) => r.phase === "deploy" && r.step === "seal" && r.state === "done")?.data.state).toBe("sealed");
-    expect((await readManifest(ctx, run.cutoverBackup ?? ""))?.versions).toMatchObject({ "@michaelthielemann/kestrel": "6.0.0" });
+    expect(run.records.find((r) => r.phase === "deploy" && r.step === "seal" && r.state === "done")?.data.state).toBe(
+      "sealed",
+    );
+    expect((await readManifest(ctx, run.cutoverBackup ?? ""))?.versions).toMatchObject({
+      "@michaelthielemann/kestrel": "6.0.0",
+    });
   });
 
   it("when neither the target, an earlier deploy nor the receipt names them, prepare says how to name them and the deploy takes the major from the seal", async () => {
     const h = await running({ update: { sealTimeoutSeconds: 2 } });
     h.target.reported = {};
     await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
-    expect(h.output.hints).toContain("point the target's dir at an installation of the running release and run update prepare again");
+    expect(h.output.hints).toContain(
+      "point the target's dir at an installation of the running release and run update prepare again",
+    );
     const ctx = await h.context();
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.done);
     const run = await readUpdateRun(ctx, ctx.run.id);
     expect(gateVersions(run)).toMatchObject({ from: null });
-    expect(run.records.find((r) => r.phase === "deploy" && r.step === "seal" && r.state === "done")?.data.state).toBe("sealed");
+    expect(run.records.find((r) => r.phase === "deploy" && r.step === "seal" && r.state === "done")?.data.state).toBe(
+      "sealed",
+    );
     expect((await readManifest(ctx, run.cutoverBackup ?? ""))?.major).toBe(6);
   });
 

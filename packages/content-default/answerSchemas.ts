@@ -4,16 +4,29 @@ export const STATE_SCHEMA = {
   properties: {
     id: { type: "string" },
     source: { type: "string", description: "the default locale" },
-    sourceChangedAt: { type: ["number", "null"], description: "when the localized content of the default locale last changed; null if that is not known" },
+    sourceChangedAt: {
+      type: ["number", "null"],
+      description: "when the localized content of the default locale last changed; null if that is not known",
+    },
     locales: {
       type: "object",
       additionalProperties: {
         type: "object",
         properties: {
           translated: { type: "boolean", description: "the document has this locale, as _translations says" },
-          stored: { type: "boolean", description: "something was stored in this locale: it is translated, or it was begun and lacks a required field that is no text, such as its address" },
-          changedAt: { type: ["number", "null"], description: "when the localized content of this locale last changed; null if that is not known" },
-          basedOn: { type: ["number", "null"], description: "the sourceChangedAt this locale was saved or confirmed on; null if that is not known" },
+          stored: {
+            type: "boolean",
+            description:
+              "something was stored in this locale: it is translated, or it was begun and lacks a required field that is no text, such as its address",
+          },
+          changedAt: {
+            type: ["number", "null"],
+            description: "when the localized content of this locale last changed; null if that is not known",
+          },
+          basedOn: {
+            type: ["number", "null"],
+            description: "the sourceChangedAt this locale was saved or confirmed on; null if that is not known",
+          },
           stale: { type: "boolean", description: "translated, and the default locale changed after it" },
         },
         required: ["translated", "stored", "changedAt", "basedOn", "stale"],
@@ -26,7 +39,19 @@ export const STATE_SCHEMA = {
 const FIELD_SCHEMA = {
   oneOf: [
     { type: "string" },
-    { type: "object", properties: { type: { type: "string" }, required: { type: "boolean" }, unique: { type: "boolean" }, localized: { type: "boolean" }, options: { type: "array", items: { type: "string" } }, to: { type: "string" } }, required: ["type"], additionalProperties: false },
+    {
+      type: "object",
+      properties: {
+        type: { type: "string" },
+        required: { type: "boolean" },
+        unique: { type: "boolean" },
+        localized: { type: "boolean" },
+        options: { type: "array", items: { type: "string" } },
+        to: { type: "string" },
+      },
+      required: ["type"],
+      additionalProperties: false,
+    },
   ],
 };
 
@@ -40,7 +65,15 @@ export const MODEL_SCHEMA = {
       type: "object",
       additionalProperties: {
         type: "object",
-        properties: { kind: { type: "string", enum: ["single", "multi"] }, fields: { type: "object", additionalProperties: FIELD_SCHEMA }, completeWhen: { type: "object", properties: { field: { type: "string" }, equals: { type: "string" } }, required: ["field", "equals"] } },
+        properties: {
+          kind: { type: "string", enum: ["single", "multi"] },
+          fields: { type: "object", additionalProperties: FIELD_SCHEMA },
+          completeWhen: {
+            type: "object",
+            properties: { field: { type: "string" }, equals: { type: "string" } },
+            required: ["field", "equals"],
+          },
+        },
         required: ["kind", "fields"],
       },
     },

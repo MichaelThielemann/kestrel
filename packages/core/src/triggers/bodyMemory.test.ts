@@ -44,35 +44,43 @@ afterEach(async () => {
 async function serve(run: Runner, logger: Logger): Promise<string> {
   const server = createHttpServer([parseRoute("POST /notes", "createNote")], run, logger);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  stop = () => new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
+  stop = () =>
+    new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
   return `http://127.0.0.1:${boundaryCast<AddressInfo>(server.address(), "host").port}/notes`;
 }
 
 describe("memory of the request bodies a server holds", () => {
-  it.each(contents)("stays within the measured factor of the part for JSON while more requests than fit send %s", async (_name, body, least, most) => {
-    const running: Array<() => void> = [];
-    let finished = false;
-    const url = await serve(async (_pipeline, input) => {
-      if (!finished) await new Promise<void>((resolve) => running.push(resolve));
-      return { runId: "run-1", status: 200, result: { arrived: input.payload?.items !== undefined } };
-    }, silentLogger);
-    const before = usedMemory();
-    const statuses: number[] = [];
-    const requests = Array.from({ length: 24 }, async () => {
-      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
-      statuses.push(response.status);
-      await response.arrayBuffer();
-    });
-    await vi.waitFor(() => expect([running.length, statuses.length]).toEqual([4, 20]), { timeout: 30_000 });
-    const grown = usedMemory() - before;
-    expect(statuses.every((status) => status === 503)).toBe(true);
-    expect(grown).toBeGreaterThan(least * 4 * MIB);
-    expect(grown).toBeLessThan(most * 4 * MIB);
-    finished = true;
-    for (const finish of running) finish();
-    await Promise.all(requests);
-    expect(statuses.filter((status) => status === 200)).toHaveLength(4);
-  }, 60_000);
+  it.each(contents)(
+    "stays within the measured factor of the part for JSON while more requests than fit send %s",
+    async (_name, body, least, most) => {
+      const running: Array<() => void> = [];
+      let finished = false;
+      const url = await serve(async (_pipeline, input) => {
+        if (!finished) await new Promise<void>((resolve) => running.push(resolve));
+        return { runId: "run-1", status: 200, result: { arrived: input.payload?.items !== undefined } };
+      }, silentLogger);
+      const before = usedMemory();
+      const statuses: number[] = [];
+      const requests = Array.from({ length: 24 }, async () => {
+        const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+        statuses.push(response.status);
+        await response.arrayBuffer();
+      });
+      await vi.waitFor(() => expect([running.length, statuses.length]).toEqual([4, 20]), { timeout: 30_000 });
+      const grown = usedMemory() - before;
+      expect(statuses.every((status) => status === 503)).toBe(true);
+      expect(grown).toBeGreaterThan(least * 4 * MIB);
+      expect(grown).toBeLessThan(most * 4 * MIB);
+      finished = true;
+      for (const finish of running) finish();
+      await Promise.all(requests);
+      expect(statuses.filter((status) => status === 200)).toHaveLength(4);
+    },
+    60_000,
+  );
 
   it("is about that of its bytes for a body that arrives byte by byte", async () => {
     const before = usedMemory();

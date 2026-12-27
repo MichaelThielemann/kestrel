@@ -28,6 +28,11 @@ export function isError(value: unknown): value is Error {
 /** A value and its causes from the outside in: at most ten, ending before one that is in the chain already. */
 export function causeChain(outer: unknown): unknown[] {
   const links = [outer];
-  for (let link = memberOf(outer, "cause"); link !== undefined && link !== null && links.length < CHAIN_LIMIT && !links.includes(link); link = memberOf(link, "cause")) links.push(link);
+  for (
+    let link = memberOf(outer, "cause");
+    link !== undefined && link !== null && links.length < CHAIN_LIMIT && !links.includes(link);
+    link = memberOf(link, "cause")
+  )
+    links.push(link);
   return links;
 }

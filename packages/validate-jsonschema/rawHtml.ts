@@ -6,7 +6,8 @@ function statedWarning(html: HtmlField, reason: string, writes: readonly Unclean
   const names = [...new Set(writes.map(({ pipeline }) => `"${pipeline}"`))];
   const states = `rawHtml states that ${fieldText(html)} may store HTML as it was sent (reason: ${reason})`;
   const removal = `remove "${html.target}" from rawHtml`;
-  if (names.length === 0) return { check: "raw-html", message: `${states}, but every pipeline that stores it cleans it`, hint: removal };
+  if (names.length === 0)
+    return { check: "raw-html", message: `${states}, but every pipeline that stores it cleans it`, hint: removal };
   return {
     check: "raw-html",
     message: `${states}; ${names.join(", ")} ${names.length === 1 ? "stores" : "store"} it without checking and cleaning it, so a script in it runs wherever the site outputs the field as HTML`,
@@ -23,10 +24,19 @@ export function checkHtmlWrites(validator: Pick<Validator, "htmlFields" | "rawHt
   const found = uncleanedWrites(htmlFields, kestrel.describe());
   for (const html of htmlFields) {
     const reason = Object.hasOwn(rawHtml, html.target) ? rawHtml[html.target] : undefined;
-    if (reason !== undefined) kestrel.warn?.(statedWarning(html, reason, found.filter(({ target }) => target === html.target)));
+    if (reason !== undefined)
+      kestrel.warn?.(
+        statedWarning(
+          html,
+          reason,
+          found.filter(({ target }) => target === html.target),
+        ),
+      );
   }
   const open = found.filter(({ target }) => !Object.hasOwn(rawHtml, target));
-  for (const { certain, message, hint, pipeline } of open) if (!certain) kestrel.warn?.({ check: "html-not-cleaned", message, hint, pipeline });
+  for (const { certain, message, hint, pipeline } of open)
+    if (!certain) kestrel.warn?.({ check: "html-not-cleaned", message, hint, pipeline });
   const refused = open.filter(({ certain }) => certain);
-  if (refused.length > 0) throw new Error(refused.map(({ message, hint }) => `validate/jsonschema: ${message}; ${hint}`).join("\n"));
+  if (refused.length > 0)
+    throw new Error(refused.map(({ message, hint }) => `validate/jsonschema: ${message}; ${hint}`).join("\n"));
 }

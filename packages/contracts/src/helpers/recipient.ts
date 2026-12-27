@@ -18,10 +18,15 @@ export interface RecipientSteps {
 function parsed(arg: string): { path: string; permission: string } {
   const { target, raw } = parseStepArgument(arg);
   const step = `authn.checkRecipient:${arg}`;
-  if (target === "") throw new Error(`${step}: no payload path of the account; write authn.checkRecipient:<path>?permission=<permission>`);
-  if (raw.permission === undefined || raw.permission === "") throw new Error(`${step}: missing ?permission=<permission>`);
+  if (target === "")
+    throw new Error(
+      `${step}: no payload path of the account; write authn.checkRecipient:<path>?permission=<permission>`,
+    );
+  if (raw.permission === undefined || raw.permission === "")
+    throw new Error(`${step}: missing ?permission=<permission>`);
   const unknown = Object.keys(raw).filter((key) => key !== "permission");
-  if (unknown.length > 0) throw new Error(`${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; it takes "permission"`);
+  if (unknown.length > 0)
+    throw new Error(`${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; it takes "permission"`);
   return { path: target, permission: raw.permission };
 }
 
@@ -33,17 +38,25 @@ function parsed(arg: string): { path: string; permission: string } {
  * writes `identity`, so the run does not act as that account. A failure of `load` or of the provider fails the run.
  * It refuses a run whose trigger is not an event, and throws at wiring without an `authz@1` provider.
  */
-export function recipientSteps(load: (userId: string) => Promise<Result<Identity | null, KestrelError>>, authz: () => Authz | undefined): RecipientSteps {
+export function recipientSteps(
+  load: (userId: string) => Promise<Result<Identity | null, KestrelError>>,
+  authz: () => Authz | undefined,
+): RecipientSteps {
   return {
     checkRecipient: stepFactory((arg: string) => {
       const { path, permission } = parsed(arg);
       const provider = authz();
-      if (provider === undefined) throw new Error(`authn.checkRecipient:${arg} asks authz@1 for a permission, and no module provides it`);
+      if (provider === undefined)
+        throw new Error(`authn.checkRecipient:${arg} asks authz@1 for a permission, and no module provides it`);
       const ends = (ctx: Context, skipped: RecipientRefusal) => ctx.done({ skipped });
       return async (ctx: Context) => {
-        if (ctx.trigger.kind !== "event") return ctx.fail("FORBIDDEN", `authn.checkRecipient runs on event triggers only, not on ${ctx.trigger.kind}`);
-        const userId = path.split(".").reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
-        if (typeof userId !== "string" || userId === "") return ctx.fail("VALIDATION", `authn.checkRecipient: the event names no account at payload.${path}`);
+        if (ctx.trigger.kind !== "event")
+          return ctx.fail("FORBIDDEN", `authn.checkRecipient runs on event triggers only, not on ${ctx.trigger.kind}`);
+        const userId = path
+          .split(".")
+          .reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
+        if (typeof userId !== "string" || userId === "")
+          return ctx.fail("VALIDATION", `authn.checkRecipient: the event names no account at payload.${path}`);
         const identity = await load(userId);
         if (isErr(identity)) return ctx.fail(identity.error);
         if (identity.value === null) return ends(ctx, "no-account");
@@ -64,7 +77,11 @@ export const recipientStepDescriptions: Readonly<Record<keyof RecipientSteps, (a
       summary: `End an event run without an error unless the account at payload.${target} exists, is active and holds ${raw.permission ?? "the permission"}; the result names the reason and no account. A failure to read either fails the run`,
       reads: ["payload"],
       writes: ["result?"],
-      terminalOutput: { type: "object", properties: { skipped: { type: "string", enum: ["no-account", "no-permission"] satisfies RecipientRefusal[] } }, required: ["skipped"] },
+      terminalOutput: {
+        type: "object",
+        properties: { skipped: { type: "string", enum: ["no-account", "no-permission"] satisfies RecipientRefusal[] } },
+        required: ["skipped"],
+      },
       errors: {
         400: "the event names no account at that path",
         403: "the run's trigger is not an event",

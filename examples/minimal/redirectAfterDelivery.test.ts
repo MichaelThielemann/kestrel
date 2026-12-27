@@ -8,7 +8,13 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { bootMovedSite, staticAnswer, storedRules, type MovedSite, type MovedSiteOptions } from "./__fixtures__/movedSite.ts";
+import {
+  bootMovedSite,
+  staticAnswer,
+  storedRules,
+  type MovedSite,
+  type MovedSiteOptions,
+} from "./__fixtures__/movedSite.ts";
 
 const PROCESS = fileURLToPath(new URL("./movedProcess.fixture.ts", import.meta.url));
 const MANY = 300;
@@ -25,8 +31,10 @@ async function booted(options: MovedSiteOptions): Promise<MovedSite> {
   return site;
 }
 
-const answers = (dir: string, expected: Record<string, unknown>) => Object.fromEntries(Object.keys(expected).map((path) => [path, staticAnswer(dir, path)]));
-const until = (dir: string, expected: Record<string, unknown>) => expect.poll(() => answers(dir, expected), { timeout: 10_000 }).toEqual(expected);
+const answers = (dir: string, expected: Record<string, unknown>) =>
+  Object.fromEntries(Object.keys(expected).map((path) => [path, staticAnswer(dir, path)]));
+const until = (dir: string, expected: Record<string, unknown>) =>
+  expect.poll(() => answers(dir, expected), { timeout: 10_000 }).toEqual(expected);
 const LONGER_THAN_EVERY_WINDOW_MS = 500;
 const settled = () => new Promise((resolve) => setTimeout(resolve, LONGER_THAN_EVERY_WINDOW_MS));
 const untilItStays = async (dir: string, expected: Record<string, unknown>): Promise<void> => {
@@ -38,7 +46,10 @@ const page = (title: string) => ({ status: 200, title: `${title} – Kestrel` })
 const to = (path: string) => ({ status: 301, to: path });
 const gone = { status: 404 };
 
-describe.each([["direct", false], ["queue", true]] as const)("a static host with redirects.json while a render at a new address fails (%s)", (_mode, queued) => {
+describe.each([
+  ["direct", false],
+  ["queue", true],
+] as const)("a static host with redirects.json while a render at a new address fails (%s)", (_mode, queued) => {
   async function site(failing: Set<string>): Promise<{ dir: string; site: MovedSite }> {
     const dir = tempDir("kestrel-redirect-after-");
     return { dir, site: await booted({ dir, queued, failing }) };
@@ -54,8 +65,13 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     expect(staticAnswer(dir, "/old")).toEqual(page("old"));
     expect(staticAnswer(dir, "/new")).toEqual(gone);
     expect(await running.run("renderRedirects")).toEqual([]);
-    expect(await running.run("listAutoRedirects")).toMatchObject([{ from: "/old", to: "/new", waiting: "still-answered" }]);
-    expect((await running.kestrel.run("resolvePage", { trigger: { kind: "http", name: "test" }, params: { path: "old" } })).result).toEqual({ redirect: { to: "/new", status: 301, maxAge: 3600 } });
+    expect(await running.run("listAutoRedirects")).toMatchObject([
+      { from: "/old", to: "/new", waiting: "still-answered" },
+    ]);
+    expect(
+      (await running.kestrel.run("resolvePage", { trigger: { kind: "http", name: "test" }, params: { path: "old" } }))
+        .result,
+    ).toEqual({ redirect: { to: "/new", status: 301, maxAge: 3600 } });
 
     failing.clear();
     await running.run("publishPage", { payload: { id } });
@@ -69,7 +85,10 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await running.run("updatePage", { id, payload: { slug: "newest" } });
     await settled();
     expect(staticAnswer(dir, "/old")).toEqual(to("/new"));
-    expect(await running.run("listAutoRedirects")).toMatchObject([{ from: "/new", to: "/newest", waiting: "still-answered" }, { from: "/old", to: "/newest", leadsTo: "/new" }]);
+    expect(await running.run("listAutoRedirects")).toMatchObject([
+      { from: "/new", to: "/newest", waiting: "still-answered" },
+      { from: "/old", to: "/newest", leadsTo: "/new" },
+    ]);
   });
 
   it("redirects the subpages that are delivered and keeps the one that is not", async () => {
@@ -80,7 +99,13 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     const b = await running.create("b", { parent });
     await until(dir, { "/old": page("old"), "/old/a": page("a"), "/old/b": page("b") });
     await running.run("updatePage", { id: parent, payload: { slug: "new" } });
-    await until(dir, { "/old": to("/new"), "/old/a": to("/new/a"), "/old/b": page("b"), "/new/a": page("a"), "/new/b": gone });
+    await until(dir, {
+      "/old": to("/new"),
+      "/old/a": to("/new/a"),
+      "/old/b": page("b"),
+      "/new/a": page("a"),
+      "/new/b": gone,
+    });
     await settled();
     expect(staticAnswer(dir, "/old/b")).toEqual(page("b"));
 
@@ -136,13 +161,21 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     const moved = await running.create("e1", { title: "first" });
     await until(dir, { "/e1": page("first") });
     await running.run("updatePage", { id: moved, payload: { slug: "e2" } });
-    await expect.poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 }).toMatchObject([{ state: "error", path: "/e1", failedPath: "/e2" }]);
+    await expect
+      .poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 })
+      .toMatchObject([{ state: "error", path: "/e1", failedPath: "/e2" }]);
     const taken = await running.create("e1", { title: "second" });
     await until(dir, { "/e1": page("second") });
-    await expect.poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 }).toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
+    await expect
+      .poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 })
+      .toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
     await running.run("publishPage", { payload: { id: moved } });
-    expect(await running.run("pageStatus", { id: moved })).toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
-    await expect.poll(() => running.run("pageStatus", { id: taken }), { timeout: 10_000 }).toMatchObject([{ state: "live", path: "/e1" }]);
+    expect(await running.run("pageStatus", { id: moved })).toMatchObject([
+      { state: "error", path: null, failedPath: "/e2" },
+    ]);
+    await expect
+      .poll(() => running.run("pageStatus", { id: taken }), { timeout: 10_000 })
+      .toMatchObject([{ state: "live", path: "/e1" }]);
 
     failing.clear();
     await running.run("publishPage", { payload: { id: moved } });
@@ -198,7 +231,9 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await first.kestrel.stop();
     running.splice(0);
 
-    const child = spawn(process.execPath, ["--no-warnings", PROCESS, dir, queued ? "queue" : "direct", id, "new", at], { stdio: "inherit" });
+    const child = spawn(process.execPath, ["--no-warnings", PROCESS, dir, queued ? "queue" : "direct", id, "new", at], {
+      stdio: "inherit",
+    });
     const signal = await new Promise<NodeJS.Signals | null>((resolve, reject) => {
       child.on("error", reject);
       child.on("close", (_code, ended) => resolve(ended));
@@ -236,7 +271,9 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     const movedAt = performance.now();
     await many.run("updatePage", { id: parent, payload: { slug: "new" } });
     await expect.poll(() => storedRules(dir)?.length, { timeout: 120_000, interval: 200 }).toBe(MANY);
-    expect(new Set(storedRules(dir)?.map(({ from, target }) => `${from} ${target}`))).toEqual(new Set([`/old /new`, ...Array.from({ length: MANY - 1 }, (_, i) => `/old/p${i + 1} /new/p${i + 1}`)]));
+    expect(new Set(storedRules(dir)?.map(({ from, target }) => `${from} ${target}`))).toEqual(
+      new Set([`/old /new`, ...Array.from({ length: MANY - 1 }, (_, i) => `/old/p${i + 1} /new/p${i + 1}`)]),
+    );
     const written = many.writes() - before;
     const windows = Math.ceil((performance.now() - movedAt) / delayMs);
     const forTheMoveItself = 2;
@@ -249,7 +286,11 @@ function withUnreadableStatus(broken: { now: boolean }): ModuleDefinition {
     ...persistenceModule,
     async setup(config, deps) {
       const store = boundaryCast<Persistence>(await persistenceModule.setup(config, deps), "host");
-      const findMany = findManyOf(async (collection, filter, options) => (broken.now && collection === "delivery_publish_status" ? err(failure("TRANSIENT", "the disk does not answer")) : store.findMany(collection, filter, options)));
+      const findMany = findManyOf(async (collection, filter, options) =>
+        broken.now && collection === "delivery_publish_status"
+          ? err(failure("TRANSIENT", "the disk does not answer"))
+          : store.findMany(collection, filter, options),
+      );
       return { ...store, findMany };
     },
   };
@@ -260,22 +301,36 @@ describe("the steps that answer the redirects", () => {
     const dir = tempDir("kestrel-redirect-after-unread-");
     const broken = { now: false };
     const errors: Array<{ message: string; data?: Record<string, unknown> | undefined }> = [];
-    const site = await booted({ dir, queued: false, modules: { persistence: withUnreadableStatus(broken) }, logger: { step: () => {}, info: () => {}, error: (message, data) => void errors.push({ message, data }) } });
+    const site = await booted({
+      dir,
+      queued: false,
+      modules: { persistence: withUnreadableStatus(broken) },
+      logger: { step: () => {}, info: () => {}, error: (message, data) => void errors.push({ message, data }) },
+    });
     const id = await site.create("old");
     await site.run("updatePage", { id, payload: { slug: "new" } });
     await until(dir, { "/old": to("/new") });
     const before = storedRules(dir);
     broken.now = true;
-    for (const [pipeline, payload] of [["refreshRedirects", {}], ["setRedirects", { rules: [{ from: "/a", to: "/b" }] }], ["renderRedirects", {}]] as const) {
+    for (const [pipeline, payload] of [
+      ["refreshRedirects", {}],
+      ["setRedirects", { rules: [{ from: "/a", to: "/b" }] }],
+      ["renderRedirects", {}],
+    ] as const) {
       const refused = await site.attempt(pipeline, { payload });
       expect(refused.status, pipeline).toBe(503);
-      expect(refused.error, pipeline).toMatch(/could not find out which automatic redirects lead to a delivered page, so redirects\.json is neither written nor answered: .*the disk does not answer/);
+      expect(refused.error, pipeline).toMatch(
+        /could not find out which automatic redirects lead to a delivered page, so redirects\.json is neither written nor answered: .*the disk does not answer/,
+      );
     }
     expect(storedRules(dir)).toEqual(before);
     expect(errors.filter(({ data }) => typeof data?.hint === "string").length).toBeGreaterThan(0);
     broken.now = false;
     await site.run("refreshRedirects");
-    expect(storedRules(dir)).toMatchObject([{ from: "/a", target: "/b" }, { from: "/old", target: "/new" }]);
+    expect(storedRules(dir)).toMatchObject([
+      { from: "/a", target: "/b" },
+      { from: "/old", target: "/new" },
+    ]);
   });
 
   it("list every automatic redirect at once when no pipeline asks the delivery", async () => {
@@ -284,6 +339,8 @@ describe("the steps that answer the redirects", () => {
     const id = await site.create("old");
     await site.run("updatePage", { id, payload: { slug: "new" } });
     await until(dir, { "/old": to("/new"), "/new": gone });
-    expect(site.kestrel.warnings.filter(({ code }) => code === "module-warning")).toMatchObject([{ module: "redirects/default", check: "redirects-before-delivery" }]);
+    expect(site.kestrel.warnings.filter(({ code }) => code === "module-warning")).toMatchObject([
+      { module: "redirects/default", check: "redirects-before-delivery" },
+    ]);
   });
 });

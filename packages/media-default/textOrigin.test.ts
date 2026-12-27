@@ -18,7 +18,17 @@ import mediaModule from "./module.ts";
 import { COLLECTION, createMediaDefault, type Config } from "./impl.ts";
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
-const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 100, locales: ["de", "en"], defaultLocale: "de", prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const CONFIG: Config = {
+  allowedTypes: ["image/*"],
+  deniedTypes: [],
+  maxBytes: 100,
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  prefix: "media/",
+  publicPath: "/media",
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+};
 const PNG = { filename: "lake.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) };
 const SUGGESTED = { kind: "ai", tool: "Caption helper", model: "vision-small-2" } as const;
 const EDITED = { kind: "mixed", tool: "Caption helper", model: "vision-small-2" } as const;
@@ -34,15 +44,36 @@ async function seeded() {
 describe("media/default text origins", () => {
   it("records the origin sent with a text per field and locale and returns it wherever the texts are read", async () => {
     const { media, id } = await seeded();
-    const updated = expectOk(await media.update(id, { alt: "A lake at dawn", description: "Mist over still water", textOrigin: { alt: SUGGESTED, description: EDITED } }, "en"));
+    const updated = expectOk(
+      await media.update(
+        id,
+        {
+          alt: "A lake at dawn",
+          description: "Mist over still water",
+          textOrigin: { alt: SUGGESTED, description: EDITED },
+        },
+        "en",
+      ),
+    );
     expect(updated?.textOrigin).toEqual({ alt: SUGGESTED, title: null, description: EDITED });
-    expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual({ alt: SUGGESTED, title: null, description: EDITED });
+    expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual({
+      alt: SUGGESTED,
+      title: null,
+      description: EDITED,
+    });
     expect(expectOk(await media.get(id, "de"))?.textOrigin).toEqual(NONE);
-    expect(expectOk(await media.list({ locale: "en" })).items[0]?.textOrigin).toEqual({ alt: SUGGESTED, title: null, description: EDITED });
+    expect(expectOk(await media.list({ locale: "en" })).items[0]?.textOrigin).toEqual({
+      alt: SUGGESTED,
+      title: null,
+      description: EDITED,
+    });
     expect(expectOk(await media.byIds([id], "en"))[0]?.textOrigin.alt).toEqual(SUGGESTED);
     const item = expectOk(await media.get(id, "en"));
     if (item === null) throw new Error("the item is missing");
-    expect(media.toPublicItem(item)).toMatchObject({ alt: "A lake at dawn", textOrigin: { alt: SUGGESTED, title: null, description: EDITED } });
+    expect(media.toPublicItem(item)).toMatchObject({
+      alt: "A lake at dawn",
+      textOrigin: { alt: SUGGESTED, title: null, description: EDITED },
+    });
   });
 
   it("keeps an origin through the trash and a restore", async () => {
@@ -56,10 +87,20 @@ describe("media/default text origins", () => {
 
   it("clears the stored origin of a text changed without one, in that locale only, and keeps it on other changes", async () => {
     const { media, id } = await seeded();
-    expectOk(await media.update(id, { alt: "Ein See im Morgengrauen", title: "See", textOrigin: { alt: SUGGESTED, title: SUGGESTED } }, "de"));
+    expectOk(
+      await media.update(
+        id,
+        { alt: "Ein See im Morgengrauen", title: "See", textOrigin: { alt: SUGGESTED, title: SUGGESTED } },
+        "de",
+      ),
+    );
     expectOk(await media.update(id, { alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } }, "en"));
     expectOk(await media.update(id, { filename: "renamed.png", provenance: "human" }, "de"));
-    expect(expectOk(await media.get(id, "de"))?.textOrigin).toEqual({ alt: SUGGESTED, title: SUGGESTED, description: null });
+    expect(expectOk(await media.get(id, "de"))?.textOrigin).toEqual({
+      alt: SUGGESTED,
+      title: SUGGESTED,
+      description: null,
+    });
 
     expectOk(await media.update(id, { alt: "Ein stiller See" }, "de"));
     expect(expectOk(await media.get(id, "de"))?.textOrigin).toEqual({ alt: null, title: SUGGESTED, description: null });
@@ -92,11 +133,22 @@ describe("media/default text origins", () => {
       const refusal = await media.update(id, { alt: "A lake", textOrigin }, "en");
       expect(refusal.ok ? null : refusal.error.code, JSON.stringify(textOrigin)).toBe("VALIDATION");
     }
-    expect(expectOk(await media.update(id, { alt: "A lake", textOrigin: { alt: { ...SUGGESTED, tool: "x".repeat(200) } } }, "en"))?.textOrigin.alt?.tool).toHaveLength(200);
+    expect(
+      expectOk(
+        await media.update(id, { alt: "A lake", textOrigin: { alt: { ...SUGGESTED, tool: "x".repeat(200) } } }, "en"),
+      )?.textOrigin.alt?.tool,
+    ).toHaveLength(200);
     expectOk(await media.update(id, { alt: null }, "en"));
 
-    for (const patch of [{ textOrigin: { alt: SUGGESTED } }, { title: "A title", textOrigin: { alt: SUGGESTED } }, { alt: null, textOrigin: { alt: SUGGESTED } }, { alt: "", textOrigin: { alt: SUGGESTED } }]) {
-      expect(expectErr(await media.update(id, patch, "en"), "VALIDATION").message).toContain("textOrigin.alt needs a new alt text");
+    for (const patch of [
+      { textOrigin: { alt: SUGGESTED } },
+      { title: "A title", textOrigin: { alt: SUGGESTED } },
+      { alt: null, textOrigin: { alt: SUGGESTED } },
+      { alt: "", textOrigin: { alt: SUGGESTED } },
+    ]) {
+      expect(expectErr(await media.update(id, patch, "en"), "VALIDATION").message).toContain(
+        "textOrigin.alt needs a new alt text",
+      );
     }
     const row = expectOk(await db.findOne<Document>(COLLECTION, { id }));
     expect(row?.alt).toEqual({});
@@ -107,22 +159,37 @@ describe("media/default text origins", () => {
   it("keeps the tool and the model as they were sent, line breaks and control characters too, without the two characters no text holds", async () => {
     const { media, id } = await seeded();
     const sent = { kind: "ai", tool: " two\nlines\u0007 ", model: "a\u0000b\udc00\u001b" };
-    expect(expectOk(await media.update(id, { alt: "A lake\u0000", textOrigin: { alt: sent } }, "en"))).toMatchObject({ alt: "A lake", textOrigin: { alt: { kind: "ai", tool: sent.tool, model: "ab\u001b" } } });
-    expect(expectOk(await media.get(id, "en"))?.textOrigin.alt).toEqual({ kind: "ai", tool: sent.tool, model: "ab\u001b" });
+    expect(expectOk(await media.update(id, { alt: "A lake\u0000", textOrigin: { alt: sent } }, "en"))).toMatchObject({
+      alt: "A lake",
+      textOrigin: { alt: { kind: "ai", tool: sent.tool, model: "ab\u001b" } },
+    });
+    expect(expectOk(await media.get(id, "en"))?.textOrigin.alt).toEqual({
+      kind: "ai",
+      tool: sent.tool,
+      model: "ab\u001b",
+    });
   });
 
   it("stores the fingerprint of the text with its origin and never answers it", async () => {
     const { media, db, id } = await seeded();
     const updated = expectOk(await media.update(id, { alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } }, "en"));
     const row = expectOk(await db.findOne<Document>(COLLECTION, { id }));
-    expect(row?.textOrigin).toEqual({ alt: { en: { ...SUGGESTED, textSha256: createHash("sha256").update("A lake at dawn").digest("hex") } } });
+    expect(row?.textOrigin).toEqual({
+      alt: { en: { ...SUGGESTED, textSha256: createHash("sha256").update("A lake at dawn").digest("hex") } },
+    });
     expect(JSON.stringify(updated)).not.toContain("textSha256");
     expect(JSON.stringify(expectOk(await media.list({ locale: "en" })))).not.toContain("textSha256");
   });
 
   it("reads an origin as none once its text changed underneath it, as a release that keeps no origins writes it", async () => {
     const { media, db, id } = await seeded();
-    expectOk(await media.update(id, { alt: "A lake at dawn", title: "Lake", textOrigin: { alt: SUGGESTED, title: SUGGESTED } }, "en"));
+    expectOk(
+      await media.update(
+        id,
+        { alt: "A lake at dawn", title: "Lake", textOrigin: { alt: SUGGESTED, title: SUGGESTED } },
+        "en",
+      ),
+    );
     expectOk(await db.updateOne(COLLECTION, id, { alt: { en: "A lake at noon" } }));
     expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual({ alt: null, title: SUGGESTED, description: null });
     expectOk(await db.updateOne(COLLECTION, id, { title: {} }));
@@ -162,7 +229,11 @@ describe("media/default text origins", () => {
 
     const row = expectOk(await db.findOne<Document>(COLLECTION, { id }));
     expect(row?.textOrigin).toEqual({ alt: {}, title: {} });
-    expect(expectOk(await first.get(id, "en"))).toMatchObject({ alt: "A lake at noon", title: "Lake", textOrigin: NONE });
+    expect(expectOk(await first.get(id, "en"))).toMatchObject({
+      alt: "A lake at noon",
+      title: "Lake",
+      textOrigin: NONE,
+    });
   });
 
   it("reads a row stored without origins as no origin for any text", async () => {
@@ -197,7 +268,11 @@ const helpers = defineModule({
     },
   }),
   describe: () => ({
-    as: { summary: "the caller holding the role the x-role header names, anonymous without it", reads: [], writes: ["identity?"] },
+    as: {
+      summary: "the caller holding the role the x-role header names, anonymous without it",
+      reads: [],
+      writes: ["identity?"],
+    },
   }),
 });
 
@@ -214,16 +289,32 @@ async function boot(): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["media.*"], reviewer: ["media.read", "media.list"] }, anonymousFields: { media: ["id", "path", "alt", "textOrigin.alt"] }, fields: { reviewer: { media: ["description"] } } } },
+        {
+          use: "@michaelthielemann/kestrel-authz-roles",
+          config: {
+            roles: { admin: ["media.*"], reviewer: ["media.read", "media.list"] },
+            anonymousFields: { media: ["id", "path", "alt", "textOrigin.alt"] },
+            fields: { reviewer: { media: ["description"] } },
+          },
+        },
         { use: "./helpers.ts", config: {} },
       ],
       triggers: [],
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-media-default": mediaModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "./helpers.ts": helpers },
+    modules: {
+      "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule,
+      "./blobstore.ts": blobstore,
+      "@michaelthielemann/kestrel-media-default": mediaModule,
+      "@michaelthielemann/kestrel-authz-roles": authzModule,
+      "./helpers.ts": helpers,
+    },
     pipelines: [
       definePipeline({ name: "uploadMedia", steps: ["test.as", "authz.require:media.write", "media.upload"] }),
-      definePipeline({ name: "updateMedia", steps: ["test.as", "authz.keepFields:media", "media.update", "authz.fields:media?shape=item"] }),
+      definePipeline({
+        name: "updateMedia",
+        steps: ["test.as", "authz.keepFields:media", "media.update", "authz.fields:media?shape=item"],
+      }),
       definePipeline({ name: "getMedia", steps: ["test.as", "media.get", "authz.fields:media?shape=item"] }),
       definePipeline({ name: "listMedia", steps: ["test.as", "media.list", "authz.fields:media?shape=list"] }),
     ],
@@ -244,21 +335,65 @@ describe("media/default text origins through the steps and field grants", () => 
     const uploaded = await kestrel.run("uploadMedia", { trigger, headers: admin, files: [{ field: "file", ...PNG }] });
     const id = String(record(uploaded.result).id);
     expect(record(uploaded.result).textOrigin).toEqual(NONE);
-    const body = { locale: "en", alt: "A lake at dawn", description: "Mist over still water", textOrigin: { alt: SUGGESTED, description: EDITED } };
+    const body = {
+      locale: "en",
+      alt: "A lake at dawn",
+      description: "Mist over still water",
+      textOrigin: { alt: SUGGESTED, description: EDITED },
+    };
     const updated = await kestrel.run("updateMedia", { trigger, headers: admin, params: { id }, body, payload: body });
     expect(updated.status).toBe(200);
     expect(record(updated.result).textOrigin).toEqual({ alt: SUGGESTED, title: null, description: EDITED });
 
-    const read = async (headers: Record<string, string>) => record((await kestrel.run("getMedia", { trigger, headers, params: { id }, query: { locale: "en" }, payload: { locale: "en" } })).result);
-    expect(await read(admin)).toMatchObject({ alt: "A lake at dawn", description: "Mist over still water", textOrigin: { alt: SUGGESTED, title: null, description: EDITED } });
-    expect(await read({ "x-role": "reviewer" })).toEqual({ id, path: `/media/${id}/lake.png`, alt: "A lake at dawn", description: "Mist over still water", textOrigin: { alt: SUGGESTED } });
-    expect(await read({})).toEqual({ id, path: `/media/${id}/lake.png`, alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } });
+    const read = async (headers: Record<string, string>) =>
+      record(
+        (
+          await kestrel.run("getMedia", {
+            trigger,
+            headers,
+            params: { id },
+            query: { locale: "en" },
+            payload: { locale: "en" },
+          })
+        ).result,
+      );
+    expect(await read(admin)).toMatchObject({
+      alt: "A lake at dawn",
+      description: "Mist over still water",
+      textOrigin: { alt: SUGGESTED, title: null, description: EDITED },
+    });
+    expect(await read({ "x-role": "reviewer" })).toEqual({
+      id,
+      path: `/media/${id}/lake.png`,
+      alt: "A lake at dawn",
+      description: "Mist over still water",
+      textOrigin: { alt: SUGGESTED },
+    });
+    expect(await read({})).toEqual({
+      id,
+      path: `/media/${id}/lake.png`,
+      alt: "A lake at dawn",
+      textOrigin: { alt: SUGGESTED },
+    });
 
-    const listed = record((await kestrel.run("listMedia", { trigger, query: { ids: id, locale: "en" }, payload: { ids: id, locale: "en" } })).result);
-    expect(listed.items).toEqual([{ id, path: `/media/${id}/lake.png`, alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } }]);
+    const listed = record(
+      (
+        await kestrel.run("listMedia", {
+          trigger,
+          query: { ids: id, locale: "en" },
+          payload: { ids: id, locale: "en" },
+        })
+      ).result,
+    );
+    expect(listed.items).toEqual([
+      { id, path: `/media/${id}/lake.png`, alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } },
+    ]);
 
     const refused = { locale: "en", alt: "A lake", textOrigin: { alt: { ...SUGGESTED, kind: "human" } } };
-    expect((await kestrel.run("updateMedia", { trigger, headers: admin, params: { id }, body: refused, payload: refused })).status).toBe(400);
+    expect(
+      (await kestrel.run("updateMedia", { trigger, headers: admin, params: { id }, body: refused, payload: refused }))
+        .status,
+    ).toBe(400);
   });
 
   it("refuses a search of the texts to a role whose grant withholds one of them, with the reason and the field, and still searches the file name", async () => {
@@ -266,11 +401,17 @@ describe("media/default text origins through the steps and field grants", () => 
     const admin = { "x-role": "admin" };
     await kestrel.run("uploadMedia", { trigger, headers: admin, files: [{ field: "file", ...PNG }] });
     const reviewer = { "x-role": "reviewer" };
-    const search = (headers: Record<string, string>, query: Record<string, string>) => kestrel.run("listMedia", { trigger, headers, query, payload: { ...query, ...(query.texts === undefined ? {} : { texts: true }) } });
+    const search = (headers: Record<string, string>, query: Record<string, string>) =>
+      kestrel.run("listMedia", {
+        trigger,
+        headers,
+        query,
+        payload: { ...query, ...(query.texts === undefined ? {} : { texts: true }) },
+      });
 
     const refused = await search(reviewer, { q: "lake", texts: "true", locale: "en" });
     expect(refused).toMatchObject({ status: 400, code: "VALIDATION" });
-    expect(refused.details).toMatchObject({ reason: "unreadable-field" })
+    expect(refused.details).toMatchObject({ reason: "unreadable-field" });
     expect(typeof refused.details?.field).toBe("string");
 
     expect((await search(reviewer, { q: "lake", locale: "en" })).status).toBe(200);

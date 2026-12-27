@@ -47,7 +47,9 @@ const storage = sharedStorage();
  * Providers must therefore keep no process-wide in-flight dedupe or memo of reads: such a cache would attribute one
  * scope's reads to another scope, or to none.
  */
-export async function observeReads<T>(fn: () => Promise<T>): Promise<{ result: PromiseSettledResult<T>; reads: ObservedRead[] }> {
+export async function observeReads<T>(
+  fn: () => Promise<T>,
+): Promise<{ result: PromiseSettledResult<T>; reads: ObservedRead[] }> {
   const frame: Frame = { reads: [], open: true };
   let result: PromiseSettledResult<T>;
   try {

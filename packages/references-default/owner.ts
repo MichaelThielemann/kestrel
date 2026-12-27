@@ -48,7 +48,10 @@ export interface IndexOwner {
    * Calls `again` for the noted entries and removes their notes. `false` as soon as `again` answers it. What another
    * process notes meanwhile may stay for the next call, so a process that goes on saving does not hold this one up.
    */
-  eachNoted<E>(pace: Pace, again: (type: string, id: string) => Promise<Result<boolean, E>>): Promise<Result<boolean, E | PersistenceError>>;
+  eachNoted<E>(
+    pace: Pace,
+    again: (type: string, id: string) => Promise<Result<boolean, E>>,
+  ): Promise<Result<boolean, E | PersistenceError>>;
 }
 
 /** The {@link IndexOwner} of a process whose configuration extracts references by `rules`. */
@@ -58,7 +61,8 @@ export function createIndexOwner(db: Store, rules: string): IndexOwner {
   let pulsedAt = 0;
   let seen: { state: string; at: number } | null = null;
 
-  const read = (): Promise<Result<StoredState | null, PersistenceError>> => db.findOne<StoredState>(META, { id: EXTRACTION });
+  const read = (): Promise<Result<StoredState | null, PersistenceError>> =>
+    db.findOne<StoredState>(META, { id: EXTRACTION });
 
   const change = async (patch: Partial<Omit<StoredState, "id">>): Promise<Result<boolean, PersistenceError>> => {
     const changed = await db.updateMany<StoredState>(META, { id: EXTRACTION, claim: claimed }, patch);
@@ -73,7 +77,12 @@ export function createIndexOwner(db: Store, rules: string): IndexOwner {
 
   return {
     async prepare() {
-      const meta = await db.ensureCollection(META, { hash: "string", rules: "string", claim: "string", pulse: "number" });
+      const meta = await db.ensureCollection(META, {
+        hash: "string",
+        rules: "string",
+        claim: "string",
+        pulse: "number",
+      });
       return isErr(meta) ? meta : db.ensureCollection(OUTDATED, { fromType: "string", fromId: "string" });
     },
 
@@ -139,7 +148,11 @@ export function createIndexOwner(db: Store, rules: string): IndexOwner {
 
     async eachNoted(pace, again) {
       for (;;) {
-        const page = await db.findMany<Document & { fromType: string; fromId: string }>(OUTDATED, {}, { sort: { id: "asc" }, limit: NOTES });
+        const page = await db.findMany<Document & { fromType: string; fromId: string }>(
+          OUTDATED,
+          {},
+          { sort: { id: "asc" }, limit: NOTES },
+        );
         if (isErr(page)) return page;
         const notes = new Map<string, { type: string; id: string; ids: string[] }>();
         for (const { id, fromType, fromId } of page.value.items) {

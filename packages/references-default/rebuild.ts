@@ -1,6 +1,16 @@
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { createBesideWork, createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage, progressText, RETRY_AFTER_SECONDS, type Building, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import {
+  createBesideWork,
+  createEntryTurns,
+  createPacer,
+  dropRowsOfMissing,
+  eachEntryPage,
+  progressText,
+  RETRY_AFTER_SECONDS,
+  type Building,
+  type Pace,
+} from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { isShared, type Store, type Written } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
@@ -27,19 +37,43 @@ export interface Rebuilt {
 
 function buildingRefusal(building: Building): KestrelError<"TRANSIENT"> {
   const { failed, ...progress } = building;
-  return failure("TRANSIENT", `references/default: the reference index cannot be read: ${progressText("it", building)}`, {
-    details: { reason: INDEX_BUILDING, ...progress, ...(failed ? { failed } : {}), retryAfterSeconds: RETRY_AFTER_SECONDS },
-    hint: failed ? "remove the cause the log line \"references/default: the reference index could not be built\" names; the next attempt starts by itself" : "wait until the index is built and send the request again; `kestrel status` shows how far it is",
-  });
+  return failure(
+    "TRANSIENT",
+    `references/default: the reference index cannot be read: ${progressText("it", building)}`,
+    {
+      details: {
+        reason: INDEX_BUILDING,
+        ...progress,
+        ...(failed ? { failed } : {}),
+        retryAfterSeconds: RETRY_AFTER_SECONDS,
+      },
+      hint: failed
+        ? 'remove the cause the log line "references/default: the reference index could not be built" names; the next attempt starts by itself'
+        : "wait until the index is built and send the request again; `kestrel status` shows how far it is",
+    },
+  );
 }
 
-const RUN_ONE_CONFIGURATION = "end the processes that still run with another configuration or release; until then each of them builds the index for itself before it reads it";
+const RUN_ONE_CONFIGURATION =
+  "end the processes that still run with another configuration or release; until then each of them builds the index for itself before it reads it";
 
 const DOUBTS: Readonly<Record<Doubt, { text: string; hint: string }>> = {
-  "other-process": { text: "another process is building it", hint: "wait until it is built and send the request again" },
-  "stopped-halfway": { text: "the process that built it stopped halfway, so it is built anew", hint: "wait until it is built and send the request again" },
-  "other-configuration": { text: "a process with another configuration has built it, so it is built anew", hint: RUN_ONE_CONFIGURATION },
-  "entries-outdated": { text: "a process with another configuration has saved entries, whose references are read again first", hint: RUN_ONE_CONFIGURATION },
+  "other-process": {
+    text: "another process is building it",
+    hint: "wait until it is built and send the request again",
+  },
+  "stopped-halfway": {
+    text: "the process that built it stopped halfway, so it is built anew",
+    hint: "wait until it is built and send the request again",
+  },
+  "other-configuration": {
+    text: "a process with another configuration has built it, so it is built anew",
+    hint: RUN_ONE_CONFIGURATION,
+  },
+  "entries-outdated": {
+    text: "a process with another configuration has saved entries, whose references are read again first",
+    hint: RUN_ONE_CONFIGURATION,
+  },
 };
 
 const doubtText = (doubt: Doubt): string => `the reference index cannot be read: ${DOUBTS[doubt].text}`;
@@ -51,18 +85,31 @@ function doubtRefusal(doubt: Doubt): KestrelError<"TRANSIENT"> {
   });
 }
 
-const isTakenOver = (error: unknown): boolean => isRecord(error) && isRecord(error.details) && error.details.reason === INDEX_TAKEN_OVER;
+const isTakenOver = (error: unknown): boolean =>
+  isRecord(error) && isRecord(error.details) && error.details.reason === INDEX_TAKEN_OVER;
 
 const takenOver = (): KestrelError<"TRANSIENT"> =>
-  failure("TRANSIENT", "references/default: the rebuild of the reference index was given up, because another process has taken it over", { details: { reason: INDEX_TAKEN_OVER }, hint: "end the processes that still run with another configuration or release, then run `references.rebuild` again" });
+  failure(
+    "TRANSIENT",
+    "references/default: the rebuild of the reference index was given up, because another process has taken it over",
+    {
+      details: { reason: INDEX_TAKEN_OVER },
+      hint: "end the processes that still run with another configuration or release, then run `references.rebuild` again",
+    },
+  );
 
-const APPLY_HINT = "apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: \"apply\"` in the config of the migrations module";
+const APPLY_HINT =
+  'apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: "apply"` in the config of the migrations module';
 
 function pendingRefusal(migrations: readonly PendingMigration[]): KestrelError<"TRANSIENT"> {
-  const refused = failure("TRANSIENT", `references/default: the reference index cannot be read: ${pendingText(migrations)}`, {
-    details: { reason: INDEX_MIGRATION_PENDING, migrations: migrations.map(({ id }) => id) },
-    hint: APPLY_HINT,
-  });
+  const refused = failure(
+    "TRANSIENT",
+    `references/default: the reference index cannot be read: ${pendingText(migrations)}`,
+    {
+      details: { reason: INDEX_MIGRATION_PENDING, migrations: migrations.map(({ id }) => id) },
+      hint: APPLY_HINT,
+    },
+  );
   return { ...refused, retryable: false };
 }
 
@@ -125,7 +172,14 @@ export function createRebuild({ db, content, basisNow, types, ready, owner, writ
   let last: Promise<unknown> = Promise.resolve();
   let lastMark: Promise<unknown> = Promise.resolve();
 
-  const stopped = (): RebuildError | null => (stopping ? failure("TRANSIENT", "references/default: the work on the reference index was ended, because the server stops", { hint: "run the pipeline again once the server is up" }) : null);
+  const stopped = (): RebuildError | null =>
+    stopping
+      ? failure(
+          "TRANSIENT",
+          "references/default: the work on the reference index was ended, because the server stops",
+          { hint: "run the pipeline again once the server is up" },
+        )
+      : null;
 
   const marking = <T>(work: () => Promise<T>): Promise<T> => {
     const run = lastMark.then(work);
@@ -188,7 +242,13 @@ export function createRebuild({ db, content, basisNow, types, ready, owner, writ
       await ready;
       const marked = await owner.claim();
       if (!isErr(marked)) return ok();
-      return err(failure("TRANSIENT", `references/default: the reference index was not rebuilt, and a start before the next attempt may take it for complete, because it could not be marked as unfinished: ${marked.error.message}`, { cause: marked.error }));
+      return err(
+        failure(
+          "TRANSIENT",
+          `references/default: the reference index was not rebuilt, and a start before the next attempt may take it for complete, because it could not be marked as unfinished: ${marked.error.message}`,
+          { cause: marked.error },
+        ),
+      );
     });
 
   const markComplete = (turn: number, hash: string): Promise<Result<void, RebuildError>> =>
@@ -233,7 +293,10 @@ export function createRebuild({ db, content, basisNow, types, ready, owner, writ
       progress.total = Math.max(progress.total, progress.done);
     });
     if (isErr(walked)) return walked;
-    const dropped = await dropRowsOfMissing<RebuildError>({ db, index: INDEX, content, types, pace, mayDrop: stillOwn }, stopped);
+    const dropped = await dropRowsOfMissing<RebuildError>(
+      { db, index: INDEX, content, types, pace, mayDrop: stillOwn },
+      stopped,
+    );
     if (isErr(dropped)) return dropped;
     const noted = await readNoted(pace);
     if (isErr(noted)) return noted;
@@ -250,7 +313,10 @@ export function createRebuild({ db, content, basisNow, types, ready, owner, writ
     return complete;
   };
 
-  const orFailed = async <T>(progress: Building, work: () => Promise<Result<T, RebuildError>>): Promise<Result<T, RebuildError>> => {
+  const orFailed = async <T>(
+    progress: Building,
+    work: () => Promise<Result<T, RebuildError>>,
+  ): Promise<Result<T, RebuildError>> => {
     let succeeded = false;
     try {
       const result = await work();
@@ -388,7 +454,11 @@ export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep
   const gaveUp = (error: unknown): boolean => {
     if (!isTakenOver(error)) return false;
     const { message, hint } = takenOver();
-    logWarn(logger, `${message}; the next request that reads it builds it anew if it does not follow this configuration then`, { reason: INDEX_TAKEN_OVER, hint });
+    logWarn(
+      logger,
+      `${message}; the next request that reads it builds it anew if it does not follow this configuration then`,
+      { reason: INDEX_TAKEN_OVER, hint },
+    );
     return true;
   };
   const beside = createBesideWork<Reconciled | Rebuilt>({
@@ -398,25 +468,37 @@ export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep
     },
     due: () => refs.building()?.failed === true,
     done: (result) => {
-      if ("documents" in result) logger.info("references/default: index rebuilt", { documents: result.documents, entries: result.entries });
+      if ("documents" in result)
+        logger.info("references/default: index rebuilt", { documents: result.documents, entries: result.entries });
     },
-    failed: "references/default: the reference index could not be built, so what reads it is refused until an attempt succeeds",
+    failed:
+      "references/default: the reference index could not be built, so what reads it is refused until an attempt succeeds",
     logger,
   });
   let said = false;
   refs.watchReads({
     outdated: (doubt) => {
-      if (doubt !== undefined) logWarn(logger, `references/default: ${doubtText(doubt)}`, { cause: doubt, hint: DOUBTS[doubt].hint });
+      if (doubt !== undefined)
+        logWarn(logger, `references/default: ${doubtText(doubt)}`, { cause: doubt, hint: DOUBTS[doubt].hint });
       beside.follow(() => refs.reconcile());
     },
     pending: (migrations) => {
       if (said) return;
       said = true;
-      logWarn(logger, `references/default: deletes, usage lists and the report of missing targets are refused with 503, because the reference index misses ${missedText(migrations)}`, { hint: APPLY_HINT });
+      logWarn(
+        logger,
+        `references/default: deletes, usage lists and the report of missing targets are refused with 503, because the reference index misses ${missedText(migrations)}`,
+        { hint: APPLY_HINT },
+      );
     },
   });
   await beside.start(() => refs.reconcile(), {
-    late: () => logWarn(logger, "references/default: the reference index is still being built, so deletes, usage lists and the report of missing targets are refused with 503 until it is complete", { hint: "wait for the line \"references/default: index rebuilt\"; `kestrel status` shows how far it is" }),
+    late: () =>
+      logWarn(
+        logger,
+        "references/default: the reference index is still being built, so deletes, usage lists and the report of missing targets are refused with 503 until it is complete",
+        { hint: 'wait for the line "references/default: index rebuilt"; `kestrel status` shows how far it is' },
+      ),
     refused: (error) => new Error(`references/default: the reference index could not be rebuilt: ${error.message}`),
   });
   const retry = (error: unknown): void => {

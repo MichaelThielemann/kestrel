@@ -8,19 +8,59 @@ import type { ModuleHealth, ModuleUsage } from "@michaelthielemann/kestrel/defin
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { createDatabaseFile, discardFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
-import { checkedIndexes, checkedRetiredFields, fieldDefinition, unstorableText } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
+import {
+  createDatabaseFile,
+  discardFile,
+  recreatePrivateFile,
+} from "@michaelthielemann/kestrel-contracts/helpers/private-file";
+import {
+  checkedIndexes,
+  checkedRetiredFields,
+  fieldDefinition,
+  unstorableText,
+} from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { openWalDatabase } from "@michaelthielemann/kestrel-contracts/helpers/wal-database";
-import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type {
+  CollectionOptions,
+  Document,
+  FieldDefinition,
+  FieldType,
+  Filter,
+  FindManyOptions,
+  NewDocument,
+  Page,
+  PageWithoutTotal,
+  Persistence,
+  PersistenceError,
+  Schema,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 import { addMissingColumns, columnsOf } from "./columns.ts";
-import { beginGroup, commitGroup, commitOwn, groupTimedOut, groupUnusable, rollback, ROLLBACK_LEFT_UNUSABLE, rollbackData, runReporting, waitedTooLong, type FaultReporter } from "./failures.ts";
+import {
+  beginGroup,
+  commitGroup,
+  commitOwn,
+  groupTimedOut,
+  groupUnusable,
+  rollback,
+  ROLLBACK_LEFT_UNUSABLE,
+  rollbackData,
+  runReporting,
+  waitedTooLong,
+  type FaultReporter,
+} from "./failures.ts";
 import { quote, uniqueIndexName } from "./identifiers.ts";
 import { reconcileIndexes } from "./indexes.ts";
 import { Meter } from "./meter.ts";
 import { isCondition, isOperator, OPERATORS } from "./operators.ts";
 import { refusalsOf, StoreRefused, unusableError } from "./refusal.ts";
-import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
+import {
+  incompatibleColumns,
+  incompatibleError,
+  warnSchemaDrift,
+  type IncompatibleColumn,
+  type TableColumn,
+} from "./schemaDrift.ts";
 import { RESTART_REASONS, storageFaultOf } from "./storageFault.ts";
 import { undeclaredCalls } from "./undeclared.ts";
 
@@ -55,7 +95,12 @@ type SqlValue = string | number | null;
 
 const STATEMENT_CACHE_LIMIT = 256;
 /** The SQLite column type `ensureCollection` declares for each field type. */
-export const COLUMN_TYPE: Readonly<Record<FieldType, string>> = { string: "TEXT", number: "REAL", boolean: "INTEGER", json: "TEXT" };
+export const COLUMN_TYPE: Readonly<Record<FieldType, string>> = {
+  string: "TEXT",
+  number: "REAL",
+  boolean: "INTEGER",
+  json: "TEXT",
+};
 
 /** `acquireTimeoutMs` when the config sets it, otherwise `busyTimeoutMs` (or its own 5000 default) plus a 10 second margin. */
 export function resolveAcquireTimeoutMs(config: Pick<Config, "acquireTimeoutMs" | "busyTimeoutMs">): number {
@@ -92,7 +137,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   if (config.file !== ":memory:") createDirectorySync(dirname(config.file));
   createDatabaseFile(config.file);
   const busyTimeoutMs = config.busyTimeoutMs ?? 5000;
-  const db = openWalDatabase(config.file, { module: "persistence/sqlite", waitMs: busyTimeoutMs, statementWaitMs: busyTimeoutMs, setting: "busyTimeoutMs" });
+  const db = openWalDatabase(config.file, {
+    module: "persistence/sqlite",
+    waitMs: busyTimeoutMs,
+    statementWaitMs: busyTimeoutMs,
+    setting: "busyTimeoutMs",
+  });
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA synchronous = NORMAL");
   if (config.cacheSizeMiB !== undefined) db.exec(`PRAGMA cache_size = -${Math.trunc(config.cacheSizeMiB) * 1024}`);
@@ -159,15 +209,26 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     return Promise.race([run, abandoned]);
   };
 
-  const routed = <T>(collection: string, fn: () => Result<T, PersistenceError>, reads = false): Promise<Result<T, PersistenceError>> => {
+  const routed = <T>(
+    collection: string,
+    fn: () => Result<T, PersistenceError>,
+    reads = false,
+  ): Promise<Result<T, PersistenceError>> => {
     const store = als.getStore();
     if (store?.state === "rolled-back") {
-      throw new Error(`persistence/sqlite: the atomic scope was rolled back; this call was not executed (collection "${collection}")`);
+      throw new Error(
+        `persistence/sqlite: the atomic scope was rolled back; this call was not executed (collection "${collection}")`,
+      );
     }
     if (store?.state === "open") return Promise.resolve(meter.busy(fn));
     const refused = refusal(reads);
     if (refused !== null) return Promise.resolve(err(refused));
-    if (store?.state === "committed") logWarn(logger, "persistence/sqlite: call after the atomic scope committed; it runs on its own, so the group is stored even if this call fails", { collection, hint: "await the call inside its step" });
+    if (store?.state === "committed")
+      logWarn(
+        logger,
+        "persistence/sqlite: call after the atomic scope committed; it runs on its own, so the group is stored even if this call fails",
+        { collection, hint: "await the call inside its step" },
+      );
     const queued = meter.now();
     const turn = (): Result<T, PersistenceError> => {
       const late = refusal(reads);
@@ -189,7 +250,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
 
   const schemaOf = (collection: string): Record<string, FieldDefinition> => {
     const schema = schemas.get(collection);
-    if (!schema) throw new Error(`persistence/sqlite: unknown collection "${collection}" (call ensureCollection first)`);
+    if (!schema)
+      throw new Error(`persistence/sqlite: unknown collection "${collection}" (call ensureCollection first)`);
     return schema;
   };
   const fieldType = (collection: string, field: string): FieldType | "id" => {
@@ -200,7 +262,11 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     return def.type;
   };
 
-  const writing = <T>(collection: string, documents: readonly Row[], write: () => Result<T, PersistenceError>): Promise<Result<T, PersistenceError>> =>
+  const writing = <T>(
+    collection: string,
+    documents: readonly Row[],
+    write: () => Result<T, PersistenceError>,
+  ): Promise<Result<T, PersistenceError>> =>
     routed(collection, () => {
       const refused = unstorableText("persistence/sqlite", collection, schemaOf(collection), documents);
       return refused === null ? write() : err(refused);
@@ -261,7 +327,9 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   };
 
   const selectById = (collection: string, id: string): Result<Document | null, PersistenceError> => {
-    const row = run(() => prepare(`SELECT * FROM ${quote(collection, "collection")} WHERE "id" = ?`).get(id) as Row | undefined);
+    const row = run(
+      () => prepare(`SELECT * FROM ${quote(collection, "collection")} WHERE "id" = ?`).get(id) as Row | undefined,
+    );
     if (isErr(row)) return row;
     return ok(row.value ? decode<Document>(collection, row.value) : null);
   };
@@ -272,11 +340,22 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     for (const field of Object.keys(fields)) fieldType(collection, field);
     const id = givenId ?? randomUUID();
     const columns = ["id", ...Object.keys(schema)];
-    const values: SqlValue[] = [id, ...Object.entries(schema).map(([f, def]) => encode(def.type, Object.hasOwn(fields, f) ? fields[f] : undefined))];
-    const inserted = run(() => prepare(`INSERT INTO ${quote(collection, "collection")} (${columns.map((c) => quote(c, "field")).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...values));
+    const values: SqlValue[] = [
+      id,
+      ...Object.entries(schema).map(([f, def]) => encode(def.type, Object.hasOwn(fields, f) ? fields[f] : undefined)),
+    ];
+    const inserted = run(() =>
+      prepare(
+        `INSERT INTO ${quote(collection, "collection")} (${columns.map((c) => quote(c, "field")).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+      ).run(...values),
+    );
     if (isErr(inserted)) {
       if (inserted.error.code !== "CONFLICT" || inserted.error.details?.field !== "id") return inserted;
-      return err(failure("CONFLICT", `persistence/sqlite: "${collection}/${id}" already exists`, { cause: inserted.error.cause }));
+      return err(
+        failure("CONFLICT", `persistence/sqlite: "${collection}/${id}" already exists`, {
+          cause: inserted.error.cause,
+        }),
+      );
     }
     const row = selectById(collection, id);
     if (isErr(row)) return row;
@@ -351,7 +430,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       logger.error(ROLLBACK_LEFT_UNUSABLE, rollbackData(rollbackError));
       return { kind: "failed", phase: "rollback", error: groupUnusable(rollbackError) };
     }
-    if (timedOut) return { kind: "failed", phase: "timeout", error: groupTimedOut(info.pipeline, defaultScopeTimeoutMs) };
+    if (timedOut)
+      return { kind: "failed", phase: "timeout", error: groupTimedOut(info.pipeline, defaultScopeTimeoutMs) };
     if (didThrow) throw thrown;
     return { kind: "settled", verdict: "rollback" };
   };
@@ -360,10 +440,15 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     const refused = refusal();
     if (refused !== null) return { kind: "failed", phase: "begin", error: refused };
     if (als.getStore() !== undefined) {
-      return { kind: "failed", phase: "begin", error: failure("INTERNAL", "persistence/sqlite: an atomic scope is already open in this call chain") };
+      return {
+        kind: "failed",
+        phase: "begin",
+        error: failure("INTERNAL", "persistence/sqlite: an atomic scope is already open in this call chain"),
+      };
     }
     return enqueue(() => runScope(info, body), acquireTimeoutMs).catch((cause: unknown): AtomicOutcome => {
-      if (cause instanceof AcquireTimeout) return { kind: "failed", phase: "begin", error: waitedTooLong(acquireTimeoutMs) };
+      if (cause instanceof AcquireTimeout)
+        return { kind: "failed", phase: "begin", error: waitedTooLong(acquireTimeoutMs) };
       throw cause;
     });
   };
@@ -384,33 +469,58 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     return enqueue(() => meter.turn(queued, turn));
   };
 
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
-  async function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions = {}): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
-    return routed(collection, () => {
-      const table = quote(collection, "collection");
-      const w = where(collection, filter);
-      const order = Object.entries(options.sort ?? {}).map(([field, dir]) => {
-        fieldType(collection, field);
-        return `${quote(field, "field")} ${dir === "desc" ? "DESC" : "ASC"}`;
-      });
-      const params = [...w.params];
-      let sql = `SELECT * FROM ${table}${w.sql}`;
-      if (order.length > 0) sql += ` ORDER BY ${order.join(", ")}`;
-      if (options.limit !== undefined || options.offset !== undefined) {
-        sql += " LIMIT ? OFFSET ?";
-        params.push(options.limit ?? -1, options.offset ?? 0);
-      }
-      return run(() => {
-        const rows = prepare(sql).all(...params) as Row[];
-        const items = rows.map((r) => decode<T>(collection, r));
-        if (options.withTotal !== true) return { items };
-        const whole = (options.offset ?? 0) === 0 && (options.limit === undefined || rows.length < options.limit);
-        const total = whole ? rows.length : boundaryCast<{ n: number }>(prepare(`SELECT COUNT(*) AS n FROM ${table}${w.sql}`).get(...w.params), "host").n;
-        return { items, total };
-      });
-    }, true);
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options: FindManyOptions & { withTotal: true },
+  ): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions & { withTotal?: false | undefined },
+  ): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions,
+  ): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
+  async function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options: FindManyOptions = {},
+  ): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
+    return routed(
+      collection,
+      () => {
+        const table = quote(collection, "collection");
+        const w = where(collection, filter);
+        const order = Object.entries(options.sort ?? {}).map(([field, dir]) => {
+          fieldType(collection, field);
+          return `${quote(field, "field")} ${dir === "desc" ? "DESC" : "ASC"}`;
+        });
+        const params = [...w.params];
+        let sql = `SELECT * FROM ${table}${w.sql}`;
+        if (order.length > 0) sql += ` ORDER BY ${order.join(", ")}`;
+        if (options.limit !== undefined || options.offset !== undefined) {
+          sql += " LIMIT ? OFFSET ?";
+          params.push(options.limit ?? -1, options.offset ?? 0);
+        }
+        return run(() => {
+          const rows = prepare(sql).all(...params) as Row[];
+          const items = rows.map((r) => decode<T>(collection, r));
+          if (options.withTotal !== true) return { items };
+          const whole = (options.offset ?? 0) === 0 && (options.limit === undefined || rows.length < options.limit);
+          const total = whole
+            ? rows.length
+            : boundaryCast<{ n: number }>(
+                prepare(`SELECT COUNT(*) AS n FROM ${table}${w.sql}`).get(...w.params),
+                "host",
+              ).n;
+          return { items, total };
+        });
+      },
+      true,
+    );
   }
 
   return {
@@ -442,16 +552,26 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
     scope,
     health(): ModuleHealth {
-      if (unusable) return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
+      if (unusable)
+        return {
+          ok: false,
+          reason: "persistence/sqlite: the store is unusable after a failed rollback",
+          restartRequired: true,
+        };
       if (config.reportStorageFaults !== false && storageFault !== null) {
         const restartRequired = config.restartOnStorageFault === true && RESTART_REASONS.has(storageFault);
-        return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault}: ${STORAGE_REASONS[storageFault].text}`, restartRequired };
+        return {
+          ok: false,
+          reason: `persistence/sqlite: storage fault ${storageFault}: ${STORAGE_REASONS[storageFault].text}`,
+          restartRequired,
+        };
       }
       return { ok: true };
     },
 
     async ensureCollection(name: string, schema: Schema, options?: CollectionOptions) {
-      if (als.getStore()?.state === "open") throw new Error("persistence/sqlite: ensureCollection must not run inside an atomic scope");
+      if (als.getStore()?.state === "open")
+        throw new Error("persistence/sqlite: ensureCollection must not run inside an atomic scope");
       return routed(name, () => {
         const table = quote(name, "collection");
         const declared = checkedIndexes("persistence/sqlite", name, schema, options?.indexes);
@@ -465,21 +585,44 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         const columns = Object.entries(definitions).map(([f, { type }]) => `${quote(f, "field")} ${COLUMN_TYPE[type]}`);
         let refused: IncompatibleColumn[] = [];
         const created = run(() => {
-          db.exec(`CREATE TABLE IF NOT EXISTS ${table} ("id" TEXT PRIMARY KEY${columns.map((c) => `, ${c}`).join("")})`);
+          db.exec(
+            `CREATE TABLE IF NOT EXISTS ${table} ("id" TEXT PRIMARY KEY${columns.map((c) => `, ${c}`).join("")})`,
+          );
           let existing: TableColumn[] = [];
-          for (let changed = true; changed; changed = addMissingColumns(db, table, definitions, existing, COLUMN_TYPE)) {
+          for (
+            let changed = true;
+            changed;
+            changed = addMissingColumns(db, table, definitions, existing, COLUMN_TYPE)
+          ) {
             existing = columnsOf(db, table);
-            if (config.incompatibleColumns !== "warn") refused = incompatibleColumns(definitions, existing, COLUMN_TYPE);
+            if (config.incompatibleColumns !== "warn")
+              refused = incompatibleColumns(definitions, existing, COLUMN_TYPE);
             if (refused.length > 0) return;
           }
           warnSchemaDrift(db, logger, name, table, definitions, existing, COLUMN_TYPE, retired);
-          const indexes = new Set(boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host").map((i) => i.name));
+          const indexes = new Set(
+            boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host").map(
+              (i) => i.name,
+            ),
+          );
           for (const [field, { unique }] of Object.entries(definitions)) {
             const index = uniqueIndexName(name, field);
             if (unique) {
-              const duplicate = boundaryCast<{ value: SqlValue; n: number } | undefined>(db.prepare(`SELECT ${quote(field, "field")} AS value, COUNT(*) AS n FROM ${table} WHERE ${quote(field, "field")} IS NOT NULL GROUP BY ${quote(field, "field")} HAVING n > 1 LIMIT 1`).get(), "host");
-              if (duplicate) throw new Error(`persistence/sqlite: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate.value)} is stored ${duplicate.n} times`);
-              db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index, "index")} ON ${table} (${quote(field, "field")})`);
+              const duplicate = boundaryCast<{ value: SqlValue; n: number } | undefined>(
+                db
+                  .prepare(
+                    `SELECT ${quote(field, "field")} AS value, COUNT(*) AS n FROM ${table} WHERE ${quote(field, "field")} IS NOT NULL GROUP BY ${quote(field, "field")} HAVING n > 1 LIMIT 1`,
+                  )
+                  .get(),
+                "host",
+              );
+              if (duplicate)
+                throw new Error(
+                  `persistence/sqlite: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate.value)} is stored ${duplicate.n} times`,
+                );
+              db.exec(
+                `CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index, "index")} ON ${table} (${quote(field, "field")})`,
+              );
             } else if (indexes.has(index)) {
               db.exec(`DROP INDEX IF EXISTS ${quote(index, "index")}`);
             }
@@ -494,7 +637,10 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       });
     },
 
-    async createOne<T extends Document>(collection: string, data: NewDocument<T>): Promise<Result<T, PersistenceError>> {
+    async createOne<T extends Document>(
+      collection: string,
+      data: NewDocument<T>,
+    ): Promise<Result<T, PersistenceError>> {
       return writing(collection, [data], () => {
         const created = insert(collection, data);
         if (isErr(created)) return created;
@@ -502,7 +648,10 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       });
     },
 
-    async createMany<T extends Document>(collection: string, data: NewDocument<T>[]): Promise<Result<T[], PersistenceError>> {
+    async createMany<T extends Document>(
+      collection: string,
+      data: NewDocument<T>[],
+    ): Promise<Result<T[], PersistenceError>> {
       return writing(collection, data, () => {
         if (als.getStore()?.state === "open") return insertAll<T>(collection, data);
         const begun = run(() => db.exec("BEGIN IMMEDIATE"));
@@ -526,33 +675,58 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
 
     async findOne<T extends Document>(collection: string, filter: Filter): Promise<Result<T | null, PersistenceError>> {
-      return routed(collection, () => {
-        const w = where(collection, filter);
-        const row = run(() => prepare(`SELECT * FROM ${quote(collection, "collection")}${w.sql} LIMIT 1`).get(...w.params) as Row | undefined);
-        if (isErr(row)) return row;
-        return ok(row.value ? decode<T>(collection, row.value) : null);
-      }, true);
+      return routed(
+        collection,
+        () => {
+          const w = where(collection, filter);
+          const row = run(
+            () =>
+              prepare(`SELECT * FROM ${quote(collection, "collection")}${w.sql} LIMIT 1`).get(...w.params) as
+                Row | undefined,
+          );
+          if (isErr(row)) return row;
+          return ok(row.value ? decode<T>(collection, row.value) : null);
+        },
+        true,
+      );
     },
 
     findMany,
 
     async count(collection, filter) {
-      return routed(collection, () => {
-        const w = where(collection, filter);
-        return run(() => boundaryCast<{ n: number }>(prepare(`SELECT COUNT(*) AS n FROM ${quote(collection, "collection")}${w.sql}`).get(...w.params), "host").n);
-      }, true);
+      return routed(
+        collection,
+        () => {
+          const w = where(collection, filter);
+          return run(
+            () =>
+              boundaryCast<{ n: number }>(
+                prepare(`SELECT COUNT(*) AS n FROM ${quote(collection, "collection")}${w.sql}`).get(...w.params),
+                "host",
+              ).n,
+          );
+        },
+        true,
+      );
     },
 
-    async updateOne<T extends Document>(collection: string, id: string, patch: Partial<Omit<T, "id">>): Promise<Result<T, PersistenceError>> {
+    async updateOne<T extends Document>(
+      collection: string,
+      id: string,
+      patch: Partial<Omit<T, "id">>,
+    ): Promise<Result<T, PersistenceError>> {
       return writing(collection, [patch], () => {
         const set = setClause(collection, patch);
         if (set.sql !== "") {
-          const updated = run(() => prepare(`UPDATE ${quote(collection, "collection")} SET ${set.sql} WHERE "id" = ?`).run(...set.params, id));
+          const updated = run(() =>
+            prepare(`UPDATE ${quote(collection, "collection")} SET ${set.sql} WHERE "id" = ?`).run(...set.params, id),
+          );
           if (isErr(updated)) return updated;
         }
         const doc = selectById(collection, id);
         if (isErr(doc)) return doc;
-        if (doc.value === null) return err(failure("NOT_FOUND", `persistence/sqlite: "${collection}/${id}" does not exist`));
+        if (doc.value === null)
+          return err(failure("NOT_FOUND", `persistence/sqlite: "${collection}/${id}" does not exist`));
         return ok(boundaryCast<T>(doc.value, "host"));
       });
     },
@@ -562,7 +736,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         const set = setClause(collection, patch);
         if (set.sql === "") return ok(0);
         const w = where(collection, filter);
-        return run(() => Number(prepare(`UPDATE ${quote(collection, "collection")} SET ${set.sql}${w.sql}`).run(...set.params, ...w.params).changes));
+        return run(() =>
+          Number(
+            prepare(`UPDATE ${quote(collection, "collection")} SET ${set.sql}${w.sql}`).run(...set.params, ...w.params)
+              .changes,
+          ),
+        );
       });
     },
 
@@ -577,11 +756,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     async deleteMany(collection, filter) {
       return routed(collection, () => {
         const w = where(collection, filter);
-        return run(() => Number(prepare(`DELETE FROM ${quote(collection, "collection")}${w.sql}`).run(...w.params).changes));
+        return run(() =>
+          Number(prepare(`DELETE FROM ${quote(collection, "collection")}${w.sql}`).run(...w.params).changes),
+        );
       });
     },
 
     ...undeclaredCalls({ prepare, run }, routed, schemaOf),
   };
 }
-

@@ -10,21 +10,50 @@ import { createMediaDefault, type Config } from "./impl.ts";
 function memoryBlobs(): Blobstore {
   const blobs = new Map<string, Uint8Array>();
   return {
-    async put(key, data) { blobs.set(key, data); return ok(); },
-    async get(key) { return ok(blobs.get(key) ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (b) blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength }))); },
+    async put(key, data) {
+      blobs.set(key, data);
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key) ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (b) blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength })));
+    },
   };
 }
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
-const config: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 100, locales: ["de", "en"], defaultLocale: "de", prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const config: Config = {
+  allowedTypes: ["image/*"],
+  deniedTypes: [],
+  maxBytes: 100,
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  prefix: "media/",
+  publicPath: "/media",
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+};
 
 async function seeded() {
   const media = await createMediaDefault(config, memoryBlobs(), createFakePersistence(), quiet, () => 7);
-  const first = expectOk(await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) })).item;
-  const second = expectOk(await media.upload({ filename: "b.png", contentType: "image/png", data: new Uint8Array([4, 5, 6]) })).item;
+  const first = expectOk(
+    await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) }),
+  ).item;
+  const second = expectOk(
+    await media.upload({ filename: "b.png", contentType: "image/png", data: new Uint8Array([4, 5, 6]) }),
+  ).item;
   return { media, first, second };
 }
 

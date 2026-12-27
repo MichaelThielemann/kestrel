@@ -3,7 +3,12 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { DataItem } from "./data-format.ts";
 import { searchTargetsOf, searchValueOf, type SearchField, type SearchSource } from "./search-format.ts";
 
-const own: SearchSource = { data: "/_data/team/de.json", title: { path: "name", kind: "text" }, text: [], pageField: "profile" };
+const own: SearchSource = {
+  data: "/_data/team/de.json",
+  title: { path: "name", kind: "text" },
+  text: [],
+  pageField: "profile",
+};
 const source: SearchSource = { ...own, page: "/team", anchor: "team-{id}", anchored: ["a", "ä b"] };
 const listed = [{ url: "/team" }, { url: "/anna" }];
 
@@ -38,13 +43,24 @@ describe("where a hit of a data file leads", () => {
 });
 
 describe("a searched field of an entry", () => {
-  const read = (item: DataItem, path: string, kind = "text"): string | null => searchValueOf(item, boundaryCast<SearchField>({ path, kind }, "json"));
+  const read = (item: DataItem, path: string, kind = "text"): string | null =>
+    searchValueOf(item, boundaryCast<SearchField>({ path, kind }, "json"));
 
   it("is read by its path, also from a referenced entry, and null when there is none", () => {
     const item = { id: "a", name: "Anna", role: "", department: { id: "d", name: "Bauamt" }, since: 5 };
     expect(read(item, "name")).toBe("Anna");
     expect(read(item, "department.name", "richtext")).toBe("Bauamt");
-    for (const path of ["role", "since", "department", "department.about", "office.name", "constructor", "constructor.name", "name.length"]) expect(read(item, path), path).toBeNull();
+    for (const path of [
+      "role",
+      "since",
+      "department",
+      "department.about",
+      "office.name",
+      "constructor",
+      "constructor.name",
+      "name.length",
+    ])
+      expect(read(item, path), path).toBeNull();
     expect(read({ id: "a", department: null }, "department.name")).toBeNull();
   });
 

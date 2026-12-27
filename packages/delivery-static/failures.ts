@@ -9,7 +9,10 @@ import type { DeliveryError, FailedOutput, StaleStatus, StatusRow, TypeStatus, W
 
 const ERROR_CHARS = 1000;
 
-type Found = Omit<FailedOutput, "type" | "docId" | "locale" | "error" | "reason"> & { error: string | null; reason: DeliveryReason | null };
+type Found = Omit<FailedOutput, "type" | "docId" | "locale" | "error" | "reason"> & {
+  error: string | null;
+  reason: DeliveryReason | null;
+};
 
 function shortened(text: string): string {
   const lines = text.split("\n");
@@ -47,10 +50,22 @@ export function createFailures(rt: Runtime) {
     const ofMark = marked && stored.staleError !== null;
     const error = ofMark ? stored.staleError : stored.error;
     if (error === null || row.state === "deleted") return null;
-    return { path: row.path, ...(stored.failedPath === null ? {} : { failedPath: stored.failedPath }), ...(stored.failedAsset === null ? {} : { failedAsset: stored.failedAsset }), what: "render", error: shortened(error), reason: ofMark ? stored.staleReason : stored.reason, since: (marked ? row.staleAt : null) ?? row.updatedAt, attemptsLeft: marked ? attemptsLeft(row) : 0 };
+    return {
+      path: row.path,
+      ...(stored.failedPath === null ? {} : { failedPath: stored.failedPath }),
+      ...(stored.failedAsset === null ? {} : { failedAsset: stored.failedAsset }),
+      what: "render",
+      error: shortened(error),
+      reason: ofMark ? stored.staleReason : stored.reason,
+      since: (marked ? row.staleAt : null) ?? row.updatedAt,
+      attemptsLeft: marked ? attemptsLeft(row) : 0,
+    };
   };
 
-  const eachFound = async (scope: Filter, visit: (row: StatusRow, found: Found) => void): Promise<Result<void, DeliveryError>> => {
+  const eachFound = async (
+    scope: Filter,
+    visit: (row: StatusRow, found: Found) => void,
+  ): Promise<Result<void, DeliveryError>> => {
     for (const filter of [{ state: "error" }, { state: { ne: "error" }, staleError: { ne: null } }]) {
       const failed = await pagedRows({ ...scope, ...filter }, (rows) => {
         for (const row of rows) {
@@ -63,7 +78,17 @@ export function createFailures(rt: Runtime) {
     }
     return pagedRows({ ...scope, pendingRemoval: { ne: null } }, (rows) => {
       for (const row of rows) {
-        for (const { path, since, error, reason } of (pendingOf(row) ?? []).filter((entry) => entry.notBefore === undefined || entry.error !== undefined)) visit(row, { path, what: "removal", error: error ?? null, reason: deliveryReasonOf(reason), since: since ?? row.updatedAt, attemptsLeft: attemptsLeft(row) });
+        for (const { path, since, error, reason } of (pendingOf(row) ?? []).filter(
+          (entry) => entry.notBefore === undefined || entry.error !== undefined,
+        ))
+          visit(row, {
+            path,
+            what: "removal",
+            error: error ?? null,
+            reason: deliveryReasonOf(reason),
+            since: since ?? row.updatedAt,
+            attemptsLeft: attemptsLeft(row),
+          });
       }
       return ok();
     });
@@ -72,18 +97,25 @@ export function createFailures(rt: Runtime) {
   const eachWithheld = (scope: Filter, visit: (output: WithheldOutput) => void): Promise<Result<void, DeliveryError>> =>
     pagedRows({ ...scope, state: "withheld" }, (rows) => {
       for (const { type, docId, locale, path, withheld, writtenKeys } of rows) {
-        if (withheld !== undefined && withheld !== null && path !== null) visit({ type, docId, locale, path, ...withheld, filesKept: filesKept({ writtenKeys }) });
+        if (withheld !== undefined && withheld !== null && path !== null)
+          visit({ type, docId, locale, path, ...withheld, filesKept: filesKept({ writtenKeys }) });
       }
       return ok();
     });
 
-  const readNumbers = async (stale: number): Promise<Result<Pick<StaleStatus, "failures" | "removals" | "withheld">, DeliveryError>> => {
+  const readNumbers = async (
+    stale: number,
+  ): Promise<Result<Pick<StaleStatus, "failures" | "removals" | "withheld">, DeliveryError>> => {
     const untried = await db.count(STATUS, { staleToken: { ne: null }, staleAttempts: 0 });
     if (isErr(untried)) return err(dbFailure(untried.error));
     const unsettled = await db.count(STATUS, { state: "deleted", path: { ne: null } });
     if (isErr(unsettled)) return err(dbFailure(unsettled.error));
     const serving = { state: { in: MARKABLE }, path: { ne: null } };
-    const delivered = await db.count(STATUS, { ...serving, type: { in: deliveredTypes }, locale: { in: deliveredLocales } });
+    const delivered = await db.count(STATUS, {
+      ...serving,
+      type: { in: deliveredTypes },
+      locale: { in: deliveredLocales },
+    });
     if (isErr(delivered)) return err(dbFailure(delivered.error));
     const served = await db.count(STATUS, serving);
     if (isErr(served)) return err(dbFailure(served.error));
@@ -110,7 +142,12 @@ export function createFailures(rt: Runtime) {
     const found = await eachFound({ type }, ({ docId, locale }, { error, reason, ...failure }) => {
       if (error === null) return;
       failures.total += 1;
-      failures.outputs = [...failures.outputs, { type, docId, locale, ...failure, error, ...(reason === null ? {} : { reason }) }].sort(newestFirst).slice(0, FAILURES_LISTED);
+      failures.outputs = [
+        ...failures.outputs,
+        { type, docId, locale, ...failure, error, ...(reason === null ? {} : { reason }) },
+      ]
+        .sort(newestFirst)
+        .slice(0, FAILURES_LISTED);
     });
     if (isErr(found)) return found;
     const withheld: TypeStatus["withheld"] = { redirected: 0, gone: 0, outputs: [] };

@@ -7,7 +7,12 @@ import { errorCodeOf } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
-import { BLOBSTORE, type BlobInfo, type Blobstore, type BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import {
+  BLOBSTORE,
+  type BlobInfo,
+  type Blobstore,
+  type BlobstoreError,
+} from "@michaelthielemann/kestrel-contracts/blobstore";
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error;
@@ -19,7 +24,13 @@ function isEnoent(cause: unknown): boolean {
 
 function refused(action: string, cause: unknown): Result<never, BlobstoreError> {
   const code = errorCodeOf(cause);
-  return err(failure("TRANSIENT", `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${code === undefined ? "" : ` (${code})`}`, { cause }));
+  return err(
+    failure(
+      "TRANSIENT",
+      `blobstore stand-in: could not ${action}: ${STORAGE_REASONS[storageReasonOf(cause)].text}${code === undefined ? "" : ` (${code})`}`,
+      { cause },
+    ),
+  );
 }
 
 function createStandInBlobstore(root: string): Blobstore {
@@ -52,7 +63,8 @@ function createStandInBlobstore(root: string): Blobstore {
       try {
         await stat(source);
       } catch (cause) {
-        if (isEnoent(cause)) return err(failure("NOT_FOUND", `blobstore stand-in: ${JSON.stringify(from)} not found`, { cause }));
+        if (isEnoent(cause))
+          return err(failure("NOT_FOUND", `blobstore stand-in: ${JSON.stringify(from)} not found`, { cause }));
         return refused(`move ${JSON.stringify(from)}`, cause);
       }
       const target = pathOf(to);

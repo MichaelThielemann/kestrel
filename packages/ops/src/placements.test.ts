@@ -24,7 +24,10 @@ const CUTOVER_AGAIN: Placed = { origin: { kind: "restore", source: "prod-cutover
 
 async function placed(generations: Record<string, Placed>): Promise<"whole" | "cut-off" | null> {
   const store = memoryStore(new MemoryBucket("kestrel-test"));
-  for (const [name, { origin, recordedBy, segment, supersedes, snapshot }] of Object.entries<Placed>({ [SOURCE]: PROMOTED, ...generations })) {
+  for (const [name, { origin, recordedBy, segment, supersedes, snapshot }] of Object.entries<Placed>({
+    [SOURCE]: PROMOTED,
+    ...generations,
+  })) {
     const base = `${PREFIXES.replica}gen/${name}/`;
     if (supersedes === true) await store.put(`${base}supersedes.json`, jsonBytes({ generation: SOURCE, sealedAt: 1 }));
     if (snapshot !== false) await store.put(`${base}snapshot.db`, new Uint8Array([1]));
@@ -32,7 +35,19 @@ async function placed(generations: Record<string, Placed>): Promise<"whole" | "c
     if (segment === true) await store.put(`${base}wal/000001-000001-${name.slice(0, 16)}.wal`, new Uint8Array([1]));
     if (recordedBy !== undefined) await store.put(LOCATION + keys.placement("prod", name, recordedBy), jsonBytes({}));
   }
-  return placedSince({ app: store, backups: store, env: { app: { replicaPrefix: PREFIXES.replica } }, envName: "prod", location: LOCATION, poll: { delayMs: 1 } }, RUN, SOURCE, await listGenerations(store, PREFIXES.replica));
+  return placedSince(
+    {
+      app: store,
+      backups: store,
+      env: { app: { replicaPrefix: PREFIXES.replica } },
+      envName: "prod",
+      location: LOCATION,
+      poll: { delayMs: 1 },
+    },
+    RUN,
+    SOURCE,
+    await listGenerations(store, PREFIXES.replica),
+  );
 }
 
 describe("what an update run placed since its cutover", () => {
@@ -55,7 +70,9 @@ describe("what an update run placed since its cutover", () => {
   it("is cut off only while a placement of the run without its origin.json is the newest generation", async () => {
     expect(await placed({ [LATER]: { recordedBy: "run1" } })).toBe("cut-off");
     expect(await placed({ [LATER]: PROMOTED, [LATEST]: {} })).toBe("cut-off");
-    expect(await placed({ [LATER]: { recordedBy: "run1" }, [LATEST]: { ...CUTOVER_AGAIN, recordedBy: "restore1" } })).toBeNull();
+    expect(
+      await placed({ [LATER]: { recordedBy: "run1" }, [LATEST]: { ...CUTOVER_AGAIN, recordedBy: "restore1" } }),
+    ).toBeNull();
     expect(await placed({ [LATER]: { recordedBy: "run1" }, [LATEST]: PROMOTED })).toBe("whole");
   });
 
@@ -64,8 +81,12 @@ describe("what an update run placed since its cutover", () => {
     expect(await placed({ [BY_RUNTIME]: over })).toBeNull();
     expect(await placed({ [LATER]: PROMOTED, [BY_RUNTIME]: over })).toBe("whole");
     expect(await placed({ [LATER]: { ...CUTOVER_AGAIN, recordedBy: "restore1" }, [BY_RUNTIME]: over })).toBeNull();
-    expect(await placed({ [`${LATER}-01a2a8cf0f4e01a2a8cf0f4eb93a5446`]: over, [LATEST]: { recordedBy: "run1" } })).toBe("cut-off");
+    expect(
+      await placed({ [`${LATER}-01a2a8cf0f4e01a2a8cf0f4eb93a5446`]: over, [LATEST]: { recordedBy: "run1" } }),
+    ).toBe("cut-off");
     expect(await placed({ [LATER]: { recordedBy: "run1" }, [BY_RUNTIME]: over })).toBeNull();
-    expect(await placed({ [LATER]: { recordedBy: "run1" }, [BY_RUNTIME]: { supersedes: true, snapshot: false } })).toBe("cut-off");
+    expect(await placed({ [LATER]: { recordedBy: "run1" }, [BY_RUNTIME]: { supersedes: true, snapshot: false } })).toBe(
+      "cut-off",
+    );
   });
 });

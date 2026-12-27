@@ -5,7 +5,18 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { z } from "zod";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import type { KestrelConfigInput } from "../packages/core/src/defineConfig.ts";
-import { boot, consoleLogger, defineModule, definePipeline, localStartRequested, silentLogger, writeBootReport, type Kestrel, type ModuleDefinition, type PipelineDefinition } from "../packages/core/src/index.ts";
+import {
+  boot,
+  consoleLogger,
+  defineModule,
+  definePipeline,
+  localStartRequested,
+  silentLogger,
+  writeBootReport,
+  type Kestrel,
+  type ModuleDefinition,
+  type PipelineDefinition,
+} from "../packages/core/src/index.ts";
 import { loadConfig, loadModules, loadPipelines } from "../packages/core/src/load.ts";
 import { BLOBSTORE, type Blobstore } from "../packages/contracts/src/blobstore.ts";
 import { EVENTS } from "../packages/contracts/src/events.ts";
@@ -52,7 +63,10 @@ const beside = (what: Beside): ModuleDefinition =>
         setTimeout(() => {
           if (what === "hangs") return void setInterval(() => undefined, CONVERSION_MS);
           if (what === "fails") fail(new Error("the text of an entry could not be converted"));
-          else void writeNotice(instance.db).then(() => instance.events.emit(CONVERTED_EVENT, {})).then(done, fail);
+          else
+            void writeNotice(instance.db)
+              .then(() => instance.events.emit(CONVERTED_EVENT, {}))
+              .then(done, fail);
         }, CONVERSION_MS);
       });
       instance.work.catch(() => undefined);
@@ -69,7 +83,11 @@ export const MOVES_THE_GALLERY = "2026-12-26-gallery";
 /** The title and the path the migration {@link MOVES_THE_GALLERY} gives the page `gallery`. */
 export const MOVED_GALLERY = { title: "Moved pictures", slug: "moved-pictures" };
 
-const movesTheGallery = defineMigration({ id: MOVES_THE_GALLERY, collection: "pages", up: ({ document }) => (document.slug === "gallery" ? MOVED_GALLERY : {}) });
+const movesTheGallery = defineMigration({
+  id: MOVES_THE_GALLERY,
+  collection: "pages",
+  up: ({ document }) => (document.slug === "gallery" ? MOVED_GALLERY : {}),
+});
 
 /** The pipeline of a release that {@link ReleaseShape.migrates}: its host runs it once after the start with the build of the release, so that every page is rendered again. */
 export const CHECK_BUILD = "checkBuild";
@@ -91,11 +109,22 @@ export interface ReleaseShape {
 }
 
 /** Boots the reference instance of this release, with the options the 6.1.0 fixture booted with, on the database `file` and the store `blobs` or the directory of that name. */
-export async function bootExample(file: string, blobs: Blobstore | string, options: ReleaseShape & { localStart: boolean; added?: Added }): Promise<Kestrel> {
+export async function bootExample(
+  file: string,
+  blobs: Blobstore | string,
+  options: ReleaseShape & { localStart: boolean; added?: Added },
+): Promise<Kestrel> {
   const manifest = readManifest("6.1.0");
   const input = await loadConfig(join(PROJECT, "kestrel.config.ts"));
   const own: Record<string, ModuleDefinition> = {};
-  if (typeof blobs !== "string") own[`${PACKAGE}blobstore-filesystem`] = defineModule({ name: "blobstore/store", provides: [BLOBSTORE], requires: [], configSchema: z.object({}), setup: async () => blobs });
+  if (typeof blobs !== "string")
+    own[`${PACKAGE}blobstore-filesystem`] = defineModule({
+      name: "blobstore/store",
+      provides: [BLOBSTORE],
+      requires: [],
+      configSchema: z.object({}),
+      setup: async () => blobs,
+    });
   const { modules: more = {}, pipelines = [], triggers = [] } = options.added ?? {};
   const { beside: work = "nothing" } = options;
   const added: Record<string, ModuleDefinition> = { ...more, ...(work === "nothing" ? {} : { beside: beside(work) }) };
@@ -105,10 +134,14 @@ export async function bootExample(file: string, blobs: Blobstore | string, optio
     "replication-sqlite": (config) => ({ ...config, file, siteId: FAKE_SITE_ID }),
     "images-default": (config) => ({ ...config, sizes: manifest.config.images.sizes }),
     "delivery-static": (config) => (options.migrates === true ? { ...config, movedFilesSeconds: 0 } : config),
-    "migrations-default": (config) => (options.migrates === true ? { ...config, migrations: [...boundaryCast<Migration[]>(config.migrations, "host"), movesTheGallery] } : config),
+    "migrations-default": (config) =>
+      options.migrates === true
+        ? { ...config, migrations: [...boundaryCast<Migration[]>(config.migrations, "host"), movesTheGallery] }
+        : config,
   };
   const modules = input.modules.map((entry) => {
-    if (options.queue === true && entry.use === `${PACKAGE}events-direct`) return { use: `${PACKAGE}events-queue`, config: {} };
+    if (options.queue === true && entry.use === `${PACKAGE}events-direct`)
+      return { use: `${PACKAGE}events-queue`, config: {} };
     const config = bootedConfig(manifest, entry.use, entry.config);
     return { ...entry, config: places[entry.use.replace(PACKAGE, "")]?.(config) ?? config };
   });
@@ -118,9 +151,23 @@ export async function bootExample(file: string, blobs: Blobstore | string, optio
     modules: [...modules, ...Object.keys(added).map((use) => ({ use, config: {} }))],
     triggers: [...(input.triggers ?? []), ...triggers],
   };
-  const checkBuild = definePipeline({ name: CHECK_BUILD, steps: ["replication.checkRestored", "delivery.checkBuild", "delivery.requestIndexes"] });
+  const checkBuild = definePipeline({
+    name: CHECK_BUILD,
+    steps: ["replication.checkRestored", "delivery.checkBuild", "delivery.requestIndexes"],
+  });
   const loaded = { ...(await loadModules(PROJECT, { ...config, modules })), ...own, ...added };
-  return boot({ config, modules: loaded, pipelines: [...(await loadPipelines(PROJECT, "pipelines")), ...(options.migrates === true ? [checkBuild] : []), ...pipelines], root: PROJECT, localStart: options.localStart, logger: options.localStart ? consoleLogger : silentLogger });
+  return boot({
+    config,
+    modules: loaded,
+    pipelines: [
+      ...(await loadPipelines(PROJECT, "pipelines")),
+      ...(options.migrates === true ? [checkBuild] : []),
+      ...pipelines,
+    ],
+    root: PROJECT,
+    localStart: options.localStart,
+    logger: options.localStart ? consoleLogger : silentLogger,
+  });
 }
 
 /** Renders the pages `ids` into the store of `kestrel`, as a release does at its start whose output differs from that of the one before. */
@@ -133,16 +180,27 @@ export async function renderPages(kestrel: Kestrel, ids: readonly string[]): Pro
 
 /** Writes the server of the release into `dir`: it boots {@link bootExample} on `DB` and `BLOBS`, writes its boot report, renders the pages `RENDER` names and answers `/ready` on `PORT`. */
 export function writeServer(dir: string): void {
-  writeFileSync(join(dir, "server.mjs"), `import { serve } from ${JSON.stringify(pathToFileURL(fileURLToPath(import.meta.url)).href)};\nawait serve();\n`);
+  writeFileSync(
+    join(dir, "server.mjs"),
+    `import { serve } from ${JSON.stringify(pathToFileURL(fileURLToPath(import.meta.url)).href)};\nawait serve();\n`,
+  );
 }
 
 /** The program of {@link writeServer}. */
 export async function serve(): Promise<void> {
   const { DB = "", BLOBS = "", PORT = "0", BESIDE = "nothing", QUEUE = "", MIGRATES = "", RENDER = "" } = process.env;
-  const kestrel = await bootExample(DB, BLOBS, { localStart: localStartRequested(), beside: boundaryCast<Beside>(BESIDE, "host"), queue: QUEUE === "yes", migrates: MIGRATES === "yes" });
+  const kestrel = await bootExample(DB, BLOBS, {
+    localStart: localStartRequested(),
+    beside: boundaryCast<Beside>(BESIDE, "host"),
+    queue: QUEUE === "yes",
+    migrates: MIGRATES === "yes",
+  });
   writeBootReport(kestrel);
   await kestrel.start();
-  await renderPages(kestrel, RENDER.split(" ").filter((id) => id !== ""));
+  await renderPages(
+    kestrel,
+    RENDER.split(" ").filter((id) => id !== ""),
+  );
   createServer((request, response) => {
     response.statusCode = request.url === "/ready" ? 200 : 404;
     response.end();

@@ -3,7 +3,15 @@ import { replaceModuleConfigValue, setModuleConfigProperties, swapPipelineSteps 
 import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding } from "./report.ts";
-import { finding, fileForPipeline, hasModule, infoFinding, moduleEntry, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
+import {
+  finding,
+  fileForPipeline,
+  hasModule,
+  infoFinding,
+  moduleEntry,
+  pipelinesTriggeredBy,
+  upgradingDocs,
+} from "./ruleHelpers.ts";
 import { mediaRepairRule } from "./ruleMediaCopy.ts";
 
 function normalizePublicPath(path: string): string {
@@ -33,14 +41,42 @@ export const mediaPublicPathRule: Rule = {
     const suggestion = `set images-default's publicPath to "${mediaPath}"`;
     const docs = upgradingDocs("modules-media-public-path");
     const source = ctx.readFile(ctx.project.configFile);
-    if (source === undefined) return [finding(MEDIA_PUBLIC_PATH_RULE_ID, MEDIA_PUBLIC_PATH_RULE_ID, message, `${suggestion} by hand`, where, undefined, docs, "warning")];
-    const edits = setModuleConfigProperties(ctx.project.configFile, source, { use: imagesDefault.use, assignments: { publicPath: `"${mediaPath}"` } });
-    return [finding(MEDIA_PUBLIC_PATH_RULE_ID, MEDIA_PUBLIC_PATH_RULE_ID, message, edits === undefined ? `${suggestion} by hand` : suggestion, where, edits, docs, "warning")];
+    if (source === undefined)
+      return [
+        finding(
+          MEDIA_PUBLIC_PATH_RULE_ID,
+          MEDIA_PUBLIC_PATH_RULE_ID,
+          message,
+          `${suggestion} by hand`,
+          where,
+          undefined,
+          docs,
+          "warning",
+        ),
+      ];
+    const edits = setModuleConfigProperties(ctx.project.configFile, source, {
+      use: imagesDefault.use,
+      assignments: { publicPath: `"${mediaPath}"` },
+    });
+    return [
+      finding(
+        MEDIA_PUBLIC_PATH_RULE_ID,
+        MEDIA_PUBLIC_PATH_RULE_ID,
+        message,
+        edits === undefined ? `${suggestion} by hand` : suggestion,
+        where,
+        edits,
+        docs,
+        "warning",
+      ),
+    ];
   },
 };
 
 function pipelinesRunning(ctx: RuleContext, step: string): string[] {
-  return ctx.project.input.pipelines.filter((def) => pipelineSteps(def.steps).some((s) => s.split(":")[0] === step)).map((def) => def.name);
+  return ctx.project.input.pipelines
+    .filter((def) => pipelineSteps(def.steps).some((s) => s.split(":")[0] === step))
+    .map((def) => def.name);
 }
 
 const IMAGES_RESUME_CRON_RULE_ID = "pipelines/images-resume-cron";
@@ -97,11 +133,37 @@ export const mediaDeleteOrderRule: Rule = {
         const file = fileForPipeline(ctx, def.name);
         const source = file === undefined ? undefined : ctx.readFile(file);
         if (file === undefined || source === undefined) {
-          findings.push(finding(`${MEDIA_DELETE_ORDER_RULE_ID}:${def.name}:${imagesStep}`, MEDIA_DELETE_ORDER_RULE_ID, message, `${suggestion} by hand`, { pipeline: def.name }, undefined, docs, "warning"));
+          findings.push(
+            finding(
+              `${MEDIA_DELETE_ORDER_RULE_ID}:${def.name}:${imagesStep}`,
+              MEDIA_DELETE_ORDER_RULE_ID,
+              message,
+              `${suggestion} by hand`,
+              { pipeline: def.name },
+              undefined,
+              docs,
+              "warning",
+            ),
+          );
           continue;
         }
-        const edits = swapPipelineSteps(file, source, { pipelineName: def.name, earlier: mediaStep, later: imagesStep });
-        findings.push(finding(`${MEDIA_DELETE_ORDER_RULE_ID}:${def.name}:${imagesStep}`, MEDIA_DELETE_ORDER_RULE_ID, message, edits === undefined ? `${suggestion} by hand` : suggestion, { pipeline: def.name }, edits, docs, "warning"));
+        const edits = swapPipelineSteps(file, source, {
+          pipelineName: def.name,
+          earlier: mediaStep,
+          later: imagesStep,
+        });
+        findings.push(
+          finding(
+            `${MEDIA_DELETE_ORDER_RULE_ID}:${def.name}:${imagesStep}`,
+            MEDIA_DELETE_ORDER_RULE_ID,
+            message,
+            edits === undefined ? `${suggestion} by hand` : suggestion,
+            { pipeline: def.name },
+            edits,
+            docs,
+            "warning",
+          ),
+        );
       }
       if (base.includes("media.removeFolder") && !steps.includes("events.emit:media.deleted")) {
         findings.push(
@@ -140,14 +202,41 @@ export const referencesMediaTargetRule: Rule = {
       const id = `${REFERENCES_MEDIA_TARGET_RULE_ID}:${name}`;
       const where = { module: references.use, path: `targets.${name}` };
       if (collection !== MEDIA_COLLECTION) {
-        findings.push(infoFinding(id, REFERENCES_MEDIA_TARGET_RULE_ID, `references-default's target "${name}" reads the collection "${collection}" directly`, 'keep it only if the collection is the project\'s own; for another module\'s data, use a target that reads through that module\'s contract ({ content: "<type>" }, { media: true })', where, docs));
+        findings.push(
+          infoFinding(
+            id,
+            REFERENCES_MEDIA_TARGET_RULE_ID,
+            `references-default's target "${name}" reads the collection "${collection}" directly`,
+            "keep it only if the collection is the project's own; for another module's data, use a target that reads through that module's contract ({ content: \"<type>\" }, { media: true })",
+            where,
+            docs,
+          ),
+        );
         continue;
       }
       if (!mediaProvided) continue;
       const message = `references-default's target "${name}" reads media-default's collection "${MEDIA_COLLECTION}" directly; { media: true } reads the ready files through media@1 instead, so an upload in flight or a file being deleted no longer counts as existing`;
       const suggestion = `set references-default's target "${name}" to { media: true }`;
-      const edit = source === undefined ? undefined : replaceModuleConfigValue(ctx.project.configFile, source, { use: references.use, path: ["targets", name], toText: "{ media: true }" });
-      findings.push(finding(id, REFERENCES_MEDIA_TARGET_RULE_ID, message, edit === undefined ? `${suggestion} by hand` : suggestion, where, edit === undefined ? undefined : [edit], docs, "warning"));
+      const edit =
+        source === undefined
+          ? undefined
+          : replaceModuleConfigValue(ctx.project.configFile, source, {
+              use: references.use,
+              path: ["targets", name],
+              toText: "{ media: true }",
+            });
+      findings.push(
+        finding(
+          id,
+          REFERENCES_MEDIA_TARGET_RULE_ID,
+          message,
+          edit === undefined ? `${suggestion} by hand` : suggestion,
+          where,
+          edit === undefined ? undefined : [edit],
+          docs,
+          "warning",
+        ),
+      );
     }
     return findings;
   },

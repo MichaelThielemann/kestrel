@@ -3,7 +3,10 @@ import { pointerTo, type CorrectedAt } from "@michaelthielemann/kestrel-contract
 import { correctRedirectAddress } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { RedirectRuleError } from "./rules.ts";
 
-const PARTS = [["from", "From"], ["to", "To"]] as const;
+const PARTS = [
+  ["from", "From"],
+  ["to", "To"],
+] as const;
 const SLASHES_ONLY = /^[\s/]+$/;
 
 /** The rules as they are stored, each `from` and `to` in the form it is applied in, and what changed, with paths from `field` on. Anything that is no list of rows is left to the check behind. */
@@ -34,7 +37,10 @@ export function refuseOnlySlashes(rules: unknown): void {
     for (const [part, name] of PARTS) {
       const address = row[part];
       if (typeof address !== "string" || address === "/" || !SLASHES_ONLY.test(address)) continue;
-      throw new RedirectRuleError(`"${name}" consists of slashes and white space only, so it names no page; write / for the home page, or the address of another page`, { field: part, reason: "only-slashes" }).atRow(i + 1);
+      throw new RedirectRuleError(
+        `"${name}" consists of slashes and white space only, so it names no page; write / for the home page, or the address of another page`,
+        { field: part, reason: "only-slashes" },
+      ).atRow(i + 1);
     }
   });
 }
@@ -47,6 +53,11 @@ export function correctedUnlessStored(rules: unknown, stored: unknown): unknown 
     const sent: unknown = rules[i];
     const held: unknown = stored[i];
     if (!isRecord(row) || !isRecord(sent) || !isRecord(held)) return row;
-    return { ...row, ...Object.fromEntries(PARTS.flatMap(([part]) => (part in sent && sent[part] === held[part] ? [[part, sent[part]]] : []))) };
+    return {
+      ...row,
+      ...Object.fromEntries(
+        PARTS.flatMap(([part]) => (part in sent && sent[part] === held[part] ? [[part, sent[part]]] : [])),
+      ),
+    };
   });
 }

@@ -32,7 +32,12 @@ export interface SearchSources {
   /** The collections a file with `pages` names. Warns once about each whose page is not among them, until it is again. */
   collections(locale: string, collected: IndexCollection, pages: WrittenPages): SearchCollection[];
   /** What stays of the collections of a stored file that keeps the pages at `urls`. */
-  without(stored: readonly SearchCollection[], locale: string, urls: ReadonlySet<string>, collected: Pages): SearchCollection[];
+  without(
+    stored: readonly SearchCollection[],
+    locale: string,
+    urls: ReadonlySet<string>,
+    collected: Pages,
+  ): SearchCollection[];
 }
 
 const WITHOUT_LANGUAGE = "";
@@ -42,17 +47,32 @@ export function createSearchSources(plans: readonly SearchCollectionPlan[], deps
   const defaultLocale = deps.defaultLocale ?? WITHOUT_LANGUAGE;
   const told = new Map<string, Loss>();
 
-  const pageIn = (page: string, locale: string, { entries, delivered = [] }: Pages, left: WrittenPages["left"] = new Map()): { path: string | undefined; loss: Loss | null; entry?: IndexEntry | undefined } => {
-    const isNamed = (candidate: Pick<IndexEntry, "locale" | "path">): boolean => candidate.locale === defaultLocale && candidate.path === page;
+  const pageIn = (
+    page: string,
+    locale: string,
+    { entries, delivered = [] }: Pages,
+    left: WrittenPages["left"] = new Map(),
+  ): { path: string | undefined; loss: Loss | null; entry?: IndexEntry | undefined } => {
+    const isNamed = (candidate: Pick<IndexEntry, "locale" | "path">): boolean =>
+      candidate.locale === defaultLocale && candidate.path === page;
     const inDefault = entries.find(isNamed) ?? delivered.find(isNamed);
-    const path = locale === defaultLocale || inDefault === undefined ? inDefault?.path : delivered.find((candidate) => candidate.locale === locale && documentOf(candidate) === documentOf(inDefault))?.path;
+    const path =
+      locale === defaultLocale || inDefault === undefined
+        ? inDefault?.path
+        : delivered.find((candidate) => candidate.locale === locale && documentOf(candidate) === documentOf(inDefault))
+            ?.path;
     if (path === undefined) return { path: inDefault?.path, loss: "page-not-delivered" };
     if (reservedMatch(path, deps.unlistedPaths) !== undefined) return { path, loss: "page-unlisted" };
     const entry = entries.find((candidate) => candidate.locale === locale && candidate.path === path);
     return { path, loss: left.get(path) ?? (entry === undefined ? "page-noindex" : null), entry };
   };
 
-  const tell = (name: string, { page, pageField }: Pick<SearchSourcePlan, "page" | "pageField">, locale: string, { path, loss }: ReturnType<typeof pageIn>): void => {
+  const tell = (
+    name: string,
+    { page, pageField }: Pick<SearchSourcePlan, "page" | "pageField">,
+    locale: string,
+    { path, loss }: ReturnType<typeof pageIn>,
+  ): void => {
     const file = `${name}/${locale}`;
     if (loss === null || page === null) return void told.delete(file);
     if (told.get(file) === loss) return;
@@ -60,13 +80,23 @@ export function createSearchSources(plans: readonly SearchCollectionPlan[], deps
     const option = `search.collections.${name}.page`;
     const at = JSON.stringify(path ?? page);
     const [cause, hint] = {
-      "page-not-delivered": path === undefined ? [`no published page is delivered at ${at}`, `publish a page there, or name another one in ${option}`] : [`the page at ${at} has no published version that is delivered in ${JSON.stringify(locale)}`, `publish the page in ${JSON.stringify(locale)}`],
+      "page-not-delivered":
+        path === undefined
+          ? [`no published page is delivered at ${at}`, `publish a page there, or name another one in ${option}`]
+          : [
+              `the page at ${at} has no published version that is delivered in ${JSON.stringify(locale)}`,
+              `publish the page in ${JSON.stringify(locale)}`,
+            ],
       "page-unlisted": [`the page at ${at} lies below unlistedPaths`, `name another page in ${option}`],
       "page-noindex": [`the page at ${at} is noindex`, `take noindex off the page, or name another one in ${option}`],
       "page-not-rendered": [`the page at ${at} has no HTML file of its last render`, undefined],
     }[loss];
     const entries = pageField === null ? "its entries" : "its entries without a page of their own";
-    logWarn(deps.logger, `delivery/static: search.collections.${name}: ${cause}, so ${entries} are no hits of the site search${locale === WITHOUT_LANGUAGE ? "" : ` in ${JSON.stringify(locale)}`}`, { collection: name, locale, page, reason: loss, ...(hint === undefined ? {} : { hint }) });
+    logWarn(
+      deps.logger,
+      `delivery/static: search.collections.${name}: ${cause}, so ${entries} are no hits of the site search${locale === WITHOUT_LANGUAGE ? "" : ` in ${JSON.stringify(locale)}`}`,
+      { collection: name, locale, page, reason: loss, ...(hint === undefined ? {} : { hint }) },
+    );
   };
 
   const anchors: SearchSources["anchors"] = (collected) => {
@@ -90,8 +120,20 @@ export function createSearchSources(plans: readonly SearchCollectionPlan[], deps
       tell(name, source, locale, found);
       const shown = found.loss === null && found.path !== undefined ? listed.get(found.path) : undefined;
       if (shown === undefined && pageField === null) return named;
-      const planned: SearchSource = { data: dataFilePath(name, locale), ...(title === null ? {} : { title }), text, ...(shown === undefined || found.path === undefined ? {} : { page: found.path }), ...(pageField === null ? {} : { pageField }) };
-      return { ...named, source: shown === undefined || anchor === null ? planned : { ...planned, anchor, anchored: [...(shown.anchored.get(anchor) ?? [])] } };
+      const planned: SearchSource = {
+        data: dataFilePath(name, locale),
+        ...(title === null ? {} : { title }),
+        text,
+        ...(shown === undefined || found.path === undefined ? {} : { page: found.path }),
+        ...(pageField === null ? {} : { pageField }),
+      };
+      return {
+        ...named,
+        source:
+          shown === undefined || anchor === null
+            ? planned
+            : { ...planned, anchor, anchored: [...(shown.anchored.get(anchor) ?? [])] },
+      };
     });
 
   const without: SearchSources["without"] = (stored, locale, urls, collected) =>
@@ -101,7 +143,9 @@ export function createSearchSources(plans: readonly SearchCollectionPlan[], deps
       const plan = plans.find(({ name }) => name === collection.name)?.source;
       if (typeof plan?.page === "string") tell(collection.name, plan, locale, pageIn(plan.page, locale, collected));
       const { data, title, text, pageField } = source;
-      return pageField === undefined ? named : { ...named, source: { data, ...(title === undefined ? {} : { title }), text, pageField } };
+      return pageField === undefined
+        ? named
+        : { ...named, source: { data, ...(title === undefined ? {} : { title }), text, pageField } };
     });
 
   return { names: new Set(plans.map(({ name }) => name)), anchors, collections, without };

@@ -22,7 +22,10 @@ export const localeCodeRule: SourceRule = {
     for (const config of configFiles(ctx)) {
       for (const module of moduleConfigObjects(config.source, "content-default")) {
         const defaultLocale = objectProperty(module, "defaultLocale");
-        const candidates = [...arrayItems(objectProperty(module, "locales")).map((node) => ({ node, key: "locales" })), ...(defaultLocale === undefined ? [] : [{ node: defaultLocale, key: "defaultLocale" }])];
+        const candidates = [
+          ...arrayItems(objectProperty(module, "locales")).map((node) => ({ node, key: "locales" })),
+          ...(defaultLocale === undefined ? [] : [{ node: defaultLocale, key: "defaultLocale" }]),
+        ];
         for (const { node, key } of candidates) {
           const code = literalText(node);
           if (code === undefined || LOCALE_CODE.test(code)) continue;

@@ -9,5 +9,8 @@ export interface BlobArea {
 }
 
 export function areasOf(config: Pick<Config, "prefix" | "publicPath" | "publicCopy">): BlobArea[] {
-  return [{ prefix: config.prefix, role: "originals" }, ...(config.publicCopy === undefined ? [] : [{ prefix: publicTreeOf(config), role: "delivery" as const }])];
+  return [
+    { prefix: config.prefix, role: "originals" },
+    ...(config.publicCopy === undefined ? [] : [{ prefix: publicTreeOf(config), role: "delivery" as const }]),
+  ];
 }

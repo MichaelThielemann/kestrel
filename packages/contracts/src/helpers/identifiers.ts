@@ -1,7 +1,14 @@
 import { controlCharactersIn, removedCharacters, withoutControlCharacters } from "./text-characters.ts";
 
 /** What a correction can change in a value, in the order a corrected value lists them. */
-export const CORRECTION_CHANGES = ["edge-white-space", "control-characters", "unicode-form", "address-form", "shortened", "disallowed-markup"] as const;
+export const CORRECTION_CHANGES = [
+  "edge-white-space",
+  "control-characters",
+  "unicode-form",
+  "address-form",
+  "shortened",
+  "disallowed-markup",
+] as const;
 
 /**
  * `edge-white-space`: white space at the start or the end was removed, in a folder name at the edges of each part.
@@ -29,7 +36,9 @@ const SLASHES_ONLY = /^[\s/]+$/;
 
 function corrected(given: string, value: string, found: ReadonlySet<CorrectionChange>): CorrectedValue {
   const changes = CORRECTION_CHANGES.filter((change) => found.has(change));
-  return found.has("control-characters") ? { value, changes, removed: removedCharacters(controlCharactersIn(given)) } : { value, changes };
+  return found.has("control-characters")
+    ? { value, changes, removed: removedCharacters(controlCharactersIn(given)) }
+    : { value, changes };
 }
 
 function endOfAddress(address: string): number {
@@ -66,7 +75,8 @@ export function correctRedirectAddress(address: string, part: "from" | "to"): Co
   if (printable !== address) found.add("control-characters");
   let value = printable.trim();
   if (value !== printable) found.add("edge-white-space");
-  if (value === "" || value.startsWith("//") || SCHEME.test(value) || (value !== "/" && SLASHES_ONLY.test(value))) return corrected(address, value, found);
+  if (value === "" || value.startsWith("//") || SCHEME.test(value) || (value !== "/" && SLASHES_ONLY.test(value)))
+    return corrected(address, value, found);
   if (!value.startsWith("/")) {
     value = `/${value}`;
     found.add("address-form");

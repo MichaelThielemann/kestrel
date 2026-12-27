@@ -1,5 +1,10 @@
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { blockFieldProblem, hiddenBlockArgument, OMIT_HIDDEN_BLOCKS_STEP, omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import {
+  blockFieldProblem,
+  hiddenBlockArgument,
+  OMIT_HIDDEN_BLOCKS_STEP,
+  omitHiddenBlocksIn,
+} from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { DROP_UNDECLARED_STEP } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Introspection } from "@michaelthielemann/kestrel/defineModule";
@@ -21,7 +26,11 @@ export function hiddenBlockFields(model: ContentModel, arg: string): string[] {
 /** The result with hidden blocks left out of `fields`: of one document, or of every item of a `{ items }` list. Any other result passes through. */
 export function omitHiddenBlocksFromResult(result: unknown, fields: readonly string[]): unknown {
   if (!isRecord(result)) return result;
-  if (Array.isArray(result.items) && !Object.hasOwn(result, "id")) return { ...result, items: result.items.map((item: unknown) => (isRecord(item) ? omitHiddenBlocksIn(item, fields) : item)) };
+  if (Array.isArray(result.items) && !Object.hasOwn(result, "id"))
+    return {
+      ...result,
+      items: result.items.map((item: unknown) => (isRecord(item) ? omitHiddenBlocksIn(item, fields) : item)),
+    };
   return omitHiddenBlocksIn(result, fields);
 }
 
@@ -29,8 +38,16 @@ type PipelineStep = ReturnType<Introspection["describe"]>["pipelines"][number]["
 
 const ORDER: readonly { first: string; then: string; why: string }[] = [
   { first: OMIT_HIDDEN_BLOCKS_STEP, then: DROP_UNDECLARED_STEP, why: 'which can take the mark "hidden" off a block' },
-  { first: OMIT_HIDDEN_BLOCKS_STEP, then: "site.resolveLinks", why: "or _links names targets that only hidden blocks link to" },
-  { first: DROP_UNDECLARED_STEP, then: "site.resolveLinks", why: "or _links names targets that only content the site no longer declares links to" },
+  {
+    first: OMIT_HIDDEN_BLOCKS_STEP,
+    then: "site.resolveLinks",
+    why: "or _links names targets that only hidden blocks link to",
+  },
+  {
+    first: DROP_UNDECLARED_STEP,
+    then: "site.resolveLinks",
+    why: "or _links names targets that only content the site no longer declares links to",
+  },
 ];
 
 const stepAndType = ({ spec }: PipelineStep): string => spec.split("?", 1)[0] ?? spec;
@@ -47,7 +64,9 @@ export function checkLeftOutOrder(manifest: ReturnType<Introspection["describe"]
     return types.flatMap((type) =>
       ORDER.flatMap(({ first, then, why }) => {
         const [last, next] = [specs.lastIndexOf(`${first}:${type}`), specs.indexOf(`${then}:${type}`)];
-        return next >= 0 && last > next ? [`pipeline "${name}": ${steps[last]?.spec} must run before ${steps[next]?.spec}, ${why}`] : [];
+        return next >= 0 && last > next
+          ? [`pipeline "${name}": ${steps[last]?.spec} must run before ${steps[next]?.spec}, ${why}`]
+          : [];
       }),
     );
   });

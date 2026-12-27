@@ -33,8 +33,13 @@ export interface TreeCheck {
  * The mounted collection a save would newly leave on a home page, `undefined` when none: a home page that already
  * holds one keeps it.
  */
-export function collectionNewlyOnHome(home: { before: boolean; after: boolean }, mounted: { before: readonly string[]; after: readonly string[] }): string | undefined {
-  return home.after ? mounted.after.find((collection) => !home.before || !mounted.before.includes(collection)) : undefined;
+export function collectionNewlyOnHome(
+  home: { before: boolean; after: boolean },
+  mounted: { before: readonly string[]; after: readonly string[] },
+): string | undefined {
+  return home.after
+    ? mounted.after.find((collection) => !home.before || !mounted.before.includes(collection))
+    : undefined;
 }
 
 /**
@@ -42,7 +47,19 @@ export function collectionNewlyOnHome(home: { before: boolean; after: boolean },
  * rows already hold is not refused: only a save that newly reaches it, or makes a too deep tree deeper, is. So a parent
  * that is gone keeps the document below it from no save, while it cannot be chosen anew.
  */
-export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts, mountTarget, defaultLocale, maxDepth, mayHang = false }: TreeCheck): TreeRefusal | undefined {
+export function treeRefusal({
+  type,
+  id,
+  parent,
+  ownDefault,
+  route,
+  rows,
+  mounts,
+  mountTarget,
+  defaultLocale,
+  maxDepth,
+  mayHang = false,
+}: TreeCheck): TreeRefusal | undefined {
   const stored = (docId: string): DocRow | undefined => rows.row(type, docId, defaultLocale);
   const before = stored(id);
   const isHome = (slug: string | null): boolean => route.home !== null && slug === route.home;
@@ -57,21 +74,53 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
 
   if (parent !== null) {
     const parentRef = { type, id: parent };
-    if (parent === id) return { on: "parent", reason: "ownParent", message: "a page cannot be its own parent", values: {} };
+    if (parent === id)
+      return { on: "parent", reason: "ownParent", message: "a page cannot be its own parent", values: {} };
     const parentRow = stored(parent);
-    if (parentChanged && !mayHang && [...chain(parent)].some((above) => stored(above) === undefined)) return { on: "parent", reason: "parentMissing", message: "the parent does not exist or has no path", values: { parent: parentRef } };
-    if (parentChanged && parentRow?.parent === null && parentRow.tail === "") return { on: "parent", reason: "homeHasNoChildren", message: "the home page cannot have subpages", values: { parent: parentRef } };
-    if (home.after && !(home.before && before?.parent !== null)) return { on: "parent", reason: "homeHasNoParent", message: "the home page cannot have a parent", values: {} };
-    if (chain(parent).has(id)) return { on: "parent", reason: "cycle", message: "that parent lies below this page and would make a cycle", values: { parent: parentRef } };
+    if (parentChanged && !mayHang && [...chain(parent)].some((above) => stored(above) === undefined))
+      return {
+        on: "parent",
+        reason: "parentMissing",
+        message: "the parent does not exist or has no path",
+        values: { parent: parentRef },
+      };
+    if (parentChanged && parentRow?.parent === null && parentRow.tail === "")
+      return {
+        on: "parent",
+        reason: "homeHasNoChildren",
+        message: "the home page cannot have subpages",
+        values: { parent: parentRef },
+      };
+    if (home.after && !(home.before && before?.parent !== null))
+      return { on: "parent", reason: "homeHasNoParent", message: "the home page cannot have a parent", values: {} };
+    if (chain(parent).has(id))
+      return {
+        on: "parent",
+        reason: "cycle",
+        message: "that parent lies below this page and would make a cycle",
+        values: { parent: parentRef },
+      };
   }
 
   if (home.after && !home.before) {
     const count = rows.childrenOf(type, id).length;
-    if (count > 0) return { on: "slug", reason: "homeHasSubpages", message: `the home page cannot have subpages, and ${count} ${count === 1 ? "page lies" : "pages lie"} directly below this one`, values: { count } };
+    if (count > 0)
+      return {
+        on: "slug",
+        reason: "homeHasSubpages",
+        message: `the home page cannot have subpages, and ${count} ${count === 1 ? "page lies" : "pages lie"} directly below this one`,
+        values: { count },
+      };
   }
   const mounted = mountedOn(type, id, mounts, mountTarget);
   const collection = collectionNewlyOnHome(home, { before: mounted, after: mounted });
-  if (collection !== undefined) return { on: "slug", reason: "homeHoldsMount", message: `${collection}: the home page cannot hold a mounted collection`, values: { collection } };
+  if (collection !== undefined)
+    return {
+      on: "slug",
+      reason: "homeHoldsMount",
+      message: `${collection}: the home page cannot hold a mounted collection`,
+      values: { collection },
+    };
 
   const depth = chain(parent).size + 1;
   if (before !== undefined && depth <= chain(before.parent).size + 1) return undefined;
@@ -84,7 +133,10 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
   }
   if (depth <= maxDepth && count === 0) return undefined;
   const pages = `${count} ${count === 1 ? "page" : "pages"} below this one`;
-  const message = depth > maxDepth ? `the parent chain would be deeper than ${maxDepth}${count === 0 ? "" : `, also for ${pages}`}` : `${pages} would lie deeper than ${maxDepth}`;
+  const message =
+    depth > maxDepth
+      ? `the parent chain would be deeper than ${maxDepth}${count === 0 ? "" : `, also for ${pages}`}`
+      : `${pages} would lie deeper than ${maxDepth}`;
   return { on: "parent", reason: "tooDeep", message, values: { maxDepth, count } };
 }
 

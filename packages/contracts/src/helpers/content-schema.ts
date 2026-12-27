@@ -28,7 +28,9 @@ export function isTextField(type: FieldType): boolean {
 
 /** The localized fields that make a translation as long as it was never stored as one: the required ones, or all of them where none is required. */
 export function decisiveFields(fields: Readonly<Record<string, FieldType | FieldDefinition>>): string[] {
-  const localized = Object.entries(fields).map(([name, declared]) => ({ ...contentFieldDefinition(declared), name })).filter((field) => field.localized === true);
+  const localized = Object.entries(fields)
+    .map(([name, declared]) => ({ ...contentFieldDefinition(declared), name }))
+    .filter((field) => field.localized === true);
   const required = localized.filter((field) => field.required === true);
   return (required.length > 0 ? required : localized).map(({ name }) => name);
 }
@@ -40,7 +42,12 @@ export function decisiveFields(fields: Readonly<Record<string, FieldType | Field
  * longer meets a declared condition or meets one it did not. `conditions` are those `emptyTextConditions` of
  * `helpers/empty-text-conditions` finds for the type.
  */
-export function keptEmptyTexts(fields: Readonly<Record<string, FieldType | FieldDefinition>>, locale: string | undefined, defaultLocale: string | undefined, conditions: { has(field: string): boolean } = new Set<string>()): string[] {
+export function keptEmptyTexts(
+  fields: Readonly<Record<string, FieldType | FieldDefinition>>,
+  locale: string | undefined,
+  defaultLocale: string | undefined,
+  conditions: { has(field: string): boolean } = new Set<string>(),
+): string[] {
   const isFurther = locale !== undefined && locale !== defaultLocale;
   return Object.keys(fields).filter((name) => {
     const { type, localized } = contentFieldDefinition(fields[name] ?? "json");
@@ -58,14 +65,35 @@ export function fieldSchema(raw: FieldType | FieldDefinition, nullable: boolean)
 
 /** `siteFields` adds `_locale` and `_links`, which only `site@1` steps produce. */
 export function documentSchema(model: ContentModel, type: string, options: { siteFields?: boolean } = {}): JsonSchema {
-  const properties: Record<string, JsonSchema> = { id: { type: "string" }, createdAt: { type: "number" }, updatedAt: { type: "number" } };
+  const properties: Record<string, JsonSchema> = {
+    id: { type: "string" },
+    createdAt: { type: "number" },
+    updatedAt: { type: "number" },
+  };
   for (const [name, raw] of Object.entries(model.types[type]?.fields ?? {})) properties[name] = fieldSchema(raw, true);
   if (model.locales) {
-    properties._locales = { type: "object", additionalProperties: { type: "string" }, description: "origin locale per field, only with fallback" };
-    properties._translations = { type: "object", additionalProperties: { type: "boolean" }, description: "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored" };
+    properties._locales = {
+      type: "object",
+      additionalProperties: { type: "string" },
+      description: "origin locale per field, only with fallback",
+    };
+    properties._translations = {
+      type: "object",
+      additionalProperties: { type: "boolean" },
+      description:
+        "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored",
+    };
     if (options.siteFields) {
       properties._locale = { type: "string", description: "effective locale of a site-resolved document" };
-      properties._links = { type: "object", additionalProperties: { type: "object", properties: { path: { type: "string" }, locale: { type: "string" }, broken: { type: "boolean" } }, required: [] }, description: "internal references by target id after site.resolveLinks" };
+      properties._links = {
+        type: "object",
+        additionalProperties: {
+          type: "object",
+          properties: { path: { type: "string" }, locale: { type: "string" }, broken: { type: "boolean" } },
+          required: [],
+        },
+        description: "internal references by target id after site.resolveLinks",
+      };
     }
   }
   return { type: "object", properties, required: ["id", "createdAt", "updatedAt"] };

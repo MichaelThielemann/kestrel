@@ -1,13 +1,37 @@
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
-import { isAtomicGroup, pipelineSteps, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
+import {
+  isAtomicGroup,
+  pipelineSteps,
+  type PipelineDefinition,
+  type PipelineEntry,
+} from "@michaelthielemann/kestrel/definePipeline";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { hiddenBlockArgument, OMIT_HIDDEN_BLOCKS_STEP } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
-import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, moduleOfSteps, requestBoundSteps, stepNameOf, stepTargetOf } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
+import {
+  compareWithBooted,
+  IDENTIFYING_STEPS,
+  manifestPipelines,
+  mapSteps,
+  moduleOfSteps,
+  requestBoundSteps,
+  stepNameOf,
+  stepTargetOf,
+} from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 
 export { manifestPipelines, moduleOfSteps } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 
 /** What an import pipeline writes: a document of a collection, a medium, its texts or framing, or a user. */
-export type RouteKind = "create" | "update" | "set" | "upload" | "details" | "framing" | "user" | "updateUser" | "activateUser" | "deactivateUser";
+export type RouteKind =
+  | "create"
+  | "update"
+  | "set"
+  | "upload"
+  | "details"
+  | "framing"
+  | "user"
+  | "updateUser"
+  | "activateUser"
+  | "deactivateUser";
 
 /** The kinds that write a document of a content collection and therefore name it. */
 export const CONTENT_KINDS: readonly RouteKind[] = ["create", "update", "set"];
@@ -89,7 +113,10 @@ function withOriginImport(spec: string): string {
 function withoutOrigin(spec: string): string {
   const query = spec.indexOf("?");
   if (query < 0) return spec;
-  const kept = spec.slice(query + 1).split("&").filter((part) => !part.startsWith("origin="));
+  const kept = spec
+    .slice(query + 1)
+    .split("&")
+    .filter((part) => !part.startsWith("origin="));
   return kept.length === 0 ? spec.slice(0, query) : `${spec.slice(0, query)}?${kept.join("&")}`;
 }
 
@@ -115,16 +142,26 @@ function withoutPrecondition(spec: string): string {
 
 function substitute(spec: string, forExport = false): string | null {
   const name = stepNameOf(spec);
-  if (GUARDED_WRITES.has(name)) return name === "content.removeTranslation" ? withoutPrecondition(spec) : withOriginImport(withoutPrecondition(spec));
+  if (GUARDED_WRITES.has(name))
+    return name === "content.removeTranslation"
+      ? withoutPrecondition(spec)
+      : withOriginImport(withoutPrecondition(spec));
   if (IDENTIFYING_STEPS.has(name)) return "authn.identifyActor";
-  if (name === "authn.requireRecentAuth" || name === "revisions.dropCopy" || name === "media.expectTexts" || name === "images.expectFraming") return null;
+  if (
+    name === "authn.requireRecentAuth" ||
+    name === "revisions.dropCopy" ||
+    name === "media.expectTexts" ||
+    name === "images.expectFraming"
+  )
+    return null;
   if (name === "content.create") return withOriginImport(`content.createWithId${spec.slice(name.length)}`);
   if (name === "media.upload") return `media.uploadWithId${spec.slice(name.length)}`;
   if (name === "media.update") return `media.importTexts${spec.slice(name.length)}`;
   if (name === "images.setFraming") return `images.importFraming${spec.slice(name.length)}`;
   if (CREATES_USER.has(name)) return "authn.importUser";
   if (name === "authz.fields" && forExport) return `authz.keepFields${spec.slice(name.length).split("?")[0] ?? ""}`;
-  if (["workflow.guard", "revisions.keepLive", "references.check", "site.indexPath"].includes(name)) return withOriginImport(spec);
+  if (["workflow.guard", "revisions.keepLive", "references.check", "site.indexPath"].includes(name))
+    return withOriginImport(spec);
   if (name === "content.complete") return withOriginImport(withoutOrigin(spec));
   return spec;
 }
@@ -140,12 +177,16 @@ function planSteps(save: readonly PipelineEntry[]): string[] {
   const steps = pipelineSteps(save);
   const plans: string[] = [];
   const judged: string[] = [];
-  const runs = (name: string, arg: string | undefined) => steps.some((other) => stepNameOf(other) === name && stepTargetOf(other) === arg);
+  const runs = (name: string, arg: string | undefined) =>
+    steps.some((other) => stepNameOf(other) === name && stepTargetOf(other) === arg);
   for (const spec of steps) {
     const name = stepNameOf(spec);
     const arg = stepTargetOf(spec);
     if ((name === "content.create" || name === "content.update" || name === "content.set") && arg !== undefined) {
-      const query = [...(name === "content.create" ? ["origin=new"] : []), ...(runs("workflow.guard", arg) || runs("content.complete", arg) ? [] : ["completeWhen=true"])];
+      const query = [
+        ...(name === "content.create" ? ["origin=new"] : []),
+        ...(runs("workflow.guard", arg) || runs("content.complete", arg) ? [] : ["completeWhen=true"]),
+      ];
       plans.push(`content.planImport:${arg}${query.length === 0 ? "" : `?${query.join("&")}`}`);
     }
     if (name === "content.complete" && arg !== undefined) judged.push(planComplete(spec, runs("workflow.guard", arg)));
@@ -155,13 +196,23 @@ function planSteps(save: readonly PipelineEntry[]): string[] {
   const routed = steps.find((spec) => stepNameOf(spec) === "site.indexPath");
   const routedArg = routed === undefined ? undefined : stepTargetOf(routed);
   if (routedArg !== undefined) plans.push(`site.planImport:${routedArg}`);
-  return [...new Set([...plans.filter((spec) => !spec.startsWith("site.")), ...judged, ...plans.filter((spec) => spec.startsWith("site."))])];
+  return [
+    ...new Set([
+      ...plans.filter((spec) => !spec.startsWith("site.")),
+      ...judged,
+      ...plans.filter((spec) => spec.startsWith("site.")),
+    ]),
+  ];
 }
 
 function remapStep(route: TransferRoute, save: readonly PipelineEntry[]): string | null {
   if (!CONTENT_KINDS.includes(route.kind) || route.collection === undefined) return null;
   const collection = route.collection;
-  return pipelineSteps(save).some((spec) => stepNameOf(spec).startsWith("references.") && stepTargetOf(spec) === collection) ? `references.remap:${collection}` : null;
+  return pipelineSteps(save).some(
+    (spec) => stepNameOf(spec).startsWith("references.") && stepTargetOf(spec) === collection,
+  )
+    ? `references.remap:${collection}`
+    : null;
 }
 
 function correctingStep(name: string, moduleOf: DeriveLookup["moduleOf"]): string | null {
@@ -181,9 +232,20 @@ function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineE
   return [...entries.slice(0, index), spec, ...entries.slice(index)];
 }
 
-function refuseRequestBound(derived: DerivedTransfer, source: string, steps: readonly PipelineEntry[], describe: DeriveLookup["describe"], run: string): void {
+function refuseRequestBound(
+  derived: DerivedTransfer,
+  source: string,
+  steps: readonly PipelineEntry[],
+  describe: DeriveLookup["describe"],
+  run: string,
+): void {
   if (describe === undefined) return;
-  for (const { step, path } of requestBoundSteps(steps, describe)) derived.refused.push({ pipeline: source, step, message: `the step ${step} reads ${path} from the request, which ${run} does not have` });
+  for (const { step, path } of requestBoundSteps(steps, describe))
+    derived.refused.push({
+      pipeline: source,
+      step,
+      message: `the step ${step} reads ${path} from the request, which ${run} does not have`,
+    });
 }
 
 /**
@@ -208,7 +270,12 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * an export the caller sees only in part instead of writing it cut, and every other step of the read pipeline unchanged, and
  * ends with `transfer.appendExport`.
  */
-export function deriveTransferPipelines(saved: readonly PipelineDefinition[], routes: readonly TransferRoute[], steps: DeriveLookup = {}, exports: readonly ExportRoute[] = []): DerivedTransfer {
+export function deriveTransferPipelines(
+  saved: readonly PipelineDefinition[],
+  routes: readonly TransferRoute[],
+  steps: DeriveLookup = {},
+  exports: readonly ExportRoute[] = [],
+): DerivedTransfer {
   const { describe, moduleOf } = steps;
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
   const derived: DerivedTransfer = { pipelines: [], triggers: [], notChecked: [], refused: [] };
@@ -219,7 +286,10 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       continue;
     }
     const load = `transfer.loadEntry:${route.pipeline}`;
-    const mirrored = afterIdentify([load, ...mapEntries(save.steps, (spec) => substitute(spec))], remapStep(route, save.steps));
+    const mirrored = afterIdentify(
+      [load, ...mapEntries(save.steps, (spec) => substitute(spec))],
+      remapStep(route, save.steps),
+    );
     refuseRequestBound(derived, route.save, mirrored, describe, "an import run");
     const firstGroup = mirrored.findIndex(isAtomicGroup);
     const prefix = pipelineSteps(firstGroup < 0 ? mirrored : mirrored.slice(0, firstGroup));
@@ -230,16 +300,33 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       const module = moduleOf?.(name);
       const correcting = correctingStep(name, moduleOf);
       if (correcting !== null) check.push(correcting);
-      if (spec === load || name === "authn.identifyActor" || name === "references.remap" || (module !== undefined && CHECK_MODULES.has(module))) {
+      if (
+        spec === load ||
+        name === "authn.identifyActor" ||
+        name === "references.remap" ||
+        (module !== undefined && CHECK_MODULES.has(module))
+      ) {
         if (!check.includes(spec)) check.push(spec);
-      } else if (name !== "authn.importUser" && name !== "media.uploadWithId" && name !== "content.createWithId" && name !== "content.complete" && name !== RECORD_WRITE) {
+      } else if (
+        name !== "authn.importUser" &&
+        name !== "media.uploadWithId" &&
+        name !== "content.createWithId" &&
+        name !== "content.complete" &&
+        name !== RECORD_WRITE
+      ) {
         derived.notChecked.push({ pipeline: checkPipelineOf(route.pipeline), step: spec });
       }
     }
     const checkName = checkPipelineOf(route.pipeline);
     const judged = [...check, ...planSteps(save.steps)];
-    derived.pipelines.push({ name: route.pipeline, steps: mirrored }, { name: checkName, steps: [...judged, recordStep(judged)] });
-    derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline }, { event: scheduledEvent(checkName), pipeline: checkName });
+    derived.pipelines.push(
+      { name: route.pipeline, steps: mirrored },
+      { name: checkName, steps: [...judged, recordStep(judged)] },
+    );
+    derived.triggers.push(
+      { event: scheduledEvent(route.pipeline), pipeline: route.pipeline },
+      { event: scheduledEvent(checkName), pipeline: checkName },
+    );
   }
   for (const route of exports) {
     const read = byName.get(route.read);
@@ -247,7 +334,11 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       derived.refused.push({ pipeline: route.pipeline, message: `the read pipeline "${route.read}" is not booted` });
       continue;
     }
-    const mirrored = [`transfer.loadExportChunk:${route.pipeline}`, ...mapEntries(read.steps, (spec) => substitute(spec, true)), "transfer.appendExport"];
+    const mirrored = [
+      `transfer.loadExportChunk:${route.pipeline}`,
+      ...mapEntries(read.steps, (spec) => substitute(spec, true)),
+      "transfer.appendExport",
+    ];
     refuseRequestBound(derived, route.read, mirrored, describe, "an export run");
     derived.pipelines.push({ name: route.pipeline, steps: mirrored });
     derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline });
@@ -260,11 +351,16 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
  * the hidden blocks of those fields out, so an import that overwrites with it removes them from the stored documents.
  * A step whose argument cannot be read names no field.
  */
-export function exportsOmittingHiddenBlocks(read: readonly PipelineDefinition[], exports: readonly ExportRoute[]): Array<{ route: ExportRoute; fields: string[] }> {
+export function exportsOmittingHiddenBlocks(
+  read: readonly PipelineDefinition[],
+  exports: readonly ExportRoute[],
+): Array<{ route: ExportRoute; fields: string[] }> {
   const byName = new Map(read.map((pipeline) => [pipeline.name, pipeline]));
   const out: Array<{ route: ExportRoute; fields: string[] }> = [];
   for (const route of exports) {
-    const steps = pipelineSteps(byName.get(route.read)?.steps ?? []).filter((spec) => stepNameOf(spec) === OMIT_HIDDEN_BLOCKS_STEP);
+    const steps = pipelineSteps(byName.get(route.read)?.steps ?? []).filter(
+      (spec) => stepNameOf(spec) === OMIT_HIDDEN_BLOCKS_STEP,
+    );
     if (steps.length === 0) continue;
     const fields = steps.flatMap((spec) => {
       const parsed = hiddenBlockArgument(spec.slice(spec.indexOf(":") + 1));
@@ -280,9 +376,26 @@ export function exportsOmittingHiddenBlocks(read: readonly PipelineDefinition[],
  * and export pipelines and triggers the server booted, and names every difference: a missing or different pipeline, a missing
  * event trigger, and an HTTP or cron trigger on a derived pipeline.
  */
-export function compareWithManifest(manifest: Manifest, routes: readonly TransferRoute[], exports: readonly ExportRoute[] = []): { derived: DerivedTransfer; problems: DeriveProblem[] } {
+export function compareWithManifest(
+  manifest: Manifest,
+  routes: readonly TransferRoute[],
+  exports: readonly ExportRoute[] = [],
+): { derived: DerivedTransfer; problems: DeriveProblem[] } {
   const booted = manifestPipelines(manifest);
-  const descriptions = new Map(manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)));
-  const derived = deriveTransferPipelines(booted, routes, { describe: (spec) => descriptions.get(spec), moduleOf: moduleOfSteps(manifest.modules) }, exports);
-  return { derived, problems: [...derived.refused, ...compareWithBooted(manifest, derived, { source: "save pipeline", derive: "deriveTransferPipelines" })] };
+  const descriptions = new Map(
+    manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)),
+  );
+  const derived = deriveTransferPipelines(
+    booted,
+    routes,
+    { describe: (spec) => descriptions.get(spec), moduleOf: moduleOfSteps(manifest.modules) },
+    exports,
+  );
+  return {
+    derived,
+    problems: [
+      ...derived.refused,
+      ...compareWithBooted(manifest, derived, { source: "save pipeline", derive: "deriveTransferPipelines" }),
+    ],
+  };
 }

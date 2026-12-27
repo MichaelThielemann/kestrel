@@ -1,4 +1,13 @@
-import { checkDataflow, isKestrelBootError, ok, type Manifest, type PipelineManifest, type PipelineStepManifest, type ResolvedStep, type Step } from "@michaelthielemann/kestrel";
+import {
+  checkDataflow,
+  isKestrelBootError,
+  ok,
+  type Manifest,
+  type PipelineManifest,
+  type PipelineStepManifest,
+  type ResolvedStep,
+  type Step,
+} from "@michaelthielemann/kestrel";
 import type { Rule } from "./plugin.ts";
 import type { Finding, Severity } from "./report.ts";
 import { fileForPipeline, upgradingDocs } from "./ruleHelpers.ts";
@@ -36,7 +45,11 @@ function keyRead(step: PipelineStepManifest): string | undefined {
 const neverRun: Step = async (ctx) => ok(ctx);
 
 function failsReadOrder(pipeline: PipelineManifest, index: number, key: string): boolean {
-  const steps: ResolvedStep[] = pipeline.steps.map((step, i) => ({ name: step.name, fn: neverRun, description: { ...step.description, reads: i === index ? [`${key}?`] : [] } }));
+  const steps: ResolvedStep[] = pipeline.steps.map((step, i) => ({
+    name: step.name,
+    fn: neverRun,
+    description: { ...step.description, reads: i === index ? [`${key}?`] : [] },
+  }));
   try {
     checkDataflow({ name: pipeline.name, steps }, [], false, false);
     return false;
@@ -65,7 +78,14 @@ export const identityReadOrderRule: Rule = {
     const manifest = ctx.bootCheck.manifest;
     if (manifest === undefined) return [];
     const findings: Finding[] = [];
-    const add = (pipeline: string, step: string, severity: Severity, message: string, suggestion: string, kind: string): void => {
+    const add = (
+      pipeline: string,
+      step: string,
+      severity: Severity,
+      message: string,
+      suggestion: string,
+      kind: string,
+    ): void => {
       const file = fileForPipeline(ctx, pipeline);
       findings.push({
         id: `${RULE_ID}:${kind}:${pipeline}:${step}`,
@@ -83,7 +103,9 @@ export const identityReadOrderRule: Rule = {
       pipeline.steps.forEach((step, i) => {
         const key = keyRead(step);
         if (key === undefined) return;
-        const writer = failsReadOrder(pipeline, i, key) ? pipeline.steps.slice(i + 1).find((later) => writesKey(later.description.writes, key)) : undefined;
+        const writer = failsReadOrder(pipeline, i, key)
+          ? pipeline.steps.slice(i + 1).find((later) => writesKey(later.description.writes, key))
+          : undefined;
         if (writer !== undefined) {
           add(
             pipeline.name,

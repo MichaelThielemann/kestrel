@@ -44,7 +44,9 @@ function parentOf(doc: ContentDocument, route: Route): string | null {
 
 export function createPathSources({ config, content, db, locales, defaultLocale }: PathSourcesDeps): PathSources {
   const localeOption = (locale: string) => (locale === "" ? {} : { locale });
-  const mountable = Object.entries(config.routes).filter(([, route]) => route.mount).map(([type]) => type);
+  const mountable = Object.entries(config.routes)
+    .filter(([, route]) => route.mount)
+    .map(([type]) => type);
 
   function routeOf(type: string): Route {
     const route = config.routes[type];
@@ -65,7 +67,10 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
     if (!stamp) return null;
     const bases: Base[] = [];
     for (const locale of locales) {
-      const live = need(await satisfiesFilter(content, type, id, locale === "" ? undefined : locale, route.liveWhen), "content@1");
+      const live = need(
+        await satisfiesFilter(content, type, id, locale === "" ? undefined : locale, route.liveWhen),
+        "content@1",
+      );
       const ownSlug = own.get(locale) ?? null;
       bases.push({ type, docId: id, locale, own: ownSlug, slug: ownSlug, live, ...stamp });
     }
@@ -76,15 +81,31 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
     const ids = page.map((doc) => doc.id);
     const among = async (filter: Record<string, unknown>, locale: string): Promise<ContentDocument[]> => {
       await pace();
-      return need(await content.list(type, { ...filter, id: { in: ids } }, { ...localeOption(locale), limit: ids.length }), "content@1").items;
+      return need(
+        await content.list(type, { ...filter, id: { in: ids } }, { ...localeOption(locale), limit: ids.length }),
+        "content@1",
+      ).items;
     };
     const bases: Base[] = [];
     for (const locale of locales) {
       const docs = locale === defaultLocale ? page : await among({}, locale);
-      const live = Object.keys(route.liveWhen).length === 0 ? null : new Set((await among(route.liveWhen, locale)).map((doc) => doc.id));
+      const live =
+        Object.keys(route.liveWhen).length === 0
+          ? null
+          : new Set((await among(route.liveWhen, locale)).map((doc) => doc.id));
       for (const doc of docs) {
         const slug = slugValue(doc[route.slugField]);
-        bases.push({ type, docId: doc.id, locale, own: slug, slug, live: live === null || live.has(doc.id), parent: parentOf(doc, route), createdAt: doc.createdAt, updatedAt: doc.updatedAt });
+        bases.push({
+          type,
+          docId: doc.id,
+          locale,
+          own: slug,
+          slug,
+          live: live === null || live.has(doc.id),
+          parent: parentOf(doc, route),
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+        });
       }
     }
     return bases;
@@ -110,13 +131,15 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
 
     async countDocuments() {
       let total = 0;
-      for (const type of Object.keys(config.routes)) total += need(await content.list(type, {}, { limit: 1 }), "content@1").total;
+      for (const type of Object.keys(config.routes))
+        total += need(await content.list(type, {}, { limit: 1 }), "content@1").total;
       return total;
     },
 
     async readMounts() {
       const out: Mounts = {};
-      for (const type of mountable) out[type] = need(await db.findOne<MetaRow>(META, { id: `mount:${type}` }), "persistence@2")?.ref ?? null;
+      for (const type of mountable)
+        out[type] = need(await db.findOne<MetaRow>(META, { id: `mount:${type}` }), "persistence@2")?.ref ?? null;
       return out;
     },
 
@@ -134,7 +157,9 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
       if (!config.mounts) return {};
       const doc = need(await content.get(config.mounts.type), "content@1");
       const value = doc?.[config.mounts.field];
-      return typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
+      return typeof value === "object" && value !== null && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value))
+        : {};
     },
 
     contentMounts: (raw) => Object.fromEntries(mountable.map((type) => [type, slugValue(raw[type])])),

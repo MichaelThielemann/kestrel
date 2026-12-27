@@ -15,7 +15,18 @@ function cases(rule: ValueRuleName, kind: ValueKind, allowed: boolean, values: r
 
 /** The shared cases of the built-in value rules. The HTML values are ones the sanitizer keeps the meaning of. */
 export const VALUE_RULE_CASES: readonly ValueRuleCase[] = [
-  ...cases("noEmptyContent", "text", true, ["", "a", "  a  ", "0", ".", "\u200b", "\u2060", "\ufeff", "<p></p>", "&nbsp;"]),
+  ...cases("noEmptyContent", "text", true, [
+    "",
+    "a",
+    "  a  ",
+    "0",
+    ".",
+    "\u200b",
+    "\u2060",
+    "\ufeff",
+    "<p></p>",
+    "&nbsp;",
+  ]),
   ...cases("noEmptyContent", "text", false, [" ", "   ", "\t\n\r", "\u00a0", "\u2003\u3000", "\u2028", "\u0085"]),
   ...cases("noEmptyContent", "html", true, [
     "",
@@ -46,7 +57,15 @@ export const VALUE_RULE_CASES: readonly ValueRuleCase[] = [
     '<p class="a>b"></p>',
     '<ul><li><a href="https://example.org"> </a></li></ul>',
   ]),
-  ...cases("email", "text", true, ["", "a@example.org", "first.last+tag@sub.example.org", "a@localhost", "o'brien@example.org", "a@xn--mller-kva.de", `a@${"b".repeat(63)}.org`]),
+  ...cases("email", "text", true, [
+    "",
+    "a@example.org",
+    "first.last+tag@sub.example.org",
+    "a@localhost",
+    "o'brien@example.org",
+    "a@xn--mller-kva.de",
+    `a@${"b".repeat(63)}.org`,
+  ]),
   ...cases("email", "text", false, [
     " ",
     "a",
@@ -115,7 +134,10 @@ export interface PatternRuleCase extends Omit<ValueRuleCase, "rule"> {
 
 function patternCases(pattern: string, allowed: readonly string[], refused: readonly string[]): PatternRuleCase[] {
   const rule = { pattern };
-  return [...allowed.map((value) => ({ value, rule, kind: "text" as const, allowed: true })), ...refused.map((value) => ({ value, rule, kind: "text" as const, allowed: false }))];
+  return [
+    ...allowed.map((value) => ({ value, rule, kind: "text" as const, allowed: true })),
+    ...refused.map((value) => ({ value, rule, kind: "text" as const, allowed: false })),
+  ];
 }
 
 /** The shared cases of pattern rules, those in which RE2 and JavaScript differ included. */

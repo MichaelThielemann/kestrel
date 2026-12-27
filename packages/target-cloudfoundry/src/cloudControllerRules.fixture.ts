@@ -2,7 +2,10 @@ const TIMESTAMPS = ["created_ats", "updated_ats"] as const;
 const PAGING = ["page", "per_page", "order_by", ...TIMESTAMPS] as const;
 
 const QUERY_PARAMETERS: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
-  [/^\/v3\/deployments$/, ["guids", "app_guids", "states", "status_values", "status_reasons", "label_selector", ...PAGING]],
+  [
+    /^\/v3\/deployments$/,
+    ["guids", "app_guids", "states", "status_values", "status_reasons", "label_selector", ...PAGING],
+  ],
   [/^\/v3\/audit_events$/, ["types", "target_guids", "space_guids", "organization_guids", ...PAGING]],
   [/^\/v3\/apps\/[^/]+\/droplets$/, ["guids", "states", "current", "label_selector", ...PAGING]],
   [/^\/v3\/apps\/[^/]+\/revisions$/, ["versions", "label_selector", ...PAGING]],
@@ -13,7 +16,10 @@ interface BodyShape {
   [key: string]: true | BodyShape;
 }
 
-const HEALTH_CHECK: BodyShape = { type: true, data: { timeout: true, invocation_timeout: true, endpoint: true, interval: true } };
+const HEALTH_CHECK: BodyShape = {
+  type: true,
+  data: { timeout: true, invocation_timeout: true, endpoint: true, interval: true },
+};
 
 const BODY_KEYS: ReadonlyArray<readonly [string, RegExp, BodyShape]> = [
   ["POST", /^\/v3\/apps\/[^/]+\/actions\/(?:stop|start)$/, {}],
@@ -21,8 +27,16 @@ const BODY_KEYS: ReadonlyArray<readonly [string, RegExp, BodyShape]> = [
   ["PATCH", /^\/v3\/apps\/[^/]+\/environment_variables$/, { var: true }],
   ["POST", /^\/v3\/droplets$/, { relationships: { app: { data: { guid: true } } }, process_types: true }],
   ["DELETE", /^\/v3\/droplets\/[^/]+$/, {}],
-  ["PATCH", /^\/v3\/processes\/[^/]+$/, { command: true, health_check: HEALTH_CHECK, readiness_health_check: HEALTH_CHECK, metadata: true }],
-  ["POST", /^\/v3\/processes\/[^/]+\/actions\/scale$/, { instances: true, memory_in_mb: true, disk_in_mb: true, log_rate_limit_in_bytes_per_second: true }],
+  [
+    "PATCH",
+    /^\/v3\/processes\/[^/]+$/,
+    { command: true, health_check: HEALTH_CHECK, readiness_health_check: HEALTH_CHECK, metadata: true },
+  ],
+  [
+    "POST",
+    /^\/v3\/processes\/[^/]+\/actions\/scale$/,
+    { instances: true, memory_in_mb: true, disk_in_mb: true, log_rate_limit_in_bytes_per_second: true },
+  ],
 ];
 
 const list = (names: readonly string[]): string => names.map((name) => `'${name}'`).join(", ");

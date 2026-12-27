@@ -11,11 +11,29 @@ import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMan
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { createDeliveryStatic, OUTPUT_STALE, STATE, STATUS, type Delivery, type OutputTarget, type StatusRow } from "./impl.ts";
+import {
+  createDeliveryStatic,
+  OUTPUT_STALE,
+  STATE,
+  STATUS,
+  type Delivery,
+  type OutputTarget,
+  type StatusRow,
+} from "./impl.ts";
 import { configSchema } from "./module.ts";
 
 const model: ContentModel = {
-  types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text" }, text: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } } } },
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, unique: true },
+        title: { type: "text" },
+        text: { type: "text" },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
+  },
 };
 const OLD = "Zugvogelbeobachtung";
 const NEW = "Nachfolgeseite";
@@ -40,9 +58,14 @@ async function setUp(config: Record<string, unknown> = {}) {
   const content = await createContentDefault(model, db, Date.now, { trashRetentionDays: 30 });
   const files = new Map<string, Uint8Array>();
   const failPut = new Set<string>();
-  const hooks: { render?: (text: string) => Promise<void>; put?: (key: string, text: string) => Promise<void>; stored?: (key: string, text: string) => Promise<void> } = {};
+  const hooks: {
+    render?: (text: string) => Promise<void>;
+    put?: (key: string, text: string) => Promise<void>;
+    stored?: (key: string, text: string) => Promise<void>;
+  } = {};
   const removed: string[] = [];
-  const decode = (key: string, data: Uint8Array): string => new TextDecoder().decode(key.endsWith(".gz") ? gunzipSync(data) : data);
+  const decode = (key: string, data: Uint8Array): string =>
+    new TextDecoder().decode(key.endsWith(".gz") ? gunzipSync(data) : data);
   const blobs: Blobstore = {
     async put(key, data) {
       const text = decode(key, data);
@@ -54,12 +77,14 @@ async function setUp(config: Record<string, unknown> = {}) {
     },
     get: async (key) => ok(files.get(key) ?? null),
     async remove(key) {
-      if (files.has(key)) removed.push(`${key} ${decode(key, files.get(key) ?? new Uint8Array()).includes(NEW) ? NEW : OLD}`);
+      if (files.has(key))
+        removed.push(`${key} ${decode(key, files.get(key) ?? new Uint8Array()).includes(NEW) ? NEW : OLD}`);
       files.delete(key);
       return ok();
     },
     move: () => Promise.reject(new Error("n/a")),
-    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   const redirected = new Set<string>();
   const renderer: Renderer = {
@@ -68,27 +93,54 @@ async function setUp(config: Record<string, unknown> = {}) {
       const text = String(document.text);
       await hooks.render?.(text);
       if (redirected.has(id)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
-      return ok({ kind: "rendered", data: `<main><h1>${String(document.title)}</h1><p>${text}</p></main>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<main><h1>${String(document.title)}</h1><p>${text}</p></main>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const jobs: OutputTarget[] = [];
   const warnings: Array<{ message: string; data: unknown }> = [];
-  const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, data) => void warnings.push({ message, data }) };
+  const logger: Logger = {
+    step() {},
+    info() {},
+    error() {},
+    warn: (message, data) => void warnings.push({ message, data }),
+  };
   const clock = { offset: 0 };
   const start = async (more: Record<string, unknown> = {}): Promise<Delivery> => {
-    const parsed = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...config, ...more });
+    const parsed = configSchema.parse({
+      movedFilesSeconds: 0,
+      types: { pages: {} },
+      prefix: "site/",
+      robots: { policy: "allow" },
+      precompress: true,
+      llms: { full: true },
+      search: { enabled: true },
+      dependencies: { render: "events" },
+      ...config,
+      ...more,
+    });
     const events = {
       async emit(name: string, data: Record<string, unknown>) {
-        if (name === OUTPUT_STALE) jobs.push({ type: String(data.type), docId: String(data.docId), locale: String(data.locale) });
+        if (name === OUTPUT_STALE)
+          jobs.push({ type: String(data.type), docId: String(data.docId), locale: String(data.locale) });
       },
       on: () => () => {},
     };
-    const delivery = await createDeliveryStatic(parsed, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events }, () => Date.now() + clock.offset);
+    const delivery = await createDeliveryStatic(
+      parsed,
+      { content, site: createSiteDefault(content), renderer, blobs, db, logger, events },
+      () => Date.now() + clock.offset,
+    );
     instances.push(delivery);
     return delivery;
   };
   const delivery = await start();
-  const create = async (slug: string, text: string): Promise<string> => expectOk(await content.create("pages", { slug, title: "Titel", text, status: "published" })).id;
+  const create = async (slug: string, text: string): Promise<string> =>
+    expectOk(await content.create("pages", { slug, title: "Titel", text, status: "published" })).id;
   const publish = async (id: string): Promise<void> => void expectOk(await delivery.publish("pages", id));
   const text = (key: string): string => (files.has(key) ? decode(key, files.get(key) ?? new Uint8Array()) : "");
   const work = async (): Promise<void> => {
@@ -96,14 +148,40 @@ async function setUp(config: Record<string, unknown> = {}) {
   };
   const settle = async (): Promise<void> => {
     await work();
-    for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await delivery[run]());
+    for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const)
+      expectOk(await delivery[run]());
   };
-  return { db, content, files, failPut, hooks, removed, redirected, jobs, warnings, clock, start, delivery, create, publish, text, work, settle };
+  return {
+    db,
+    content,
+    files,
+    failPut,
+    hooks,
+    removed,
+    redirected,
+    jobs,
+    warnings,
+    clock,
+    start,
+    delivery,
+    create,
+    publish,
+    text,
+    work,
+    settle,
+  };
 }
 
 type Site = Awaited<ReturnType<typeof setUp>>;
 
-const EVERYWHERE = [FILE, `${FILE}.gz`, "site/llms-full.txt", "site/llms-full.txt.gz", "site/_search/und.json", "site/_search/und.json.gz"];
+const EVERYWHERE = [
+  FILE,
+  `${FILE}.gz`,
+  "site/llms-full.txt",
+  "site/llms-full.txt.gz",
+  "site/_search/und.json",
+  "site/_search/und.json.gz",
+];
 
 const LEAVES: Record<string, (s: Site, id: string) => Promise<void>> = {
   "was set to draft and renamed": async (s, id) => {
@@ -159,11 +237,14 @@ describe("a render that ends after its page left the path and another page took 
         await s.settle();
         for (const file of EVERYWHERE) expect(s.text(file), file).toContain(NEW);
         for (const file of [FILE, `${FILE}.gz`]) expect(s.text(file), file).not.toContain(OLD);
-        if (how !== "moved to another path") for (const file of EVERYWHERE) expect(s.text(file), file).not.toContain(OLD);
+        if (how !== "moved to another path")
+          for (const file of EVERYWHERE) expect(s.text(file), file).not.toContain(OLD);
         expect(s.removed.filter((entry) => entry === `${FILE} ${NEW}`)).toEqual([]);
         expect(expectOk(await s.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
         const warned = s.warnings.filter(({ message }) => message.includes("a render of pages/"));
-        expect(warned.map(({ data }) => data)).toEqual(at === "put" ? [{ path: "/a", late: `pages/${old}`, delivered: [`pages/${successor}`] }] : []);
+        expect(warned.map(({ data }) => data)).toEqual(
+          at === "put" ? [{ path: "/a", late: `pages/${old}`, delivered: [`pages/${successor}`] }] : [],
+        );
         for (const { message } of warned) for (const part of ["/a", old, successor]) expect(message).toContain(part);
         expect(JSON.stringify(s.warnings)).not.toContain(OLD);
       });
@@ -323,7 +404,10 @@ describe("a page that is redirected after another page's output reached its path
     await s.settle();
     nowhere(s);
     expect(s.files.has(FILE) || s.files.has(`${FILE}.gz`)).toBe(false);
-    expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: false } });
+    expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({
+      state: "withheld",
+      withheld: { filesKept: false },
+    });
   });
 
   it("does not keep the output of a page whose late render won its own status and then moved on", async () => {
@@ -400,11 +484,15 @@ describe("a page that is redirected after another page's output reached its path
     expect(s.text(FILE)).toContain(`${NEW} neu`);
     await s.publish(page);
     expect(s.text(FILE)).toContain(`${NEW} neu`);
-    expect(expectOk(await s.delivery.status("pages", page))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: true } });
+    expect(expectOk(await s.delivery.status("pages", page))[0]).toMatchObject({
+      state: "withheld",
+      withheld: { filesKept: true },
+    });
   });
 
   it("keeps the files of a status row without hashes, until another page is known to have written them", async () => {
-    const legacy = async (s: Site, id: string): Promise<void> => void expectOk(await s.db.updateMany(STATUS, { docId: id }, { writtenHashes: null }));
+    const legacy = async (s: Site, id: string): Promise<void> =>
+      void expectOk(await s.db.updateMany(STATUS, { docId: id }, { writtenHashes: null }));
     const alone = await setUp();
     const page = await alone.create("a", NEW);
     await alone.publish(page);
@@ -412,10 +500,16 @@ describe("a page that is redirected after another page's output reached its path
     alone.redirected.add(page);
     await alone.publish(page);
     expect(alone.text(FILE)).toContain(NEW);
-    const named = alone.warnings.filter(({ message }) => message.includes("does not say whether its own render stored them"));
-    expect(named.map(({ data }) => data)).toEqual([{ type: "pages", docId: page, locale: "", path: "/a", keys: [FILE, `${FILE}.gz`] }]);
+    const named = alone.warnings.filter(({ message }) =>
+      message.includes("does not say whether its own render stored them"),
+    );
+    expect(named.map(({ data }) => data)).toEqual([
+      { type: "pages", docId: page, locale: "", path: "/a", keys: [FILE, `${FILE}.gz`] },
+    ]);
     await alone.publish(page);
-    expect(alone.warnings.filter(({ message }) => message.includes("does not say whether its own render stored them"))).toHaveLength(1);
+    expect(
+      alone.warnings.filter(({ message }) => message.includes("does not say whether its own render stored them")),
+    ).toHaveLength(1);
     expectOk(await (await alone.start({ redirectedFiles: "remove" })).publish("pages", page));
     expect([alone.files.has(FILE), alone.files.has(`${FILE}.gz`)]).toEqual([false, false]);
 
@@ -470,7 +564,10 @@ describe("a page that is redirected while its own render is still uploading", ()
       expectOk(await slow);
       await s.work();
       expect([s.files.has(FILE), s.files.has(`${FILE}.gz`)]).toEqual([false, false]);
-      expect(expectOk(await s.delivery.status("pages", page))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: false } });
+      expect(expectOk(await s.delivery.status("pages", page))[0]).toMatchObject({
+        state: "withheld",
+        withheld: { filesKept: false },
+      });
       expect(s.warnings.filter(({ message }) => message.includes("a render of pages/"))).toEqual([]);
       await LEAVES[withdrawn]!(s, page);
       for (let pass = 0; pass < 2; pass++) {
@@ -558,12 +655,21 @@ describe("a status row an earlier release wrote in between", () => {
     await s.publish(successor);
     await saveOnEarlierRelease(s, successor, NEW);
     const raw = "User: arn:aws:iam::1234:user/site is not authorized to perform: s3:PutObject";
-    expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: successor }, { error: raw, staleToken: "t", staleAttempts: 1, staleError: raw }));
+    expectOk(
+      await s.db.updateMany<StatusRow>(
+        STATUS,
+        { docId: successor },
+        { error: raw, staleToken: "t", staleAttempts: 1, staleError: raw },
+      ),
+    );
     held.open();
     expectOk(await late);
     expect(s.text(FILE)).toContain(OLD);
     expect(JSON.stringify(expectOk(await s.delivery.status("pages", successor)))).not.toContain("arn:");
-    expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({ state: "live", sourceUpdatedAt: null });
+    expect(expectOk(await s.delivery.status("pages", successor))[0]).toMatchObject({
+      state: "live",
+      sourceUpdatedAt: null,
+    });
     s.redirected.add(successor);
     await s.settle();
     for (const file of EVERYWHERE) expect(s.text(file), file).not.toContain(OLD);
@@ -619,11 +725,17 @@ describe("a note of an upload the process did not finish", () => {
     void s.delivery.publish("pages", old);
     await held.reached;
     s.clock.offset = 1000;
-    return { s, old, stopped, resume: () => held.open(), restart: async () => {
-      s.db.deleteMany = deleteMany;
-      s.clock.offset = 2000;
-      return s.start();
-    } };
+    return {
+      s,
+      old,
+      stopped,
+      resume: () => held.open(),
+      restart: async () => {
+        s.db.deleteMany = deleteMany;
+        s.clock.offset = 2000;
+        return s.start();
+      },
+    };
   }
 
   it("is settled by the first recovery pass after the start, and the index files hold no text of it before the page is rendered again", async () => {
@@ -639,8 +751,17 @@ describe("a note of an upload the process did not finish", () => {
     for (const run of ["exportIndexes", "exportLlmsFull", "exportSearchIndex"] as const) expectOk(await next[run]());
     for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
     const said = s.warnings.filter(({ message }) => message.includes("not what the last render of the page stored"));
-    expect(new Set(said.map(({ message }) => (message.includes("llms-full.txt") ? "llms-full.txt" : "search index")))).toEqual(new Set(["llms-full.txt", "search index"]));
-    for (const { data } of said) expect(data).toEqual({ type: "pages", id: successor, locale: "", path: "/a", hint: "publish the page again, or run delivery.publishAll:pages" });
+    expect(
+      new Set(said.map(({ message }) => (message.includes("llms-full.txt") ? "llms-full.txt" : "search index"))),
+    ).toEqual(new Set(["llms-full.txt", "search index"]));
+    for (const { data } of said)
+      expect(data).toEqual({
+        type: "pages",
+        id: successor,
+        locale: "",
+        path: "/a",
+        hint: "publish the page again, or run delivery.publishAll:pages",
+      });
     s.jobs.length = 0;
     expectOk(await next.resumeStale());
     expect(s.jobs).toEqual([{ type: "pages", docId: successor, locale: "" }]);
@@ -736,9 +857,11 @@ describe("a page that leaves a path another status row still names", () => {
   it("is in no index file afterwards, although an export kept its text for the page listed at the path", async () => {
     const s = await setUp();
     const ids: string[] = [];
-    for (let i = 0; i < 4; i++) ids.push(expectOk(await s.content.create("pages", { slug: `x${i}`, title: "Titel", status: "draft" })).id);
+    for (let i = 0; i < 4; i++)
+      ids.push(expectOk(await s.content.create("pages", { slug: `x${i}`, title: "Titel", status: "draft" })).id);
     const [listed = "", guest = ""] = ids.sort();
-    const put = async (id: string, values: Record<string, unknown>): Promise<void> => void expectOk(await s.content.update("pages", id, values));
+    const put = async (id: string, values: Record<string, unknown>): Promise<void> =>
+      void expectOk(await s.content.update("pages", id, values));
     await put(listed, { slug: "a", text: NEW, status: "published" });
     await s.publish(listed);
     await put(listed, { slug: "b" });

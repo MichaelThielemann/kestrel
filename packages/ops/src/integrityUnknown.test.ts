@@ -9,11 +9,16 @@ import type * as Sqlite from "./sqlite.ts";
 import type { Target } from "./target.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
-const UNCHECKED = "could not be checked, so it is not known whether it is damaged: PRAGMA integrity_check failed: no space left (disk full)";
+const UNCHECKED =
+  "could not be checked, so it is not known whether it is damaged: PRAGMA integrity_check failed: no space left (disk full)";
 
 vi.mock("./sqlite.ts", async (original) => ({
   ...(await original<typeof Sqlite>()),
-  integrityProblem: (): Sqlite.IntegrityProblem => ({ text: UNCHECKED, damaged: false, cause: Object.assign(new Error("disk full"), { code: "ENOSPC" }) }),
+  integrityProblem: (): Sqlite.IntegrityProblem => ({
+    text: UNCHECKED,
+    damaged: false,
+    cause: Object.assign(new Error("disk full"), { code: "ENOSPC" }),
+  }),
 }));
 
 const dirs: string[] = [];
@@ -29,7 +34,9 @@ describe("an integrity check that could not run", () => {
       await h.app.seed();
       const refused = await h.run(["backup", "create"]);
       expect(refused.code).toBe(1);
-      expect(refused.stderr).toMatch(/the database rebuilt from generation \S+ could not be checked, so it is not known whether it is damaged: /);
+      expect(refused.stderr).toMatch(
+        /the database rebuilt from generation \S+ could not be checked, so it is not known whether it is damaged: /,
+      );
       expect(refused.stderr).toContain("hint: free space on this machine, or raise its quota\n");
       expect(refused.stderr).not.toContain("replication.snapshot");
     } finally {
@@ -44,8 +51,25 @@ describe("an integrity check that could not run", () => {
     const db = new DatabaseSync(database);
     db.exec("CREATE TABLE pages (id TEXT)");
     db.close();
-    const target: Target = { transport: "promote", describe: async () => ({ kind: "test", packages: {} }), status: async () => ({ state: "stopped", instances: 0 }), stop: async () => ({ stoppedAt: 0 }), start: async () => undefined, waitReady: async () => true };
-    const promoting = promote({ store: memoryStore(new MemoryBucket("unchecked-promote")), prefix: "database/", target, database, origin: { kind: "restore", source: "b1" }, serverNow: Date.now, skewMs: 0, clock: Date.now, poll: { delayMs: 1, attempts: 2 } });
+    const target: Target = {
+      transport: "promote",
+      describe: async () => ({ kind: "test", packages: {} }),
+      status: async () => ({ state: "stopped", instances: 0 }),
+      stop: async () => ({ stoppedAt: 0 }),
+      start: async () => undefined,
+      waitReady: async () => true,
+    };
+    const promoting = promote({
+      store: memoryStore(new MemoryBucket("unchecked-promote")),
+      prefix: "database/",
+      target,
+      database,
+      origin: { kind: "restore", source: "b1" },
+      serverNow: Date.now,
+      skewMs: 0,
+      clock: Date.now,
+      poll: { delayMs: 1, attempts: 2 },
+    });
     await expect(promoting).rejects.toThrow(`refusing to promote: the database ${UNCHECKED}`);
   });
 });

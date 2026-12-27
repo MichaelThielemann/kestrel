@@ -49,10 +49,13 @@ export function createBackgroundLoop(pass: () => Promise<PassOutcome>, logger: L
       if (!stopped) {
         if (again) wake();
         else if (sleepMs !== null) {
-          timer = setTimeout(() => {
-            timer = undefined;
-            wake();
-          }, Math.min(sleepMs, LONGEST_TIMER_MS));
+          timer = setTimeout(
+            () => {
+              timer = undefined;
+              wake();
+            },
+            Math.min(sleepMs, LONGEST_TIMER_MS),
+          );
           timer.unref();
         }
       }

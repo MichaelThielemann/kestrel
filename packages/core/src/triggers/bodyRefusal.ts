@@ -30,7 +30,9 @@ function errorCode(value: unknown): string | undefined {
 }
 
 function bodyReason(err: SyntaxError | InvalidBody): string {
-  return err instanceof SyntaxError ? "invalid body: malformed JSON" : `${err.message.startsWith("invalid ") ? "" : "invalid body: "}${err.message}`;
+  return err instanceof SyntaxError
+    ? "invalid body: malformed JSON"
+    : `${err.message.startsWith("invalid ") ? "" : "invalid body: "}${err.message}`;
 }
 
 /**
@@ -43,15 +45,39 @@ function bodyReason(err: SyntaxError | InvalidBody): string {
 export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string): BodyRefusal {
   const contentLength = req.headers["content-length"];
   const declared = declaredLength(contentLength);
-  const withDeclared = (refusal: BodyRefusal): BodyRefusal => (declared === undefined ? refusal : { ...refusal, declaredBytes: declared });
-  if (err instanceof BodyTooLarge) return withDeclared({ response: errorResponse(413, err.message, requestId), reason: err.message });
-  if (err instanceof BodyBudgetExceeded) return withDeclared({ response: errorResponse(503, err.message, requestId, bodyBudgetDetails(err.use.pot)), reason: "body-budget", budgetUse: err.use });
-  if (err instanceof UnsupportedMediaType) return { response: errorResponse(415, err.message, requestId), reason: "unsupported content type" };
+  const withDeclared = (refusal: BodyRefusal): BodyRefusal =>
+    declared === undefined ? refusal : { ...refusal, declaredBytes: declared };
+  if (err instanceof BodyTooLarge)
+    return withDeclared({ response: errorResponse(413, err.message, requestId), reason: err.message });
+  if (err instanceof BodyBudgetExceeded)
+    return withDeclared({
+      response: errorResponse(503, err.message, requestId, bodyBudgetDetails(err.use.pot)),
+      reason: "body-budget",
+      budgetUse: err.use,
+    });
+  if (err instanceof UnsupportedMediaType)
+    return { response: errorResponse(415, err.message, requestId), reason: "unsupported content type" };
   const socketError = req.socket?.errored ?? null;
-  if (err instanceof BodyReadTimeout || errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT") return withDeclared({ response: errorResponse(408, "request body not received within the server timeout", requestId), reason: "body not received: request timeout" });
+  if (err instanceof BodyReadTimeout || errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT")
+    return withDeclared({
+      response: errorResponse(408, "request body not received within the server timeout", requestId),
+      reason: "body not received: request timeout",
+    });
   const socketCode = errorCode(socketError);
-  if (socketCode?.startsWith("HPE_") === true && socketCode !== "HPE_INVALID_EOF_STATE") return { response: errorResponse(400, "invalid body: malformed HTTP framing", requestId), reason: "invalid body: malformed HTTP framing" };
-  if (socketError !== null || errorCode(err) === "ECONNRESET") return withDeclared({ response: errorResponse(400, "connection closed before the request body was received", requestId), reason: "body not received: connection closed" });
-  if (err instanceof SyntaxError || err instanceof InvalidBody) return { response: errorResponse(400, `invalid body: ${err.message}`, requestId), reason: bodyReason(err) };
-  return { response: errorResponse(400, "the request body could not be read", requestId), reason: `body not read: ${errorData(err).error}` };
+  if (socketCode?.startsWith("HPE_") === true && socketCode !== "HPE_INVALID_EOF_STATE")
+    return {
+      response: errorResponse(400, "invalid body: malformed HTTP framing", requestId),
+      reason: "invalid body: malformed HTTP framing",
+    };
+  if (socketError !== null || errorCode(err) === "ECONNRESET")
+    return withDeclared({
+      response: errorResponse(400, "connection closed before the request body was received", requestId),
+      reason: "body not received: connection closed",
+    });
+  if (err instanceof SyntaxError || err instanceof InvalidBody)
+    return { response: errorResponse(400, `invalid body: ${err.message}`, requestId), reason: bodyReason(err) };
+  return {
+    response: errorResponse(400, "the request body could not be read", requestId),
+    reason: `body not read: ${errorData(err).error}`,
+  };
 }

@@ -29,15 +29,28 @@ describe("local target behind a wrapper that ends at once on SIGTERM", () => {
   beforeEach(() => {
     root = tempDir("kestrel-ops-group-");
     mkdirSync(join(root, "app"));
-    writeFileSync(join(root, "app", "child.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync('child.pid', String(process.pid));\nprocess.on('SIGTERM', () => setTimeout(() => { writeFileSync('sealed', 'yes'); process.exit(0); }, 1500));\nsetInterval(() => {}, 1000);\n");
+    writeFileSync(
+      join(root, "app", "child.mjs"),
+      "import { writeFileSync } from 'node:fs';\nwriteFileSync('child.pid', String(process.pid));\nprocess.on('SIGTERM', () => setTimeout(() => { writeFileSync('sealed', 'yes'); process.exit(0); }, 1500));\nsetInterval(() => {}, 1000);\n",
+    );
   });
   afterEach(() => {
     const childPid = join(root, "app", "child.pid");
-    if (existsSync(childPid) && !isGone(Number(readFileSync(childPid, "utf8")))) process.kill(Number(readFileSync(childPid, "utf8")), "SIGKILL");
+    if (existsSync(childPid) && !isGone(Number(readFileSync(childPid, "utf8"))))
+      process.kill(Number(readFileSync(childPid, "utf8")), "SIGKILL");
     rmSync(root, { recursive: true, force: true });
   });
 
-  const wrapped = () => localTarget({ dir: "app", database: "kestrel.db", command: ["/bin/sh", "-c", `"${process.execPath}" child.mjs; echo exited`], disk: "persistent" }, { root, clock: Date.now });
+  const wrapped = () =>
+    localTarget(
+      {
+        dir: "app",
+        database: "kestrel.db",
+        command: ["/bin/sh", "-c", `"${process.execPath}" child.mjs; echo exited`],
+        disk: "persistent",
+      },
+      { root, clock: Date.now },
+    );
 
   it("resolves the stop only once the app ended its teardown", async () => {
     const target = await wrapped();
@@ -55,7 +68,10 @@ describe("local target behind a wrapper that ends at once on SIGTERM", () => {
     await target.start();
     await waitFor(join(root, "app", "child.pid"));
     const child = Number(readFileSync(join(root, "app", "child.pid"), "utf8"));
-    const leader = boundaryCast<{ pid: number }>(JSON.parse(readFileSync(join(root, "app", ".kestrel-ops.pid"), "utf8")), "json").pid;
+    const leader = boundaryCast<{ pid: number }>(
+      JSON.parse(readFileSync(join(root, "app", ".kestrel-ops.pid"), "utf8")),
+      "json",
+    ).pid;
     process.kill(leader, "SIGKILL");
     for (let i = 0; i < 100 && !isGone(leader); i++) await pause(20);
     expect(isGone(leader)).toBe(true);
@@ -91,7 +107,10 @@ describe("local target whose command does not exist", () => {
     try {
       await h.app.start();
       await h.app.seed();
-      const broken = await localTarget({ dir: "app", database: "kestrel.db", command: [join(h.root, "no-such-app")], disk: "persistent" }, { root: h.root, clock: Date.now });
+      const broken = await localTarget(
+        { dir: "app", database: "kestrel.db", command: [join(h.root, "no-such-app")], disk: "persistent" },
+        { root: h.root, clock: Date.now },
+      );
       const app = h.app;
       const target: Target = {
         transport: "promote",
@@ -109,7 +128,9 @@ describe("local target whose command does not exist", () => {
       expect(String(frozen.json.message)).toContain("no-such-app");
       const keys = [...bucket.objects.keys()];
       expect(keys.some((key) => key.startsWith(`${LOCATION}locks/`) && key.includes("-released-"))).toBe(true);
-      expect(keys.some((key) => key.startsWith(`${LOCATION}runs/`) && key.endsWith("-run-failed-failed.json"))).toBe(true);
+      expect(keys.some((key) => key.startsWith(`${LOCATION}runs/`) && key.endsWith("-run-failed-failed.json"))).toBe(
+        true,
+      );
       await pause(50);
     } finally {
       await h.dispose();

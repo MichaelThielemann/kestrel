@@ -19,7 +19,12 @@ describe("redirect loops in the editor rules", () => {
   });
 
   it("refuses a target that only adds a trailing slash, a query or a fragment to the source", () => {
-    expect(rejection([{ from: "/r10", to: "/r10/" }]).toDetails()).toEqual({ row: 1, field: "to", reason: "redirect-loop", path: "/r10/" });
+    expect(rejection([{ from: "/r10", to: "/r10/" }]).toDetails()).toEqual({
+      row: 1,
+      field: "to",
+      reason: "redirect-loop",
+      path: "/r10/",
+    });
     expect(rejection([{ from: "/r10/", to: "/r10?ref=old" }]).reason).toBe("redirect-loop");
     expect(rejection([{ from: "/r10", to: "/r10#top" }]).reason).toBe("redirect-loop");
   });
@@ -31,13 +36,21 @@ describe("redirect loops in the editor rules", () => {
   });
 
   it("refuses two rules that point at each other and names both rows and the loop", () => {
-    const error = rejection([{ from: "/a", to: "/b" }, { from: "/c", to: "/d" }, { from: "/b", to: "/a" }]);
+    const error = rejection([
+      { from: "/a", to: "/b" },
+      { from: "/c", to: "/d" },
+      { from: "/b", to: "/a" },
+    ]);
     expect(error.message).toBe('Row 3: "To" /a leads back to /a, a redirect loop: /a → /b → /a (rows 1, 3)');
     expect(error.toDetails()).toEqual({ row: 3, field: "to", reason: "redirect-loop", path: "/a" });
   });
 
   it("refuses a longer cycle through wildcard captures", () => {
-    const error = rejection([{ from: "/x/*", to: "/y/$1" }, { from: "/y/*", to: "/z/$1" }, { from: "/z/*", to: "/x/$1" }]);
+    const error = rejection([
+      { from: "/x/*", to: "/y/$1" },
+      { from: "/y/*", to: "/z/$1" },
+      { from: "/z/*", to: "/x/$1" },
+    ]);
     expect(error.row).toBe(3);
     expect(error.message).toMatch(/rows 1, 2, 3\)$/);
   });
@@ -50,12 +63,21 @@ describe("redirect loops in the editor rules", () => {
 
   it("accepts chains that end, rules that move a tree elsewhere and external targets", () => {
     const lists: unknown[] = [
-      [{ from: "/a", to: "/b" }, { from: "/b", to: "/c" }],
+      [
+        { from: "/a", to: "/b" },
+        { from: "/b", to: "/c" },
+      ],
       [{ from: "/blog/**", to: "/artikel/$1" }],
       [{ from: "/blog/*", to: "/blog" }],
       [{ from: "/self", to: "https://other.example/self" }],
-      [{ from: "/a", to: "/b" }, { from: "/a", to: "/a" }],
-      [{ from: "/old/**", to: "/new/$1" }, { from: "/new/x", to: "/old" }],
+      [
+        { from: "/a", to: "/b" },
+        { from: "/a", to: "/a" },
+      ],
+      [
+        { from: "/old/**", to: "/new/$1" },
+        { from: "/new/x", to: "/old" },
+      ],
     ];
     for (const rows of lists) expect(() => assertNoRedirectLoop(compileRedirects(rows))).not.toThrow();
   });
@@ -70,12 +92,17 @@ describe("redirect loops in the editor rules", () => {
   it("refuses a chain that passes too many redirects when its tail was already followed from an earlier row", () => {
     const chain = Array.from({ length: MAX_REDIRECT_HOPS }, (_, i) => ({ from: `/c${i}`, to: `/c${i + 1}` }));
     const error = rejection([...chain, { from: "/start", to: "/c0" }]);
-    expect(error.message).toBe(`Row ${MAX_REDIRECT_HOPS}: "To" /c${MAX_REDIRECT_HOPS} leads on through more than ${MAX_REDIRECT_HOPS} redirects without ending: /start → /c0 → /c1 → … (rows ${Array.from({ length: MAX_REDIRECT_HOPS + 1 }, (_, i) => i + 1).join(", ")})`);
+    expect(error.message).toBe(
+      `Row ${MAX_REDIRECT_HOPS}: "To" /c${MAX_REDIRECT_HOPS} leads on through more than ${MAX_REDIRECT_HOPS} redirects without ending: /start → /c0 → /c1 → … (rows ${Array.from({ length: MAX_REDIRECT_HOPS + 1 }, (_, i) => i + 1).join(", ")})`,
+    );
   });
 
   it("checks a full list of wildcard rules under the root with a long chain quickly", () => {
     const chain = Array.from({ length: 18 }, (_, i) => ({ from: `/p${i}`, to: `/p${i + 1}` }));
-    const rows = [...Array.from({ length: 1000 - chain.length }, (_, i) => ({ from: `/*/never-${i}-*`, to: "/p0" })), ...chain];
+    const rows = [
+      ...Array.from({ length: 1000 - chain.length }, (_, i) => ({ from: `/*/never-${i}-*`, to: "/p0" })),
+      ...chain,
+    ];
     const started = performance.now();
     assertNoRedirectLoop(compileRedirects(rows));
     expect(performance.now() - started).toBeLessThan(1000);
@@ -106,6 +133,8 @@ describe("redirect loops in the editor rules", () => {
     const error = rejection([...nearMisses, ...starts, ...chain]);
     expect(performance.now() - started).toBeLessThan(1000);
     expect(error.toDetails()).toEqual({ reason: "too-complex" });
-    expect(error.message).toBe("Redirect rules are too complex to check for redirect loops: use fewer wildcard rules that can match the same paths, or shorter targets");
+    expect(error.message).toBe(
+      "Redirect rules are too complex to check for redirect loops: use fewer wildcard rules that can match the same paths, or shorter targets",
+    );
   });
 });

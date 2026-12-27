@@ -38,7 +38,11 @@ function database(file: string): void {
 
 describe.skipIf(process.platform === "win32")("applyPreparedRestore onto another file system without room", () => {
   it.each([
-    ["a full disk", Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }), "ENOSPC: no space left on device"],
+    [
+      "a full disk",
+      Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }),
+      "ENOSPC: no space left on device",
+    ],
     ["an exhausted quota", quotaError("UNKNOWN", "copyfile"), "no space left (UNKNOWN: unknown error, copyfile)"],
   ])("names the file, the space it needs and the cause for %s, and leaves no part of a copy", (_name, error, cause) => {
     refusal.error = error;
@@ -51,7 +55,9 @@ describe.skipIf(process.platform === "win32")("applyPreparedRestore onto another
     symlinkSync(join("volume", "data.db"), file);
     database(prepared);
     const size = statSync(prepared).size;
-    expect(() => applyPreparedRestore(file, prepared)).toThrow(`cannot copy the prepared restore ${prepared} to ${join(realpathSync(dir), "volume")}, which needs ${size} bytes there: ${cause}`);
+    expect(() => applyPreparedRestore(file, prepared)).toThrow(
+      `cannot copy the prepared restore ${prepared} to ${join(realpathSync(dir), "volume")}, which needs ${size} bytes there: ${cause}`,
+    );
     expect(readdirSync(join(dir, "volume"))).toEqual(["data.db"]);
     expect(existsSync(prepared)).toBe(true);
   });

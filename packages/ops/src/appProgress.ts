@@ -16,7 +16,8 @@ const NAME = /^[\w ./-]{1,60}$/;
 function progressOf(entry: unknown): AppProgress[] {
   if (!isRecord(entry)) return [];
   const { what, percent, failed } = entry;
-  if (typeof what !== "string" || !NAME.test(what) || typeof percent !== "number" || !(percent >= 0 && percent <= 100)) return [];
+  if (typeof what !== "string" || !NAME.test(what) || typeof percent !== "number" || !(percent >= 0 && percent <= 100))
+    return [];
   return [{ what, percent: Math.floor(percent), ...(failed === true ? { failed } : {}) }];
 }
 

@@ -1,7 +1,12 @@
 import { statSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { STORAGE_REASONS, storageFailure, storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import {
+  STORAGE_REASONS,
+  storageFailure,
+  storageReasonOf,
+  type StorageReason,
+} from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { causeKey } from "./causes.ts";
@@ -9,7 +14,8 @@ import type { WriteBackFailedNote } from "./noteCodes.ts";
 import type { WalState } from "./snapshot.ts";
 
 const RETRY_LIMIT_MS = 60_000;
-const FAILED = "replication/sqlite: the write-ahead log is not written back into the database file; it grows with every write, and no snapshot is taken";
+const FAILED =
+  "replication/sqlite: the write-ahead log is not written back into the database file; it grows with every write, and no snapshot is taken";
 const RECOVERED = "replication/sqlite: the write-ahead log is written back into the database file again";
 
 /** The size of `file` in bytes, null when there is none or it cannot be measured. */
@@ -26,7 +32,10 @@ export class WriteBackError extends Error {
   readonly failure: BlobstoreError;
 
   constructor(cause: unknown) {
-    const failure = storageFailure("replication/sqlite: could not write the write-ahead log back into the database file, so no snapshot was taken", cause);
+    const failure = storageFailure(
+      "replication/sqlite: could not write the write-ahead log back into the database file, so no snapshot was taken",
+      cause,
+    );
     super(failure.message, { cause });
     this.failure = failure;
   }
@@ -62,7 +71,8 @@ export interface WriteBack {
 
 /** Records whether the WAL can be copied back into the database file: one log line per cause, and one once every frame is copied back. */
 export function watchWriteBack(source: WriteBackSource): WriteBack {
-  let failed: { since: number; reason: StorageReason; failing: boolean; walBytes: number; causes: Set<string> } | null = null;
+  let failed: { since: number; reason: StorageReason; failing: boolean; walBytes: number; causes: Set<string> } | null =
+    null;
   let delay = 0;
   let notBefore = 0;
   const iso = (at: number): string => new Date(at).toISOString();
@@ -77,7 +87,12 @@ export function watchWriteBack(source: WriteBackSource): WriteBack {
     if (failed.causes.has(key)) return;
     failed.causes.add(key);
     const shippedUntil = source.shippedUntil();
-    logWarn(source.logger, FAILED, { since: iso(failed.since), walBytes: failed.walBytes, shippedUntil: shippedUntil === null ? null : iso(shippedUntil), ...errorData(error.failure) });
+    logWarn(source.logger, FAILED, {
+      since: iso(failed.since),
+      walBytes: failed.walBytes,
+      shippedUntil: shippedUntil === null ? null : iso(shippedUntil),
+      ...errorData(error.failure),
+    });
   };
   const recordSuccess = (state: WalState): void => {
     if (failed === null) return;
@@ -95,7 +110,10 @@ export function watchWriteBack(source: WriteBackSource): WriteBack {
     checkpoint(connection, mode) {
       let state: WalState;
       try {
-        state = boundaryCast<WalState | undefined>(connection.prepare(`PRAGMA wal_checkpoint(${mode})`).get(), "host") ?? { busy: 1, log: -1, checkpointed: -1 };
+        state = boundaryCast<WalState | undefined>(
+          connection.prepare(`PRAGMA wal_checkpoint(${mode})`).get(),
+          "host",
+        ) ?? { busy: 1, log: -1, checkpointed: -1 };
       } catch (cause) {
         const error = new WriteBackError(cause);
         if (!source.ignored()) recordFailure(error);

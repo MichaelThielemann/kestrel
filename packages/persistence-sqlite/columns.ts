@@ -5,13 +5,20 @@ import { quote } from "./identifiers.ts";
 import type { TableColumn } from "./schemaDrift.ts";
 
 /** The columns `table`, a quoted name, has now. */
-export const columnsOf = (db: DatabaseSync, table: string): TableColumn[] => boundaryCast<TableColumn[]>(db.prepare(`PRAGMA table_info(${table})`).all(), "host");
+export const columnsOf = (db: DatabaseSync, table: string): TableColumn[] =>
+  boundaryCast<TableColumn[]>(db.prepare(`PRAGMA table_info(${table})`).all(), "host");
 
 /**
  * Adds each field of `definitions` that `existing` lacks as a column, and answers whether another process has added one
  * of them since `existing` was read, as two processes do that start with the same new field.
  */
-export function addMissingColumns(db: DatabaseSync, table: string, definitions: Readonly<Record<string, FieldDefinition>>, existing: readonly TableColumn[], columnType: Readonly<Record<FieldType, string>>): boolean {
+export function addMissingColumns(
+  db: DatabaseSync,
+  table: string,
+  definitions: Readonly<Record<string, FieldDefinition>>,
+  existing: readonly TableColumn[],
+  columnType: Readonly<Record<FieldType, string>>,
+): boolean {
   const names = new Set(existing.map(({ name }) => name));
   let overtaken = false;
   for (const [field, { type }] of Object.entries(definitions)) {

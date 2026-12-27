@@ -5,7 +5,18 @@ import { z } from "zod";
 import { boundaryCast } from "../../packages/core/src/cast.ts";
 import { createContext } from "../../packages/core/src/context.ts";
 import { isRecord } from "../../packages/core/src/guards.ts";
-import { boot, loadConfig, loadModules, loadPipelines, silentLogger, validateSchema, type JsonSchema, type Kestrel, type Logger, type StepDescription } from "../../packages/core/src/index.ts";
+import {
+  boot,
+  loadConfig,
+  loadModules,
+  loadPipelines,
+  silentLogger,
+  validateSchema,
+  type JsonSchema,
+  type Kestrel,
+  type Logger,
+  type StepDescription,
+} from "../../packages/core/src/index.ts";
 import { PLACEHOLDER_ARG } from "../../packages/core/src/registry.ts";
 import { CONTENT, type Content, type FieldDefinition, type FieldType } from "../../packages/contracts/src/content.ts";
 import { contentFieldDefinition } from "../../packages/contracts/src/helpers/content-schema.ts";
@@ -62,7 +73,17 @@ export interface Sources {
 }
 
 const EXTRA_TYPE = "every_type";
-const EVERY_FIELD_TYPE: Record<FieldType, Omit<FieldDefinition, "type">> = { text: {}, richtext: {}, slug: {}, enum: { options: ["a", "b"] }, ref: { to: "pages" }, number: {}, boolean: {}, date: {}, json: {} };
+const EVERY_FIELD_TYPE: Record<FieldType, Omit<FieldDefinition, "type">> = {
+  text: {},
+  richtext: {},
+  slug: {},
+  enum: { options: ["a", "b"] },
+  ref: { to: "pages" },
+  number: {},
+  boolean: {},
+  date: {},
+  json: {},
+};
 
 function everyFieldType(): Record<string, FieldDefinition> {
   const fields: Record<string, FieldDefinition> = {};
@@ -78,23 +99,52 @@ type ExampleConfig = Awaited<ReturnType<typeof loadConfig>>;
 
 function withEveryFieldType(config: ExampleConfig): ExampleConfig {
   const modules = config.modules.map((entry) => {
-    if (!entry.use.endsWith("/kestrel-content-default") || !isRecord(entry.config) || !isRecord(entry.config.types)) return entry;
-    return { ...entry, config: { ...entry.config, types: { ...entry.config.types, [EXTRA_TYPE]: { kind: "multi", fields: everyFieldType() } } } };
+    if (!entry.use.endsWith("/kestrel-content-default") || !isRecord(entry.config) || !isRecord(entry.config.types))
+      return entry;
+    return {
+      ...entry,
+      config: {
+        ...entry.config,
+        types: { ...entry.config.types, [EXTRA_TYPE]: { kind: "multi", fields: everyFieldType() } },
+      },
+    };
   });
   return { ...config, modules };
 }
 
-async function bootExample(root: string, data: string, logger: Logger): Promise<{ kestrel: Kestrel; schemas: Record<string, JsonSchema> }> {
+async function bootExample(
+  root: string,
+  data: string,
+  logger: Logger,
+): Promise<{ kestrel: Kestrel; schemas: Record<string, JsonSchema> }> {
   const example = join(root, "examples", "minimal");
-  const config = withEveryFieldType(withComments(withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data)));
-  const kestrel = await boot({ config: { ...config, http: null }, modules: await loadModules(example, config), pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"), logger, root: example });
-  const configured = config.modules.map((entry) => entry.config).find((entry) => isRecord(entry) && isRecord(entry.schemas));
+  const config = withEveryFieldType(
+    withComments(withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data)),
+  );
+  const kestrel = await boot({
+    config: { ...config, http: null },
+    modules: await loadModules(example, config),
+    pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"),
+    logger,
+    root: example,
+  });
+  const configured = config.modules
+    .map((entry) => entry.config)
+    .find((entry) => isRecord(entry) && isRecord(entry.schemas));
   const files = isRecord(configured) && isRecord(configured.schemas) ? configured.schemas : {};
-  const schemas = Object.entries(files).map(([target, file]) => [target, typeof file === "string" ? boundaryCast<JsonSchema>(JSON.parse(readFileSync(join(example, file), "utf8")), "json") : file]);
+  const schemas = Object.entries(files).map(([target, file]) => [
+    target,
+    typeof file === "string"
+      ? boundaryCast<JsonSchema>(JSON.parse(readFileSync(join(example, file), "utf8")), "json")
+      : file,
+  ]);
   return { kestrel, schemas: boundaryCast<Record<string, JsonSchema>>(Object.fromEntries(schemas), "json") };
 }
 
-const declared = (schema: JsonSchema) => (input: unknown): Checked => (validateSchema(schema, input).length === 0 ? { value: input } : { refused: true });
+const declared =
+  (schema: JsonSchema) =>
+  (input: unknown): Checked =>
+    validateSchema(schema, input).length === 0 ? { value: input } : { refused: true };
 
 function contentInputs(kestrel: Kestrel, content: Content): InputSource[] {
   const inputs: InputSource[] = [];
@@ -114,8 +164,18 @@ function contentInputs(kestrel: Kestrel, content: Content): InputSource[] {
         check: (input) => {
           if ("refused" in declared(schema)(input) || !isRecord(input)) return { refused: true };
           const { locale, ...data } = input;
-          const result = content.validate(type, data, verb === "update" ? "update" : "create", typeof locale === "string" ? { locale } : {});
-          return result.ok ? { value: { ...result.data, ...(locale === undefined ? {} : { locale }) }, corrected: correctTexts(data, "").corrected.length > 0 } : { refused: true };
+          const result = content.validate(
+            type,
+            data,
+            verb === "update" ? "update" : "create",
+            typeof locale === "string" ? { locale } : {},
+          );
+          return result.ok
+            ? {
+                value: { ...result.data, ...(locale === undefined ? {} : { locale }) },
+                corrected: correctTexts(data, "").corrected.length > 0,
+              }
+            : { refused: true };
         },
       });
     }
@@ -132,8 +192,11 @@ function fieldSchemaInputs(kestrel: Kestrel, schemas: Record<string, JsonSchema>
       step: `validate/jsonschema ${step.name}`,
       schema,
       check: async (input) => {
-        const result = await step.fn(createContext({ trigger: { kind: "http", name: "input fields" }, body: { [member]: input } }));
-        if (result.ok) return { value: result.value.payload[member], corrected: result.value.corrections !== undefined };
+        const result = await step.fn(
+          createContext({ trigger: { kind: "http", name: "input fields" }, body: { [member]: input } }),
+        );
+        if (result.ok)
+          return { value: result.value.payload[member], corrected: result.value.corrections !== undefined };
         if (result.error.code === "VALIDATION") return { refused: true };
         throw new Error(`${step.name}: ${result.error.message}`, { cause: result.error });
       },
@@ -142,7 +205,12 @@ function fieldSchemaInputs(kestrel: Kestrel, schemas: Record<string, JsonSchema>
 }
 
 const EVERY_IMPORT_TYPE = Object.fromEntries(transferFormat.FIELD_TYPES.map((type) => [type, type]));
-const importCollection = (kind: "single" | "multi"): transferFormat.CollectionManifest => ({ kind, locales: ["en"], fields: EVERY_IMPORT_TYPE, count: 1 });
+const importCollection = (kind: "single" | "multi"): transferFormat.CollectionManifest => ({
+  kind,
+  locales: ["en"],
+  fields: EVERY_IMPORT_TYPE,
+  count: 1,
+});
 
 function readBy(schema: z.ZodType): { json: JsonSchema; parts: Set<unknown> } {
   const parts = new Set<unknown>();
@@ -152,12 +220,20 @@ function readBy(schema: z.ZodType): { json: JsonSchema; parts: Set<unknown> } {
 }
 
 function zodInputs(): InputSource[] {
-  const exported = Object.entries(transferFormat).flatMap(([name, value]) => (value instanceof z.ZodType ? [{ step: `transfer/default ${name}`, schema: value }] : []));
+  const exported = Object.entries(transferFormat).flatMap(([name, value]) =>
+    value instanceof z.ZodType ? [{ step: `transfer/default ${name}`, schema: value }] : [],
+  );
   const parts = exported.map(({ schema }) => readBy(schema).parts);
   const schemas: Array<{ step: string; schema: z.ZodType }> = [
     ...exported.filter(({ schema }) => !parts.some((own) => own.has(schema))),
-    { step: "transfer/default contentEntrySchema(multi)", schema: transferFormat.contentEntrySchema(importCollection("multi")) },
-    { step: "transfer/default contentEntrySchema(single)", schema: transferFormat.contentEntrySchema(importCollection("single")) },
+    {
+      step: "transfer/default contentEntrySchema(multi)",
+      schema: transferFormat.contentEntrySchema(importCollection("multi")),
+    },
+    {
+      step: "transfer/default contentEntrySchema(single)",
+      schema: transferFormat.contentEntrySchema(importCollection("single")),
+    },
     { step: "images/default sizeSchema", schema: sizeSchema },
   ];
   return schemas.map(({ step, schema }) => ({
@@ -172,8 +248,22 @@ function zodInputs(): InputSource[] {
 }
 
 function packageSources(root: string): Map<string, string> {
-  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "packages/*.ts"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0");
-  return new Map(files.filter((file) => file !== "" && !file.includes("/__fixtures__/") && !/\.(?:test|fixture)\.ts$/.test(file) && existsSync(join(root, file))).map((file) => [file, readFileSync(join(root, file), "utf8")]));
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "packages/*.ts"],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  ).split("\0");
+  return new Map(
+    files
+      .filter(
+        (file) =>
+          file !== "" &&
+          !file.includes("/__fixtures__/") &&
+          !/\.(?:test|fixture)\.ts$/.test(file) &&
+          existsSync(join(root, file)),
+      )
+      .map((file) => [file, readFileSync(join(root, file), "utf8")]),
+  );
 }
 
 interface DescribedStep {
@@ -199,7 +289,8 @@ async function describedSteps(root: string, kestrel: Kestrel): Promise<{ steps: 
     if (mod.steps === undefined) without.push(mod.name);
     if (owners.has(mod.name)) continue;
     const own = standaloneSteps(mod);
-    if (mod.steps !== undefined && own.length === 0) throw new Error(`${mod.name} describes no step without a configuration`);
+    if (mod.steps !== undefined && own.length === 0)
+      throw new Error(`${mod.name} describes no step without a configuration`);
     if (own.length > 0) unconfigured.push(mod.name);
     rest.push(...own);
   }
@@ -211,15 +302,26 @@ async function describedSteps(root: string, kestrel: Kestrel): Promise<{ steps: 
   return {
     steps: [...steps].map(([step, description]) => ({ step, description })),
     gaps: [
-      { reason: "Modules the example does not configure: their steps are read as they describe themselves without a configuration", items: unconfigured },
+      {
+        reason:
+          "Modules the example does not configure: their steps are read as they describe themselves without a configuration",
+        items: unconfigured,
+      },
       { reason: "Modules without a step", items: without },
-      gapByModule("Steps with an argument that no pipeline of the example calls: what their input owes to the argument is missing", placeholder.map((step) => ({ step, what: [nameOf(step)] }))),
+      gapByModule(
+        "Steps with an argument that no pipeline of the example calls: what their input owes to the argument is missing",
+        placeholder.map((step) => ({ step, what: [nameOf(step)] })),
+      ),
     ],
   };
 }
 
 function stepGaps(steps: readonly DescribedStep[]): Gap[] {
-  const gap = (reason: string, whatOf: (step: string, description: StepDescription) => readonly string[]): Gap => gapByModule(reason, steps.map(({ step, description }) => ({ step, what: whatOf(step, description) })));
+  const gap = (reason: string, whatOf: (step: string, description: StepDescription) => readonly string[]): Gap =>
+    gapByModule(
+      reason,
+      steps.map(({ step, description }) => ({ step, what: whatOf(step, description) })),
+    );
   return [
     gap("Query parameters", (_step, { query }) => Object.keys(query ?? {})),
     gap("Path parameters", (_step, description) => reads(description, "params")),
@@ -227,20 +329,44 @@ function stepGaps(steps: readonly DescribedStep[]): Gap[] {
   ];
 }
 
-const reads = (description: StepDescription, member: string): string[] => description.reads.map((path) => path.replace(/\?$/, "")).filter((path) => path === member || path.startsWith(`${member}.`));
+const reads = (description: StepDescription, member: string): string[] =>
+  description.reads
+    .map((path) => path.replace(/\?$/, ""))
+    .filter((path) => path === member || path.startsWith(`${member}.`));
 
 /** Compares the steps that read the body and declare no input with the listed ones. */
-export function undeclaredSteps(steps: ReadonlyArray<{ step: string; description: StepDescription }>, known: Readonly<Record<string, string>>): { unplaced: string[]; gaps: Gap[] } {
-  const found = new Set(steps.filter(({ description }) => description.input === undefined && [...reads(description, "body"), ...reads(description, "payload")].length > 0).map(({ step }) => step.replace(/^(\S+ [^:]+):.*$/, "$1")));
+export function undeclaredSteps(
+  steps: ReadonlyArray<{ step: string; description: StepDescription }>,
+  known: Readonly<Record<string, string>>,
+): { unplaced: string[]; gaps: Gap[] } {
+  const found = new Set(
+    steps
+      .filter(
+        ({ description }) =>
+          description.input === undefined &&
+          [...reads(description, "body"), ...reads(description, "payload")].length > 0,
+      )
+      .map(({ step }) => step.replace(/^(\S+ [^:]+):.*$/, "$1")),
+  );
   const byReason = new Map<string, string[]>();
-  for (const [step, reason] of Object.entries(known)) if (found.has(step)) byReason.set(reason, [...(byReason.get(reason) ?? []), step]);
+  for (const [step, reason] of Object.entries(known))
+    if (found.has(step)) byReason.set(reason, [...(byReason.get(reason) ?? []), step]);
   return {
     unplaced: [
-      ...[...found].filter((step) => !Object.hasOwn(known, step)).map((step) => `${step} reads the body, declares no input and is not listed in STEPS_WITHOUT_INPUT`),
-      ...Object.keys(known).filter((step) => !found.has(step)).map((step) => `${step} is listed in STEPS_WITHOUT_INPUT, and no such step reads the body undeclared`),
-      ...Object.entries(known).filter(([, reason]) => reason.trim() === "").map(([step]) => `${step} is listed in STEPS_WITHOUT_INPUT without a reason`),
+      ...[...found]
+        .filter((step) => !Object.hasOwn(known, step))
+        .map((step) => `${step} reads the body, declares no input and is not listed in STEPS_WITHOUT_INPUT`),
+      ...Object.keys(known)
+        .filter((step) => !found.has(step))
+        .map((step) => `${step} is listed in STEPS_WITHOUT_INPUT, and no such step reads the body undeclared`),
+      ...Object.entries(known)
+        .filter(([, reason]) => reason.trim() === "")
+        .map(([step]) => `${step} is listed in STEPS_WITHOUT_INPUT without a reason`),
     ].sort(),
-    gaps: [...byReason].map(([reason, items]) => ({ reason: `Steps that read the body and declare no input: ${reason}`, items })),
+    gaps: [...byReason].map(([reason, items]) => ({
+      reason: `Steps that read the body and declare no input: ${reason}`,
+      items,
+    })),
   };
 }
 
@@ -254,7 +380,11 @@ export async function inputSources(root: string, data: string, logger: Logger = 
   const { steps, gaps } = await describedSteps(root, kestrel);
   const content = [...contentInputs(kestrel, kestrel.contracts.get(CONTENT)), ...fieldSchemaInputs(kestrel, schemas)];
   const judged = new Set(content.map(({ step }) => step));
-  const declaredInputs = steps.flatMap(({ step, description }): InputSource[] => (description.input === undefined || judged.has(step) ? [] : [{ source: "step", step, schema: description.input, check: declared(description.input) }]));
+  const declaredInputs = steps.flatMap(({ step, description }): InputSource[] =>
+    description.input === undefined || judged.has(step)
+      ? []
+      : [{ source: "step", step, schema: description.input, check: declared(description.input) }],
+  );
   const inputs = [...declaredInputs, ...content, ...zodInputs()];
   const undeclared = undeclaredSteps(steps, STEPS_WITHOUT_INPUT);
   const zod = placesOf(zodUses(packageSources(root)), ZOD_PLACES, new Set(inputs.map(({ step }) => step)));
@@ -268,7 +398,16 @@ export async function inputSources(root: string, data: string, logger: Logger = 
       ...zod.empty.map((id) => `${id} is listed in ZOD_PLACES with neither an input that reads it nor a reason`),
       ...zod.notRead.map((id) => `${id} is no input of the register, though ZOD_PLACES says so`),
     ],
-    gaps: [...gaps, ...stepGaps(steps), ...undeclared.gaps, ...zod.gaps, { reason: "Input no step takes", items: ["accounts and settings in the configuration of a module", "arguments of the command line tools"] }],
+    gaps: [
+      ...gaps,
+      ...stepGaps(steps),
+      ...undeclared.gaps,
+      ...zod.gaps,
+      {
+        reason: "Input no step takes",
+        items: ["accounts and settings in the configuration of a module", "arguments of the command line tools"],
+      },
+    ],
     stop: async () => {
       await kestrel.stop();
     },

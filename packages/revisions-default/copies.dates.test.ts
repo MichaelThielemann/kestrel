@@ -24,7 +24,10 @@ const ROUTES: Array<[string, PipelineDefinition["steps"]]> = [
   ["POST /pages", ["content.create:pages", "revisions.record:pages"]],
   ["PUT /pages/:id/copy", ["revisions.saveCopy:pages"]],
   ["GET /pages/:id/copy", ["revisions.readCopy:pages"]],
-  ["POST /pages/:id/apply", ["revisions.applyCopy:pages", "content.update:pages", "revisions.dropCopy:pages", "revisions.record:pages"]],
+  [
+    "POST /pages/:id/apply",
+    ["revisions.applyCopy:pages", "content.update:pages", "revisions.dropCopy:pages", "revisions.record:pages"],
+  ],
 ];
 
 const DAY = Date.UTC(2024, 4, 1);
@@ -32,7 +35,18 @@ const DAY = Date.UTC(2024, 4, 1);
 async function start() {
   const kestrel = await boot({
     config: {
-      modules: [{ use: "persistence", config: {} }, { use: "content", config: { types: { pages: { kind: "multi", fields: { title: { type: "text", required: true }, at: { type: "date" } } } } } }, { use: "revisions", config: { workingCopies: ["pages"] } }],
+      modules: [
+        { use: "persistence", config: {} },
+        {
+          use: "content",
+          config: {
+            types: {
+              pages: { kind: "multi", fields: { title: { type: "text", required: true }, at: { type: "date" } } },
+            },
+          },
+        },
+        { use: "revisions", config: { workingCopies: ["pages"] } },
+      ],
       triggers: ROUTES.map(([http], i) => ({ http, pipeline: `route${i}` })),
       http: { port: 0 },
     },
@@ -41,10 +55,20 @@ async function start() {
     logger: silentLogger,
   });
   const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
-  const send = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> => {
-    const res = await fetch(`${base}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
+  const send = async (
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+    });
     const text = await res.text();
-    return { status: res.status, body: text === "" ? {} : boundaryCast<Record<string, unknown>>(JSON.parse(text), "json") };
+    return {
+      status: res.status,
+      body: text === "" ? {} : boundaryCast<Record<string, unknown>>(JSON.parse(text), "json"),
+    };
   };
   return { kestrel, send };
 }
@@ -58,21 +82,31 @@ afterAll(async () => {
 });
 
 describe("revisions/default: a date in a working copy", () => {
-  it.each(["2024-05-01", "2024-05-01T00:00:00Z", DAY])("is answered as milliseconds after saving %s, comparing and applying", async (written) => {
-    const { send } = app;
-    const created = await send("POST", "/pages", { title: "t" });
-    const path = `/pages/${String(created.body.id)}`;
-    const saved = await send("PUT", `${path}/copy?expectedUpdatedAt=${String(created.body.updatedAt)}`, { title: "t", at: written });
-    expect(saved.body).toMatchObject({ snapshot: { at: DAY } });
-    expect((await send("GET", `${path}/copy?base=true`)).body).toMatchObject({ snapshot: { at: DAY } });
-    expect((await send("POST", `${path}/apply?expectedUpdatedAt=${String(saved.body.updatedAt)}`)).body).toMatchObject({ at: DAY });
-  });
+  it.each(["2024-05-01", "2024-05-01T00:00:00Z", DAY])(
+    "is answered as milliseconds after saving %s, comparing and applying",
+    async (written) => {
+      const { send } = app;
+      const created = await send("POST", "/pages", { title: "t" });
+      const path = `/pages/${String(created.body.id)}`;
+      const saved = await send("PUT", `${path}/copy?expectedUpdatedAt=${String(created.body.updatedAt)}`, {
+        title: "t",
+        at: written,
+      });
+      expect(saved.body).toMatchObject({ snapshot: { at: DAY } });
+      expect((await send("GET", `${path}/copy?base=true`)).body).toMatchObject({ snapshot: { at: DAY } });
+      expect(
+        (await send("POST", `${path}/apply?expectedUpdatedAt=${String(saved.body.updatedAt)}`)).body,
+      ).toMatchObject({ at: DAY });
+    },
+  );
 
   it("keeps a form the content check refuses as it was written, and applying it is refused", async () => {
     const { send } = app;
     const created = await send("POST", "/pages", { title: "t" });
     const path = `/pages/${String(created.body.id)}`;
-    const saved = await send("PUT", `${path}/copy?expectedUpdatedAt=${String(created.body.updatedAt)}`, { at: "2024-02-31" });
+    const saved = await send("PUT", `${path}/copy?expectedUpdatedAt=${String(created.body.updatedAt)}`, {
+      at: "2024-02-31",
+    });
     expect(saved.body).toMatchObject({ snapshot: { at: "2024-02-31" } });
     expect((await send("POST", `${path}/apply?expectedUpdatedAt=${String(saved.body.updatedAt)}`)).status).toBe(400);
   });

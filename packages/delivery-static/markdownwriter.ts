@@ -5,7 +5,11 @@
  */
 export const MARKDOWN_GROWTH_LIMIT = 1_000_000;
 
-type Waiting = { readonly kind: "breaks"; count: number; readonly indent: string } | { readonly kind: "space"; text: string; hasLines: boolean } | { readonly kind: "opener"; readonly text: string } | { readonly kind: "start"; readonly drops: Drops };
+type Waiting =
+  | { readonly kind: "breaks"; count: number; readonly indent: string }
+  | { readonly kind: "space"; text: string; hasLines: boolean }
+  | { readonly kind: "opener"; readonly text: string }
+  | { readonly kind: "start"; readonly drops: Drops };
 
 type Drops = "breaks" | "all";
 
@@ -157,7 +161,8 @@ export class MarkdownWriter {
 
   /** Writes the lines that wait, for a part whose indent is more than white space. */
   private writeLines(): void {
-    if (!this.waiting.some((waiting) => waiting.kind === "breaks" || (waiting.kind === "space" && waiting.hasLines))) return;
+    if (!this.waiting.some((waiting) => waiting.kind === "breaks" || (waiting.kind === "space" && waiting.hasLines)))
+      return;
     this.flush();
     this.writes += 1;
     let space = "";

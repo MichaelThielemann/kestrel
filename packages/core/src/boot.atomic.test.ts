@@ -54,15 +54,37 @@ const storeNoScope = defineModule({
 describe("boot: atomic groups", () => {
   it("a step inside a group without atomicSafe fails boot, naming pipeline and step", async () => {
     const pipelines = [definePipeline({ name: "p", steps: [{ atomic: ["store.safe", "store.unsafe"] }] })];
-    await expect(boot({ config: { modules: [{ use: "store" }], triggers: [] }, modules: { "store": store }, pipelines, logger: silentLogger })).rejects.toThrow(
-      new KestrelBootError("pipelines/p", 'step "store.unsafe" is in an atomic group but does not declare atomicSafe', "atomic-unsafe-step"),
+    await expect(
+      boot({
+        config: { modules: [{ use: "store" }], triggers: [] },
+        modules: { store: store },
+        pipelines,
+        logger: silentLogger,
+      }),
+    ).rejects.toThrow(
+      new KestrelBootError(
+        "pipelines/p",
+        'step "store.unsafe" is in an atomic group but does not declare atomicSafe',
+        "atomic-unsafe-step",
+      ),
     );
   });
 
   it("a grouped pipeline with no scope provider fails boot, naming the pipeline", async () => {
     const pipelines = [definePipeline({ name: "p", steps: [{ atomic: ["store.safe"] }] })];
-    await expect(boot({ config: { modules: [{ use: "store" }], triggers: [] }, modules: { "store": storeNoScope }, pipelines, logger: silentLogger })).rejects.toThrow(
-      new KestrelBootError("kestrel", 'pipeline "p" has an atomic group but no module provides an atomic scope', "atomic-scope-missing"),
+    await expect(
+      boot({
+        config: { modules: [{ use: "store" }], triggers: [] },
+        modules: { store: storeNoScope },
+        pipelines,
+        logger: silentLogger,
+      }),
+    ).rejects.toThrow(
+      new KestrelBootError(
+        "kestrel",
+        'pipeline "p" has an atomic group but no module provides an atomic scope',
+        "atomic-scope-missing",
+      ),
     );
   });
 
@@ -70,13 +92,29 @@ describe("boot: atomic groups", () => {
     const second = defineModule({ ...store, name: "second/memory" });
     const pipelines = [definePipeline({ name: "p", steps: [{ atomic: ["store.safe"] }] })];
     await expect(
-      boot({ config: { modules: [{ use: "store" }, { use: "second" }], triggers: [] }, modules: { "store": store, "second": second }, pipelines, logger: silentLogger }),
-    ).rejects.toThrow(new KestrelBootError("kestrel", 'modules "store/memory" and "second/memory" both provide an atomic scope', "atomic-scope-twice"));
+      boot({
+        config: { modules: [{ use: "store" }, { use: "second" }], triggers: [] },
+        modules: { store: store, second: second },
+        pipelines,
+        logger: silentLogger,
+      }),
+    ).rejects.toThrow(
+      new KestrelBootError(
+        "kestrel",
+        'modules "store/memory" and "second/memory" both provide an atomic scope',
+        "atomic-scope-twice",
+      ),
+    );
   });
 
   it("no group, no scope provider, no behaviour change", async () => {
     const pipelines = [definePipeline({ name: "p", steps: ["store.safe"] })];
-    const kestrel = await boot({ config: { modules: [{ use: "store" }], triggers: [] }, modules: { "store": storeNoScope }, pipelines, logger: silentLogger });
+    const kestrel = await boot({
+      config: { modules: [{ use: "store" }], triggers: [] },
+      modules: { store: storeNoScope },
+      pipelines,
+      logger: silentLogger,
+    });
     const res = await kestrel.run("p", { trigger: { kind: "http", name: "test" }, payload: {} });
     expect(res.status).toBe(200);
     await kestrel.stop();
@@ -87,16 +125,27 @@ describe("boot: atomic groups", () => {
     await expect(
       boot({
         config: { modules: [{ use: "store" }], triggers: [{ http: "GET /x", pipeline: "unknown-pipeline" }] },
-        modules: { "store": store },
+        modules: { store: store },
         pipelines,
         logger: silentLogger,
       }),
-    ).rejects.toThrow(new KestrelBootError("pipelines/p", 'step "store.unsafe" is in an atomic group but does not declare atomicSafe', "atomic-unsafe-step"));
+    ).rejects.toThrow(
+      new KestrelBootError(
+        "pipelines/p",
+        'step "store.unsafe" is in an atomic group but does not declare atomicSafe',
+        "atomic-unsafe-step",
+      ),
+    );
   });
 
   it("the normal case: one provider, a grouped pipeline runs through the scope", async () => {
     const pipelines = [definePipeline({ name: "p", steps: [{ atomic: ["store.safe"] }] })];
-    const kestrel = await boot({ config: { modules: [{ use: "store" }], triggers: [] }, modules: { "store": store }, pipelines, logger: silentLogger });
+    const kestrel = await boot({
+      config: { modules: [{ use: "store" }], triggers: [] },
+      modules: { store: store },
+      pipelines,
+      logger: silentLogger,
+    });
     const res = await kestrel.run("p", { trigger: { kind: "http", name: "test" }, payload: {} });
     expect(res.status).toBe(200);
     await kestrel.stop();

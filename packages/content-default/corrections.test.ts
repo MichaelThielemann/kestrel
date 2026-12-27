@@ -18,10 +18,26 @@ const KEPT = `${TYPED}ab`;
 const LONG = "x".repeat(WRITTEN_LIMIT);
 const ID = "0b8f9f0e-3c55-4d7e-9a53-1f2f7d1f6a10";
 
-const FIELDS = { title: { type: "text", localized: true }, body: { type: "richtext" }, blocks: { type: "json" } } as const;
-const MODEL: Parameters<typeof createContentDefault>[0] = { locales: ["de"], defaultLocale: "de", types: { notes: { kind: "multi", fields: FIELDS }, settings: { kind: "single", fields: FIELDS } } };
-const SENT = { title: LOST, body: `${LONG}\u0000`, blocks: [{ kind: "hero", text: LOST, rows: [{ name: TYPED }, { name: `${LONG}y\udc00` }] }] };
-const STORED = { title: KEPT, body: LONG, blocks: [{ kind: "hero", text: KEPT, rows: [{ name: TYPED }, { name: `${LONG}y` }] }] };
+const FIELDS = {
+  title: { type: "text", localized: true },
+  body: { type: "richtext" },
+  blocks: { type: "json" },
+} as const;
+const MODEL: Parameters<typeof createContentDefault>[0] = {
+  locales: ["de"],
+  defaultLocale: "de",
+  types: { notes: { kind: "multi", fields: FIELDS }, settings: { kind: "single", fields: FIELDS } },
+};
+const SENT = {
+  title: LOST,
+  body: `${LONG}\u0000`,
+  blocks: [{ kind: "hero", text: LOST, rows: [{ name: TYPED }, { name: `${LONG}y\udc00` }] }],
+};
+const STORED = {
+  title: KEPT,
+  body: LONG,
+  blocks: [{ kind: "hero", text: KEPT, rows: [{ name: TYPED }, { name: `${LONG}y` }] }],
+};
 const CHANGES = ["control-characters"];
 const CORRECTED = {
   corrections: [
@@ -33,9 +49,20 @@ const CORRECTED = {
   total: 4,
 };
 
-async function store(): Promise<{ content: ContentDefault; run: (step: string, input: Record<string, unknown>, extra?: Record<string, Step>) => ReturnType<typeof runPipeline> }> {
+async function store(): Promise<{
+  content: ContentDefault;
+  run: (step: string, input: Record<string, unknown>, extra?: Record<string, Step>) => ReturnType<typeof runPipeline>;
+}> {
   const content = await createContentDefault(MODEL, createFakePersistence());
-  return { content, run: (step, input, extra = {}) => runPipeline(definePipeline({ name: "write", steps: [...Object.keys(extra), step] }), input, { modules: [{ module, instance: content }], steps: extra, writes: { "test.import": ["transferJob"] } }) };
+  return {
+    content,
+    run: (step, input, extra = {}) =>
+      runPipeline(definePipeline({ name: "write", steps: [...Object.keys(extra), step] }), input, {
+        modules: [{ module, instance: content }],
+        steps: extra,
+        writes: { "test.import": ["transferJob"] },
+      }),
+  };
 }
 
 describe("content/default: a text with the two characters no store gives back", () => {
@@ -44,16 +71,19 @@ describe("content/default: a text with the two characters no store gives back", 
     ["content.createWithId:notes", async (content: ContentDefault) => content.get("notes", ID)],
     ["content.update:notes", async (content: ContentDefault, id: string) => content.get("notes", id)],
     ["content.set:settings", async (content: ContentDefault) => content.get("settings")],
-  ])("%s stores it without them in a text field and in a block alike, everything else as typed, and names each place", async (step, read) => {
-    const { content, run } = await store();
-    const before = step === "content.update:notes" ? expectOk(await content.create("notes", { title: "a" })).id : ID;
-    const { status, result } = await run(step, { params: { id: before }, body: SENT });
-    expect(status).toBe(200);
-    expect(result).toMatchObject({ ...STORED, _corrected: CORRECTED });
-    const stored = expectOk(await read(content, String(boundaryCast<Document>(result, "host").id)));
-    expect(stored).toMatchObject(STORED);
-    expect(stored).not.toHaveProperty("_corrected");
-  });
+  ])(
+    "%s stores it without them in a text field and in a block alike, everything else as typed, and names each place",
+    async (step, read) => {
+      const { content, run } = await store();
+      const before = step === "content.update:notes" ? expectOk(await content.create("notes", { title: "a" })).id : ID;
+      const { status, result } = await run(step, { params: { id: before }, body: SENT });
+      expect(status).toBe(200);
+      expect(result).toMatchObject({ ...STORED, _corrected: CORRECTED });
+      const stored = expectOk(await read(content, String(boundaryCast<Document>(result, "host").id)));
+      expect(stored).toMatchObject(STORED);
+      expect(stored).not.toHaveProperty("_corrected");
+    },
+  );
 
   it("sends a sent value back unchanged and says nothing when the text holds neither", async () => {
     const { run } = await store();
@@ -88,11 +118,43 @@ describe("content/default: a text with the two characters no store gives back", 
   it("is named in the report of an import with the document and the field", async () => {
     const { run } = await store();
     const lines: TransferReportLine[] = [];
-    const importing = { "test.import": async (ctx: Context) => ok({ ...ctx, transferJob: { mode: "import" as const, report: (line: TransferReportLine) => void lines.push(line) } }) };
-    expect((await run("content.createWithId:notes", { params: { id: ID }, body: { title: "a\u0000", blocks: [{ text: "b\ud800" }] } }, importing)).status).toBe(200);
+    const importing = {
+      "test.import": async (ctx: Context) =>
+        ok({
+          ...ctx,
+          transferJob: { mode: "import" as const, report: (line: TransferReportLine) => void lines.push(line) },
+        }),
+    };
+    expect(
+      (
+        await run(
+          "content.createWithId:notes",
+          { params: { id: ID }, body: { title: "a\u0000", blocks: [{ text: "b\ud800" }] } },
+          importing,
+        )
+      ).status,
+    ).toBe(200);
     expect(lines).toEqual([
-      { reason: "corrected", document: ID, field: "title", value: "a\u0000", written: "a", path: "/title", changes: ["control-characters"], removed: ["U+0000"] },
-      { reason: "corrected", document: ID, field: "blocks", value: "b\ud800", written: "b", path: "/blocks/0/text", changes: ["control-characters"], removed: ["U+D800"] },
+      {
+        reason: "corrected",
+        document: ID,
+        field: "title",
+        value: "a\u0000",
+        written: "a",
+        path: "/title",
+        changes: ["control-characters"],
+        removed: ["U+0000"],
+      },
+      {
+        reason: "corrected",
+        document: ID,
+        field: "blocks",
+        value: "b\ud800",
+        written: "b",
+        path: "/blocks/0/text",
+        changes: ["control-characters"],
+        removed: ["U+D800"],
+      },
     ]);
   });
 });

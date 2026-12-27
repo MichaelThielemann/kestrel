@@ -23,7 +23,8 @@ const held = sharedHeld();
 
 function sharedHeld(): HeldFiles {
   const existing: unknown = Reflect.get(globalThis, HELD_KEY);
-  if (typeof existing === "object" && existing !== null && "byIdentity" in existing) return boundaryCast<HeldFiles>(existing, "host");
+  if (typeof existing === "object" && existing !== null && "byIdentity" in existing)
+    return boundaryCast<HeldFiles>(existing, "host");
   const created: HeldFiles = { byIdentity: new Map(), spare: new Set() };
   Reflect.set(globalThis, HELD_KEY, created);
   return created;
@@ -63,7 +64,8 @@ async function closeUnlinked(): Promise<void> {
     await handle.close();
   }
   for (const handle of [...held.spare]) {
-    if ((await isUnlinked(handle).catch(() => false)) && !readers.has(handle) && held.spare.delete(handle)) await handle.close();
+    if ((await isUnlinked(handle).catch(() => false)) && !readers.has(handle) && held.spare.delete(handle))
+      await handle.close();
   }
 }
 
@@ -147,7 +149,13 @@ export function databaseLossState(file: string): DatabaseLossState {
   const losses = sharedLosses();
   const known = key === undefined ? undefined : losses.get(key);
   if (known !== undefined) return known;
-  const created: DatabaseLossState = { lost: null, replaced: false, detachedLog: null, savers: new Set(), fenced: false };
+  const created: DatabaseLossState = {
+    lost: null,
+    replaced: false,
+    detachedLog: null,
+    savers: new Set(),
+    fenced: false,
+  };
   if (key !== undefined) losses.set(key, created);
   return created;
 }

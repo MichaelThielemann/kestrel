@@ -25,7 +25,11 @@ const NO_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 const ENDS_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   [
-    { opened: "address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form header hgroup hr listing main menu nav ol p pre search section summary table ul", ends: ["p"] },
+    {
+      opened:
+        "address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form header hgroup hr listing main menu nav ol p pre search section summary table ul",
+      ends: ["p"],
+    },
     { opened: HEADINGS.join(" "), ends: ["p", ...HEADINGS] },
     { opened: "li", ends: ["li", "p"] },
     { opened: "dt dd", ends: ["dt", "dd", "p"] },
@@ -81,7 +85,12 @@ export function parseHtml(sent: string): HtmlElement {
   const add = (isClosed: boolean): void => {
     if (!around.isForeign) endBefore(ENDS_BEFORE.get(name));
     const isForeign = FOREIGN.has(name) || (around.isForeign && !HTML_IN_FOREIGN.has(name));
-    const element: OpenElement = { name, attributes: attributes.size === 0 ? NO_ATTRIBUTES : attributes, children: [], isForeign };
+    const element: OpenElement = {
+      name,
+      attributes: attributes.size === 0 ? NO_ATTRIBUTES : attributes,
+      children: [],
+      isForeign,
+    };
     around.children.push(element);
     if (isClosed || (!isForeign && VOID.has(name))) return;
     open.push(element);
@@ -168,5 +177,8 @@ export function contentOf(page: HtmlElement): { content: HtmlElement; hasMain: b
   }
   const [main] = mains;
   if (main === undefined) return { content: body ?? page, hasMain: false };
-  return { content: mains.length === 1 ? main : { name: "", attributes: NO_ATTRIBUTES, children: mains }, hasMain: true };
+  return {
+    content: mains.length === 1 ? main : { name: "", attributes: NO_ATTRIBUTES, children: mains },
+    hasMain: true,
+  };
 }

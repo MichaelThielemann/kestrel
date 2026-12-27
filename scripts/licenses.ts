@@ -30,7 +30,9 @@ function declaredLicense(manifest: PackageManifest): string | undefined {
 }
 
 function missingLicenseProblem(manifest: PackageManifest): string {
-  return Array.isArray(manifest.licenses) ? 'uses the deprecated "licenses" array instead of "license"' : "declares no license";
+  return Array.isArray(manifest.licenses)
+    ? 'uses the deprecated "licenses" array instead of "license"'
+    : "declares no license";
 }
 
 function conjuncts(expression: string): string[] {
@@ -43,7 +45,10 @@ export function licenseProblem(name: string, license: string | undefined): strin
   if (license === undefined || license.trim() === "") return "declares no license";
   if (conjuncts(license).every((part) => ALLOWED.has(part))) return null;
   if (DUAL_LICENSED[name] === license) return null;
-  if (name.startsWith(COPYLEFT_BINARY_NAMESPACE) && conjuncts(license).every((part) => ALLOWED.has(part) || COPYLEFT_BINARIES.has(part))) {
+  if (
+    name.startsWith(COPYLEFT_BINARY_NAMESPACE) &&
+    conjuncts(license).every((part) => ALLOWED.has(part) || COPYLEFT_BINARIES.has(part))
+  ) {
     return null;
   }
   return `has the license ${JSON.stringify(license)}, which is not on the allowlist`;
@@ -53,7 +58,8 @@ function locate(fromDir: string, name: string): string | undefined {
   for (let dir = fromDir; ; dir = dirname(dir)) {
     const nested = join(dir, "node_modules", name);
     if (existsSync(join(nested, "package.json"))) return realpathSync(nested);
-    if (basename(dir) === "node_modules" && existsSync(join(dir, name, "package.json"))) return realpathSync(join(dir, name));
+    if (basename(dir) === "node_modules" && existsSync(join(dir, name, "package.json")))
+      return realpathSync(join(dir, name));
     if (dirname(dir) === dir) return undefined;
   }
 }
@@ -100,7 +106,10 @@ export function licenseProblems(root: string): string[] {
   const roots = workspace.filter(({ manifest }) => manifest.private !== true && manifest.name);
   const problems: string[] = [];
   const seen = new Set<string>();
-  const queue: { dir: string; trail: string[] }[] = roots.map(({ dir, manifest }) => ({ dir: realpathSync(dir), trail: [manifest.name ?? ""] }));
+  const queue: { dir: string; trail: string[] }[] = roots.map(({ dir, manifest }) => ({
+    dir: realpathSync(dir),
+    trail: [manifest.name ?? ""],
+  }));
 
   for (let next = queue.shift(); next; next = queue.shift()) {
     const manifest = readManifest(next.dir);
@@ -120,7 +129,10 @@ export function licenseProblems(root: string): string[] {
       const dependency = readManifest(dir);
       const trail = [...next.trail, `${name}@${dependency.version ?? "?"}`];
       const license = declaredLicense(dependency);
-      const problem = license === undefined && dependency.licenses !== undefined ? missingLicenseProblem(dependency) : licenseProblem(dependency.name ?? name, license);
+      const problem =
+        license === undefined && dependency.licenses !== undefined
+          ? missingLicenseProblem(dependency)
+          : licenseProblem(dependency.name ?? name, license);
       if (problem) problems.push(`${name}@${dependency.version ?? "?"} ${problem} (via ${trail.join(" > ")})`);
       queue.push({ dir, trail });
     }

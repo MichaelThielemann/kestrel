@@ -1,6 +1,10 @@
 import { dirname, resolve } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { compilePattern, schemaPatterns, unfollowedRefs } from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
+import {
+  compilePattern,
+  schemaPatterns,
+  unfollowedRefs,
+} from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
 import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding, FindingLocation } from "./report.ts";
@@ -17,14 +21,21 @@ const ADVICE: ReadonlyArray<readonly [RegExp, string]> = [
   [/\(\?<?[=!]/, "RE2 has no lookahead or lookbehind: state the condition as a further pattern under allOf or not"],
   [escaped("[1-9]|k<"), "RE2 has no back reference: write the alternatives out, such as (?:aa|bb)"],
   [escaped("u"), "write the character itself instead of \\u…, in a JSON or JavaScript string with one backslash"],
-  [escaped("[pP]\\{(?:Script|Script_Extensions|sc|scx)="), "no spelling of a script boots on 6.x and 7.0: write the characters themselves as ranges of a class"],
-  [escaped("[pP]\\{(?!(?:Script|Script_Extensions|sc|scx)=)[A-Za-z_=]{3,}\\}"), "name a category by its short form, such as \\p{L} for \\p{Letter}; write other properties as ranges of characters"],
+  [
+    escaped("[pP]\\{(?:Script|Script_Extensions|sc|scx)="),
+    "no spelling of a script boots on 6.x and 7.0: write the characters themselves as ranges of a class",
+  ],
+  [
+    escaped("[pP]\\{(?!(?:Script|Script_Extensions|sc|scx)=)[A-Za-z_=]{3,}\\}"),
+    "name a category by its short form, such as \\p{L} for \\p{Letter}; write other properties as ranges of characters",
+  ],
   [/\[\^\]/, "write [\\p{L}\\P{L}] for [^]"],
   [escaped("c[A-Za-z]"), "write a control escape as \\x and two hex digits, \\x0a for \\cJ"],
   [/\[(?:[^\]\\]|\\.)*\\b/, "write \\x08 for \\b inside a class"],
 ];
 
-const REPEAT_ADVICE = "RE2 repeats at most 1000 times, nested counts multiplied: lower the counts, bound the length with maxLength, or write a{1001} as a{1000}a";
+const REPEAT_ADVICE =
+  "RE2 repeats at most 1000 times, nested counts multiplied: lower the counts, bound the length with maxLength, or write a{1001} as a{1000}a";
 
 function adviceFor(pattern: string, error: string): string {
   const matched = ADVICE.flatMap(([when, advice]) => (when.test(pattern) ? [advice] : []));
@@ -72,10 +83,25 @@ export const schemaPatternRule: Rule = {
     const findings: Finding[] = [];
     for (const [target, source] of Object.entries(schemas)) {
       const { schema, file } = schemaAt(ctx, source);
-      const where = (place: string): FindingLocation => ({ file, ...(entry === undefined ? {} : { module: entry.use }), path: `${target} ${place}` });
+      const where = (place: string): FindingLocation => ({
+        file,
+        ...(entry === undefined ? {} : { module: entry.use }),
+        path: `${target} ${place}`,
+      });
       for (const place of unfollowedRefs(schema)) {
         const message = `the $ref at ${place} of ${target} is not by JSON pointer, so patterns reachable only through it are not judged`;
-        findings.push(finding(`${ID}:${target}:${place}`, ID, message, "refer by a JSON pointer such as #/$defs/name, then run the check again", where(place), undefined, upgradingDocs("validate-schema-pattern"), "warning"));
+        findings.push(
+          finding(
+            `${ID}:${target}:${place}`,
+            ID,
+            message,
+            "refer by a JSON pointer such as #/$defs/name, then run the check again",
+            where(place),
+            undefined,
+            upgradingDocs("validate-schema-pattern"),
+            "warning",
+          ),
+        );
       }
       for (const { place, pattern } of schemaPatterns(schema)) {
         const error = compileError(pattern);
@@ -85,7 +111,18 @@ export const schemaPatternRule: Rule = {
             ? `the pattern ${JSON.stringify(pattern)} of ${target} at ${place} uses \\s or \\S; from 7.0.0 on they stand for ASCII white space only, no longer for every Unicode white space`
             : `the pattern ${JSON.stringify(pattern)} of ${target} at ${place} is no RE2 syntax (${error}); from 7.0.0 on the start fails with it`;
         const suggestion = error === undefined ? SPACE_ADVICE : adviceFor(pattern, error);
-        findings.push(finding(`${ID}:${target}:${place}`, ID, message, suggestion, where(place), undefined, upgradingDocs("validate-schema-pattern"), error === undefined ? "warning" : "error"));
+        findings.push(
+          finding(
+            `${ID}:${target}:${place}`,
+            ID,
+            message,
+            suggestion,
+            where(place),
+            undefined,
+            upgradingDocs("validate-schema-pattern"),
+            error === undefined ? "warning" : "error",
+          ),
+        );
       }
     }
     return findings;

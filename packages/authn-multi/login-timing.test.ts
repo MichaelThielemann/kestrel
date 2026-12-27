@@ -6,10 +6,21 @@ import { createAuthnMulti, hashPassword, USERS } from "./impl.ts";
 
 vi.mock("node:crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof crypto>();
-  return { ...actual, scrypt: vi.fn(actual.scrypt), scryptSync: vi.fn(actual.scryptSync), timingSafeEqual: vi.fn(actual.timingSafeEqual) };
+  return {
+    ...actual,
+    scrypt: vi.fn(actual.scrypt),
+    scryptSync: vi.fn(actual.scryptSync),
+    timingSafeEqual: vi.fn(actual.timingSafeEqual),
+  };
 });
 
-const config = { identifier: "username" as const, minPasswordLength: 8, sessionTtlSeconds: 60, adminPermission: "users.manage", hashFormat: "scrypt" as const };
+const config = {
+  identifier: "username" as const,
+  minPasswordLength: 8,
+  sessionTtlSeconds: 60,
+  adminPermission: "users.manage",
+  hashFormat: "scrypt" as const,
+};
 
 async function setup() {
   const authn = await createAuthnMulti(config, createFakePersistence());
@@ -34,7 +45,12 @@ async function keyWorkOf(login: () => Promise<unknown>): Promise<KeyWork> {
   vi.mocked(crypto.timingSafeEqual).mockClear();
   await login();
   return {
-    derivations: vi.mocked(crypto.scrypt).mock.calls.map(([password, salt, keyBytes, options]) => ({ password, saltBytes: typeof salt === "string" ? Buffer.byteLength(salt) : salt.byteLength, keyBytes, options: typeof options === "function" ? undefined : options })),
+    derivations: vi.mocked(crypto.scrypt).mock.calls.map(([password, salt, keyBytes, options]) => ({
+      password,
+      saltBytes: typeof salt === "string" ? Buffer.byteLength(salt) : salt.byteLength,
+      keyBytes,
+      options: typeof options === "function" ? undefined : options,
+    })),
     comparisons: vi.mocked(crypto.timingSafeEqual).mock.calls.map(([a, b]) => [a.byteLength, b.byteLength]),
   };
 }
@@ -51,7 +67,10 @@ describe("authn/multi password checks", () => {
       vi.mocked(crypto.scrypt).mockClear();
       vi.mocked(crypto.scryptSync).mockClear();
       expect(expectOk(await authn.login({ username, password: "wrong-password" }))).toBeNull();
-      expect(vi.mocked(crypto.scrypt).mock.calls.length + vi.mocked(crypto.scryptSync).mock.calls.length, username).toBe(1);
+      expect(
+        vi.mocked(crypto.scrypt).mock.calls.length + vi.mocked(crypto.scryptSync).mock.calls.length,
+        username,
+      ).toBe(1);
     }
   });
 
@@ -77,7 +96,16 @@ describe("authn/multi password checks", () => {
     const db = createFakePersistence();
     const authn = await createAuthnMulti(config, db);
     expectOk(await authn.createUser({ username: "bob", password: "long-enough" }));
-    for (const username of ["dana", "Dana"]) expectOk(await db.createOne(USERS, { username, passwordHash: hashPassword("long-enough"), roles: [], active: true, createdAt: 0 }));
+    for (const username of ["dana", "Dana"])
+      expectOk(
+        await db.createOne(USERS, {
+          username,
+          passwordHash: hashPassword("long-enough"),
+          roles: [],
+          active: true,
+          createdAt: 0,
+        }),
+      );
     const ambiguous = await keyWorkOf(() => authn.login({ username: "DANA", password: "wrong-password" }));
     const unknown = await keyWorkOf(() => authn.login({ username: "nobody", password: "wrong-password" }));
     const variant = await keyWorkOf(() => authn.login({ username: "Bob", password: "wrong-password" }));
@@ -90,14 +118,28 @@ describe("authn/multi password checks", () => {
   it("with scrypt2, does the same key work for an account with an older hash, a rehashed one, an inactive or broken one and an unknown name", async () => {
     const db = createFakePersistence();
     const authn = await createAuthnMulti({ ...config, hashFormat: "scrypt2" }, db);
-    const rows: Record<string, string> = { older: hashPassword("long-enough", { format: "scrypt" }), inactive: hashPassword("long-enough", { format: "scrypt" }), broken: "scrypt$abcd$zz" };
-    for (const [username, passwordHash] of Object.entries(rows)) expectOk(await db.createOne(USERS, { username, passwordHash, roles: [], active: username !== "inactive", createdAt: 0 }));
+    const rows: Record<string, string> = {
+      older: hashPassword("long-enough", { format: "scrypt" }),
+      inactive: hashPassword("long-enough", { format: "scrypt" }),
+      broken: "scrypt$abcd$zz",
+    };
+    for (const [username, passwordHash] of Object.entries(rows))
+      expectOk(
+        await db.createOne(USERS, { username, passwordHash, roles: [], active: username !== "inactive", createdAt: 0 }),
+      );
     expectOk(await authn.createUser({ username: "rehashed", password: "long-enough" }));
     const unknown = await keyWorkOf(() => authn.login({ username: "nobody", password: "wrong-password" }));
     expect(unknown.derivations).toHaveLength(2);
-    expect(unknown.derivations.map((d) => d.options)).toEqual([expect.objectContaining({ N: 16384, r: 8, p: 1 }), expect.objectContaining({ N: 16384, r: 8, p: 5 })]);
-    expect(unknown.comparisons).toEqual([[64, 64], [64, 64]]);
-    for (const username of ["older", "rehashed", "inactive", "broken"]) expect(await keyWorkOf(() => authn.login({ username, password: "wrong-password" })), username).toEqual(unknown);
+    expect(unknown.derivations.map((d) => d.options)).toEqual([
+      expect.objectContaining({ N: 16384, r: 8, p: 1 }),
+      expect.objectContaining({ N: 16384, r: 8, p: 5 }),
+    ]);
+    expect(unknown.comparisons).toEqual([
+      [64, 64],
+      [64, 64],
+    ]);
+    for (const username of ["older", "rehashed", "inactive", "broken"])
+      expect(await keyWorkOf(() => authn.login({ username, password: "wrong-password" })), username).toEqual(unknown);
   });
 
   it("keeps the event loop free while a password is checked", async () => {

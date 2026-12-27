@@ -19,7 +19,20 @@ afterEach(async () => {
 
 describe("a needs: source rule runs even when the project itself never loaded", () => {
   it("bumps the dependency range with fix --write, for a backend project whose kestrel.config.ts throws on load", async () => {
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE, "@michaelthielemann/kestrel-events-direct": "^5.8.0" } }, null, 2));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify(
+        {
+          name: "app",
+          dependencies: {
+            "@michaelthielemann/kestrel": KESTREL_RANGE,
+            "@michaelthielemann/kestrel-events-direct": "^5.8.0",
+          },
+        },
+        null,
+        2,
+      ),
+    );
     await writeFile(join(dir, "kestrel.config.ts"), 'throw new Error("this project\'s own config throws on load");\n');
 
     const checkLines: string[] = [];
@@ -34,9 +47,15 @@ describe("a needs: source rule runs even when the project itself never loaded", 
     await runCli(["fix", "--root", dir], { stdout: (l) => dryLines.push(l), stderr: () => undefined });
     expect(dryLines.some((l) => l.includes("the project itself did not load"))).toBe(true);
 
-    const code = await runCli(["fix", "--root", dir, "--write", "--yes"], { stdout: () => undefined, stderr: () => undefined });
+    const code = await runCli(["fix", "--root", dir, "--write", "--yes"], {
+      stdout: () => undefined,
+      stderr: () => undefined,
+    });
     expect(code).toBe(1);
-    const pkg = boundaryCast<{ dependencies: Record<string, string> }>(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")), "json");
+    const pkg = boundaryCast<{ dependencies: Record<string, string> }>(
+      JSON.parse(readFileSync(join(dir, "package.json"), "utf8")),
+      "json",
+    );
     expect(pkg.dependencies["@michaelthielemann/kestrel-events-direct"]).toBe(KESTREL_RANGE);
   });
 
@@ -45,7 +64,22 @@ describe("a needs: source rule runs even when the project itself never loaded", 
     const probeRule: Rule = {
       id: "plugin/probe-source",
       needs: "source",
-      check: (ctx) => (ctx.readFile(join(ctx.root, "package.json")) === undefined ? [] : [{ id: "plugin/probe-source", rule: "plugin/probe-source", severity: "info", tier: "source", where: {}, message: "the plugin's own source rule ran", suggestion: "n/a", fix: { kind: "none" }, docs: "n/a" }]),
+      check: (ctx) =>
+        ctx.readFile(join(ctx.root, "package.json")) === undefined
+          ? []
+          : [
+              {
+                id: "plugin/probe-source",
+                rule: "plugin/probe-source",
+                severity: "info",
+                tier: "source",
+                where: {},
+                message: "the plugin's own source rule ran",
+                suggestion: "n/a",
+                fix: { kind: "none" },
+                docs: "n/a",
+              },
+            ],
     };
     const plugin: UpgradePlugin = {
       kind: "custom-host",
@@ -55,7 +89,11 @@ describe("a needs: source rule runs even when the project itself never loaded", 
     };
 
     const lines: string[] = [];
-    await runCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin] });
+    await runCli(["check", "--root", dir, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: () => undefined,
+      plugins: [plugin],
+    });
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     expect(report.tiers.source).toBe("failed");
     expect(report.findings.some((f) => f.rule === "load/failed")).toBe(true);
@@ -71,21 +109,49 @@ describe("a rule's own check() failing never aborts the whole run", () => {
       needs: "source",
       check: (ctx) => {
         const project = boundaryCast<{ project: { input: unknown } }>(ctx, "host").project;
-        return [{ id: "plugin/mislabeled-source", rule: "plugin/mislabeled-source", severity: "info", tier: "source", where: {}, message: JSON.stringify(project.input), suggestion: "n/a", fix: { kind: "none" }, docs: "n/a" }];
+        return [
+          {
+            id: "plugin/mislabeled-source",
+            rule: "plugin/mislabeled-source",
+            severity: "info",
+            tier: "source",
+            where: {},
+            message: JSON.stringify(project.input),
+            suggestion: "n/a",
+            fix: { kind: "none" },
+            docs: "n/a",
+          },
+        ];
       },
     };
     const plugin: UpgradePlugin = {
       kind: "custom-host",
       detect: () => true,
-      load: (_root, scratch) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+      load: (_root, scratch) =>
+        Promise.resolve({
+          project: {
+            input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] },
+            kind: "custom-host",
+            configFile: join(scratch, "host.config.ts"),
+            moduleFiles: new Map(),
+            pipelineFiles: [],
+          },
+          issues: [],
+        }),
       rules: [mislabeledRule],
     };
 
     const lines: string[] = [];
-    const code = await runCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin] });
+    const code = await runCli(["check", "--root", dir, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: () => undefined,
+      plugins: [plugin],
+    });
     expect(code).not.toBe(2);
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
-    const failed = report.findings.find((f) => f.rule === "plugin/hook-failed" && f.id.includes("plugin/mislabeled-source"));
+    const failed = report.findings.find(
+      (f) => f.rule === "plugin/hook-failed" && f.id.includes("plugin/mislabeled-source"),
+    );
     expect(failed).toBeDefined();
     expect(failed?.message).toContain("plugin/mislabeled-source");
   });
@@ -100,17 +166,43 @@ describe("a rule's own check() failing never aborts the whole run", () => {
     };
     const okRule: Rule = {
       id: "plugin/ok",
-      check: () => [{ id: "plugin/ok", rule: "plugin/ok", severity: "info", tier: "source", where: {}, message: "still ran", suggestion: "n/a", fix: { kind: "none" }, docs: "n/a" }],
+      check: () => [
+        {
+          id: "plugin/ok",
+          rule: "plugin/ok",
+          severity: "info",
+          tier: "source",
+          where: {},
+          message: "still ran",
+          suggestion: "n/a",
+          fix: { kind: "none" },
+          docs: "n/a",
+        },
+      ],
     };
     const plugin: UpgradePlugin = {
       kind: "custom-host",
       detect: () => true,
-      load: () => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+      load: () =>
+        Promise.resolve({
+          project: {
+            input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] },
+            kind: "custom-host",
+            configFile: join(dir, "host.config.ts"),
+            moduleFiles: new Map(),
+            pipelineFiles: [],
+          },
+          issues: [],
+        }),
       rules: [throwingRule, okRule],
     };
 
     const lines: string[] = [];
-    const code = await runCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin] });
+    const code = await runCli(["check", "--root", dir, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: () => undefined,
+      plugins: [plugin],
+    });
     expect(code).not.toBe(2);
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     const failed = report.findings.find((f) => f.rule === "plugin/hook-failed" && f.id.includes("plugin/throws"));
@@ -123,9 +215,17 @@ describe("a rule's own check() failing never aborts the whole run", () => {
 describe("the report's project kind when the load fails", () => {
   it("names the detected plugin's kind instead of unknown", async () => {
     await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }, null, 2));
-    const plugin: UpgradePlugin = { kind: "custom-host", detect: () => true, load: () => Promise.reject(new Error("the host project does not load")) };
+    const plugin: UpgradePlugin = {
+      kind: "custom-host",
+      detect: () => true,
+      load: () => Promise.reject(new Error("the host project does not load")),
+    };
     const lines: string[] = [];
-    await runCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin] });
+    await runCli(["check", "--root", dir, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: () => undefined,
+      plugins: [plugin],
+    });
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     expect(report.tiers.source).toBe("failed");
     expect(report.project.kind).toBe("custom-host");

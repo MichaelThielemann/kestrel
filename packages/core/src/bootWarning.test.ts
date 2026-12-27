@@ -20,11 +20,22 @@ function attaching(name: string, attach: (kestrel: AttachContext) => void): Modu
 
 function input(modules: readonly ModuleDefinition[], logger: Logger = silentLogger) {
   const uses = modules.map((_, i) => `./m${i}.ts`);
-  return { config: { modules: uses.map((use) => ({ use, config: {} })), triggers: [], http: null }, modules: Object.fromEntries(uses.map((use, i) => [use, modules[i]!])), pipelines: [], logger };
+  return {
+    config: { modules: uses.map((use) => ({ use, config: {} })), triggers: [], http: null },
+    modules: Object.fromEntries(uses.map((use, i) => [use, modules[i]!])),
+    pipelines: [],
+    logger,
+  };
 }
 
 const WARNING = { check: "probe-check", message: "the probe found something odd", pipeline: "probe" };
-const EXPECTED: BootWarning = { code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" };
+const EXPECTED: BootWarning = {
+  code: "module-warning",
+  message: "the probe found something odd",
+  module: "probe/warner",
+  check: "probe-check",
+  pipeline: "probe",
+};
 
 describe("module-warning", () => {
   it("lands in kestrel.warnings and in describe().warnings, with the module name the core sets", async () => {
@@ -35,16 +46,24 @@ describe("module-warning", () => {
   });
 
   it("omits pipeline when the module names none", async () => {
-    const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.({ check: "probe-check", message: "odd" }))]));
-    expect(kestrel.warnings).toEqual([{ code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check" }]);
+    const kestrel = await boot(
+      input([attaching("probe/warner", (k) => k.warn?.({ check: "probe-check", message: "odd" }))]),
+    );
+    expect(kestrel.warnings).toEqual([
+      { code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check" },
+    ]);
     await kestrel.stop();
   });
 
   it("carries stopsDeploy to kestrel.warnings and the manifest, and omits it otherwise", async () => {
-    const kestrel = await boot(input([attaching("probe/warner", (k) => {
-      k.warn?.({ check: "stopping", message: "stop", stopsDeploy: true });
-      k.warn?.({ check: "plain", message: "plain" });
-    })]));
+    const kestrel = await boot(
+      input([
+        attaching("probe/warner", (k) => {
+          k.warn?.({ check: "stopping", message: "stop", stopsDeploy: true });
+          k.warn?.({ check: "plain", message: "plain" });
+        }),
+      ]),
+    );
     expect(kestrel.warnings).toEqual([
       { code: "module-warning", message: "stop", module: "probe/warner", check: "stopping", stopsDeploy: true },
       { code: "module-warning", message: "plain", module: "probe/warner", check: "plain" },
@@ -55,24 +74,50 @@ describe("module-warning", () => {
 
   it("carries note to kestrel.warnings and the manifest, and logs it as information", async () => {
     const logged: Array<{ level: string; message: string; data: Record<string, unknown> | undefined }> = [];
-    const at = (level: string) => (message: string, data?: Record<string, unknown>) => void logged.push({ level, message, data });
-    const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.({ ...WARNING, note: true }))], { ...silentLogger, info: at("info"), warn: at("warn") }));
+    const at = (level: string) => (message: string, data?: Record<string, unknown>) =>
+      void logged.push({ level, message, data });
+    const kestrel = await boot(
+      input([attaching("probe/warner", (k) => k.warn?.({ ...WARNING, note: true }))], {
+        ...silentLogger,
+        info: at("info"),
+        warn: at("warn"),
+      }),
+    );
     expect(kestrel.warnings).toEqual([{ ...EXPECTED, note: true }]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
-    expect(logged.filter(({ message }) => message === WARNING.message)).toEqual([{ level: "info", message: WARNING.message, data: { module: "probe/warner", check: "probe-check", pipeline: "probe" } }]);
+    expect(logged.filter(({ message }) => message === WARNING.message)).toEqual([
+      {
+        level: "info",
+        message: WARNING.message,
+        data: { module: "probe/warner", check: "probe-check", pipeline: "probe" },
+      },
+    ]);
     await kestrel.stop();
   });
 
   it("carries the fix as hint to kestrel.warnings, the manifest and the log line, and omits it when the module names none", async () => {
     const logged: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
     const logger: Logger = { ...silentLogger, warn: (message, data) => logged.push({ message, data }) };
-    const kestrel = await boot(input([attaching("probe/warner", (k) => {
-      k.warn?.({ ...WARNING, hint: "run probe.reset once" });
-      k.warn?.({ check: "plain", message: "plain" });
-    })], logger));
-    expect(kestrel.warnings).toEqual([{ ...EXPECTED, hint: "run probe.reset once" }, { code: "module-warning", message: "plain", module: "probe/warner", check: "plain" }]);
+    const kestrel = await boot(
+      input(
+        [
+          attaching("probe/warner", (k) => {
+            k.warn?.({ ...WARNING, hint: "run probe.reset once" });
+            k.warn?.({ check: "plain", message: "plain" });
+          }),
+        ],
+        logger,
+      ),
+    );
+    expect(kestrel.warnings).toEqual([
+      { ...EXPECTED, hint: "run probe.reset once" },
+      { code: "module-warning", message: "plain", module: "probe/warner", check: "plain" },
+    ]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
-    expect(logged.map((line) => line.data)).toEqual([{ module: "probe/warner", check: "probe-check", pipeline: "probe", hint: "run probe.reset once" }, { module: "probe/warner", check: "plain" }]);
+    expect(logged.map((line) => line.data)).toEqual([
+      { module: "probe/warner", check: "probe-check", pipeline: "probe", hint: "run probe.reset once" },
+      { module: "probe/warner", check: "plain" },
+    ]);
     await kestrel.stop();
   });
 
@@ -91,7 +136,12 @@ describe("module-warning", () => {
     const logged: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
     const logger: Logger = { ...silentLogger, warn: (message, data) => logged.push({ message, data }) };
     const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.(WARNING))], logger));
-    expect(logged).toEqual([{ message: "the probe found something odd", data: { module: "probe/warner", check: "probe-check", pipeline: "probe" } }]);
+    expect(logged).toEqual([
+      {
+        message: "the probe found something odd",
+        data: { module: "probe/warner", check: "probe-check", pipeline: "probe" },
+      },
+    ]);
     await kestrel.stop();
   });
 
@@ -104,16 +154,26 @@ describe("module-warning", () => {
 
   it("throws when a module calls warn after the attach phase ended", async () => {
     let held: AttachContext | undefined;
-    const kestrel = await boot(input([attaching("probe/warner", (k) => {
-      held = k;
-    })]));
+    const kestrel = await boot(
+      input([
+        attaching("probe/warner", (k) => {
+          held = k;
+        }),
+      ]),
+    );
     expect(() => held?.warn?.(WARNING)).toThrow(/probe\/warner: warn\(\) was called after the attach phase ended/);
     expect(kestrel.warnings).toEqual([]);
     await kestrel.stop();
   });
 
   it("keeps a hand-built Introspection without warn a valid argument of attach", () => {
-    const introspection: Introspection = { describe: () => { throw new Error("not used"); }, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+    const introspection: Introspection = {
+      describe: () => {
+        throw new Error("not used");
+      },
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    };
     expectTypeOf(introspection).toExtend<Parameters<NonNullable<ModuleDefinition["attach"]>>[1]>();
     const mod = attaching("probe/warner", (k) => k.warn?.(WARNING));
     expect(() => mod.attach?.({}, introspection)).not.toThrow();
@@ -121,23 +181,47 @@ describe("module-warning", () => {
 });
 
 describe("host-warning", () => {
-  const HOST = [{ check: "host-probe", message: "the list is written by hand", hint: "build it with the builder", pipeline: "probe" }, { check: "host-bare", message: "odd" }];
+  const HOST = [
+    {
+      check: "host-probe",
+      message: "the list is written by hand",
+      hint: "build it with the builder",
+      pipeline: "probe",
+    },
+    { check: "host-bare", message: "odd" },
+  ];
   const EXPECTED_HOST: BootWarning[] = [
-    { code: "host-warning", check: "host-probe", message: "the list is written by hand", hint: "build it with the builder", pipeline: "probe" },
+    {
+      code: "host-warning",
+      check: "host-probe",
+      message: "the list is written by hand",
+      hint: "build it with the builder",
+      pipeline: "probe",
+    },
     { code: "host-warning", check: "host-bare", message: "odd" },
   ];
 
-  function recording(): { logger: Logger; lines: Array<{ message: string; data: Record<string, unknown> | undefined }> } {
+  function recording(): {
+    logger: Logger;
+    lines: Array<{ message: string; data: Record<string, unknown> | undefined }>;
+  } {
     const lines: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
     return { lines, logger: { ...silentLogger, warn: (message, data) => lines.push({ message, data }) } };
   }
 
   it("lands in kestrel.warnings and describe().warnings ahead of the module warnings, with one log line each", async () => {
     const { logger, lines } = recording();
-    const kestrel = await boot({ ...input([attaching("probe/warner", (k) => k.warn?.(WARNING))], logger), warnings: HOST });
+    const kestrel = await boot({
+      ...input([attaching("probe/warner", (k) => k.warn?.(WARNING))], logger),
+      warnings: HOST,
+    });
     expect(kestrel.warnings).toEqual([...EXPECTED_HOST, EXPECTED]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
-    expect(lines.map((line) => line.message)).toEqual(["the list is written by hand", "odd", "the probe found something odd"]);
+    expect(lines.map((line) => line.message)).toEqual([
+      "the list is written by hand",
+      "odd",
+      "the probe found something odd",
+    ]);
     expect(lines[0]?.data).toEqual({ check: "host-probe", pipeline: "probe", hint: "build it with the builder" });
     expect(lines[1]?.data).toEqual({ check: "host-bare" });
     await kestrel.stop();
@@ -168,7 +252,10 @@ describe("host-warning", () => {
 
   it("is returned by checkBoot() also when the config is refused", async () => {
     const refused = input([]);
-    const result = await checkBoot({ ...refused, config: { ...refused.config, ...{ unknownKey: true } }, warnings: HOST }, { setup: "all" });
+    const result = await checkBoot(
+      { ...refused, config: { ...refused.config, ...{ unknownKey: true } }, warnings: HOST },
+      { setup: "all" },
+    );
     expect(result.errors.map((error) => error.code)).toEqual(["invalid-config"]);
     expect(result.warnings).toEqual(EXPECTED_HOST);
   });

@@ -4,19 +4,42 @@ import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createAuthzRoles, type AuthzRoles, type Config } from "./impl.ts";
 
-const configOf = (roles: Config["roles"], fields?: Config["fields"]): Config => ({ roles, roleClaim: "roles", anonymous: [], ...(fields === undefined ? {} : { fields }) });
+const configOf = (roles: Config["roles"], fields?: Config["fields"]): Config => ({
+  roles,
+  roleClaim: "roles",
+  anonymous: [],
+  ...(fields === undefined ? {} : { fields }),
+});
 const holding = (...roles: string[]) => ({ id: "u", claims: { roles } });
 
-const NO_PIPELINES: Manifest = { core: { version: "0.0.0" }, contracts: [], modules: [], steps: [], pipelines: [], triggers: { http: [], events: [], crons: [] }, warnings: [] };
+const NO_PIPELINES: Manifest = {
+  core: { version: "0.0.0" },
+  contracts: [],
+  modules: [],
+  steps: [],
+  pipelines: [],
+  triggers: { http: [], events: [], crons: [] },
+  warnings: [],
+};
 
 function warningsOf(authz: AuthzRoles): ModuleWarningInput[] {
   const reported: ModuleWarningInput[] = [];
-  authz.attach({ describe: () => NO_PIPELINES, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => void reported.push(warning) });
+  authz.attach({
+    describe: () => NO_PIPELINES,
+    observe: () => () => {},
+    health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    warn: (warning) => void reported.push(warning),
+  });
   return reported;
 }
 
 describe("authz/roles with a role name an account stores in another form", () => {
-  const authz = createAuthzRoles(configOf({ admin: ["*"], " Re\u0301dac\u0007teur": ["pages.*"] }, { " Re\u0301dac\u0007teur": { pages: ["title"] } }));
+  const authz = createAuthzRoles(
+    configOf(
+      { admin: ["*"], " Re\u0301dac\u0007teur": ["pages.*"] },
+      { " Re\u0301dac\u0007teur": { pages: ["title"] } },
+    ),
+  );
 
   it("lists the corrected name and grants it what the configured one grants", async () => {
     expect(authz.listRoles()).toEqual(["admin", "R\u00e9dacteur"]);
@@ -36,7 +59,8 @@ describe("authz/roles with a role name an account stores in another form", () =>
     expect(warningsOf(createAuthzRoles(configOf({ admin: ["*"], " Re\u0301dac\u0007teur": ["pages.*"] })))).toEqual([
       {
         check: "role-name-corrected",
-        message: 'authz/roles: the role " Re\u0301dac\\u0007teur" in roles is "R\u00e9dacteur" here, because an account stores a role name without control characters, in Unicode NFC and without white space at its edges',
+        message:
+          'authz/roles: the role " Re\u0301dac\\u0007teur" in roles is "R\u00e9dacteur" here, because an account stores a role name without control characters, in Unicode NFC and without white space at its edges',
         hint: 'write "R\u00e9dacteur" in roles and fields',
       },
     ]);
@@ -49,8 +73,18 @@ describe("authz/roles with a role name an account stores in another form", () =>
     expect(expectOk(await colliding.can(holding("editor"), "pages.write"))).toBe(false);
     expect(expectOk(await colliding.can(holding("editor "), "pages.write"))).toBe(true);
     expect(warningsOf(colliding)).toEqual([
-      { check: "role-name-unusable", message: 'authz/roles: the role "editor " in roles can be given to no account, because it is stored as "editor", which is another role; an account that already holds it keeps its permissions', hint: "give the role a name of its own" },
-      { check: "role-name-unusable", message: 'authz/roles: the role "\\u0007" in roles can be given to no account, because nothing is left of it without control characters and white space at its edges; an account that already holds it keeps its permissions', hint: "give the role a name of its own" },
+      {
+        check: "role-name-unusable",
+        message:
+          'authz/roles: the role "editor " in roles can be given to no account, because it is stored as "editor", which is another role; an account that already holds it keeps its permissions',
+        hint: "give the role a name of its own",
+      },
+      {
+        check: "role-name-unusable",
+        message:
+          'authz/roles: the role "\\u0007" in roles can be given to no account, because nothing is left of it without control characters and white space at its edges; an account that already holds it keeps its permissions',
+        hint: "give the role a name of its own",
+      },
     ]);
   });
 
@@ -60,10 +94,19 @@ describe("authz/roles with a role name an account stores in another form", () =>
     const authz = createAuthzRoles(configOf({ [atLimit]: ["pages.read"], [long]: ["*"], [` ${long}`]: ["media.*"] }));
     expect(authz.listRoles()).toEqual([atLimit, long, ` ${long}`]);
     expect(expectOk(await authz.can(holding(long), "pages.write"))).toBe(true);
-    const cause = "can be given to no account, because it has 201 characters, more than the 200 allowed; an account that already holds it keeps its permissions";
+    const cause =
+      "can be given to no account, because it has 201 characters, more than the 200 allowed; an account that already holds it keeps its permissions";
     expect(warningsOf(authz)).toEqual([
-      { check: "role-name-unusable", message: `authz/roles: the role "${long}" in roles ${cause}`, hint: "give the role a shorter name" },
-      { check: "role-name-unusable", message: `authz/roles: the role " ${long}" in roles ${cause}`, hint: "give the role a shorter name" },
+      {
+        check: "role-name-unusable",
+        message: `authz/roles: the role "${long}" in roles ${cause}`,
+        hint: "give the role a shorter name",
+      },
+      {
+        check: "role-name-unusable",
+        message: `authz/roles: the role " ${long}" in roles ${cause}`,
+        hint: "give the role a shorter name",
+      },
     ]);
   });
 });

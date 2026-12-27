@@ -15,10 +15,35 @@ const MEDIA_CHUNK = 200;
 export const MEDIA_TYPE = "media";
 
 /** What of a {@link DataMedia} is filled for every file, as field grants. */
-export const MEDIA_PATHS: readonly string[] = ["id", "path", "filename", "contentType", "size", "width", "height", "alt", "title", "description", "provenance.origin", "textOrigin.alt.kind", "textOrigin.title.kind", "textOrigin.description.kind"];
+export const MEDIA_PATHS: readonly string[] = [
+  "id",
+  "path",
+  "filename",
+  "contentType",
+  "size",
+  "width",
+  "height",
+  "alt",
+  "title",
+  "description",
+  "provenance.origin",
+  "textOrigin.alt.kind",
+  "textOrigin.title.kind",
+  "textOrigin.description.kind",
+];
 
 /** What of a {@link DataMedia} only a provider of `images@1` fills, as field grants. */
-export const IMAGE_PATHS: readonly string[] = ["focus", "framing.width", "framing.height", "variants[].size", "variants[].width", "variants[].height", "variants[].format", "variants[].path", "variants[].crop"];
+export const IMAGE_PATHS: readonly string[] = [
+  "focus",
+  "framing.width",
+  "framing.height",
+  "variants[].size",
+  "variants[].width",
+  "variants[].height",
+  "variants[].format",
+  "variants[].path",
+  "variants[].crop",
+];
 
 /** The providers that describe files of the media library. */
 export interface MediaProviders {
@@ -29,7 +54,10 @@ export interface MediaProviders {
 }
 
 /** The public files among `ids` as an entry shows them in `locale`, by id. */
-export type ReadMedia = (ids: readonly string[], locale: string) => Promise<Result<Map<string, DataMedia>, KestrelError>>;
+export type ReadMedia = (
+  ids: readonly string[],
+  locale: string,
+) => Promise<Result<Map<string, DataMedia>, KestrelError>>;
 
 function dataMediaOf(file: MediaFile, view: MediaViewItem, picture: ImageView | undefined): DataMedia {
   const { alt, title, description } = view.textOrigin;
@@ -47,7 +75,10 @@ function dataMediaOf(file: MediaFile, view: MediaViewItem, picture: ImageView | 
     description: view.description,
     provenance: { origin: view.provenance.origin },
     textOrigin: { alt: kindOf(alt), title: kindOf(title), description: kindOf(description) },
-    focus: picture?.focus == null ? null : { x: picture.focus.x, y: picture.focus.y, w: picture.focus.w, h: picture.focus.h },
+    focus:
+      picture?.focus == null
+        ? null
+        : { x: picture.focus.x, y: picture.focus.y, w: picture.focus.w, h: picture.focus.h },
     framing: { width: picture?.framing.width ?? null, height: picture?.framing.height ?? null },
     variants: (picture?.variants ?? []).map(({ size, width, height, format, path, crop }) => ({
       size,
@@ -70,8 +101,15 @@ export function createReadMedia(providers: MediaProviders, stopping: () => boole
     if (media === undefined || mediaView === undefined) return ok(found);
     for (const chunk of chunks([...new Set(ids)], MEDIA_CHUNK)) {
       if (stopping()) return err(stoppedFailure());
-      const [views, files, pictures] = await unobserved(() => Promise.all([mediaView.viewsOf(chunk, locale === "" ? {} : { locale }), media.files(chunk), images === undefined ? none() : images.picturesOf(chunk)]));
-      if (isErr(views)) return err(unread(views.error, "media-view@1", "the public view of files of the media library"));
+      const [views, files, pictures] = await unobserved(() =>
+        Promise.all([
+          mediaView.viewsOf(chunk, locale === "" ? {} : { locale }),
+          media.files(chunk),
+          images === undefined ? none() : images.picturesOf(chunk),
+        ]),
+      );
+      if (isErr(views))
+        return err(unread(views.error, "media-view@1", "the public view of files of the media library"));
       if (isErr(files)) return err(unread(files.error, "media@1", "files of the media library"));
       if (isErr(pictures)) return err(unread(pictures.error, "images@1", "the sizes of files of the media library"));
       const fileOf = new Map(files.value.map((file) => [file.id, file]));
@@ -88,20 +126,35 @@ export function createReadMedia(providers: MediaProviders, stopping: () => boole
 
 /** The fields of each collection that name files of the media library, as a message shows them. */
 export function mediaFieldsOf(sources: ReadonlyMap<string, DataSource>): string[] {
-  return [...sources].flatMap(([type, { media }]) => (media.length === 0 ? [] : [`${type}: ${media.map(({ path }) => JSON.stringify(path)).join(", ")}`]));
+  return [...sources].flatMap(([type, { media }]) =>
+    media.length === 0 ? [] : [`${type}: ${media.map(({ path }) => JSON.stringify(path)).join(", ")}`],
+  );
 }
 
 /** Throws when a data file names files of the media library and no provider can describe them in every language it is written in. */
-export async function checkMediaProviders(sources: ReadonlyMap<string, DataSource>, providers: MediaProviders, locales: readonly string[]): Promise<void> {
+export async function checkMediaProviders(
+  sources: ReadonlyMap<string, DataSource>,
+  providers: MediaProviders,
+  locales: readonly string[],
+): Promise<void> {
   const named = mediaFieldsOf(sources);
   if (named.length === 0) return;
   const { media, mediaView } = providers;
   const missing = [...(media === undefined ? ["media@1"] : []), ...(mediaView === undefined ? ["media-view@1"] : [])];
-  if (missing.length > 0) throw new Error(`delivery/static: data.collections names files of the media library (${named.join("; ")}), but no module provides ${missing.join(", ")}; add one that provides it, such as media/default, or take the fields out`);
+  if (missing.length > 0)
+    throw new Error(
+      `delivery/static: data.collections names files of the media library (${named.join("; ")}), but no module provides ${missing.join(", ")}; add one that provides it, such as media/default, or take the fields out`,
+    );
   for (const locale of locales) {
     const known = await mediaView?.viewsOf([], locale === "" ? {} : { locale });
     if (known === undefined || !isErr(known)) continue;
-    if (known.error.code !== "VALIDATION") throw new Error(`delivery/static: cannot check the languages of the media module for data.collections (${named.join("; ")}), because it does not answer; start again once it does`, { cause: known.error });
-    throw new Error(`delivery/static: the media module does not know the language ${JSON.stringify(locale)}, in which data.collections writes files of the media library (${named.join("; ")}): ${known.error.message}; add ${JSON.stringify(locale)} to its languages, such as locales of media/default, or take the fields out`);
+    if (known.error.code !== "VALIDATION")
+      throw new Error(
+        `delivery/static: cannot check the languages of the media module for data.collections (${named.join("; ")}), because it does not answer; start again once it does`,
+        { cause: known.error },
+      );
+    throw new Error(
+      `delivery/static: the media module does not know the language ${JSON.stringify(locale)}, in which data.collections writes files of the media library (${named.join("; ")}): ${known.error.message}; add ${JSON.stringify(locale)} to its languages, such as locales of media/default, or take the fields out`,
+    );
   }
 }

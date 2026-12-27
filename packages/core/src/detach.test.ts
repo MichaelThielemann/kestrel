@@ -31,13 +31,20 @@ const refusing = defineModule({
 });
 
 function input(modules: readonly ModuleDefinition[], logger: Logger = silentLogger): BootInput {
-  return { config: { modules: modules.map((mod) => ({ use: mod.name, config: {} })), triggers: [], http: null }, modules: Object.fromEntries(modules.map((mod) => [mod.name, mod])), pipelines: [], logger };
+  return {
+    config: { modules: modules.map((mod) => ({ use: mod.name, config: {} })), triggers: [], http: null },
+    modules: Object.fromEntries(modules.map((mod) => [mod.name, mod])),
+    pipelines: [],
+    logger,
+  };
 }
 
 describe("the detach functions of attached modules", () => {
   it("run before the teardown when the attach of a later module throws", async () => {
     const seen: string[] = [];
-    await expect(boot(input([watching("first", seen), watching("second", seen), refusing]))).rejects.toThrow(/refusing\/memory.*no view/);
+    await expect(boot(input([watching("first", seen), watching("second", seen), refusing]))).rejects.toThrow(
+      /refusing\/memory.*no view/,
+    );
     expect(seen).toEqual(["detach first", "detach second", "teardown second", "teardown first"]);
   });
 
@@ -51,7 +58,10 @@ describe("the detach functions of attached modules", () => {
   it("keep neither each other nor the teardown from running when one throws, and leave the boot problem as the answer", async () => {
     const seen: string[] = [];
     const lines: unknown[] = [];
-    const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push([message, data?.module, data?.error]) };
+    const logger: Logger = {
+      ...silentLogger,
+      error: (message, data) => void lines.push([message, data?.module, data?.error]),
+    };
     const stuck = watching("stuck", seen, () => {
       throw new Error("still busy");
     });

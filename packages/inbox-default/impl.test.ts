@@ -15,7 +15,9 @@ function message(overrides: Partial<NewMessage> = {}): NewMessage {
   return { userId: "u1", type: "note", params: {}, sourceEventId: crypto.randomUUID(), ...overrides };
 }
 
-async function setup(config: Partial<InboxConfig> = {}): Promise<{ inbox: Inbox; clock: { at: number }; db: ReturnType<typeof createFakePersistence> }> {
+async function setup(
+  config: Partial<InboxConfig> = {},
+): Promise<{ inbox: Inbox; clock: { at: number }; db: ReturnType<typeof createFakePersistence> }> {
   const db = createFakePersistence();
   const clock = { at: 1_000_000 };
   const inbox = await createInbox({ ...CONFIG, ...config }, { db, now: () => clock.at });
@@ -112,7 +114,16 @@ describe("inbox/default storage", () => {
     const { inbox, db } = await setup();
     unwrap(await inbox.deliver(message()));
     const rows = unwrap(await db.findMany(MESSAGES, {}));
-    expect(Object.keys(rows.items[0] ?? {}).sort()).toEqual(["createdAt", "expiresAt", "id", "params", "read", "sourceEventId", "type", "userId"]);
+    expect(Object.keys(rows.items[0] ?? {}).sort()).toEqual([
+      "createdAt",
+      "expiresAt",
+      "id",
+      "params",
+      "read",
+      "sourceEventId",
+      "type",
+      "userId",
+    ]);
     expect(rows.items[0]?.read).toBe(false);
   });
 

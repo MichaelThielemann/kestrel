@@ -31,7 +31,12 @@ function walkNode(node: Block, type: string, fn: (block: Block) => Block | null)
   return next.type === type ? fn(next) : next;
 }
 
-export function mapBlocks(document: Record<string, unknown>, type: string, fn: (block: Block) => Block | null, blocksField = "body"): Record<string, unknown> {
+export function mapBlocks(
+  document: Record<string, unknown>,
+  type: string,
+  fn: (block: Block) => Block | null,
+  blocksField = "body",
+): Record<string, unknown> {
   const blocks = document[blocksField];
   if (!Array.isArray(blocks)) return document;
   const mapped = boundaryCast<Block[]>(blocks, "host").flatMap((node) => {
@@ -41,7 +46,12 @@ export function mapBlocks(document: Record<string, unknown>, type: string, fn: (
   return { ...document, [blocksField]: mapped };
 }
 
-export function renameBlock(document: Record<string, unknown>, from: string, to: string, blocksField = "body"): Record<string, unknown> {
+export function renameBlock(
+  document: Record<string, unknown>,
+  from: string,
+  to: string,
+  blocksField = "body",
+): Record<string, unknown> {
   return mapBlocks(document, from, (b) => ({ ...b, type: to }), blocksField);
 }
 

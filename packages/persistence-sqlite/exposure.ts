@@ -20,7 +20,8 @@ const COPY_ENDINGS = new RegExp(
   `^(?:|-wal|-shm|\\.part${LOG}|\\.(?:restore|restore-pending|restore-incoming|rebuilding)(?:\\.part)?${LOG}|\\.restore\\.[0-9a-f]{8}\\.part|\\.restore-(?:rejected|superseded)-${STAMP}|\\.previous-${STAMP}${LOG}|\\.(?:detached|moving)-${STAMP}-wal)$`,
 );
 
-const isDatabaseFile = (name: string, base: string): boolean => name.startsWith(base) && COPY_ENDINGS.test(name.slice(base.length));
+const isDatabaseFile = (name: string, base: string): boolean =>
+  name.startsWith(base) && COPY_ENDINGS.test(name.slice(base.length));
 
 function othersEnter(directory: string): boolean {
   for (let current = directory; ; current = dirname(current)) {
@@ -99,7 +100,15 @@ export function exposureWarning(file: string): Exposure | null {
   if (path === undefined || first === undefined) return null;
   const listed = exposed.join(", ");
   if (!keepsPermissions(first)) {
-    return { code: "database-permissions-not-kept", message: `persistence/sqlite: other users can read ${listed}, since the file system of ${dirname(first)} keeps no file permissions; ${PASSWORDS}`, hint: "change the mount options of that file system, or move the database to one that keeps permissions" };
+    return {
+      code: "database-permissions-not-kept",
+      message: `persistence/sqlite: other users can read ${listed}, since the file system of ${dirname(first)} keeps no file permissions; ${PASSWORDS}`,
+      hint: "change the mount options of that file system, or move the database to one that keeps permissions",
+    };
   }
-  return { code: "database-readable-by-others", message: `persistence/sqlite: other users can read ${listed} (owner uid ${String(statOf(first)?.uid)}), since the files grant it and every directory above lets them in; ${PASSWORDS}`, hint: `chmod o-rwx ${exposed.map(quoted).join(" ")}` };
+  return {
+    code: "database-readable-by-others",
+    message: `persistence/sqlite: other users can read ${listed} (owner uid ${String(statOf(first)?.uid)}), since the files grant it and every directory above lets them in; ${PASSWORDS}`,
+    hint: `chmod o-rwx ${exposed.map(quoted).join(" ")}`,
+  };
 }

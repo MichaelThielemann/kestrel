@@ -21,7 +21,8 @@ export interface ReadChunk {
   size: number | null;
 }
 
-const isSameMember = (a: ExportTask | undefined, b: ExportTask | undefined): boolean => a?.area === b?.area && a?.collection === b?.collection;
+const isSameMember = (a: ExportTask | undefined, b: ExportTask | undefined): boolean =>
+  a?.area === b?.area && a?.collection === b?.collection;
 
 function firstTaskOf({ tasks, task }: ExportPlan): number {
   let first = task;
@@ -31,7 +32,11 @@ function firstTaskOf({ tasks, task }: ExportPlan): number {
 
 /** Why an export is given up whose entries of `member` changed during every round. */
 export function keptChanging(member: string): Refusal {
-  return { reason: "kept-changing", message: `${member} was read ${MAX_ROUNDS} times, and entries were created, changed or deleted during each of them, so no file was made; ${KEPT_CHANGING_HINT}`, member };
+  return {
+    reason: "kept-changing",
+    message: `${member} was read ${MAX_ROUNDS} times, and entries were created, changed or deleted during each of them, so no file was made; ${KEPT_CHANGING_HINT}`,
+    member,
+  };
 }
 
 /**
@@ -43,11 +48,19 @@ export function keptChanging(member: string): Refusal {
  * hides an entry, since nobody can tell a hidden entry from a missed one. Entries that came or went meanwhile and that only
  * some of the tasks read are taken out, so that the file holds none without one of its languages.
  */
-export function createRounds(deps: { db: Persistence; content?: Content | undefined; media?: MediaFiles | undefined; now: () => number }) {
+export function createRounds(deps: {
+  db: Persistence;
+  content?: Content | undefined;
+  media?: MediaFiles | undefined;
+  now: () => number;
+}) {
   const { content, now } = deps;
   const readIds = createReadIds(deps);
 
-  const heldBy = async (task: ExportTask, walk: (visit: (ids: string[]) => void) => Promise<Result<void, KestrelError>>): Promise<Result<string | null, KestrelError>> => {
+  const heldBy = async (
+    task: ExportTask,
+    walk: (visit: (ids: string[]) => void) => Promise<Result<void, KestrelError>>,
+  ): Promise<Result<string | null, KestrelError>> => {
     if (task.area === "users") return ok(null);
     const hash = createHash("sha256");
     let count = 0;
@@ -73,20 +86,60 @@ export function createRounds(deps: { db: Persistence; content?: Content | undefi
 
   return {
     /** The round the next chunk of `plan` begins, with what the store holds before it; `null` for a chunk within a round. */
-    async begin(jobId: string, plan: ExportPlan, size: number | null): Promise<Result<ExportRound | null, KestrelError>> {
+    async begin(
+      jobId: string,
+      plan: ExportPlan,
+      size: number | null,
+    ): Promise<Result<ExportRound | null, KestrelError>> {
       const task = plan.tasks[plan.task];
       const first = firstTaskOf(plan);
       if (task === undefined || plan.offset > 0 || plan.task > first) return ok(null);
-      const fresh: ExportRound = { number: plan.round?.number ?? 1, since: now(), held: null, reads: 0, total: null, moved: false, trace: "", before: plan.round?.before ?? null, noted: plan.round?.noted ?? false };
+      const fresh: ExportRound = {
+        number: plan.round?.number ?? 1,
+        since: now(),
+        held: null,
+        reads: 0,
+        total: null,
+        moved: false,
+        trace: "",
+        before: plan.round?.before ?? null,
+        noted: plan.round?.noted ?? false,
+      };
       if (size === null && !isSameMember(task, plan.tasks[first + 1])) return ok(fresh);
-      const holds = await heldBy(task, (visit) => (fresh.noted ? eachHeldId(deps, task, async (ids) => ok(visit(ids))) : readIds.noteHeld(jobId, task, visit)));
+      const holds = await heldBy(task, (visit) =>
+        fresh.noted ? eachHeldId(deps, task, async (ids) => ok(visit(ids))) : readIds.noteHeld(jobId, task, visit),
+      );
       return isErr(holds) ? holds : ok({ ...fresh, held: holds.value, noted: holds.value !== null });
     },
 
     /** Where the export goes on after `chunk`: to the next chunk, the next task, the next member or another round. */
-    async next(jobId: string, plan: ExportPlan, { ids, gone, total, size }: ReadChunk): Promise<Result<Pick<ExportPlan, "task" | "offset" | "round">, KestrelError>> {
+    async next(
+      jobId: string,
+      plan: ExportPlan,
+      { ids, gone, total, size }: ReadChunk,
+    ): Promise<Result<Pick<ExportPlan, "task" | "offset" | "round">, KestrelError>> {
       const task = plan.tasks[plan.task];
-      const { number, since, held: holds, reads, total: earlier, moved, trace, before, noted } = plan.round ?? { number: 1, since: 0, held: null, reads: plan.offset > 0 || plan.task > firstTaskOf(plan) ? 1 : 0, total: null, moved: false, trace: "", before: null, noted: false };
+      const {
+        number,
+        since,
+        held: holds,
+        reads,
+        total: earlier,
+        moved,
+        trace,
+        before,
+        noted,
+      } = plan.round ?? {
+        number: 1,
+        since: 0,
+        held: null,
+        reads: plan.offset > 0 || plan.task > firstTaskOf(plan) ? 1 : 0,
+        total: null,
+        moved: false,
+        trace: "",
+        before: null,
+        noted: false,
+      };
       const read: ExportRound = {
         number,
         since,
@@ -94,7 +147,9 @@ export function createRounds(deps: { db: Persistence; content?: Content | undefi
         reads: reads + 1,
         total,
         moved: moved || gone.size > 0 || (plan.offset > 0 && earlier !== null && total !== earlier),
-        trace: createHash("sha256").update(JSON.stringify([trace, plan.task, plan.offset, total, ids])).digest("hex"),
+        trace: createHash("sha256")
+          .update(JSON.stringify([trace, plan.task, plan.offset, total, ids]))
+          .digest("hex"),
         before,
         noted,
       };
@@ -103,13 +158,18 @@ export function createRounds(deps: { db: Persistence; content?: Content | undefi
       if (task === undefined) return ok({ task: plan.task + 1, offset: 0, round: null });
       let isDone = false;
       if (isLast) {
-        const counts = (read.reads === 1 && !read.moved) || read.trace === before ? ok(true) : await isUnchanged(task, read);
+        const counts =
+          (read.reads === 1 && !read.moved) || read.trace === before ? ok(true) : await isUnchanged(task, read);
         if (isErr(counts)) return counts;
         isDone = counts.value;
       }
       if (isDone && (number === 1 || !noted)) return ok({ task: plan.task + 1, offset: 0, round: null });
       if (noted) {
-        const kept = await readIds.noteRead(jobId, task, ids.filter((id): id is string => typeof id === "string" && !gone.has(id)));
+        const kept = await readIds.noteRead(
+          jobId,
+          task,
+          ids.filter((id): id is string => typeof id === "string" && !gone.has(id)),
+        );
         if (isErr(kept)) return kept;
       }
       if (hasMore) return ok({ task: plan.task, offset: plan.offset + size, round: read });
@@ -123,7 +183,11 @@ export function createRounds(deps: { db: Persistence; content?: Content | undefi
           return isErr(dropped) ? dropped : ok({ task: plan.task + 1, offset: 0, round: null });
         }
       }
-      return ok({ task: first, offset: 0, round: { ...read, number: number + 1, reads: 0, trace: "", before: read.trace } });
+      return ok({
+        task: first,
+        offset: 0,
+        round: { ...read, number: number + 1, reads: 0, trace: "", before: read.trace },
+      });
     },
   };
 }

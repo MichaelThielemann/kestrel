@@ -5,11 +5,16 @@ import { storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-
 import { errorText, isRecord } from "./guards.ts";
 
 const UNREADABLE_CODES = new Set([3, 5, 6, 8, 10, 13, 14]);
-const UNREADABLE_REASONS: ReadonlySet<StorageReason> = new Set(["storage-full", "storage-access-denied", "storage-read-only"]);
+const UNREADABLE_REASONS: ReadonlySet<StorageReason> = new Set([
+  "storage-full",
+  "storage-access-denied",
+  "storage-read-only",
+]);
 const REPORTED_ROWS = 3;
 
 /** The fix for a copy of a database that SQLite finds damaged. */
-export const CONSISTENT_COPY_HINT = 'take the copy again: a replication snapshot of a running server, or "sqlite3 <db> .backup <copy>" of a stopped one; opening the database of a running 6.x server can lose what it saved';
+export const CONSISTENT_COPY_HINT =
+  'take the copy again: a replication snapshot of a running server, or "sqlite3 <db> .backup <copy>" of a stopped one; opening the database of a running 6.x server can lose what it saved';
 
 /** The fix for a copy that finds no room in the folder for temporary files. */
 export function copySpaceHint(): string {
@@ -27,7 +32,11 @@ export type QuickCheck = { ok: true } | { ok: false; unreadable: boolean; reason
 
 /** Runs `PRAGMA quick_check` on the database at `file`; the reason of a failure names the first rows it answered. */
 export function quickCheck(file: string): QuickCheck {
-  const failed = (thrown: unknown): QuickCheck => ({ ok: false, unreadable: unreadable(thrown), reason: errorText(thrown) });
+  const failed = (thrown: unknown): QuickCheck => ({
+    ok: false,
+    unreadable: unreadable(thrown),
+    reason: errorText(thrown),
+  });
   let db: DatabaseSync;
   try {
     db = new DatabaseSync(file, { readOnly: true });
@@ -35,7 +44,9 @@ export function quickCheck(file: string): QuickCheck {
     return failed(thrown);
   }
   try {
-    const rows = boundaryCast<Array<Record<string, unknown>>>(db.prepare("PRAGMA quick_check").all(), "host").map((row) => String(Object.values(row)[0]));
+    const rows = boundaryCast<Array<Record<string, unknown>>>(db.prepare("PRAGMA quick_check").all(), "host").map(
+      (row) => String(Object.values(row)[0]),
+    );
     if (rows.length === 1 && rows[0] === "ok") return { ok: true };
     const more = rows.length > REPORTED_ROWS ? ` and ${rows.length - REPORTED_ROWS} more` : "";
     return { ok: false, unreadable: false, reason: `${rows.slice(0, REPORTED_ROWS).join("; ")}${more}` };

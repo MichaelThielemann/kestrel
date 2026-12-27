@@ -16,8 +16,15 @@ export function createLocations(rt: Runtime) {
 
   const copyKey = (id: string, name: string): string => copyKeyOf(config, id, name);
 
-  const publishedTypeOf = (item: Pick<MediaItem, "id" | "key" | "contentType"> & { svgSanitized?: boolean | null }): string => {
-    if (item.svgSanitized !== true && mediaTypeEssence(item.contentType) === SVG) logWarn(logger, `media/default: SVG ${item.id} did not pass sanitize.svg before it was stored, so its public copy is written as ${NEUTRAL_TYPE}`, { id: item.id, hint: "run sanitize.svg before the upload step, then upload the file as a new item" });
+  const publishedTypeOf = (
+    item: Pick<MediaItem, "id" | "key" | "contentType"> & { svgSanitized?: boolean | null },
+  ): string => {
+    if (item.svgSanitized !== true && mediaTypeEssence(item.contentType) === SVG)
+      logWarn(
+        logger,
+        `media/default: SVG ${item.id} did not pass sanitize.svg before it was stored, so its public copy is written as ${NEUTRAL_TYPE}`,
+        { id: item.id, hint: "run sanitize.svg before the upload step, then upload the file as a new item" },
+      );
     return publishedFileOf(item).contentType;
   };
 
@@ -31,23 +38,48 @@ export function createLocations(rt: Runtime) {
   };
 
   const locationConflict = (location: string, shortened = false): MediaError => {
-    const details = { reason: "name-taken" satisfies MediaReason, collection: COLLECTION, field: "location", filename: urlNameOf(location) };
-    if (!shortened) return failure("CONFLICT", `media/default: ${location} already exists`, { details, hint: "rename one of the two files, or choose another folder" });
-    return failure("CONFLICT", `media/default: ${location} already exists, and the name that was sent is shortened to it`, { details: { ...details, shortened }, hint: "give the file a shorter name of its own, or choose another folder" });
+    const details = {
+      reason: "name-taken" satisfies MediaReason,
+      collection: COLLECTION,
+      field: "location",
+      filename: urlNameOf(location),
+    };
+    if (!shortened)
+      return failure("CONFLICT", `media/default: ${location} already exists`, {
+        details,
+        hint: "rename one of the two files, or choose another folder",
+      });
+    return failure(
+      "CONFLICT",
+      `media/default: ${location} already exists, and the name that was sent is shortened to it`,
+      { details: { ...details, shortened }, hint: "give the file a shorter name of its own, or choose another folder" },
+    );
   };
 
-  const assertFreeLocation = async (location: string, exceptId?: string, shortened = false): Promise<Result<void, MediaError>> => {
+  const assertFreeLocation = async (
+    location: string,
+    exceptId?: string,
+    shortened = false,
+  ): Promise<Result<void, MediaError>> => {
     const taken = await locationTaken(location, exceptId);
     if (isErr(taken)) return taken;
     return taken.value ? err(locationConflict(location, shortened)) : ok();
   };
 
-  const existingFor = async ({ location, checksum, sent, shortened }: PreparedUpload): Promise<Result<MediaItem | null, MediaError>> => {
+  const existingFor = async ({
+    location,
+    checksum,
+    sent,
+    shortened,
+  }: PreparedUpload): Promise<Result<MediaItem | null, MediaError>> => {
     const row = await db.findOne<Document>(COLLECTION, { location });
     if (isErr(row)) return row;
     if (row.value === null) return ok(null);
     const item = rt.rows.resolveWith(row.value, fallbackLocale);
-    return isReady(item) && ((item.checksum !== null && [checksum, sent].includes(item.checksum)) || item.sourceChecksum === sent) ? ok(item) : err(locationConflict(location, shortened));
+    return isReady(item) &&
+      ((item.checksum !== null && [checksum, sent].includes(item.checksum)) || item.sourceChecksum === sent)
+      ? ok(item)
+      : err(locationConflict(location, shortened));
   };
 
   const releaseFailed = async (location: string): Promise<Result<void, MediaError>> => {
@@ -58,7 +90,11 @@ export function createLocations(rt: Runtime) {
     if (item.status === REMOVING) return rt.removal.removeItem(item.id);
     if (item.status === "uploading") {
       if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok();
-      const abandoned = await db.updateMany<MediaItem>(COLLECTION, { id: item.id, status: "uploading" }, { status: "failed", updatedAt: now() });
+      const abandoned = await db.updateMany<MediaItem>(
+        COLLECTION,
+        { id: item.id, status: "uploading" },
+        { status: "failed", updatedAt: now() },
+      );
       if (isErr(abandoned)) return abandoned;
       if (abandoned.value === 0) return ok();
     } else if (item.status !== "failed") return ok();
@@ -80,5 +116,15 @@ export function createLocations(rt: Runtime) {
     return isErr(created) ? created : ok();
   };
 
-  return { idKey, copyKey, publishedTypeOf, locationTaken, locationConflict, assertFreeLocation, existingFor, releaseFailed, ensureFolder };
+  return {
+    idKey,
+    copyKey,
+    publishedTypeOf,
+    locationTaken,
+    locationConflict,
+    assertFreeLocation,
+    existingFor,
+    releaseFailed,
+    ensureFolder,
+  };
 }

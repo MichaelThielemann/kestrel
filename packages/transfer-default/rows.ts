@@ -52,7 +52,8 @@ function texts(value: unknown): Record<string, Record<string, unknown>> {
   if (typeof value !== "object" || value === null) return {};
   const out: Record<string, Record<string, unknown>> = {};
   const entries: Array<[string, unknown]> = Object.entries(value);
-  for (const [locale, entry] of entries) if (typeof entry === "object" && entry !== null) out[locale] = Object.fromEntries(Object.entries(entry));
+  for (const [locale, entry] of entries)
+    if (typeof entry === "object" && entry !== null) out[locale] = Object.fromEntries(Object.entries(entry));
   return out;
 }
 
@@ -61,7 +62,14 @@ async function stagedFile(blobs: Blobstore, row: EntryRow): Promise<Result<Uint8
   for (const key of row.file ?? []) {
     const got = await blobs.get(key);
     if (isErr(got)) return got;
-    if (got.value === null) return err(failure("TRANSIENT", `transfer/default: the staged file of media item ${row.sourceId ?? row.n} is missing from the blobstore, so the item cannot be imported`, { details: { reason: "file-missing" }, hint: "upload and stage the file again" }));
+    if (got.value === null)
+      return err(
+        failure(
+          "TRANSIENT",
+          `transfer/default: the staged file of media item ${row.sourceId ?? row.n} is missing from the blobstore, so the item cannot be imported`,
+          { details: { reason: "file-missing" }, hint: "upload and stage the file again" },
+        ),
+      );
     parts.push(got.value);
   }
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
@@ -74,16 +82,28 @@ async function stagedFile(blobs: Blobstore, row: EntryRow): Promise<Result<Uint8
 }
 
 /** The fields of an entry as the import takes them: without the hidden blocks its creator chose to leave out. */
-export function incomingData(job: Pick<JobRow, "omitHiddenBlockFields">, row: Pick<EntryRow, "area" | "collection" | "data">): Record<string, unknown> {
+export function incomingData(
+  job: Pick<JobRow, "omitHiddenBlockFields">,
+  row: Pick<EntryRow, "area" | "collection" | "data">,
+): Record<string, unknown> {
   const chosen = job.omitHiddenBlockFields ?? {};
-  const fields = row.area === "content" && row.collection !== null && Object.hasOwn(chosen, row.collection) ? chosen[row.collection] : undefined;
+  const fields =
+    row.area === "content" && row.collection !== null && Object.hasOwn(chosen, row.collection)
+      ? chosen[row.collection]
+      : undefined;
   return fields === undefined ? row.data : omitHiddenBlocksIn(row.data, fields);
 }
 
 /** The request an entry stands for in a run of `route`: its fields, locale, target id and, for a medium, its staged file. */
-export async function requestOf(blobs: Blobstore, route: TransferRoute, row: EntryRow, target: string | null): Promise<Result<Omit<LoadedEntry, "actor" | "transferJob" | "remap" | "importedDocument">, KestrelError>> {
+export async function requestOf(
+  blobs: Blobstore,
+  route: TransferRoute,
+  row: EntryRow,
+  target: string | null,
+): Promise<Result<Omit<LoadedEntry, "actor" | "transferJob" | "remap" | "importedDocument">, KestrelError>> {
   const id: Record<string, string> = target === null || route.kind === "set" ? {} : { id: target };
-  const plain = (body: Record<string, unknown>, query: Record<string, unknown> = {}) => ok({ params: id, body, query, payload: { ...query, ...body }, files: [] });
+  const plain = (body: Record<string, unknown>, query: Record<string, unknown> = {}) =>
+    ok({ params: id, body, query, payload: { ...query, ...body }, files: [] });
   const data = row.data;
   switch (route.kind) {
     case "create":
@@ -110,29 +130,59 @@ export async function requestOf(blobs: Blobstore, route: TransferRoute, row: Ent
       if (typeof data.filename === "string") body.filename = data.filename;
       const filename = typeof data.filename === "string" ? data.filename : "file";
       const contentType = typeof data.contentType === "string" ? data.contentType : "application/octet-stream";
-      return ok({ params: id, body, query: {}, payload: { ...body }, files: [{ field: "file", filename, contentType, data: bytes.value }] });
+      return ok({
+        params: id,
+        body,
+        query: {},
+        payload: { ...body },
+        files: [{ field: "file", filename, contentType, data: bytes.value }],
+      });
     }
   }
   return err(failure("INTERNAL", `transfer/default: the route ${route.pipeline} has no request shape`));
 }
 
 /** Every entry of a job as the planning reads it, page by page; `withData` adds a medium's texts and a user's flag. */
-export async function compactRows(db: Persistence, job: JobRow, withData: boolean, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
+export async function compactRows(
+  db: Persistence,
+  job: JobRow,
+  withData: boolean,
+  pace: Pace = createPacer(),
+): Promise<Result<CompactRow[], KestrelError>> {
   const rows: CompactRow[] = [];
   const manifest = job.manifest;
   const slugField = (collection: string | null): string | undefined => {
-    if (collection === null || typeof manifest !== "object" || manifest === null || !("areas" in manifest)) return undefined;
+    if (collection === null || typeof manifest !== "object" || manifest === null || !("areas" in manifest))
+      return undefined;
     const areas: unknown = manifest.areas;
-    if (typeof areas !== "object" || areas === null || !("content" in areas) || typeof areas.content !== "object" || areas.content === null) return undefined;
+    if (
+      typeof areas !== "object" ||
+      areas === null ||
+      !("content" in areas) ||
+      typeof areas.content !== "object" ||
+      areas.content === null
+    )
+      return undefined;
     const declared: unknown = Object.entries(areas.content).find(([name]) => name === collection)?.[1];
-    if (typeof declared !== "object" || declared === null || !("fields" in declared) || typeof declared.fields !== "object" || declared.fields === null) return undefined;
+    if (
+      typeof declared !== "object" ||
+      declared === null ||
+      !("fields" in declared) ||
+      typeof declared.fields !== "object" ||
+      declared.fields === null
+    )
+      return undefined;
     return Object.entries(declared.fields).find(([, type]) => type === "slug")?.[0];
   };
   let after = -1;
-  for (let limit = FIRST_PAGE; ; ) {
+  for (let limit = FIRST_PAGE; ;) {
     await pace();
     const asked = performance.now();
-    const page = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, n: { gt: after } }, { sort: { n: "asc" }, limit });
+    const page = await db.findMany<EntryRow>(
+      ENTRIES,
+      { jobId: job.id, n: { gt: after } },
+      { sort: { n: "asc" }, limit },
+    );
     if (isErr(page)) return page;
     const slow = performance.now() - asked > SLOW_PAGE_MS;
     for (const row of page.value.items) {
@@ -150,7 +200,9 @@ export async function compactRows(db: Persistence, job: JobRow, withData: boolea
         outcome: row.outcome,
         ...(typeof slug === "string" ? { slug } : {}),
         ...(withData && row.area === "media" ? { texts: texts(row.data.locales) } : {}),
-        ...(withData && row.area === "users" && typeof row.data.active === "boolean" ? { active: row.data.active } : {}),
+        ...(withData && row.area === "users" && typeof row.data.active === "boolean"
+          ? { active: row.data.active }
+          : {}),
       });
     }
     if (page.value.items.length < limit) return ok(rows);
@@ -160,7 +212,11 @@ export async function compactRows(db: Persistence, job: JobRow, withData: boolea
 }
 
 /** Which of the reference keys `<target>:<id>` the target system holds, asked through `content@1` and `media@1`. */
-export async function storedKeys(deps: { content?: Content; media?: MediaFiles }, keys: readonly string[], pace: Pace = createPacer()): Promise<Result<Set<string>, KestrelError>> {
+export async function storedKeys(
+  deps: { content?: Content; media?: MediaFiles },
+  keys: readonly string[],
+  pace: Pace = createPacer(),
+): Promise<Result<Set<string>, KestrelError>> {
   const stored = new Set<string>();
   for (const key of keys) {
     await pace();
@@ -181,14 +237,18 @@ export async function storedKeys(deps: { content?: Content; media?: MediaFiles }
 }
 
 /** The ids of the stored documents that hold the text or number of a content entry in one of the collection's unique fields. */
-export async function uniqueMatches(content: Pick<Content, "model" | "list">, { collection, locale, data }: Pick<EntryRow, "collection" | "locale" | "data">): Promise<Result<string[], KestrelError>> {
+export async function uniqueMatches(
+  content: Pick<Content, "model" | "list">,
+  { collection, locale, data }: Pick<EntryRow, "collection" | "locale" | "data">,
+): Promise<Result<string[], KestrelError>> {
   if (collection === null) return ok([]);
   const { locales, types } = content.model();
   const at = locale !== null && locales?.includes(locale) === true ? { locale } : {};
   const matches = new Set<string>();
   for (const [field, raw] of Object.entries(types[collection]?.fields ?? {})) {
     const value = data[field];
-    if (contentFieldDefinition(raw).unique !== true || (typeof value !== "string" && typeof value !== "number")) continue;
+    if (contentFieldDefinition(raw).unique !== true || (typeof value !== "string" && typeof value !== "number"))
+      continue;
     const found = await content.list(collection, { [field]: value }, { limit: 2, ...at });
     if (isErr(found) && causedOutsideEntry(found.error)) return found;
     if (!isErr(found) && found.value.items[0] !== undefined) matches.add(found.value.items[0].id);
@@ -203,7 +263,11 @@ export async function uniqueMatches(content: Pick<Content, "model" | "list">, { 
  * `status` 401 or 403, when nothing is stored under the id: whoever may not write the collection learns nothing about its
  * values.
  */
-export async function storedIdOf(deps: { content?: Content; media?: MediaFiles }, row: Pick<EntryRow, "area" | "collection" | "locale" | "targetId" | "data">, status: number): Promise<Result<string | undefined, KestrelError>> {
+export async function storedIdOf(
+  deps: { content?: Content; media?: MediaFiles },
+  row: Pick<EntryRow, "area" | "collection" | "locale" | "targetId" | "data">,
+  status: number,
+): Promise<Result<string | undefined, KestrelError>> {
   const { area, collection, targetId } = row;
   if (area === "media" && targetId !== null) {
     const stored = await storedKeys(deps, [`media:${targetId}`]);

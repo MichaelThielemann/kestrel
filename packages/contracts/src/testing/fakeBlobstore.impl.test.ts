@@ -35,7 +35,11 @@ describe("fakeBlobstore", () => {
     const store = createFakeBlobstore();
     expectOk(await store.put("k", new Uint8Array([1])));
     store.failWith(denied);
-    expect(expectErr(await store.put("k", new Uint8Array([2])), "TRANSIENT")).toMatchObject({ message: "blobstore/fake: could not write the file: access denied", details: { reason: "storage-access-denied" }, cause: { message: 'write "k"', cause: denied } });
+    expect(expectErr(await store.put("k", new Uint8Array([2])), "TRANSIENT")).toMatchObject({
+      message: "blobstore/fake: could not write the file: access denied",
+      details: { reason: "storage-access-denied" },
+      cause: { message: 'write "k"', cause: denied },
+    });
     expectErr(await store.remove("k"), "TRANSIENT");
     store.recover();
     expect(Array.from(expectOk(await store.get("k")) ?? [])).toEqual([1]);

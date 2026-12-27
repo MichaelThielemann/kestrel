@@ -70,7 +70,9 @@ function expandIPv6(address: string): string[] | undefined {
   const right = tail === undefined || tail === "" ? [] : tail.split(":");
   const missing = 8 - left.length - right.length;
   if (tail === undefined ? missing !== 0 : missing < 0) return undefined;
-  return [...left, ...Array.from({ length: missing }, () => "0"), ...right].map((group) => group.toLowerCase().replace(/^0+(?=.)/, ""));
+  return [...left, ...Array.from({ length: missing }, () => "0"), ...right].map((group) =>
+    group.toLowerCase().replace(/^0+(?=.)/, ""),
+  );
 }
 
 /** The key an `ip` bucket counts a client address by: an IPv4 address as is, an IPv4-mapped one as its IPv4 address, an IPv6 address by its /64 prefix, `"unknown"` without one. */
@@ -95,9 +97,11 @@ export function createRateLimitMemory(config: Config, now: () => number = Date.n
   const buckets: Record<string, Bucket> = { ...config.buckets };
   for (const [name, bucket] of Object.entries(config.buckets)) {
     if (bucket.knownDevices === undefined) continue;
-    if ((bucket.key ?? "ip") !== "username") throw new Error(`ratelimit/memory: bucket "${name}" has knownDevices, which only a username bucket can have`);
+    if ((bucket.key ?? "ip") !== "username")
+      throw new Error(`ratelimit/memory: bucket "${name}" has knownDevices, which only a username bucket can have`);
     const devices = deviceBucketName(name);
-    if (devices in config.buckets) throw new Error(`ratelimit/memory: bucket "${devices}" clashes with the known devices of bucket "${name}"`);
+    if (devices in config.buckets)
+      throw new Error(`ratelimit/memory: bucket "${devices}" clashes with the known devices of bucket "${name}"`);
     buckets[devices] = { ...bucket.knownDevices, key: "username", counts: bucket.counts };
   }
   const bucketOf = (name: string): Bucket => {
@@ -120,7 +124,11 @@ export function createRateLimitMemory(config: Config, now: () => number = Date.n
       const id = `${name}:${key}`;
       let state = states.get(id);
       if (state && t < state.blockedUntil) {
-        return { allowed: false, remaining: 0, retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - t) / 1000)) };
+        return {
+          allowed: false,
+          remaining: 0,
+          retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - t) / 1000)),
+        };
       }
       if (!state || t - state.start >= windowMs || state.blockedUntil > 0) {
         const strikes = state && state.blockedUntil > 0 && t - state.blockedUntil < quietMs(bucket) ? state.strikes : 0;
@@ -129,11 +137,20 @@ export function createRateLimitMemory(config: Config, now: () => number = Date.n
       }
       state.count += 1;
       if (state.count <= bucket.limit) {
-        return { allowed: true, remaining: bucket.limit - state.count, retryAfterSeconds: Math.max(1, Math.ceil((state.start + windowMs - t) / 1000)) };
+        return {
+          allowed: true,
+          remaining: bucket.limit - state.count,
+          retryAfterSeconds: Math.max(1, Math.ceil((state.start + windowMs - t) / 1000)),
+        };
       }
       state.strikes += 1;
-      state.blockedUntil = bucket.maxBlockSeconds === undefined ? state.start + windowMs : t + blockMs(bucket, state.strikes);
-      return { allowed: false, remaining: 0, retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - t) / 1000)) };
+      state.blockedUntil =
+        bucket.maxBlockSeconds === undefined ? state.start + windowMs : t + blockMs(bucket, state.strikes);
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - t) / 1000)),
+      };
     },
     reserve(name, key) {
       const bucket = bucketOf(name);
@@ -141,13 +158,23 @@ export function createRateLimitMemory(config: Config, now: () => number = Date.n
       const t = now();
       const id = `${name}:${key}`;
       let state = states.get(id);
-      if (state && t < state.blockedUntil) return { allowed: false, remaining: 0, retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - t) / 1000)) };
+      if (state && t < state.blockedUntil)
+        return {
+          allowed: false,
+          remaining: 0,
+          retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - t) / 1000)),
+        };
       if (!state || t - state.start >= windowMs || state.blockedUntil > 0) {
         const strikes = state && state.blockedUntil > 0 && t - state.blockedUntil < quietMs(bucket) ? state.strikes : 0;
         state = { start: t, count: 0, blockedUntil: 0, strikes };
         states.set(id, state);
       }
-      if (state.count >= bucket.limit) return { allowed: false, remaining: 0, retryAfterSeconds: Math.max(1, Math.ceil((state.start + windowMs - t) / 1000)) };
+      if (state.count >= bucket.limit)
+        return {
+          allowed: false,
+          remaining: 0,
+          retryAfterSeconds: Math.max(1, Math.ceil((state.start + windowMs - t) / 1000)),
+        };
       state.count += 1;
       return { allowed: true, remaining: bucket.limit - state.count, retryAfterSeconds: 0 };
     },
@@ -161,7 +188,10 @@ export function createRateLimitMemory(config: Config, now: () => number = Date.n
       const state = states.get(`${name}:${key}`);
       if (!state || state.count < bucket.limit || t < state.blockedUntil) return;
       state.strikes += 1;
-      state.blockedUntil = bucket.maxBlockSeconds === undefined ? state.start + bucket.windowSeconds * 1000 : t + blockMs(bucket, state.strikes);
+      state.blockedUntil =
+        bucket.maxBlockSeconds === undefined
+          ? state.start + bucket.windowSeconds * 1000
+          : t + blockMs(bucket, state.strikes);
     },
     reset(name, key) {
       states.delete(`${name}:${key}`);

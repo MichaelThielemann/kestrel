@@ -62,12 +62,19 @@ describe("cron fields in a named time zone", () => {
 
   it("never matches a time the spring change skips", () => {
     expect(matchingMinutes("30 2 * * *", "Europe/Berlin", "2027-03-27T22:00:00Z", 24)).toEqual([]);
-    expect(matchingMinutes("5 3 * * *", "Europe/Berlin", "2027-03-27T22:00:00Z", 24)).toEqual(["2027-03-28T01:05:00.000Z"]);
+    expect(matchingMinutes("5 3 * * *", "Europe/Berlin", "2027-03-27T22:00:00Z", 24)).toEqual([
+      "2027-03-28T01:05:00.000Z",
+    ]);
   });
 
   it("matches a time the autumn change repeats twice", () => {
-    expect(matchingMinutes("30 2 * * *", "Europe/Berlin", "2027-10-30T22:00:00Z", 24)).toEqual(["2027-10-31T00:30:00.000Z", "2027-10-31T01:30:00.000Z"]);
-    expect(matchingMinutes("5 3 * * *", "Europe/Berlin", "2027-10-30T22:00:00Z", 24)).toEqual(["2027-10-31T02:05:00.000Z"]);
+    expect(matchingMinutes("30 2 * * *", "Europe/Berlin", "2027-10-30T22:00:00Z", 24)).toEqual([
+      "2027-10-31T00:30:00.000Z",
+      "2027-10-31T01:30:00.000Z",
+    ]);
+    expect(matchingMinutes("5 3 * * *", "Europe/Berlin", "2027-10-30T22:00:00Z", 24)).toEqual([
+      "2027-10-31T02:05:00.000Z",
+    ]);
   });
 });
 
@@ -80,7 +87,14 @@ describe("startCron with a time zone", () => {
       started.push(new Date().toISOString());
       return { runId: "r", status: 200 };
     };
-    const stop = startCron([createCronEntry("30 2 * * *", "nightly")], run, silentLogger, undefined, undefined, "Europe/Berlin");
+    const stop = startCron(
+      [createCronEntry("30 2 * * *", "nightly")],
+      run,
+      silentLogger,
+      undefined,
+      undefined,
+      "Europe/Berlin",
+    );
     await vi.advanceTimersByTimeAsync(hours * 3_600_000);
     stop();
     return started;
@@ -95,7 +109,14 @@ describe("startCron with a time zone", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2027-01-15T02:19:00Z"));
     const entries = ["a", "b", "c"].map((pipeline) => createCronEntry("0 0 1 1 *", pipeline));
-    const stop = startCron(entries, async () => ({ runId: "r", status: 200 }), silentLogger, undefined, undefined, "Europe/Berlin");
+    const stop = startCron(
+      entries,
+      async () => ({ runId: "r", status: 200 }),
+      silentLogger,
+      undefined,
+      undefined,
+      "Europe/Berlin",
+    );
     await vi.advanceTimersByTimeAsync(120_000);
     stop();
     expect(reads).toHaveBeenCalledTimes(2);
@@ -121,7 +142,12 @@ const probe = defineModule({
 
 function input(cron?: { timezone?: string }): BootInput {
   return {
-    config: { modules: [{ use: "./probe", config: {} }], triggers: [{ cron: "20 3 * * *", pipeline: "nightly" }], http: null, ...(cron === undefined ? {} : { cron }) },
+    config: {
+      modules: [{ use: "./probe", config: {} }],
+      triggers: [{ cron: "20 3 * * *", pipeline: "nightly" }],
+      http: null,
+      ...(cron === undefined ? {} : { cron }),
+    },
     modules: { "./probe": probe },
     pipelines: [definePipeline({ name: "nightly", steps: ["probe.noop"] })],
     logger: silentLogger,
@@ -129,10 +155,14 @@ function input(cron?: { timezone?: string }): BootInput {
 }
 
 describe("cron.timezone at boot", () => {
-  const refusal = 'cron.timezone: "Europe/Berln" is not an IANA time zone this runtime knows; fix: set a name such as "Europe/Berlin", or remove cron.timezone to use the time zone of the process';
+  const refusal =
+    'cron.timezone: "Europe/Berln" is not an IANA time zone this runtime knows; fix: set a name such as "Europe/Berlin", or remove cron.timezone to use the time zone of the process';
 
   it("refuses an unknown zone name, naming the value, the cause and the fix", async () => {
-    await expect(boot(input({ timezone: "Europe/Berln" }))).rejects.toMatchObject({ code: "unknown-time-zone", reason: refusal });
+    await expect(boot(input({ timezone: "Europe/Berln" }))).rejects.toMatchObject({
+      code: "unknown-time-zone",
+      reason: refusal,
+    });
   });
 
   it("reports the unknown zone to a check", async () => {
@@ -140,13 +170,18 @@ describe("cron.timezone at boot", () => {
     expect(check.errors).toEqual([expect.objectContaining({ code: "unknown-time-zone" })]);
   });
 
-  it.each(["+01:00", "+0100", "\u221201:00"])("refuses the fixed offset %s, which is no zone name", async (timezone) => {
-    await expect(boot(input({ timezone }))).rejects.toMatchObject({ code: "unknown-time-zone" });
-  });
+  it.each(["+01:00", "+0100", "\u221201:00"])(
+    "refuses the fixed offset %s, which is no zone name",
+    async (timezone) => {
+      await expect(boot(input({ timezone }))).rejects.toMatchObject({ code: "unknown-time-zone" });
+    },
+  );
 
   it("names the configured zone beside the expression in the manifest", async () => {
     const kestrel = await boot(input({ timezone: "Europe/Berlin" }));
-    expect(kestrel.describe().triggers.crons).toEqual([{ expression: "20 3 * * *", pipeline: "nightly", timezone: "Europe/Berlin" }]);
+    expect(kestrel.describe().triggers.crons).toEqual([
+      { expression: "20 3 * * *", pipeline: "nightly", timezone: "Europe/Berlin" },
+    ]);
     await kestrel.stop();
   });
 

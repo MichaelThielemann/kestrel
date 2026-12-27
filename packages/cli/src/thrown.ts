@@ -6,7 +6,8 @@ export interface Described {
   hint?: string | undefined;
 }
 
-const missingFile = (thrown: unknown): boolean => typeof thrown === "object" && thrown !== null && Reflect.get(thrown, "code") === "ENOENT";
+const missingFile = (thrown: unknown): boolean =>
+  typeof thrown === "object" && thrown !== null && Reflect.get(thrown, "code") === "ENOENT";
 
 /**
  * `<what> failed: <cause>` for a thrown value: the reason of a storage or file-system error before its message, with its
@@ -21,10 +22,16 @@ export function describeThrown(what: string, thrown: unknown): Described {
 
 /** The lines a command prints for {@link Described}: the message, below it each of the `entries` it is about, and last the fix as `hint: …`. */
 export function linesOf(described: Described & { entries?: readonly string[] }): string[] {
-  return [described.message, ...(described.entries ?? []), ...(described.hint === undefined ? [] : [`hint: ${described.hint}`])];
+  return [
+    described.message,
+    ...(described.entries ?? []),
+    ...(described.hint === undefined ? [] : [`hint: ${described.hint}`]),
+  ];
 }
 
 /** {@link linesOf} as one text, each line ended. */
 export function describedLines(described: Described): string {
-  return linesOf(described).map((line) => `${line}\n`).join("");
+  return linesOf(described)
+    .map((line) => `${line}\n`)
+    .join("");
 }

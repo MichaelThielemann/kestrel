@@ -7,25 +7,45 @@ type Define = (ajv: Ajv2020) => void;
 
 function generated(schema: object, define: Define = () => {}): string {
   const sources: string[] = [];
-  const ajv = new Ajv2020({ allErrors: true, strict: false, validateSchema: false, code: { process: (code) => (sources.push(code), code) } });
+  const ajv = new Ajv2020({
+    allErrors: true,
+    strict: false,
+    validateSchema: false,
+    code: { process: (code) => (sources.push(code), code) },
+  });
   define(ajv);
   ajv.compile(schema);
   return sources.join("\n");
 }
 
 const LISTS = /\bvErrors(?:\.concat\(| = \[|\[| === null \? (?!self\.))/g;
-const own: Define = (ajv) => ajv.addKeyword({ keyword: "own", errors: true, validate: Object.assign(() => false, { errors: [{ keyword: "own", params: {}, message: "is not one" }] }) });
+const own: Define = (ajv) =>
+  ajv.addKeyword({
+    keyword: "own",
+    errors: true,
+    validate: Object.assign(() => false, { errors: [{ keyword: "own", params: {}, message: "is not one" }] }),
+  });
 
 describe("the code ajv generates", () => {
   it.each<[string, object, Define?]>([
     ["a keyword of its own", { type: "array", items: { type: "string", minLength: 2 } }],
-    ["a $ref", { type: "array", items: { $ref: "#/$defs/node" }, $defs: { node: { type: "object", properties: { below: { $ref: "#/$defs/node" } } } } }],
+    [
+      "a $ref",
+      {
+        type: "array",
+        items: { $ref: "#/$defs/node" },
+        $defs: { node: { type: "object", properties: { below: { $ref: "#/$defs/node" } } } },
+      },
+    ],
     ["a keyword that is added", { type: "array", items: { own: true } }, own],
-  ])("holds the errors of %s the way withErrorLists expects, so an ajv update cannot bring the array back unseen", (_what, schema, define) => {
-    const code = generated(schema, define);
-    expect(code.match(LISTS)?.length ?? 0).toBeGreaterThan(0);
-    expect(withErrorLists(code).match(LISTS)).toBeNull();
-  });
+  ])(
+    "holds the errors of %s the way withErrorLists expects, so an ajv update cannot bring the array back unseen",
+    (_what, schema, define) => {
+      const code = generated(schema, define);
+      expect(code.match(LISTS)?.length ?? 0).toBeGreaterThan(0);
+      expect(withErrorLists(code).match(LISTS)).toBeNull();
+    },
+  );
 });
 
 function random(seed: number): () => number {
@@ -94,17 +114,35 @@ describe("the errors of a check", () => {
   });
 
   it("are counted behind the first ones, where only those of the whole value and the needed ones are held", () => {
-    const error = (instancePath: string, keyword = "type"): ErrorObject => ({ instancePath, keyword, schemaPath: "", params: {} });
+    const error = (instancePath: string, keyword = "type"): ErrorObject => ({
+      instancePath,
+      keyword,
+      schemaPath: "",
+      params: {},
+    });
     const list = new ErrorList(({ keyword }) => keyword === "needed");
     for (let i = 0; i < ERRORS_HELD; i++) list.push(error(`/${i}`));
     expect(list.isCut).toBe(false);
     const branch = list.length;
-    list.push(error("/x")).push(error("")).append([error("/y", "needed"), error("/z")]);
+    list
+      .push(error("/x"))
+      .push(error(""))
+      .append([error("/y", "needed"), error("/z")]);
     list.append(new ErrorList(() => false).append([error("/q", "needed"), error("/r")]));
     expect([list.length, list.isCut]).toEqual([branch + 6, true]);
-    expect(list.held().slice(branch).map(({ instancePath }) => instancePath)).toEqual(["", "/y", "/q"]);
+    expect(
+      list
+        .held()
+        .slice(branch)
+        .map(({ instancePath }) => instancePath),
+    ).toEqual(["", "/y", "/q"]);
     list.length = branch + 2;
-    expect(list.held().slice(branch).map(({ instancePath }) => instancePath)).toEqual([""]);
+    expect(
+      list
+        .held()
+        .slice(branch)
+        .map(({ instancePath }) => instancePath),
+    ).toEqual([""]);
     list.length = branch;
     expect([list.length, list.isCut, list.held().length]).toEqual([branch, false, branch]);
     list.length = 3;
@@ -115,10 +153,17 @@ describe("the errors of a check", () => {
   it("of an added keyword get their place after they were added, which decides whether one behind the first ones is held", () => {
     const ajv = collectInLists(new Ajv2020({ ...OPTIONS, code: { process: withErrorLists } }), () => false);
     own(ajv);
-    const check = ajv.compile({ allOf: [{ type: "array", items: { type: "string" } }, { type: "array", items: { own: true } }, { own: true }] });
+    const check = ajv.compile({
+      allOf: [{ type: "array", items: { type: "string" } }, { type: "array", items: { own: true } }, { own: true }],
+    });
     expect(check(Array.from({ length: ERRORS_HELD }, () => 1))).toBe(false);
     const list = boundaryCast<ErrorList>(check.errors, "host");
     expect(list.length).toBe(2 * ERRORS_HELD + 1);
-    expect(list.held().slice(ERRORS_HELD).map(({ instancePath, keyword }) => [instancePath, keyword])).toEqual([["", "own"]]);
+    expect(
+      list
+        .held()
+        .slice(ERRORS_HELD)
+        .map(({ instancePath, keyword }) => [instancePath, keyword]),
+    ).toEqual([["", "own"]]);
   });
 });

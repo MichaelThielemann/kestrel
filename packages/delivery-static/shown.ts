@@ -1,10 +1,14 @@
 import type { HtmlElement } from "./html.ts";
 
 /** The elements neither llms-full.txt nor the search index reads. */
-export const REMOVED: ReadonlySet<string> = new Set("script style noscript template iframe canvas svg button form input select textarea".split(" "));
+export const REMOVED: ReadonlySet<string> = new Set(
+  "script style noscript template iframe canvas svg button form input select textarea".split(" "),
+);
 
 const BLOCKS = new Set(
-  "address article aside audio blockquote body center dd dir div dl dt fieldset figcaption figure footer frameset h1 h2 h3 h4 h5 h6 header hgroup hr html li main menu nav noframes ol output p pre section table tbody td tfoot th thead tr ul".split(" "),
+  "address article aside audio blockquote body center dd dir div dl dt fieldset figcaption figure footer frameset h1 h2 h3 h4 h5 h6 header hgroup hr html li main menu nav noframes ol output p pre section table tbody td tfoot th thead tr ul".split(
+    " ",
+  ),
 );
 const VOID = new Set("area base br col embed hr img link meta param source track wbr".split(" "));
 const NEVER_BLANK = new Set([...VOID, ..."a audio table tbody td tfoot th thead video".split(" ")]);
@@ -33,7 +37,17 @@ export interface ShownPage {
 }
 
 function shownElement({ name, attributes }: HtmlElement, position: number): ShownElement {
-  return { name, attributes, children: [], isBlock: BLOCKS.has(name), position, isLastElement: true, isBlank: !NEVER_BLANK.has(name), start: 0, end: 0 };
+  return {
+    name,
+    attributes,
+    children: [],
+    isBlock: BLOCKS.has(name),
+    position,
+    isLastElement: true,
+    isBlank: !NEVER_BLANK.has(name),
+    start: 0,
+    end: 0,
+  };
 }
 
 interface Line {
@@ -59,7 +73,13 @@ function passElement(line: Line, { name, isBlock }: ShownElement): void {
 function collapsed(page: HtmlElement): ShownElement {
   const root = shownElement(page, 0);
   const line: Line = { last: null, keepsSpace: false };
-  const open: Array<{ from: HtmlElement; shown: ShownElement; at: number; lastElement: ShownElement | null; isKept: boolean }> = [{ from: page, shown: root, at: 0, lastElement: null, isKept: page.name === "pre" }];
+  const open: Array<{
+    from: HtmlElement;
+    shown: ShownElement;
+    at: number;
+    lastElement: ShownElement | null;
+    isKept: boolean;
+  }> = [{ from: page, shown: root, at: 0, lastElement: null, isKept: page.name === "pre" }];
   for (let next = open.at(-1); next !== undefined; next = open.at(-1)) {
     const { shown, isKept } = next;
     const child = next.from.children[next.at];
@@ -69,7 +89,8 @@ function collapsed(page: HtmlElement): ShownElement {
       if (open.length > 0 && !isKept) passElement(line, shown);
     } else if (typeof child === "string") {
       const single = isKept ? child : child.replace(/[ \t\r\n]+/g, " ");
-      const isDoubled = !isKept && !line.keepsSpace && single.startsWith(" ") && line.last?.text.endsWith(" ") !== false;
+      const isDoubled =
+        !isKept && !line.keepsSpace && single.startsWith(" ") && line.last?.text.endsWith(" ") !== false;
       const text = isDoubled ? single.slice(1) : single;
       if (text === "") continue;
       if (!isKept) line.last = { children: shown.children, at: shown.children.length, text };
@@ -161,7 +182,9 @@ export function edgesOf({ text }: ShownPage, around: ShownElement, at: number): 
   const hasSpace = (beside: ShownNode | undefined, isBefore: boolean): boolean => {
     if (beside === undefined) return false;
     if (typeof beside === "string") return isBefore ? beside.endsWith(" ") : beside.startsWith(" ");
-    return !beside.isBlock && beside.end > beside.start && text.charAt(isBefore ? beside.end - 1 : beside.start) === " ";
+    return (
+      !beside.isBlock && beside.end > beside.start && text.charAt(isBefore ? beside.end - 1 : beside.start) === " "
+    );
   };
   return {
     before: hasSpace(around.children[at - 1], true) ? before.replace(/^[ \t\r\n]+/, "") : before,

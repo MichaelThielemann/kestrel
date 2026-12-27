@@ -32,8 +32,18 @@ export async function stepOf(work: Promise<KestrelError | null>): Promise<Result
 }
 
 /** Changes the row of `job` in the collection `jobs` while it is still in the phase and generation it was read in, and in what `still` names; `false` when it is not. */
-export async function moveJob(db: Persistence, jobs: string, job: JobState, patch: Record<string, unknown>, still: Record<string, unknown> = {}): Promise<Result<boolean, PersistenceError>> {
-  const moved = await db.updateMany(jobs, { id: job.id, phase: job.phase, generation: job.generation, ...still }, patch);
+export async function moveJob(
+  db: Persistence,
+  jobs: string,
+  job: JobState,
+  patch: Record<string, unknown>,
+  still: Record<string, unknown> = {},
+): Promise<Result<boolean, PersistenceError>> {
+  const moved = await db.updateMany(
+    jobs,
+    { id: job.id, phase: job.phase, generation: job.generation, ...still },
+    patch,
+  );
   return isErr(moved) ? moved : ok(moved.value === 1);
 }
 
@@ -55,7 +65,11 @@ export interface AdvancedJobs {
  * when one of them stopped at the limit, `jobs` how many had their turn. Before each further step other work of the
  * process runs, and the job is read again.
  */
-export async function advanceInSteps<J extends JobState>(db: Persistence, { jobs, phases, limit, atOnce, reach, stopped }: AdvancedJobs, step: (job: J, limit: number) => Promise<JobStep>): Promise<Result<{ jobs: number; cut: boolean }, KestrelError>> {
+export async function advanceInSteps<J extends JobState>(
+  db: Persistence,
+  { jobs, phases, limit, atOnce, reach, stopped }: AdvancedJobs,
+  step: (job: J, limit: number) => Promise<JobStep>,
+): Promise<Result<{ jobs: number; cut: boolean }, KestrelError>> {
   const underWay = { phase: { in: [...phases] } };
   const sort: Record<string, "asc"> = reach === "every" ? { id: "asc" } : { updatedAt: "asc" };
   let cut = false;

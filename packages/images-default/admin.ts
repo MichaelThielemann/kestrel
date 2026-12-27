@@ -18,7 +18,8 @@ export function createAdmin(rt: Runtime) {
   const { removing } = state;
 
   const register: Images["register"] = async (input) => {
-    if (!Array.isArray(input) || input.length === 0) return err(failure("VALIDATION", "images: registry must not be empty"));
+    if (!Array.isArray(input) || input.length === 0)
+      return err(failure("VALIDATION", "images: registry must not be empty"));
     const parsed: Size[] = [];
     for (const raw of input) {
       const size = parseSize(raw);
@@ -71,7 +72,11 @@ export function createAdmin(rt: Runtime) {
     if (affected.size === 0) return ok({ variants: 0, media: 0, job: null });
     let resetCount = 0;
     for (let i = 0; i < retryable.length; i += PAGE) {
-      const reset = await db.updateMany<Variant>(VARIANTS, { id: { in: retryable.slice(i, i + PAGE) }, state: "failed" }, { state: "pending", error: null, errorCode: null, attempts: 0, updatedAt: now() });
+      const reset = await db.updateMany<Variant>(
+        VARIANTS,
+        { id: { in: retryable.slice(i, i + PAGE) }, state: "failed" },
+        { state: "pending", error: null, errorCode: null, attempts: 0, updatedAt: now() },
+      );
       if (isErr(reset)) return reset;
       resetCount += reset.value;
     }
@@ -92,7 +97,8 @@ export function createAdmin(rt: Runtime) {
     const uniqueNames = [...new Set(names)];
     const declared = new Set(state.effective.map((size) => size.name));
     for (const name of uniqueNames) {
-      if (declared.has(name)) return err(failure("VALIDATION", `images: size "${name}" is a declared size, not an orphan`));
+      if (declared.has(name))
+        return err(failure("VALIDATION", `images: size "${name}" is a declared size, not an orphan`));
       const used = await db.count(VARIANTS, { size: name });
       if (isErr(used)) return used;
       if (used.value > 0) continue;
@@ -153,7 +159,16 @@ export function createAdmin(rt: Runtime) {
       if (isErr(error)) return error;
       if (isErr(failed)) return failed;
       failedBySize.set(row.name, failed.value);
-      sizesOut.push({ ...row, used: row.source === "registered", variants: { done: done.value, pending: pending.value + planned.value, error: error.value, failed: failed.value } });
+      sizesOut.push({
+        ...row,
+        used: row.source === "registered",
+        variants: {
+          done: done.value,
+          pending: pending.value + planned.value,
+          error: error.value,
+          failed: failed.value,
+        },
+      });
     }
     const job = await rt.sync.currentJob();
     if (isErr(job)) return job;
@@ -174,29 +189,47 @@ export function createAdmin(rt: Runtime) {
     for (const [name, count] of failedBySize) {
       if (count === 0) continue;
       failedTotal += count;
-      const latest = await db.findMany<Variant>(VARIANTS, { size: name, state: "failed" }, { sort: { updatedAt: "desc" }, limit: FAILURE_SAMPLE });
+      const latest = await db.findMany<Variant>(
+        VARIANTS,
+        { size: name, state: "failed" },
+        { sort: { updatedAt: "desc" }, limit: FAILURE_SAMPLE },
+      );
       if (isErr(latest)) return latest;
       recent.push(...latest.value.items);
     }
     const failed = {
       variants: failedTotal,
-      recent: recent.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, FAILURE_SAMPLE).map((row) => ({ mediaId: row.mediaId, size: row.size, attempts: row.attempts, error: row.error, code: failureCodeOf(row.errorCode), updatedAt: row.updatedAt })),
+      recent: recent
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, FAILURE_SAMPLE)
+        .map((row) => ({
+          mediaId: row.mediaId,
+          size: row.size,
+          attempts: row.attempts,
+          error: row.error,
+          code: failureCodeOf(row.errorCode),
+          updatedAt: row.updatedAt,
+        })),
     };
-    const orphaned = state.registrySeen ? { sizes: orphanedSizes, variants: orphanedVariants } : { sizes: [], variants: 0 };
+    const orphaned = state.registrySeen
+      ? { sizes: orphanedSizes, variants: orphanedVariants }
+      : { sizes: [], variants: 0 };
     return ok({ sizes: sizesOut, job: job.value, orphaned, registrySeen: state.registrySeen, failed });
   };
 
   const remove: Images["remove"] = (mediaId) => {
     removing.set(mediaId, (removing.get(mediaId) ?? 0) + 1);
-    return rt.leases.exclusive(mediaId, async () => {
-      const asked = await rt.leases.leaveRequest(mediaId);
-      const removed = await rt.removal.removeVariants(mediaId);
-      return isErr(asked) && isErr(removed) ? asked : removed;
-    }).finally(() => {
-      const left = (removing.get(mediaId) ?? 1) - 1;
-      if (left === 0) removing.delete(mediaId);
-      else removing.set(mediaId, left);
-    });
+    return rt.leases
+      .exclusive(mediaId, async () => {
+        const asked = await rt.leases.leaveRequest(mediaId);
+        const removed = await rt.removal.removeVariants(mediaId);
+        return isErr(asked) && isErr(removed) ? asked : removed;
+      })
+      .finally(() => {
+        const left = (removing.get(mediaId) ?? 1) - 1;
+        if (left === 0) removing.delete(mediaId);
+        else removing.set(mediaId, left);
+      });
   };
 
   const fitToOriginal = async (mediaId: string): Promise<Result<FramingRefit | null, KestrelError>> => {
@@ -211,17 +244,30 @@ export function createAdmin(rt: Runtime) {
       if (isErr(dims)) return dims;
       if (dims.value === null) return ok(null);
       const { decodable, ow, oh, original } = dims.value;
-      const fitted = await rt.store.refitStored(row.value, decodable ? { width: ow, height: oh } : null, originalHashOf(original.data, decodable));
+      const fitted = await rt.store.refitStored(
+        row.value,
+        decodable ? { width: ow, height: oh } : null,
+        originalHashOf(original.data, decodable),
+      );
       if (isErr(fitted)) return fitted;
       if (fitted.value !== null) return ok(fitted.value.refit);
     }
-    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not fitted to its original, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`));
+    return err(
+      failure(
+        "TRANSIENT",
+        `images: the framing of media/${mediaId} was not fitted to its original, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`,
+      ),
+    );
   };
 
   const reframe: Images["reframe"] = async (mediaId, options = {}) => {
     const refit = await fitToOriginal(mediaId);
     if (!isErr(refit) || options.bestEffort !== true) return refit;
-    logWarn(rt.env.logger, `images: the stored framing of media/${mediaId} was not fitted to its new original: ${refit.error.message}; the images.refresh that follows the replacement fits it again`, { mediaId, ...errorData(refit.error) });
+    logWarn(
+      rt.env.logger,
+      `images: the stored framing of media/${mediaId} was not fitted to its new original: ${refit.error.message}; the images.refresh that follows the replacement fits it again`,
+      { mediaId, ...errorData(refit.error) },
+    );
     return ok(null);
   };
 
@@ -261,7 +307,12 @@ export function createAdmin(rt: Runtime) {
       if (hiddenMeanwhile.value) return notFound();
       const previous = await rt.store.readFraming(mediaId);
       if (isErr(previous)) return previous;
-      const written = await rt.store.writeFraming(mediaId, framing, { width: ow, height: oh, hash: originalHashOf(original.data, decodable) }, options.expectedUpdatedAt);
+      const written = await rt.store.writeFraming(
+        mediaId,
+        framing,
+        { width: ow, height: oh, hash: originalHashOf(original.data, decodable) },
+        options.expectedUpdatedAt,
+      );
       if (isErr(written)) return written;
       updatedAt = written.value;
       stored = true;

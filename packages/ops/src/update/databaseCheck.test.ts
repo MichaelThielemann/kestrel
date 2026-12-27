@@ -13,18 +13,40 @@ import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { prepare } from "./prepare.ts";
-import { UPDATE_EXIT, type DatabaseCheck, type DatabaseCheckResult, type DatabaseProblem, type MigrateInput, type MigrateResult, type RollbackReason, type RehearsalCheck, type RollbackResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun, type UpdateSteps } from "./types.ts";
+import {
+  UPDATE_EXIT,
+  type DatabaseCheck,
+  type DatabaseCheckResult,
+  type DatabaseProblem,
+  type MigrateInput,
+  type MigrateResult,
+  type RollbackReason,
+  type RehearsalCheck,
+  type RollbackResult,
+  type UpdateContext,
+  type UpdatePlan,
+  type UpdateReceipt,
+  type UpdateRun,
+  type UpdateSteps,
+} from "./types.ts";
 import type * as Storages from "./storages.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
-vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
+vi.mock("./storages.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Storages>()),
+  releaseStorages: async () => storages.list,
+}));
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
-const PROBLEM: DatabaseProblem = { module: "probe/module", check: "probe-check", message: "a stored thing is not declared any more" };
+const PROBLEM: DatabaseProblem = {
+  module: "probe/module",
+  check: "probe-check",
+  message: "a stored thing is not declared any more",
+};
 const FIX = "declare the thing again";
 const FOUND: DatabaseCheckResult = { problems: [{ ...PROBLEM, hint: FIX }], refusal: null };
 const CLEAN_CHECK: RehearsalCheck = { name: "database-check", ok: true, detail: "no problem found", accepted: [] };
@@ -40,7 +62,15 @@ function fakes(): Fakes {
     rollback: vi.fn(async (ctx: UpdateContext, _run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: reason.kind });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "previous-release" });
-      return { ended: "previous-release", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
+      return {
+        ended: "previous-release",
+        generation: "",
+        seal: "sealed",
+        delivery: { written: [], removed: [], relisted: 0 },
+        originalsRestored: [],
+        configuration: { set: [], removed: [], unrestorable: [] },
+        derived: { added: [], changed: [], missing: [] },
+      };
     }),
     migrateCopy: vi.fn(async (ctx: UpdateContext, input: MigrateInput): Promise<MigrateResult> => {
       const data = await ctx.backups.get(LOCATION + keys.db(input.cutoverBackup));
@@ -52,22 +82,49 @@ function fakes(): Fakes {
   };
 }
 
-async function scenario(checkDatabase: DatabaseCheck, answers: Record<string, string> = {}, receiptChecks: RehearsalCheck[] = [CLEAN_CHECK], storage: UpdatePlan["storage"] = []) {
+async function scenario(
+  checkDatabase: DatabaseCheck,
+  answers: Record<string, string> = {},
+  receiptChecks: RehearsalCheck[] = [CLEAN_CHECK],
+  storage: UpdatePlan["storage"] = [],
+) {
   const h = createUpdateHarness();
   harnesses.push(h);
   if (storage.length > 0) {
     const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    symlinkSync(
+      resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"),
+      join(scope, "kestrel-persistence-sqlite"),
+    );
   }
   await h.target.start();
   await h.target.app?.seed();
   const steps = fakes();
   const retire = vi.fn(async () => ({ droplets: [], revisions: [], savedDroplet: null, kept: [], leftovers: [] }));
-  const ctx = await h.context({ answers: { "unsealed-stop": "accept", ...answers }, steps: { rollback: steps.rollback, migrateCopy: steps.migrateCopy, retire }, checkDatabase });
-  const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage, content: [], questions: [] };
+  const ctx = await h.context({
+    answers: { "unsealed-stop": "accept", ...answers },
+    steps: { rollback: steps.rollback, migrateCopy: steps.migrateCopy, retire },
+    checkDatabase,
+  });
+  const plan: UpdatePlan = {
+    versions: { from: null, to: versionSet(ctx.release.versions) },
+    storage,
+    content: [],
+    questions: [],
+  };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: receiptChecks, timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = {
+    schema: "kestrel-ops/update-receipt@1",
+    env: "prod",
+    runId: "prep01",
+    createdAt: 1,
+    tool: ctx.tool,
+    versions: plan.versions,
+    planHash: hash,
+    plan,
+    rehearsal: { ok: true, checks: receiptChecks, timings: {}, peakRssBytes: null, fullMedia: false },
+  };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
   return { h, ctx, steps };
 }
@@ -91,8 +148,14 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     expect(outcome.exitCode).toBe(0);
     expect(check).toHaveBeenCalledTimes(2);
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toEqual({ problems: [PROBLEM], accepted: [PROBLEM] });
-    expect(run.records.find((r) => r.step === "database-check" && r.state === "done")?.data).toMatchObject({ problems: [PROBLEM], accepted: [PROBLEM] });
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toEqual({
+      problems: [PROBLEM],
+      accepted: [PROBLEM],
+    });
+    expect(run.records.find((r) => r.step === "database-check" && r.state === "done")?.data).toMatchObject({
+      problems: [PROBLEM],
+      accepted: [PROBLEM],
+    });
     expect(JSON.stringify(run.records)).not.toContain(FIX);
   });
 
@@ -114,7 +177,9 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     const s = await scenario(async () => ({ problems: [], refusal: "a module refused its setup" }));
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
-    expect(outcome.message).toContain("the start of the release on a copy of the stored data did not pass: a module refused its setup");
+    expect(outcome.message).toContain(
+      "the start of the release on a copy of the stored data did not pass: a module refused its setup",
+    );
     expect(s.h.target.actions).toEqual(["start"]);
   });
 
@@ -124,7 +189,10 @@ describe("the check of the stored data at the gate and after the stop", { timeou
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toEqual({ problems: [PROBLEM], accepted: [PROBLEM] });
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.databaseCheck).toEqual({
+      problems: [PROBLEM],
+      accepted: [PROBLEM],
+    });
   });
 
   it("refuses a receipt that holds no passed database-check before anything changed", async () => {
@@ -137,9 +205,37 @@ describe("the check of the stored data at the gate and after the stop", { timeou
 });
 
 describe("the check of the stored data with storage migrations pending", { timeout: 30_000 }, () => {
-  const PENDING: UpdatePlan["storage"] = [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }];
+  const PENDING: UpdatePlan["storage"] = [
+    {
+      module: "media/default",
+      id: "media-default:key-layout",
+      kind: "auto",
+      blobWrites: true,
+      pending: 2,
+      introducedIn: "6.0.0",
+      stored: null,
+    },
+  ];
   beforeEach(() => {
-    storages.list = [{ module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] }];
+    storages.list = [
+      {
+        module: "media/default",
+        version: "6.0.0",
+        convertsFrom: "5.0.0",
+        migrations: [
+          {
+            id: "media-default:key-layout",
+            introducedIn: "6.0.0",
+            kind: "auto",
+            blobWrites: true,
+            summary: "moves originals",
+            detect: async () => ok({ pending: 2, sample: [] }),
+            plan: async () => ok({ counts: {}, notes: [] }),
+            apply: async () => ok({ counts: {}, notes: [] }),
+          },
+        ],
+      },
+    ];
   });
   afterEach(() => {
     storages.list = [];
@@ -154,7 +250,11 @@ describe("the check of the stored data with storage migrations pending", { timeo
     expect(check.mock.calls[0]?.[0]).toBe(s.ctx.workspace.path("migrated.db"));
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     const steps = run.records.filter((r) => r.phase === "deploy").map((r) => `${r.step}:${r.state}`);
-    expect(steps.slice(steps.indexOf("migrate:started"), steps.indexOf("migrate:done"))).toEqual(["migrate:started", "database-check:started", "database-check:done"]);
+    expect(steps.slice(steps.indexOf("migrate:started"), steps.indexOf("migrate:done"))).toEqual([
+      "migrate:started",
+      "database-check:started",
+      "database-check:done",
+    ]);
   });
 
   it("rolls back automatically when the storage-migrated copy shows a finding the receipt did not accept", async () => {
@@ -180,7 +280,10 @@ describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
 
   it("writes no receipt while the question stays unanswered", async () => {
     const { h, ctx } = await prepared(async () => FOUND);
-    const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
+    const error = await prepare(ctx, { fullMedia: false }).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
     expect(error).toBeInstanceOf(OpsError);
     expect(error instanceof Error ? error.message : "").toContain("database-check");
     expect(error instanceof Error ? error.message : "").not.toContain(FIX);
@@ -193,21 +296,31 @@ describe("the check of the stored data in prepare", { timeout: 30_000 }, () => {
     const asked: string[] = [];
     ctx.answers.prompt = async (question) => (asked.push(question), "accept");
     await prepare(ctx, { fullMedia: false });
-    expect(asked.find((question) => question.includes(PROBLEM.message))).toContain(`${PROBLEM.message}\nhint: probe-check: ${FIX}\n`);
+    expect(asked.find((question) => question.includes(PROBLEM.message))).toContain(
+      `${PROBLEM.message}\nhint: probe-check: ${FIX}\n`,
+    );
   });
 
   it("writes the receipt with the accepted problem once the question is answered", async () => {
     const { h, ctx } = await prepared(async () => FOUND, { "database-check": "accept" });
     const { receipt } = await prepare(ctx, { fullMedia: false });
-    expect(receipt.rehearsal.checks.find((c) => c.name === "database-check")).toMatchObject({ ok: true, accepted: [PROBLEM] });
+    expect(receipt.rehearsal.checks.find((c) => c.name === "database-check")).toMatchObject({
+      ok: true,
+      accepted: [PROBLEM],
+    });
     expect(JSON.stringify(receipt)).not.toContain(FIX);
     expect((await receipts(h)).length).toBe(1);
   });
 
   it("writes no receipt when the release refuses to start on the rehearsal copy", async () => {
     const { h, ctx } = await prepared(async () => ({ problems: [], refusal: "refused" }));
-    const error = await prepare(ctx, { fullMedia: false }).then(() => null, (cause: unknown) => cause);
-    expect(error instanceof Error ? error.message : "").toContain("database-check: the start of the release on the migrated copy did not pass: refused");
+    const error = await prepare(ctx, { fullMedia: false }).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    expect(error instanceof Error ? error.message : "").toContain(
+      "database-check: the start of the release on the migrated copy did not pass: refused",
+    );
     expect(await receipts(h)).toEqual([]);
   });
 });

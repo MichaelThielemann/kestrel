@@ -16,11 +16,25 @@ export function createCronEntry(expression: string, pipeline: string): CronEntry
 function refusalData(pipeline: string, res: RunResult): Record<string, unknown> {
   const { runId, step, error, code } = res;
   const reason = res.details?.reason;
-  return { runId, pipeline, ...(step === undefined ? {} : { step }), error, code, ...(typeof reason === "string" ? { reason } : {}) };
+  return {
+    runId,
+    pipeline,
+    ...(step === undefined ? {} : { step }),
+    error,
+    code,
+    ...(typeof reason === "string" ? { reason } : {}),
+  };
 }
 
 /** Starts the scheduler and returns its stop function. It logs a run that was refused (status 400 to 499); a run that failed with 500 or above has the line of the runner. */
-export function startCron(entries: readonly CronEntry[], run: Runner, logger: Logger, now: () => Date = () => new Date(), longRunThresholdMs = Number.POSITIVE_INFINITY, timeZone?: string): () => void {
+export function startCron(
+  entries: readonly CronEntry[],
+  run: Runner,
+  logger: Logger,
+  now: () => Date = () => new Date(),
+  longRunThresholdMs = Number.POSITIVE_INFINITY,
+  timeZone?: string,
+): () => void {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
   const clock = createCronClock(timeZone);
@@ -37,12 +51,20 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
     }
     const minuteIso = (m: number) => new Date(m * 60_000).toISOString();
     if (minute < lastMinute) {
-      logWarn(logger, `cron: the clock stepped back from ${minuteIso(lastMinute)} to ${minuteIso(minute)}; evaluating ${minuteIso(minute)}`, { from: minuteIso(lastMinute), to: minuteIso(minute) });
+      logWarn(
+        logger,
+        `cron: the clock stepped back from ${minuteIso(lastMinute)} to ${minuteIso(minute)}; evaluating ${minuteIso(minute)}`,
+        { from: minuteIso(lastMinute), to: minuteIso(minute) },
+      );
     } else if (minute > lastMinute + 1) {
       const skippedMinutes = minute - lastMinute - 1;
       const from = minuteIso(lastMinute + 1);
       const to = minuteIso(minute - 1);
-      logWarn(logger, `cron: skipped ${skippedMinutes} minute${skippedMinutes === 1 ? "" : "s"} from ${from} to ${to}; they are not made up`, { skippedMinutes, from, to });
+      logWarn(
+        logger,
+        `cron: skipped ${skippedMinutes} minute${skippedMinutes === 1 ? "" : "s"} from ${from} to ${to}; they are not made up`,
+        { skippedMinutes, from, to },
+      );
     }
     lastMinute = minute;
     const wallClock = clock(date);
@@ -52,7 +74,11 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
       if (startedAt !== undefined) {
         const runningMs = date.getTime() - startedAt;
         const data = { cron: entry.expression, pipeline: entry.pipeline, runningMs };
-        if (runningMs >= longRunThresholdMs) logger.error(`cron "${entry.expression}" skipped: pipeline "${entry.pipeline}" has been running for ${Math.floor(runningMs / 1000)} s`, data);
+        if (runningMs >= longRunThresholdMs)
+          logger.error(
+            `cron "${entry.expression}" skipped: pipeline "${entry.pipeline}" has been running for ${Math.floor(runningMs / 1000)} s`,
+            data,
+          );
         else logWarn(logger, `cron "${entry.expression}" skipped: pipeline "${entry.pipeline}" is still running`, data);
         continue;
       }
@@ -60,10 +86,17 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
       void run(entry.pipeline, { trigger: { kind: "cron", name: entry.expression } })
         .then(
           (res) => {
-            if (res.status >= 400 && res.status < 500) logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" ended with ${res.status}`, refusalData(entry.pipeline, res));
+            if (res.status >= 400 && res.status < 500)
+              logger.error(
+                `cron "${entry.expression}" pipeline "${entry.pipeline}" ended with ${res.status}`,
+                refusalData(entry.pipeline, res),
+              );
           },
           (err: unknown) => {
-            logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" threw`, { pipeline: entry.pipeline, ...errorData(err) });
+            logger.error(`cron "${entry.expression}" pipeline "${entry.pipeline}" threw`, {
+              pipeline: entry.pipeline,
+              ...errorData(err),
+            });
           },
         )
         .finally(() => running.delete(entry.pipeline));

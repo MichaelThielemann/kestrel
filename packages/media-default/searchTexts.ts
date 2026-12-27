@@ -11,7 +11,11 @@ function textMatches(row: Document, query: string): boolean {
   const needle = query.toLowerCase();
   return SEARCHED_TEXT_FIELDS.some((field) => {
     const texts = row[field];
-    return typeof texts === "object" && texts !== null && Object.values(texts).some((text) => typeof text === "string" && text.toLowerCase().includes(needle));
+    return (
+      typeof texts === "object" &&
+      texts !== null &&
+      Object.values(texts).some((text) => typeof text === "string" && text.toLowerCase().includes(needle))
+    );
   });
 }
 

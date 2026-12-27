@@ -29,9 +29,24 @@ const FORBIDDEN_ROOTS = ["identity", "ip", "params"];
 
 export const configSchema = z
   .object({
-    retentionDays: z.number().int().positive().max(3650).default(30).describe("How many days a message is kept after it was stored, read or not"),
-    maxPerUser: z.number().int().positive().max(10_000).default(100).describe("The most messages one user holds; a new one beyond it pushes out the user's oldest"),
-    types: z.array(z.string().regex(TYPE_NAME)).min(1).describe("The message types the instance may store; an inbox.deliver step naming another type fails the boot"),
+    retentionDays: z
+      .number()
+      .int()
+      .positive()
+      .max(3650)
+      .default(30)
+      .describe("How many days a message is kept after it was stored, read or not"),
+    maxPerUser: z
+      .number()
+      .int()
+      .positive()
+      .max(10_000)
+      .default(100)
+      .describe("The most messages one user holds; a new one beyond it pushes out the user's oldest"),
+    types: z
+      .array(z.string().regex(TYPE_NAME))
+      .min(1)
+      .describe("The message types the instance may store; an inbox.deliver step naming another type fails the boot"),
   })
   .strict();
 
@@ -45,24 +60,36 @@ interface Delivery {
 }
 
 function checkPath(step: string, role: string, path: string): void {
-  if (!PATH.test(path)) throw new Error(`${step}: ${role} "${path}" is not a path of member names such as userId or counts.failed`);
+  if (!PATH.test(path))
+    throw new Error(`${step}: ${role} "${path}" is not a path of member names such as userId or counts.failed`);
   const root = path.split(".")[0] ?? "";
-  if (FORBIDDEN_ROOTS.includes(root)) throw new Error(`${step}: ${role} "${path}" reads ${root}, which says who raised the event or from where; a message names the event, never the cause`);
+  if (FORBIDDEN_ROOTS.includes(root))
+    throw new Error(
+      `${step}: ${role} "${path}" reads ${root}, which says who raised the event or from where; a message names the event, never the cause`,
+    );
 }
 
 function deliveryOf(arg: string, config: InboxConfig): Delivery {
   const step = `inbox.deliver:${arg}`;
   const { target, raw } = parseStepArgument(arg);
-  if (!config.types.includes(target)) throw new Error(`${step}: the type "${target}" is not in the module's types (${config.types.join(", ")})`);
+  if (!config.types.includes(target))
+    throw new Error(`${step}: the type "${target}" is not in the module's types (${config.types.join(", ")})`);
   const unknown = Object.keys(raw).filter((key) => !["to", "params", "unlessActor"].includes(key));
-  if (unknown.length > 0) throw new Error(`${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; the step takes "to", "params" and "unlessActor"`);
+  if (unknown.length > 0)
+    throw new Error(
+      `${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; the step takes "to", "params" and "unlessActor"`,
+    );
   const to = raw.to;
-  if (to === undefined) throw new Error(`${step}: the argument "to" names the member of the event data that holds the recipient's user id, e.g. ?to=userId`);
+  if (to === undefined)
+    throw new Error(
+      `${step}: the argument "to" names the member of the event data that holds the recipient's user id, e.g. ?to=userId`,
+    );
   checkPath(step, "to", to);
   const params = raw.params === undefined || raw.params === "" ? [] : raw.params.split(",");
   for (const path of params) checkPath(step, "params", path);
   if (new Set(params).size !== params.length) throw new Error(`${step}: params names a path twice`);
-  if (raw.unlessActor !== undefined && raw.unlessActor !== "true" && raw.unlessActor !== "false") throw new Error(`${step}: unlessActor is true or false, not "${raw.unlessActor}"`);
+  if (raw.unlessActor !== undefined && raw.unlessActor !== "true" && raw.unlessActor !== "false")
+    throw new Error(`${step}: unlessActor is true or false, not "${raw.unlessActor}"`);
   return { type: target, to, params, unlessActor: raw.unlessActor === "true" };
 }
 
@@ -76,7 +103,11 @@ function valueAt(source: unknown, path: string): unknown {
 }
 
 function isParam(value: unknown): value is MessageParam {
-  return (typeof value === "string" && !isLongerThan(value, MAX_PARAM_LENGTH)) || (typeof value === "number" && Number.isFinite(value)) || typeof value === "boolean";
+  return (
+    (typeof value === "string" && !isLongerThan(value, MAX_PARAM_LENGTH)) ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    typeof value === "boolean"
+  );
 }
 
 function paramsOf(payload: Record<string, unknown>, paths: readonly string[]): Record<string, MessageParam> {
@@ -112,20 +143,46 @@ function selectionOf(payload: Record<string, unknown>): Selection | string {
   const { ids, all } = payload;
   if (all !== undefined && all !== true) return "all must be true";
   if (all === true) return ids === undefined ? { all: true } : "name ids or all, not both";
-  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id): id is string => typeof id === "string" && id !== "")) return "ids must be a list of message ids, or all must be true";
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id): id is string => typeof id === "string" && id !== ""))
+    return "ids must be a list of message ids, or all must be true";
   if (ids.length > MAX_IDS) return `ids names more than ${MAX_IDS} messages`;
   return { ids: [...new Set(ids)] };
 }
 
 const MESSAGE_SCHEMA: JsonSchema = {
   type: "object",
-  properties: { id: { type: "string" }, type: { type: "string" }, params: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] } }, createdAt: { type: "number" }, read: { type: "boolean" } },
+  properties: {
+    id: { type: "string" },
+    type: { type: "string" },
+    params: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] } },
+    createdAt: { type: "number" },
+    read: { type: "boolean" },
+  },
   required: ["id", "type", "params", "createdAt", "read"],
 };
-const PAGE_SCHEMA: JsonSchema = { type: "object", properties: { items: { type: "array", items: MESSAGE_SCHEMA }, total: { type: "number" }, unread: { type: "number" } }, required: ["items", "total", "unread"] };
+const PAGE_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    items: { type: "array", items: MESSAGE_SCHEMA },
+    total: { type: "number" },
+    unread: { type: "number" },
+  },
+  required: ["items", "total", "unread"],
+};
 const UNREAD_SCHEMA: JsonSchema = { type: "object", properties: { unread: { type: "number" } }, required: ["unread"] };
-const SELECTION_SCHEMA: JsonSchema = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_IDS }, all: { type: "boolean", enum: [true] } }, additionalProperties: false };
-const changedSchema = (member: string): JsonSchema => ({ type: "object", properties: { [member]: { type: "number" }, unread: { type: "number" } }, required: [member, "unread"] });
+const SELECTION_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_IDS },
+    all: { type: "boolean", enum: [true] },
+  },
+  additionalProperties: false,
+};
+const changedSchema = (member: string): JsonSchema => ({
+  type: "object",
+  properties: { [member]: { type: "number" }, unread: { type: "number" } },
+  required: [member, "unread"],
+});
 const SIGNED_IN = { 401: "no signed-in caller" };
 const OWN_ONLY = "only the signed-in caller's own, whatever the request names";
 
@@ -144,13 +201,25 @@ export default defineModule({
     deliver: stepFactory((arg: string) => {
       const delivery = deliveryOf(arg, inbox.config);
       return async (ctx: Context) => {
-        if (ctx.trigger.kind !== "event") return ctx.fail("VALIDATION", `inbox.deliver:${arg}: runs only in a run an event started`);
+        if (ctx.trigger.kind !== "event")
+          return ctx.fail("VALIDATION", `inbox.deliver:${arg}: runs only in a run an event started`);
         const recipient = valueAt(ctx.payload, delivery.to);
-        if (typeof recipient !== "string" || recipient === "") return ok({ ...ctx, result: { delivered: "skipped", reason: "no-recipient" } });
-        if (delivery.unlessActor && actorOf(ctx.payload) === recipient) return ok({ ...ctx, result: { delivered: "skipped", reason: "actor" } });
+        if (typeof recipient !== "string" || recipient === "")
+          return ok({ ...ctx, result: { delivered: "skipped", reason: "no-recipient" } });
+        if (delivery.unlessActor && actorOf(ctx.payload) === recipient)
+          return ok({ ...ctx, result: { delivered: "skipped", reason: "actor" } });
         const eventId = eventIdOf(ctx.payload);
-        if (eventId === null) return ctx.fail("VALIDATION", `inbox.deliver:${arg}: the event data carries no eventId, which a redelivery is recognised by`);
-        const stored = await inbox.deliver({ userId: recipient, type: delivery.type, params: paramsOf(ctx.payload, delivery.params), sourceEventId: `${delivery.type}:${eventId}` });
+        if (eventId === null)
+          return ctx.fail(
+            "VALIDATION",
+            `inbox.deliver:${arg}: the event data carries no eventId, which a redelivery is recognised by`,
+          );
+        const stored = await inbox.deliver({
+          userId: recipient,
+          type: delivery.type,
+          params: paramsOf(ctx.payload, delivery.params),
+          sourceEventId: `${delivery.type}:${eventId}`,
+        });
         if (isErr(stored)) return ctx.fail(stored.error);
         return ok({ ...ctx, result: { delivered: stored.value } });
       };
@@ -198,9 +267,11 @@ export default defineModule({
     },
 
     removeUser: async (ctx: Context) => {
-      if (ctx.trigger.kind !== "event") return ctx.fail("VALIDATION", "inbox.removeUser: runs only in a run an event started");
+      if (ctx.trigger.kind !== "event")
+        return ctx.fail("VALIDATION", "inbox.removeUser: runs only in a run an event started");
       const id = ctx.payload.id;
-      if (typeof id !== "string" || id === "") return ctx.fail("VALIDATION", "inbox.removeUser: the event data carries no user id in id");
+      if (typeof id !== "string" || id === "")
+        return ctx.fail("VALIDATION", "inbox.removeUser: the event data carries no user id in id");
       const removed = await inbox.removeUser(id);
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok({ ...ctx, result: { removed: removed.value } });
@@ -216,14 +287,26 @@ export default defineModule({
   describe: (inbox) => ({
     deliver: (arg: string) => {
       const { target, raw } = parseStepArgument(arg);
-      const delivery = { type: target, to: raw.to ?? "<to>", params: raw.params === undefined || raw.params === "" ? [] : raw.params.split(","), unlessActor: raw.unlessActor === "true" };
+      const delivery = {
+        type: target,
+        to: raw.to ?? "<to>",
+        params: raw.params === undefined || raw.params === "" ? [] : raw.params.split(","),
+        unlessActor: raw.unlessActor === "true",
+      };
       return {
         effect: "write" as const,
         summary: `Store a ${delivery.type} message for the user whose id the event data holds in ${delivery.to}${delivery.params.length === 0 ? "" : `, keeping only ${delivery.params.join(", ")} as parameters`}${delivery.unlessActor ? "; stores none when the event's own identity is that user" : ""}. A repeat of the same event stores nothing and the user's oldest messages beyond ${inbox.config.maxPerUser} go; refuses a run no event started`,
         reads: ["payload"],
         writes: ["result"],
         input: { type: "object", additionalProperties: true },
-        output: { type: "object", properties: { delivered: { type: "string", enum: ["stored", "duplicate", "skipped"] }, reason: { type: "string" } }, required: ["delivered"] },
+        output: {
+          type: "object",
+          properties: {
+            delivered: { type: "string", enum: ["stored", "duplicate", "skipped"] },
+            reason: { type: "string" },
+          },
+          required: ["delivered"],
+        },
         errors: { 400: "a run no event started, or event data without an eventId" },
       };
     },
@@ -237,7 +320,15 @@ export default defineModule({
       errors: SIGNED_IN,
       atomicSafe: true,
     },
-    unread: { effect: "read", summary: `How many of the caller's messages are unread and have not expired; ${OWN_ONLY}`, reads: ["identity"], writes: ["result"], output: UNREAD_SCHEMA, errors: SIGNED_IN, atomicSafe: true },
+    unread: {
+      effect: "read",
+      summary: `How many of the caller's messages are unread and have not expired; ${OWN_ONLY}`,
+      reads: ["identity"],
+      writes: ["result"],
+      output: UNREAD_SCHEMA,
+      errors: SIGNED_IN,
+      atomicSafe: true,
+    },
     markRead: {
       effect: "write",
       summary: `Mark the caller's messages named in \`ids\`, or every one with \`all: true\`, as read; ${OWN_ONLY}. Ids of other users' messages change nothing`,
@@ -260,13 +351,20 @@ export default defineModule({
     },
     removeUser: {
       effect: "write",
-      summary: "Delete every message of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started",
+      summary:
+        "Delete every message of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started",
       reads: ["payload"],
       writes: ["result"],
       input: { type: "object", additionalProperties: true },
       output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] },
       errors: { 400: "a run no event started, or event data without a user id" },
     },
-    prune: { effect: "write", summary: "Delete the messages of every user that have expired", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
+    prune: {
+      effect: "write",
+      summary: "Delete the messages of every user that have expired",
+      reads: [],
+      writes: ["result"],
+      output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] },
+    },
   }),
 });

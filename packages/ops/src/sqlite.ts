@@ -35,8 +35,14 @@ export function vacuumInto(source: string, target: string): void {
   try {
     withDb(source, false, (db) => db.prepare("VACUUM INTO ?").run(target));
   } catch (cause) {
-    if (storageReasonOf(cause) === "storage-full") throw new LocalDiskFull(`could not write a compact copy of the database to ${target}: no space left`, { cause });
-    throw new OpsError(`the database ${source} cannot be copied: ${describeFailure(cause, "VACUUM INTO")}`, 1, "db.sqlite", { cause, hint: storageReasonOf(cause) === "storage-io-failed" ? FAILED_WRITE_HINT : undefined });
+    if (storageReasonOf(cause) === "storage-full")
+      throw new LocalDiskFull(`could not write a compact copy of the database to ${target}: no space left`, { cause });
+    throw new OpsError(
+      `the database ${source} cannot be copied: ${describeFailure(cause, "VACUUM INTO")}`,
+      1,
+      "db.sqlite",
+      { cause, hint: storageReasonOf(cause) === "storage-io-failed" ? FAILED_WRITE_HINT : undefined },
+    );
   }
   for (const suffix of ["-wal", "-shm"]) rmSync(target + suffix, { force: true });
 }
@@ -74,25 +80,38 @@ export function integrityProblem(file: string): IntegrityProblem | null {
     return verdict === "ok" ? null : { text: `fails integrity_check, so it is damaged: ${verdict}`, damaged: true };
   } catch (cause) {
     const reason = describeFailure(cause, "PRAGMA integrity_check");
-    if (storageReasonOf(cause) === "storage-damaged") return { text: `fails integrity_check, so it is damaged: ${reason}`, damaged: true, cause };
+    if (storageReasonOf(cause) === "storage-damaged")
+      return { text: `fails integrity_check, so it is damaged: ${reason}`, damaged: true, cause };
     return { text: `could not be checked, so it is not known whether it is damaged: ${reason}`, damaged: false, cause };
   }
 }
 
 /** Names of the tables a database holds, without SQLite's own. */
 export function tables(db: DatabaseSync, schema = "main"): string[] {
-  return boundaryCast<Array<{ name: string }>>(db.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all(), "host").map((r) => r.name);
+  return boundaryCast<Array<{ name: string }>>(
+    db
+      .prepare(
+        `SELECT name FROM ${schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`,
+      )
+      .all(),
+    "host",
+  ).map((r) => r.name);
 }
 
 function columns(db: DatabaseSync, table: string, schema = "main"): string[] {
-  return boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(), "host").map((r) => r.name);
+  return boundaryCast<Array<{ name: string }>>(
+    db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(),
+    "host",
+  ).map((r) => r.name);
 }
 
 const count = (db: DatabaseSync, sql: string): number => boundaryCast<{ n: number }>(db.prepare(sql).get(), "host").n;
 
 /** Rows per table. */
 export function tableCounts(file: string): Record<string, number> {
-  return withDb(file, true, (db) => Object.fromEntries(tables(db).map((t) => [t, count(db, `SELECT count(*) AS n FROM ${quote(t)}`)])));
+  return withDb(file, true, (db) =>
+    Object.fromEntries(tables(db).map((t) => [t, count(db, `SELECT count(*) AS n FROM ${quote(t)}`)])),
+  );
 }
 
 /** Hex sha256 of a file's bytes. */
@@ -107,7 +126,8 @@ export function sha256(data: Uint8Array | string): string {
 
 /** Deletes the database `file` with the files SQLite and a release that ran on it leave beside it; a missing one is fine. */
 export function discardDatabase(file: string): void {
-  for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"]) rmSync(file + suffix, { force: true });
+  for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"])
+    rmSync(file + suffix, { force: true });
 }
 
 /** Writes the write-ahead log of `file` into it and leaves one file without `-wal` and `-shm` beside it. */
@@ -151,9 +171,15 @@ export function scrubAccounts(file: string): ScrubbedRows {
       return n;
     };
     for (const table of RECOVERY_TABLES) {
-      if (present.includes(table) && columns(db, table).includes("userId")) db.exec(`UPDATE ${quote(table)} SET "userId" = NULL, "announced" = 1 WHERE "userId" IS NOT NULL`);
+      if (present.includes(table) && columns(db, table).includes("userId"))
+        db.exec(`UPDATE ${quote(table)} SET "userId" = NULL, "announced" = 1 WHERE "userId" IS NOT NULL`);
     }
-    return { authn_users: empty(USERS_TABLE), mfa_factors: empty(FACTORS_TABLE), audit_entries: empty(AUDIT_TABLE), events_queue: empty(QUEUE_TABLE) };
+    return {
+      authn_users: empty(USERS_TABLE),
+      mfa_factors: empty(FACTORS_TABLE),
+      audit_entries: empty(AUDIT_TABLE),
+      events_queue: empty(QUEUE_TABLE),
+    };
   });
 }
 
@@ -177,11 +203,21 @@ export function referencedBlobs(file: string, media: MediaRows): ReferencedBlob[
     const cols = columns(db, media.collection);
     if (!cols.includes(media.keyField)) return [];
     const checksum = cols.includes(media.checksumField) ? quote(media.checksumField) : "NULL";
-    const rows = boundaryCast<Array<{ key: unknown; sha: unknown }>>(db.prepare(`SELECT ${quote(media.keyField)} AS key, ${checksum} AS sha FROM ${quote(media.collection)} ORDER BY 1`).all(), "host");
+    const rows = boundaryCast<Array<{ key: unknown; sha: unknown }>>(
+      db
+        .prepare(
+          `SELECT ${quote(media.keyField)} AS key, ${checksum} AS sha FROM ${quote(media.collection)} ORDER BY 1`,
+        )
+        .all(),
+      "host",
+    );
     const out = new Map<string, ReferencedBlob>();
     for (const row of rows) {
       if (typeof row.key !== "string" || row.key === "") continue;
-      out.set(row.key, { key: row.key, sha256: typeof row.sha === "string" && /^[0-9a-f]{64}$/.test(row.sha) ? row.sha : null });
+      out.set(row.key, {
+        key: row.key,
+        sha256: typeof row.sha === "string" && /^[0-9a-f]{64}$/.test(row.sha) ? row.sha : null,
+      });
     }
     return [...out.values()];
   });
@@ -236,7 +272,10 @@ const LITERAL = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|x?'(?:[^']|'')*'
 const BOOLEANS: Readonly<Record<string, string>> = { true: "1", false: "0" };
 
 function defaults(db: DatabaseSync, table: string, schema: string): Map<string, string> {
-  const rows = boundaryCast<Array<{ name: string; dflt_value: string | null }>>(db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(), "host");
+  const rows = boundaryCast<Array<{ name: string; dflt_value: string | null }>>(
+    db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(),
+    "host",
+  );
   const constant = (value: string): string => BOOLEANS[value.toLowerCase()] ?? (LITERAL.test(value) ? value : "NULL");
   return new Map(rows.map((row) => [row.name, constant(row.dflt_value ?? "NULL")]));
 }
@@ -247,13 +286,16 @@ function tableDiff(db: DatabaseSync, table: string): TableDiff {
   const shared = [...main.keys()].filter((c) => backup.has(c));
   const list = shared.map(quote).join(", ");
   const key = shared.includes("id") ? quote("id") : list;
-  const filled = (own: ReadonlyMap<string, string>, other: ReadonlyMap<string, string>): string => ["0", ...[...own].filter(([c]) => !other.has(c)).map(([c, value]) => `${quote(c)} IS NOT ${value}`)].join(" OR ");
+  const filled = (own: ReadonlyMap<string, string>, other: ReadonlyMap<string, string>): string =>
+    ["0", ...[...own].filter(([c]) => !other.has(c)).map(([c, value]) => `${quote(c)} IS NOT ${value}`)].join(" OR ");
   const keys = (schema: string, where = "1"): string => `SELECT ${key} FROM ${schema}.${quote(table)} WHERE ${where}`;
   const rows = (query: string): number => count(db, `SELECT count(*) AS n FROM (${query})`);
   const differing = `SELECT ${key} FROM (SELECT ${list} FROM main.${quote(table)} EXCEPT SELECT ${list} FROM backup.${quote(table)})`;
   return {
     added: rows(`${keys("main")} EXCEPT ${keys("backup")}`),
-    changed: rows(`${differing} UNION ${keys("main", filled(main, backup))} UNION ${keys("backup", filled(backup, main))} INTERSECT ${keys("main")} INTERSECT ${keys("backup")}`),
+    changed: rows(
+      `${differing} UNION ${keys("main", filled(main, backup))} UNION ${keys("backup", filled(backup, main))} INTERSECT ${keys("main")} INTERSECT ${keys("backup")}`,
+    ),
     removed: rows(`${keys("backup")} EXCEPT ${keys("main")}`),
   };
 }
@@ -266,9 +308,24 @@ interface UserRow {
 }
 
 function accessChanges(db: DatabaseSync, current: string[], backup: string[]): AccessChanges {
-  const out: AccessChanges = { checked: current.includes(USERS_TABLE) || backup.includes(USERS_TABLE), created: [], deleted: [], deactivated: [], rolesChanged: [], mfaReset: [] };
+  const out: AccessChanges = {
+    checked: current.includes(USERS_TABLE) || backup.includes(USERS_TABLE),
+    created: [],
+    deleted: [],
+    deactivated: [],
+    rolesChanged: [],
+    mfaReset: [],
+  };
   if (!out.checked) return out;
-  const read = (schema: string, present: string[]): Map<string, UserRow> => (present.includes(USERS_TABLE) ? new Map(boundaryCast<UserRow[]>(db.prepare(`SELECT "id", "username", "active", "roles" FROM ${schema}.${quote(USERS_TABLE)}`).all(), "host").map((u) => [u.id, u])) : new Map<string, UserRow>());
+  const read = (schema: string, present: string[]): Map<string, UserRow> =>
+    present.includes(USERS_TABLE)
+      ? new Map(
+          boundaryCast<UserRow[]>(
+            db.prepare(`SELECT "id", "username", "active", "roles" FROM ${schema}.${quote(USERS_TABLE)}`).all(),
+            "host",
+          ).map((u) => [u.id, u]),
+        )
+      : new Map<string, UserRow>();
   const now = read("main", current);
   const then = read("backup", backup);
   for (const [id, user] of now) {
@@ -281,7 +338,15 @@ function accessChanges(db: DatabaseSync, current: string[], backup: string[]): A
   }
   for (const [id, user] of then) if (!now.has(id)) out.deleted.push(user.username);
   if (backup.includes(FACTORS_TABLE)) {
-    const factors = (schema: string, present: string[]): Map<string, string> => (present.includes(FACTORS_TABLE) ? new Map(boundaryCast<Array<{ userId: string; secret: string }>>(db.prepare(`SELECT "userId", "secret" FROM ${schema}.${quote(FACTORS_TABLE)}`).all(), "host").map((f) => [f.userId, f.secret])) : new Map<string, string>());
+    const factors = (schema: string, present: string[]): Map<string, string> =>
+      present.includes(FACTORS_TABLE)
+        ? new Map(
+            boundaryCast<Array<{ userId: string; secret: string }>>(
+              db.prepare(`SELECT "userId", "secret" FROM ${schema}.${quote(FACTORS_TABLE)}`).all(),
+              "host",
+            ).map((f) => [f.userId, f.secret]),
+          )
+        : new Map<string, string>();
     const nowFactors = factors("main", current);
     for (const [userId, secret] of factors("backup", backup)) {
       if (nowFactors.get(userId) === secret) continue;
@@ -297,7 +362,9 @@ function requireAuthPair(current: string[]): void {
   const users = current.includes(USERS_TABLE);
   if (users === current.includes(SESSIONS_TABLE)) return;
   const missing = users ? SESSIONS_TABLE : USERS_TABLE;
-  throw new OpsError(`the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}, so its accounts cannot be compared`);
+  throw new OpsError(
+    `the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}, so its accounts cannot be compared`,
+  );
 }
 
 /** The names of the tables in the database `file`. */
@@ -325,19 +392,40 @@ export function lossReport(currentFile: string, backupFile: string, since: numbe
       const current = tables(db, "main");
       const backup = tables(db, "backup");
       requireAuthPair(current);
-      const report: LossReport = { since, tables: {}, auditEntriesAfter: 0, access: accessChanges(db, current, backup), identical: true };
+      const report: LossReport = {
+        since,
+        tables: {},
+        auditEntriesAfter: 0,
+        access: accessChanges(db, current, backup),
+        identical: true,
+      };
       for (const table of [...new Set([...current, ...backup])].sort()) {
         let diff: TableDiff;
-        if (!backup.includes(table)) diff = { added: count(db, `SELECT count(*) AS n FROM main.${quote(table)}`), changed: 0, removed: 0 };
-        else if (!current.includes(table)) diff = { added: 0, changed: 0, removed: count(db, `SELECT count(*) AS n FROM backup.${quote(table)}`) };
+        if (!backup.includes(table))
+          diff = { added: count(db, `SELECT count(*) AS n FROM main.${quote(table)}`), changed: 0, removed: 0 };
+        else if (!current.includes(table))
+          diff = { added: 0, changed: 0, removed: count(db, `SELECT count(*) AS n FROM backup.${quote(table)}`) };
         else diff = tableDiff(db, table);
         if (diff.added + diff.changed + diff.removed === 0) continue;
         report.tables[table] = diff;
         if (table !== SESSIONS_TABLE) report.identical = false;
       }
       const audit = quote(AUDIT_TABLE);
-      if (current.includes(AUDIT_TABLE) && backup.includes(AUDIT_TABLE) && columns(db, AUDIT_TABLE, "main").includes("id") && columns(db, AUDIT_TABLE, "backup").includes("id")) report.auditEntriesAfter = count(db, `SELECT count(*) AS n FROM main.${audit} m WHERE NOT EXISTS (SELECT 1 FROM backup.${audit} b WHERE b."id" = m."id")`);
-      else if (current.includes(AUDIT_TABLE) && columns(db, AUDIT_TABLE).includes("at")) report.auditEntriesAfter = boundaryCast<{ n: number }>(db.prepare(`SELECT count(*) AS n FROM main.${audit} WHERE "at" > ?`).get(since), "host").n;
+      if (
+        current.includes(AUDIT_TABLE) &&
+        backup.includes(AUDIT_TABLE) &&
+        columns(db, AUDIT_TABLE, "main").includes("id") &&
+        columns(db, AUDIT_TABLE, "backup").includes("id")
+      )
+        report.auditEntriesAfter = count(
+          db,
+          `SELECT count(*) AS n FROM main.${audit} m WHERE NOT EXISTS (SELECT 1 FROM backup.${audit} b WHERE b."id" = m."id")`,
+        );
+      else if (current.includes(AUDIT_TABLE) && columns(db, AUDIT_TABLE).includes("at"))
+        report.auditEntriesAfter = boundaryCast<{ n: number }>(
+          db.prepare(`SELECT count(*) AS n FROM main.${audit} WHERE "at" > ?`).get(since),
+          "host",
+        ).n;
       return report;
     } finally {
       db.exec("DETACH DATABASE backup");

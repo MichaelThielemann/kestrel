@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { CLI_DIR, copyProject, loadTrace, MINIMAL, onPort, removeDir, runCli, startAndStop } from "./harness.ts";
 
-const FORBIDDEN = /kestrel-upgrade|kestrel-openapi|\/packages\/(upgrade|openapi)\/|@babel\/|jiti|\/cli\/src\/(inspectProject|inspect\/|commands\/(?!start))/;
+const FORBIDDEN =
+  /kestrel-upgrade|kestrel-openapi|\/packages\/(upgrade|openapi)\/|@babel\/|jiti|\/cli\/src\/(inspectProject|inspect\/|commands\/(?!start))/;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -22,7 +23,9 @@ function minimalCopy(port = 0): string {
 
 function errorLine(stderr: string, message: string): Record<string, unknown> | undefined {
   const lines = stderr.split("\n").filter((line) => line.startsWith("{"));
-  return lines.map((line) => boundaryCast<Record<string, unknown>>(JSON.parse(line), "json")).find((line) => line.message === message);
+  return lines
+    .map((line) => boundaryCast<Record<string, unknown>>(JSON.parse(line), "json"))
+    .find((line) => line.message === message);
 }
 
 describe("kestrel start loads the project's core and nothing else", { timeout: 180_000 }, () => {
@@ -34,7 +37,12 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     it(`starts, stops cleanly on SIGTERM and loads no upgrade, openapi or inspection code, ${label}`, async () => {
       const dir = minimalCopy();
       const trace = loadTrace(dir);
-      const result = await startAndStop(args, { cwd: dir, nodeArgs: trace.nodeArgs, env: trace.env, ...(entry === undefined ? {} : { entry }) });
+      const result = await startAndStop(args, {
+        cwd: dir,
+        nodeArgs: trace.nodeArgs,
+        env: trace.env,
+        ...(entry === undefined ? {} : { entry }),
+      });
       expect(result.started, result.stderr).toBe(true);
       expect(result.code).toBe(0);
       const urls = trace.urls();
@@ -48,9 +56,16 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     const report = join(dir, "out", "boot-report.json");
     const result = await startAndStop([], { cwd: dir, env: { KESTREL_BOOT_REPORT: report } });
     expect(result.started, result.stderr).toBe(true);
-    const written = boundaryCast<{ schema: number; namedTables: unknown[]; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json");
+    const written = boundaryCast<{ schema: number; namedTables: unknown[]; warnings: unknown[] }>(
+      JSON.parse(readFileSync(report, "utf8")),
+      "json",
+    );
     expect(written).toEqual({ schema: 1, localStart: false, namedTables: written.namedTables, warnings: [] });
-    expect(written.namedTables).toContainEqual({ module: "content/default", instanceState: ["content_model"], settled: [] });
+    expect(written.namedTables).toContainEqual({
+      module: "content/default",
+      instanceState: ["content_model"],
+      settled: [],
+    });
   });
 
   it("starts no scheduler and no event consumer and says so when KESTREL_LOCAL_START is 1", async () => {
@@ -60,28 +75,56 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     const report = join(dir, "boot-report.json");
     const result = await startAndStop([], { cwd: dir, env: { KESTREL_LOCAL_START: "1", KESTREL_BOOT_REPORT: report } });
     expect(result.started, result.stderr).toBe(true);
-    expect(boundaryCast<{ localStart: unknown }>(JSON.parse(readFileSync(report, "utf8")), "json").localStart).toBe(true);
+    expect(boundaryCast<{ localStart: unknown }>(JSON.parse(readFileSync(report, "utf8")), "json").localStart).toBe(
+      true,
+    );
     expect(result.stdout + result.stderr).toContain("scheduled and event-triggered pipelines are off");
   });
 
   it("fails a broken boot with exit 1, names the host package that starts the project, and never imports its plugin", async () => {
     const dir = minimalCopy();
     const trace = loadTrace(dir);
-    writeFileSync(join(dir, "kestrel.config.ts"), 'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\nexport default defineConfig({ modules: [{ use: "./modules/missing.ts", config: {} }], triggers: [] });\n');
+    writeFileSync(
+      join(dir, "kestrel.config.ts"),
+      'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\nexport default defineConfig({ modules: [{ use: "./modules/missing.ts", config: {} }], triggers: [] });\n',
+    );
     const hostDir = join(dir, "local_modules", "example-host");
     mkdirSync(join(hostDir, "cli"), { recursive: true });
-    writeFileSync(join(hostDir, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./cli/plugin.mjs", pluginApi: 9, engine: "^5.0.0" } }));
-    writeFileSync(join(hostDir, "cli", "plugin.mjs"), 'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("../plugin-ran", import.meta.url), "yes");\nexport default () => ({});\n');
-    const pkg = boundaryCast<{ dependencies: Record<string, string> }>(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")), "json");
+    writeFileSync(
+      join(hostDir, "package.json"),
+      JSON.stringify({
+        name: "example-host",
+        version: "1.0.0",
+        type: "module",
+        kestrel: { plugin: "./cli/plugin.mjs", pluginApi: 9, engine: "^5.0.0" },
+      }),
+    );
+    writeFileSync(
+      join(hostDir, "cli", "plugin.mjs"),
+      'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("../plugin-ran", import.meta.url), "yes");\nexport default () => ({});\n',
+    );
+    const pkg = boundaryCast<{ dependencies: Record<string, string> }>(
+      JSON.parse(readFileSync(join(dir, "package.json"), "utf8")),
+      "json",
+    );
     pkg.dependencies["example-host"] = "file:./local_modules/example-host";
     writeFileSync(join(dir, "package.json"), JSON.stringify(pkg, null, 2));
     removeDir(join(dir, "node_modules"));
     mkdirSync(join(dir, "node_modules"));
-    symlinkSync(realpathSync(join(MINIMAL, "node_modules", "@michaelthielemann")), join(dir, "node_modules", "@michaelthielemann"), "dir");
+    symlinkSync(
+      realpathSync(join(MINIMAL, "node_modules", "@michaelthielemann")),
+      join(dir, "node_modules", "@michaelthielemann"),
+      "dir",
+    );
     symlinkSync(hostDir, join(dir, "node_modules", "example-host"), "dir");
     const result = await runCli([], { cwd: dir, nodeArgs: trace.nodeArgs, env: trace.env });
     expect(result.code).toBe(1);
-    expect(errorLine(result.stderr, "boot failed")).toMatchObject({ level: "error", module: "./modules/missing.ts", code: "load-failed", hint: 'this project is started by its host package "example-host"' });
+    expect(errorLine(result.stderr, "boot failed")).toMatchObject({
+      level: "error",
+      module: "./modules/missing.ts",
+      code: "load-failed",
+      hint: 'this project is started by its host package "example-host"',
+    });
     expect(existsSync(join(hostDir, "plugin-ran"))).toBe(false);
     expect(trace.urls().filter((url) => FORBIDDEN.test(url) || url.includes("example-host"))).toEqual([]);
   });
@@ -93,7 +136,11 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     try {
       const result = await runCli([], { cwd: minimalCopy(port) });
       expect(result.code).toBe(1);
-      expect(errorLine(result.stderr, "boot failed")).toMatchObject({ module: "kestrel", code: "listen-failed", reason: `http: cannot listen on 127.0.0.1:${port}: port in use; stop the other process or change http.port` });
+      expect(errorLine(result.stderr, "boot failed")).toMatchObject({
+        module: "kestrel",
+        code: "listen-failed",
+        reason: `http: cannot listen on 127.0.0.1:${port}: port in use; stop the other process or change http.port`,
+      });
     } finally {
       await new Promise((resolve) => other.close(resolve));
     }

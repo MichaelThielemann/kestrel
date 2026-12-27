@@ -50,8 +50,16 @@ export function fakeAuthnSteps(authn: Authn): Record<string, Step> {
       if (isErr(session)) return ctx.fail(session.error);
       if (!session.value) return ctx.fail("UNAUTHENTICATED", "invalid credentials");
       const responseHeaders = { "set-cookie": sessionCookie(session.value.token, cookie) };
-      return ok({ ...ctx, token: session.value.token, identity: session.value.identity, responseHeaders, result: session.value });
+      return ok({
+        ...ctx,
+        token: session.value.token,
+        identity: session.value.identity,
+        responseHeaders,
+        result: session.value,
+      });
     },
-    ...Object.fromEntries(Object.entries(sessionSteps(authn, () => cookie)).map(([name, step]) => [`authn.${name}`, step])),
+    ...Object.fromEntries(
+      Object.entries(sessionSteps(authn, () => cookie)).map(([name, step]) => [`authn.${name}`, step]),
+    ),
   };
 }

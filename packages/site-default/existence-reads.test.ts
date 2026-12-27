@@ -13,7 +13,10 @@ const model: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
   types: {
-    pages: { kind: "multi", fields: { slug: { type: "slug", localized: true }, title: { type: "text", localized: true }, status } },
+    pages: {
+      kind: "multi",
+      fields: { slug: { type: "slug", localized: true }, title: { type: "text", localized: true }, status },
+    },
     settings: { kind: "single", fields: { title: { type: "text", localized: true }, status } },
   },
 };
@@ -65,7 +68,9 @@ describe("a check whether a document is live reads its row and counts nothing", 
   it("for every locale of a published document", async () => {
     const { content, shown } = await seeded();
     const counts = counted();
-    expect(expectOk(await publishedLocale(content, "pages", shown, "en", live, { fallback: true }))?._translations).toEqual({ de: true, en: true });
+    expect(
+      expectOk(await publishedLocale(content, "pages", shown, "en", live, { fallback: true }))?._translations,
+    ).toEqual({ de: true, en: true });
     expect(counts()).toEqual([]);
   });
 });

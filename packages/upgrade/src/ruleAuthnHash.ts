@@ -26,7 +26,11 @@ export const passwordHashRule: Rule = {
     const multi = moduleEntry(ctx, "authn-multi");
     const candidates: Array<[string | undefined, string, unknown]> = [
       [single?.use, "passwordHash", isRecord(single?.config) ? single.config.passwordHash : undefined],
-      [multi?.use, "bootstrap.passwordHash", isRecord(multi?.config) && isRecord(multi.config.bootstrap) ? multi.config.bootstrap.passwordHash : undefined],
+      [
+        multi?.use,
+        "bootstrap.passwordHash",
+        isRecord(multi?.config) && isRecord(multi.config.bootstrap) ? multi.config.bootstrap.passwordHash : undefined,
+      ],
     ];
     for (const [module, path, value] of candidates) {
       const reason = module === undefined ? undefined : unusableThreePartHash(value);

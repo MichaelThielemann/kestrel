@@ -1,6 +1,17 @@
 import { runAtOnce } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Move } from "./routes.ts";
-import { claimOf, docKey, eachInParts, reachablePath, rowId, sameClaim, sameRow, type ClaimRow, type DocRow, type Formatter } from "./table.ts";
+import {
+  claimOf,
+  docKey,
+  eachInParts,
+  reachablePath,
+  rowId,
+  sameClaim,
+  sameRow,
+  type ClaimRow,
+  type DocRow,
+  type Formatter,
+} from "./table.ts";
 
 /** The rows that differ between the stored paths and the ones a derivation gives. */
 export interface Diff {
@@ -10,7 +21,11 @@ export interface Diff {
 }
 
 /** The difference between the stored rows and claims and `desired`, computed in parts small enough for a server to answer requests between them. */
-export function* diffParts(current: readonly DocRow[], currentClaims: readonly ClaimRow[], desired: readonly DocRow[]): Generator<void, Diff, void> {
+export function* diffParts(
+  current: readonly DocRow[],
+  currentClaims: readonly ClaimRow[],
+  desired: readonly DocRow[],
+): Generator<void, Diff, void> {
   const before = new Map<string, DocRow>();
   yield* eachInParts(current, (row) => void before.set(row.id, row));
   const had = new Map<string, ClaimRow>();
@@ -34,7 +49,11 @@ export function* diffParts(current: readonly DocRow[], currentClaims: readonly C
   return out;
 }
 
-export const diff = (current: readonly DocRow[], currentClaims: readonly ClaimRow[], desired: readonly DocRow[]): Diff => runAtOnce(diffParts(current, currentClaims, desired));
+export const diff = (
+  current: readonly DocRow[],
+  currentClaims: readonly ClaimRow[],
+  desired: readonly DocRow[],
+): Diff => runAtOnce(diffParts(current, currentClaims, desired));
 
 /** What the run of a change names: the documents it touched and the reachable paths it moved. */
 export interface RunContent {

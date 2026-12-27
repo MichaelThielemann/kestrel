@@ -1,6 +1,11 @@
 import { first, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { pointerTo, withCorrections, withoutCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import {
+  pointerTo,
+  withCorrections,
+  withoutCorrections,
+  type CorrectedAt,
+} from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { refusedSentFields, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { sentFolder } from "./folders.steps.ts";
@@ -13,7 +18,8 @@ type Uploads = Pick<Media, "upload" | "uploadWithId" | "replace" | "toPublicItem
 const refusedIn = (ctx: Context, fields: readonly string[]) => refusedSentFields(ctx, "media", fields);
 
 /** The refusal of a request to `media.uploadWithId` or `media.planImport` that sends a field of the item its caller must not change. */
-export const refusedWithId = (ctx: Context): ReturnType<typeof refusedIn> => refusedIn(ctx, ["folder", "filename", "provenance"]);
+export const refusedWithId = (ctx: Context): ReturnType<typeof refusedIn> =>
+  refusedIn(ctx, ["folder", "filename", "provenance"]);
 
 /** Runs `media.upload`: stores the files of the request; the step ends the run itself when each of them was there already. */
 export async function upload(media: Uploads, sent: Context): Promise<StepResult> {
@@ -35,7 +41,13 @@ export async function upload(media: Uploads, sent: Context): Promise<StepResult>
   const refused: string[] = [];
   const items: MediaItem[] = [];
   const ids: string[] = [];
-  const errors: Array<{ filename: string; status: number; code: string; message: string; details?: Record<string, unknown> }> = [];
+  const errors: Array<{
+    filename: string;
+    status: number;
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+  }> = [];
   for (const [n, file] of ctx.files.entries()) {
     const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
     if (!isErr(uploaded)) {
@@ -47,12 +59,20 @@ export async function upload(media: Uploads, sent: Context): Promise<StepResult>
     if (uploaded.error.code === "TRANSIENT") return ctx.fail(uploaded.error);
     refused.push(pointerTo("files", n));
     media.logLeftOut(file.filename, uploaded.error, { runId: ctx.runId, requestId: ctx.requestId });
-    errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message, ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }) });
+    errors.push({
+      filename: file.filename,
+      status: uploaded.error.status,
+      code: uploaded.error.code,
+      message: uploaded.error.message,
+      ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }),
+    });
   }
   const uploaded = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
   const named = uploadedNames(withoutCorrections(noted, refused), names);
   const result = items.length === 0 ? uploaded : withCorrections(named, uploaded);
-  return ids.length === 0 ? named.done({ ...result, items: uploaded.items.map((item) => withoutKept(ctx.keptFields, item)) }) : ok({ ...named, result });
+  return ids.length === 0
+    ? named.done({ ...result, items: uploaded.items.map((item) => withoutKept(ctx.keptFields, item)) })
+    : ok({ ...named, result });
 }
 
 /** Runs `media.uploadWithId`: stores the one file of the request as the item `params.id`, and ends the run itself when the item was there already. */
@@ -65,9 +85,18 @@ export async function uploadWithId(media: Uploads, sent: Context): Promise<StepR
   if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.uploadWithId takes exactly one file");
   const { noted, folder } = sentFolder(ctx, "folder");
   const taken = first(ctx.payload.filename);
-  const uploaded = await media.uploadWithId(ctx.params.id, file, folder ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId), taken);
+  const uploaded = await media.uploadWithId(
+    ctx.params.id,
+    file,
+    folder ?? "",
+    ctx.payload.provenance,
+    media.sanitizesSvg(ctx.runId),
+    taken,
+  );
   if (isErr(uploaded)) return ctx.fail(uploaded.error);
-  const named = uploadedNames(noted, [taken === undefined ? uploadedFile(file.filename, 0, uploaded.value.item) : takenFile(taken)]);
+  const named = uploadedNames(noted, [
+    taken === undefined ? uploadedFile(file.filename, 0, uploaded.value.item) : takenFile(taken),
+  ]);
   const item = withCorrections(named, media.toPublicItem(uploaded.value.item));
   return uploaded.value.created ? ok({ ...named, result: item }) : named.done(withoutKept(ctx.keptFields, item));
 }

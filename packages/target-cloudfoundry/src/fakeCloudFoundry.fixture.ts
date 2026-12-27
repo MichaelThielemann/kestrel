@@ -107,9 +107,11 @@ export function timestampFilterError(url: URL): string | null {
     if (match === null) continue;
     const field = match[1] === "created" ? "Created ats" : "Updated ats";
     const relation = match[2];
-    if (relation !== undefined && !RELATIONS.has(relation)) return `The query parameter is invalid: ${field} has an invalid relational operator '${relation}'`;
+    if (relation !== undefined && !RELATIONS.has(relation))
+      return `The query parameter is invalid: ${field} has an invalid relational operator '${relation}'`;
     const values = relation === undefined ? value.split(",") : [value];
-    if (!values.every((v) => CF_TIMESTAMP.test(v))) return `The query parameter is invalid: ${field} has an invalid timestamp format. Timestamps should be formatted as 'YYYY-MM-DDThh:mm:ssZ'`;
+    if (!values.every((v) => CF_TIMESTAMP.test(v)))
+      return `The query parameter is invalid: ${field} has an invalid timestamp format. Timestamps should be formatted as 'YYYY-MM-DDThh:mm:ssZ'`;
   }
   return null;
 }
@@ -232,7 +234,21 @@ export class FakeCloudFoundry {
   }
 
   addApp(app: Partial<FakeCfApp> & { name: string; guid: string }): FakeCfApp {
-    const full: FakeCfApp = { org: "example-org", space: "dev", state: "STARTED", instances: 1, running: 1, ready: 1, downAfter: 0, droplet: "d7c1a3e0-0000-4000-8000-000000000001", revision: { guid: "e2a4c6f8-0000-4000-8000-000000000003", version: 3 }, env: {}, events: [], logs: [], ...app };
+    const full: FakeCfApp = {
+      org: "example-org",
+      space: "dev",
+      state: "STARTED",
+      instances: 1,
+      running: 1,
+      ready: 1,
+      downAfter: 0,
+      droplet: "d7c1a3e0-0000-4000-8000-000000000001",
+      revision: { guid: "e2a4c6f8-0000-4000-8000-000000000003", version: 3 },
+      env: {},
+      events: [],
+      logs: [],
+      ...app,
+    };
     this.all.push(full);
     return full;
   }
@@ -317,7 +333,8 @@ export class FakeCloudFoundry {
   }
 
   private settle(app: FakeCfApp): void {
-    if (app.state === "STOPPED" && app.downAfter === 0 && !this.shuttingDown.has(app)) Object.assign(app, { running: 0, ready: 0 });
+    if (app.state === "STOPPED" && app.downAfter === 0 && !this.shuttingDown.has(app))
+      Object.assign(app, { running: 0, ready: 0 });
   }
 
   private takeOne(counts: Map<string, number>, key: string): boolean {
@@ -338,38 +355,71 @@ export class FakeCloudFoundry {
   private async handle(argv: string[]): Promise<Answer> {
     const [command, ...rest] = argv;
     const failure = this.failures.get(command ?? "");
-    if (failure !== undefined) return { code: failure, stdout: "FAILED\n", stderr: `${command ?? ""} failed in the fake\n` };
+    if (failure !== undefined)
+      return { code: failure, stdout: "FAILED\n", stderr: `${command ?? ""} failed in the fake\n` };
     const pending = this.failNext.get(command ?? "") ?? 0;
     if (pending > 0) {
       this.failNext.set(command ?? "", pending - 1);
       return { code: 1, stdout: "FAILED\n", stderr: `${command ?? ""} failed once in the fake\n` };
     }
     if (!this.loggedIn) return fail("Not logged in. Use 'cf login' or 'cf login --sso' to log in.\n");
-    if (command === "target") return { code: 0, stdout: `API endpoint:   https://api.example.test\nAPI version:    3.180.0\nuser:           operator\norg:            ${this.org}\nspace:          ${this.space}\n`, stderr: "" };
-    if (this.sessionExpired) return fail("The token expired, was revoked, or the token ID is incorrect. Please log back in to re-authenticate.\n");
+    if (command === "target")
+      return {
+        code: 0,
+        stdout: `API endpoint:   https://api.example.test\nAPI version:    3.180.0\nuser:           operator\norg:            ${this.org}\nspace:          ${this.space}\n`,
+        stderr: "",
+      };
+    if (this.sessionExpired)
+      return fail(
+        "The token expired, was revoked, or the token ID is incorrect. Please log back in to re-authenticate.\n",
+      );
     const extra = this.commands.get(command ?? "");
     if (extra !== undefined) return extra(rest);
     switch (command) {
       case "app": {
         const app = this.inTarget(rest[0] ?? "");
         if (app === undefined) return fail(`App '${rest[0] ?? ""}' not found.\n`);
-        return rest[1] === "--guid" ? { code: 0, stdout: `${app.guid}\n`, stderr: "" } : { code: 0, stdout: `name: ${app.name}\n`, stderr: "" };
+        return rest[1] === "--guid"
+          ? { code: 0, stdout: `${app.guid}\n`, stderr: "" }
+          : { code: 0, stdout: `name: ${app.name}\n`, stderr: "" };
       }
       case "curl":
         return this.curl(rest);
       case "logs": {
         const app = this.inTarget(rest[0] ?? "");
-        return app === undefined ? fail("not found\n") : { code: 0, stdout: app.logs.map((line) => `${line}\n`).join(""), stderr: "" };
+        return app === undefined
+          ? fail("not found\n")
+          : { code: 0, stdout: app.logs.map((line) => `${line}\n`).join(""), stderr: "" };
       }
       case "apply-manifest": {
         const manifest = rest[rest.indexOf("-f") + 1] ?? "";
         const varsFile = rest[rest.indexOf("--vars-file") + 1] ?? "";
         if (!existsSync(manifest) || !existsSync(varsFile)) return fail("manifest or vars file missing\n");
         const values: unknown = JSON.parse(readFileSync(varsFile, "utf8"));
-        const unresolved = [...readFileSync(manifest, "utf8").matchAll(PLACEHOLDER)].map((m) => (m[1] ?? "").replace(/^!/, "")).filter((name) => name.split(".").reduce<unknown>((value, key) => (value === undefined ? undefined : Reflect.get(Object(value), key)), values) === undefined);
+        const unresolved = [...readFileSync(manifest, "utf8").matchAll(PLACEHOLDER)]
+          .map((m) => (m[1] ?? "").replace(/^!/, ""))
+          .filter(
+            (name) =>
+              name
+                .split(".")
+                .reduce<unknown>(
+                  (value, key) => (value === undefined ? undefined : Reflect.get(Object(value), key)),
+                  values,
+                ) === undefined,
+          );
         if (unresolved.length > 0) return fail(`Expected to find variables: ${unresolved.join(", ")}\n`);
-        this.applied.push({ manifest: readFileSync(manifest, "utf8"), varsFile, varsMode: statSync(varsFile).mode & 0o777, vars: readFileSync(varsFile, "utf8"), target: `${this.org}/${this.space}` });
-        this.applyEntries(readFileSync(manifest, "utf8").replaceAll(PLACEHOLDER, (_match, name: string) => JSON.stringify(String(Reflect.get(Object(values), name.replace(/^!/, "")))).slice(1, -1)));
+        this.applied.push({
+          manifest: readFileSync(manifest, "utf8"),
+          varsFile,
+          varsMode: statSync(varsFile).mode & 0o777,
+          vars: readFileSync(varsFile, "utf8"),
+          target: `${this.org}/${this.space}`,
+        });
+        this.applyEntries(
+          readFileSync(manifest, "utf8").replaceAll(PLACEHOLDER, (_match, name: string) =>
+            JSON.stringify(String(Reflect.get(Object(values), name.replace(/^!/, "")))).slice(1, -1),
+          ),
+        );
         return { code: 0, stdout: "OK\n", stderr: "" };
       }
       default:
@@ -383,11 +433,14 @@ export class FakeCloudFoundry {
       const app = this.inTarget(String(Reflect.get(Object(entry), "name")));
       if (app === undefined) continue;
       const processes: unknown = Reflect.get(Object(entry), "processes");
-      const web: unknown = Array.isArray(processes) ? processes.find((p: unknown) => Reflect.get(Object(p), "type") === "web") : undefined;
+      const web: unknown = Array.isArray(processes)
+        ? processes.find((p: unknown) => Reflect.get(Object(p), "type") === "web")
+        : undefined;
       const instances: unknown = Reflect.get(Object(web), "instances") ?? Reflect.get(Object(entry), "instances");
       if (typeof instances === "number") app.instances = instances;
       const env: unknown = Reflect.get(Object(entry), "env");
-      if (typeof env === "object" && env !== null) for (const [name, value] of Object.entries(env)) app.env[name] = String(value);
+      if (typeof env === "object" && env !== null)
+        for (const [name, value] of Object.entries(env)) app.env[name] = String(value);
     }
   }
 
@@ -401,18 +454,30 @@ export class FakeCloudFoundry {
     if (this.takeOne(this.killedPaths, url.pathname)) return { ...fail(""), signal: "SIGKILL" };
     if (this.takeOne(this.hungPaths, url.pathname)) return { ...fail(""), hangMs: 60_000 };
     const headers = args.includes("-i");
-    if (this.takeOne(this.htmlPaths, url.pathname)) return { code: 0, stdout: `${headers ? `HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nSet-Cookie: ${this.gatewayCookie}\r\n\r\n` : ""}${this.gatewayPage}`, stderr: "" };
+    if (this.takeOne(this.htmlPaths, url.pathname))
+      return {
+        code: 0,
+        stdout: `${headers ? `HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nSet-Cookie: ${this.gatewayCookie}\r\n\r\n` : ""}${this.gatewayPage}`,
+        stderr: "",
+      };
     const answer = await this.api(method, url, data);
-    return headers && answer.code === 0 ? { ...answer, stdout: `${statusLine(answer.stdout)}Content-Type: application/json\r\nX-Vcap-Request-Id: 0d6c1e2a-5b4f-4a3e-9c8d-7e6f5a4b3c2d\r\n\r\n${answer.stdout}` } : answer;
+    return headers && answer.code === 0
+      ? {
+          ...answer,
+          stdout: `${statusLine(answer.stdout)}Content-Type: application/json\r\nX-Vcap-Request-Id: 0d6c1e2a-5b4f-4a3e-9c8d-7e6f5a4b3c2d\r\n\r\n${answer.stdout}`,
+        }
+      : answer;
   }
 
   private async api(method: string, url: URL, data: string): Promise<Answer> {
     const refused = timestampFilterError(url);
     if (refused !== null) return json({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: refused }] });
     const unknownQuery = unknownQueryError(method, url);
-    if (unknownQuery !== null) return json({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: unknownQuery }] });
+    if (unknownQuery !== null)
+      return json({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: unknownQuery }] });
     const unknownBody = unknownBodyError(method, url, data);
-    if (unknownBody !== null) return json({ errors: [{ code: 10008, title: "CF-UnprocessableEntity", detail: unknownBody }] });
+    if (unknownBody !== null)
+      return json({ errors: [{ code: 10008, title: "CF-UnprocessableEntity", detail: unknownBody }] });
     const parts = url.pathname.split("/").filter((p) => p !== "");
     const named = parts[1] === "apps" ? this.byGuid(parts[2] ?? "") : undefined;
     for (const route of this.routes) {
@@ -424,7 +489,11 @@ export class FakeCloudFoundry {
     if (parts[1] === "deployments") {
       const guids = (url.searchParams.get("app_guids") ?? "").split(",");
       const active = url.searchParams.get("status_values") === "ACTIVE";
-      return json({ resources: guids.filter((g) => active && this.activeDeployments.has(g)).map((g) => ({ guid: `deployment-${g}`, strategy: "rolling", status: { value: "ACTIVE" } })) });
+      return json({
+        resources: guids
+          .filter((g) => active && this.activeDeployments.has(g))
+          .map((g) => ({ guid: `deployment-${g}`, strategy: "rolling", status: { value: "ACTIVE" } })),
+      });
     }
     if (parts[1] === "audit_events") {
       const app = this.byGuid(url.searchParams.get("target_guids") ?? "");
@@ -434,7 +503,8 @@ export class FakeCloudFoundry {
     const app = this.byGuid(parts[2] ?? "");
     if (app === undefined) return notFound;
     const tail = parts.slice(3).join("/");
-    if (method === "POST" && (tail === "actions/stop" || tail === "actions/start")) return this.act(app, tail === "actions/stop" ? "stop" : "start");
+    if (method === "POST" && (tail === "actions/stop" || tail === "actions/start"))
+      return this.act(app, tail === "actions/stop" ? "stop" : "start");
     if (method === "PATCH" && tail === "relationships/current_droplet") {
       const guid: unknown = Reflect.get(Object(Reflect.get(Object(JSON.parse(data)), "data")), "guid");
       if (typeof guid !== "string") return apiError("CF-UnprocessableEntity");
@@ -444,16 +514,45 @@ export class FakeCloudFoundry {
     }
     if (method !== "GET") return apiError("CF-NotAuthorized");
     if (tail === "") return json({ guid: app.guid, name: app.name, state: app.state });
-    if (tail === "processes/web") return json({ guid: `00000000-0000-4000-8000-${app.guid.slice(-12)}`, type: "web", command: null, instances: app.instances, memory_in_mb: 1024, disk_in_mb: 2048, health_check: { type: "port", data: { timeout: null, invocation_timeout: null } } });
+    if (tail === "processes/web")
+      return json({
+        guid: `00000000-0000-4000-8000-${app.guid.slice(-12)}`,
+        type: "web",
+        command: null,
+        instances: app.instances,
+        memory_in_mb: 1024,
+        disk_in_mb: 2048,
+        health_check: { type: "port", data: { timeout: null, invocation_timeout: null } },
+      });
     if (tail === "processes/web/stats") {
       const total = Math.max(app.instances, app.running);
-      const live = (index: number): string => (app.crashed === true ? "CRASHED" : app.state === "STOPPED" ? this.stoppingState : index < app.ready ? "RUNNING" : "STARTING");
-      const answer = json({ resources: Array.from({ length: total }, (_, index) => ({ type: "web", index, state: index < app.running ? live(index) : "DOWN" })) });
+      const live = (index: number): string =>
+        app.crashed === true
+          ? "CRASHED"
+          : app.state === "STOPPED"
+            ? this.stoppingState
+            : index < app.ready
+              ? "RUNNING"
+              : "STARTING";
+      const answer = json({
+        resources: Array.from({ length: total }, (_, index) => ({
+          type: "web",
+          index,
+          state: index < app.running ? live(index) : "DOWN",
+        })),
+      });
       if (app.downAfter > 0 && --app.downAfter === 0) this.settle(app);
       return answer;
     }
-    if (tail === "droplets/current") return app.droplet === null ? notFound : json({ guid: app.droplet, state: "STAGED" });
-    if (tail === "revisions") return json({ resources: app.revision === null ? [] : [{ ...app.revision, created_at: "2026-11-01T08:00:00Z", droplet: { guid: app.droplet } }] });
+    if (tail === "droplets/current")
+      return app.droplet === null ? notFound : json({ guid: app.droplet, state: "STAGED" });
+    if (tail === "revisions")
+      return json({
+        resources:
+          app.revision === null
+            ? []
+            : [{ ...app.revision, created_at: "2026-11-01T08:00:00Z", droplet: { guid: app.droplet } }],
+      });
     if (tail === "environment_variables") return json({ var: app.env });
     return notFound;
   }
@@ -465,13 +564,17 @@ export class FakeCloudFoundry {
       await this.hooks.start?.(app);
       Object.assign(app, { state: "STARTED", running: app.instances, ready: app.instances, downAfter: 0 });
       app.events.unshift({ type: "audit.app.start", created_at: new Date().toISOString() });
-      return this.lostAnswers.has(action) ? fail("Request error: connection reset\n") : json({ guid: app.guid, name: app.name, state: app.state });
+      return this.lostAnswers.has(action)
+        ? fail("Request error: connection reset\n")
+        : json({ guid: app.guid, name: app.name, state: app.state });
     }
     app.state = "STOPPED";
     app.events.unshift({ type: "audit.app.stop", created_at: new Date().toISOString() });
     app.downAfter = app.running > 0 ? this.stopLag : 0;
     this.shuttingDown.add(app);
-    const answer = this.lostAnswers.has(action) ? fail("Request error: connection reset\n") : json({ guid: app.guid, name: app.name, state: app.state });
+    const answer = this.lostAnswers.has(action)
+      ? fail("Request error: connection reset\n")
+      : json({ guid: app.guid, name: app.name, state: app.state });
     const shutdown = async (): Promise<void> => {
       try {
         await this.hooks.stop?.(app);

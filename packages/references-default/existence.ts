@@ -58,7 +58,9 @@ export function createExistence({ content, db, media, mediaView, target }: Exist
     return ok(found);
   };
 
-  const existingOf = async (refs: ReadonlyArray<TargetId>): Promise<Result<(ref: TargetId) => boolean, ReferencesError>> => {
+  const existingOf = async (
+    refs: ReadonlyArray<TargetId>,
+  ): Promise<Result<(ref: TargetId) => boolean, ReferencesError>> => {
     const wanted = new Map<string, Set<string>>();
     for (const { toTarget, toId } of refs) wanted.set(toTarget, (wanted.get(toTarget) ?? new Set<string>()).add(toId));
     const found = new Map<string, Set<string>>();

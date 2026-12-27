@@ -38,7 +38,16 @@ async function updated(queue: boolean): Promise<Updated> {
   const update = await run.update(["deploy"], options());
   expect(prepared.code, prepared.stderr).toBe(UPDATE_EXIT.done);
   expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.done);
-  return { run, prepared, update, delivered: () => seen.filter((started) => started.trigger.kind === "event" && started.trigger.name === "migrations.applied").map(({ pipeline }) => pipeline).sort() };
+  return {
+    run,
+    prepared,
+    update,
+    delivered: () =>
+      seen
+        .filter((started) => started.trigger.kind === "event" && started.trigger.name === "migrations.applied")
+        .map(({ pipeline }) => pipeline)
+        .sort(),
+  };
 }
 
 async function page(run: CloudFoundryRun, path: string): Promise<string> {
@@ -47,10 +56,13 @@ async function page(run: CloudFoundryRun, path: string): Promise<string> {
 }
 
 const renderedAgain = (run: CloudFoundryRun): Promise<void> =>
-  vi.waitFor(async () => {
-    expect(await page(run, MOVED_GALLERY.slug)).toContain(MOVED_GALLERY.title);
-    expect(await page(run, "gallery")).not.toContain("Galerie");
-  }, { timeout: RUNS_OUT, interval: 100 });
+  vi.waitFor(
+    async () => {
+      expect(await page(run, MOVED_GALLERY.slug)).toContain(MOVED_GALLERY.title);
+      expect(await page(run, "gallery")).not.toContain("Galerie");
+    },
+    { timeout: RUNS_OUT, interval: 100 },
+  );
 
 describe("a content migration that an update applies to the copy", { timeout: 180_000 }, () => {
   it("has its event delivered exactly once by the new release and never by the start on the copy, when the release stores events", async () => {
@@ -68,7 +80,9 @@ describe("a content migration that an update applies to the copy", { timeout: 18
     await renderedAgain(run);
     expect(delivered()).toEqual([]);
     for (const { stderr } of [prepared, update]) {
-      expect(stderr).toContain("the start on the copy raised migrations.applied for the content migrations 2026-12-26-gallery, and no pipeline gets it");
+      expect(stderr).toContain(
+        "the start on the copy raised migrations.applied for the content migrations 2026-12-26-gallery, and no pipeline gets it",
+      );
       expect(stderr).toContain("after the update, run once by hand what listens to migrations.applied");
       expect(stderr).not.toContain("the start that applied the content migrations also changed");
     }

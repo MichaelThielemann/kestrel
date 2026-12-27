@@ -1,7 +1,11 @@
 import type { CorrectedValue, CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { fileNameOf, isLongerThan, LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { NEUTRAL_EXTENSION, publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { controlCharactersIn, removedCharacters, withoutControlCharacters } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
+import {
+  controlCharactersIn,
+  removedCharacters,
+  withoutControlCharacters,
+} from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
 import { extensionIn } from "./extensions.ts";
 import { capName } from "./nameLength.ts";
 import { transliterate } from "./transliterate.ts";
@@ -25,7 +29,9 @@ function formedFor(filename: string, contentType: string, svgSanitized: boolean,
   const { extension } = publicFormOf(contentType, svgSanitized);
   const uploadedExt = extensionIn(base);
   const replaced = extension !== NEUTRAL_EXTENSION || uploadedExt.toLowerCase() === `.${NEUTRAL_EXTENSION}`;
-  const stem = (replaced && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|(?<!-)-+$/g, "");
+  const stem = (replaced && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base)
+    .replace(/\./g, "-")
+    .replace(/^-+|(?<!-)-+$/g, "");
   return cap(`${stem === "" ? "file" : stem}.${extension}`);
 }
 
@@ -59,7 +65,11 @@ export function correctFileName(filename: string): CorrectedValue {
 
 /** {@link nameFor} of an uploaded file, with each way it differs from `filename`. */
 export function correctUploadName(filename: string, contentType: string, svgSanitized = false): CorrectedValue {
-  return corrected(filename, formedFor(filename, contentType, svgSanitized, whole), nameFor(filename, contentType, svgSanitized));
+  return corrected(
+    filename,
+    formedFor(filename, contentType, svgSanitized, whole),
+    nameFor(filename, contentType, svgSanitized),
+  );
 }
 
 /**

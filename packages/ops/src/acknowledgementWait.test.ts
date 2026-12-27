@@ -48,7 +48,8 @@ async function backupThenChange(h: Harness): Promise<string> {
   return String(backup.json.id);
 }
 
-const promotedOf = (json: Record<string, unknown>): string => boundaryCast<{ generation: string }>(json.promoted, "json").generation;
+const promotedOf = (json: Record<string, unknown>): string =>
+  boundaryCast<{ generation: string }>(json.promoted, "json").generation;
 
 describe("the wait of a restore for the app's acknowledgement", () => {
   it("lasts update.syncWindowSeconds after the app is ready, however few reads the poll options allow", async () => {
@@ -56,7 +57,10 @@ describe("the wait of a restore for the app's acknowledgement", () => {
     try {
       const backupId = await backupThenChange(h);
       lagAfterStartMs(1500);
-      const restored = await h.run(["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"], { poll: { delayMs: 5 } });
+      const restored = await h.run(
+        ["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"],
+        { poll: { delayMs: 5 } },
+      );
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ acknowledgement: "applied" });
       expect(restored.stderr).toBe("");
@@ -71,14 +75,26 @@ describe("the wait of a restore for the app's acknowledgement", () => {
       const backupId = await backupThenChange(h);
       h.app.failNextBoot = true;
       const startedAt = Date.now();
-      const restored = await h.run(["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        backupId,
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed" });
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1000);
       const promoted = promotedOf(restored.json);
-      expect(restored.stderr).toContain(`the app did not acknowledge ${promoted} within 1 s (update.syncWindowSeconds) after it became ready`);
+      expect(restored.stderr).toContain(
+        `the app did not acknowledge ${promoted} within 1 s (update.syncWindowSeconds) after it became ready`,
+      );
       expect(restored.stderr).toContain(markerKey(PREFIXES.replica, promoted, "applied"));
-      expect(restored.stderr).toContain("hint: look for that key later; when it does not appear, look for a failed boot run or replication.sync in the log of the app");
+      expect(restored.stderr).toContain(
+        "hint: look for that key later; when it does not appear, look for a failed boot run or replication.sync in the log of the app",
+      );
       expect(restored.stderr).not.toContain("does not report its replication runtime version");
       expect(restored.stderr).not.toContain("without restore reporting");
     } finally {
@@ -93,7 +109,15 @@ describe("the wait of a restore for the app's acknowledgement", () => {
       h.app.failNextBoot = true;
       h.app.describe = async () => ({ kind: "fake", packages: {} });
       const startedAt = Date.now();
-      const restored = await h.run(["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        backupId,
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed" });
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1000);
@@ -112,7 +136,15 @@ describe("the wait of a restore for the app's acknowledgement", () => {
       await h.app.seed();
       const backup = await h.run(["backup", "create", "--json"]);
       expect(backup.code).toBe(0);
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code).toBe(1);
       expect(restored.stderr).toContain("the app runs 5.8.1, a release before 6");
       expect(restored.stderr).toContain("npx @michaelthielemann/kestrel-cli@6");

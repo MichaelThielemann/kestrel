@@ -21,7 +21,8 @@ const positionOf = (key: string): { lineage: number; seq: number } => {
   return { lineage: Number(lineage), seq: Number(seq) };
 };
 
-const shownOf = (generation: Generation, segments: number): number => new Set(generation.segments.map((segment) => positionOf(segment.key).seq).filter((seq) => seq < segments)).size;
+const shownOf = (generation: Generation, segments: number): number =>
+  new Set(generation.segments.map((segment) => positionOf(segment.key).seq).filter((seq) => seq < segments)).size;
 
 /**
  * Reads the `synced.json` of `generation`, which a running app overwrites at the end of every complete sync, also of one
@@ -34,18 +35,44 @@ export async function readSyncedProof(store: ObjectStore, prefix: string, genera
   const listed = generation.files["synced.json"];
   if (listed === undefined) return { at: null, later: null, cause: null };
   const file = literal(`gen/${generation.name}/synced.json`);
-  const refused = (what: string): ProvenSync => ({ at: null, later: null, cause: new OpsError(what, 1, `gen/${generation.name}`) });
+  const refused = (what: string): ProvenSync => ({
+    at: null,
+    later: null,
+    cause: new OpsError(what, 1, `gen/${generation.name}`),
+  });
   const data = await store.get(markerKey(prefix, generation.name, "synced"));
   const proof = data === null ? null : syncedProofFrom(parseJsonOrNull(data));
-  if (proof === null) return refused(fixedText`${file} cannot be read as the record of a sync, so the replica does not show whether it holds everything the running release saved`);
-  const complete = shownOf(generation, proof.segments) === proof.segments ? generation : ((await listGenerations(store, prefix)).find((g) => g.name === generation.name) ?? generation);
+  if (proof === null)
+    return refused(
+      fixedText`${file} cannot be read as the record of a sync, so the replica does not show whether it holds everything the running release saved`,
+    );
+  const complete =
+    shownOf(generation, proof.segments) === proof.segments
+      ? generation
+      : ((await listGenerations(store, prefix)).find((g) => g.name === generation.name) ?? generation);
   const shown = shownOf(complete, proof.segments);
-  if (shown < proof.segments) return refused(fixedText`${file} counts ${proof.segments} segment(s), the listing of the replica shows ${shown} of them, so the replica does not show everything the running release saved`);
+  if (shown < proof.segments)
+    return refused(
+      fixedText`${file} counts ${proof.segments} segment(s), the listing of the replica shows ${shown} of them, so the replica does not show everything the running release saved`,
+    );
   const contradicted = complete.segments.some((segment) => {
     const { lineage, seq } = positionOf(segment.key);
-    return seq < proof.segments && (lineage > proof.lineage || (lineage === proof.lineage && proof.lastFrame === 0 && segment.size > WAL_HEADER_BYTES));
+    return (
+      seq < proof.segments &&
+      (lineage > proof.lineage ||
+        (lineage === proof.lineage && proof.lastFrame === 0 && segment.size > WAL_HEADER_BYTES))
+    );
   });
-  if (contradicted) return refused(fixedText`${file} contradicts the segments of its generation, so the replica does not show whether it holds everything the running release saved`);
-  const later = complete.segments.filter((segment) => positionOf(segment.key).seq >= proof.segments).map((segment) => segment.lastModified);
-  return { at: listed.lastModified - proof.durationMs, later: later.length === 0 ? null : Math.max(...later), cause: null };
+  if (contradicted)
+    return refused(
+      fixedText`${file} contradicts the segments of its generation, so the replica does not show whether it holds everything the running release saved`,
+    );
+  const later = complete.segments
+    .filter((segment) => positionOf(segment.key).seq >= proof.segments)
+    .map((segment) => segment.lastModified);
+  return {
+    at: listed.lastModified - proof.durationMs,
+    later: later.length === 0 ? null : Math.max(...later),
+    cause: null,
+  };
 }

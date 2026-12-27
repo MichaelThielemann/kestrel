@@ -46,10 +46,19 @@ describe("the seal of an earlier stop, while the app that ran since has shipped 
       await withHarness("earlier-seal-asks", async (h) => {
         const { backup, sealed } = await sealedThenStarted(h);
         killAtStop(h);
-        const refused = await h.run([...command(backup), "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
+        const refused = await h.run([
+          ...command(backup),
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+        ]);
         expect(refused.code, refused.stderr).toBe(1);
         expect(refused.stderr).toContain('"unsealed-stop" needs an answer');
-        expect(refused.stderr).toMatch(new RegExp(`unsealed: generation ${sealed} carries a seal of \\d{4}-[^ ]+Z that was there before the stop; the app that was stopped left none`));
+        expect(refused.stderr).toMatch(
+          new RegExp(
+            `unsealed: generation ${sealed} carries a seal of \\d{4}-[^ ]+Z that was there before the stop; the app that was stopped left none`,
+          ),
+        );
         expect(refused.stderr).not.toContain("has no seal");
       });
     });
@@ -59,9 +68,19 @@ describe("the seal of an earlier stop, while the app that ran since has shipped 
     await withHarness("earlier-seal-manifest", async (h) => {
       const { sealed } = await sealedThenStarted(h);
       killAtStop(h);
-      const taken = await h.run(["backup", "create", "--freeze", "--yes", "--answers", h.answers({ "unsealed-stop": "accept" }), "--json"]);
+      const taken = await h.run([
+        "backup",
+        "create",
+        "--freeze",
+        "--yes",
+        "--answers",
+        h.answers({ "unsealed-stop": "accept" }),
+        "--json",
+      ]);
       expect(taken.code, taken.stderr).toBe(0);
-      expect(taken.json).toMatchObject({ manifest: { source: { generation: sealed, seal: "unsealed", sealAt: null } } });
+      expect(taken.json).toMatchObject({
+        manifest: { source: { generation: sealed, seal: "unsealed", sealAt: null } },
+      });
     });
   });
 
@@ -78,13 +97,25 @@ describe("the seal of an earlier stop, while the app that ran since has shipped 
       };
       const taken = await h.run(["backup", "create", "--freeze", "--yes", "--json"]);
       expect(taken.code, taken.stderr).toBe(0);
-      expect(known).toMatchObject({ step: "stop", state: "started", data: { wasRunning: true, sealedBefore: [sealed] } });
+      expect(known).toMatchObject({
+        step: "stop",
+        state: "started",
+        data: { wasRunning: true, sealedBefore: [sealed] },
+      });
     });
   });
 
   it("stops nothing when the journal cannot take it", async () => {
     const store = memoryStore(new MemoryBucket("earlier-seal-journal-refused"));
-    const h = createHarness({ store: { ...store, put: (key, data, options) => (key.endsWith("-stop-started.json") ? Promise.reject(new Error("the store answered 500")) : store.put(key, data, options)) } });
+    const h = createHarness({
+      store: {
+        ...store,
+        put: (key, data, options) =>
+          key.endsWith("-stop-started.json")
+            ? Promise.reject(new Error("the store answered 500"))
+            : store.put(key, data, options),
+      },
+    });
     try {
       await sealedThenStarted(h);
       const { starts } = h.app;

@@ -10,7 +10,11 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Replication } from "./impl.ts";
-import { fileBirthMs, freshnessOf, markRestoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
+import {
+  fileBirthMs,
+  freshnessOf,
+  markRestoredThisBoot,
+} from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import module from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
@@ -69,16 +73,34 @@ function moduleDeps(blobs: Blobstore, root: string, bootStartedAt: number = Date
 }
 
 function putSnapshot(blobs: ReturnType<typeof fakeBlobs>): void {
-  blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", { data: new Uint8Array([1]), contentType: "application/vnd.sqlite3" });
+  blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", {
+    data: new Uint8Array([1]),
+    contentType: "application/vnd.sqlite3",
+  });
 }
 
 function skippedConfig(file: string) {
-  return { file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, siteId: "test-site" };
+  return {
+    file,
+    prefix: "replica/",
+    checkpointBytes: 4 * 1024 * 1024,
+    checkpointSeconds: 300,
+    snapshotSeconds: 24 * 3600,
+    retentionSeconds: 48 * 3600,
+    restoreOnStart: true,
+    siteId: "test-site",
+  };
 }
 
 function infoLogger(): { infos: { message: string; data?: Record<string, unknown> }[]; logger: Logger } {
   const infos: { message: string; data?: Record<string, unknown> }[] = [];
-  return { infos, logger: { ...silentLogger, info: (message, data) => infos.push(data === undefined ? { message } : { message, data }) } };
+  return {
+    infos,
+    logger: {
+      ...silentLogger,
+      info: (message, data) => infos.push(data === undefined ? { message } : { message, data }),
+    },
+  };
 }
 
 const dirs: string[] = [];
@@ -88,7 +110,12 @@ afterEach(() => {
 
 describe("fileBirthMs", () => {
   it("returns the birth time in ms when it differs from the change time", () => {
-    expect(fileBirthMs("/irrelevant", () => ({ birthtimeNs: 1_700_000_000_123_000_000n, ctimeNs: 1_700_000_001_456_000_000n }))).toBe(1_700_000_000_123);
+    expect(
+      fileBirthMs("/irrelevant", () => ({
+        birthtimeNs: 1_700_000_000_123_000_000n,
+        ctimeNs: 1_700_000_001_456_000_000n,
+      })),
+    ).toBe(1_700_000_000_123);
   });
 
   it("returns 0 when the birth time is zero, the file system reports none at all", () => {
@@ -96,7 +123,12 @@ describe("fileBirthMs", () => {
   });
 
   it("returns 0 when the birth time equals the change time, the signature of a file system that fakes it from the change time", () => {
-    expect(fileBirthMs("/irrelevant", () => ({ birthtimeNs: 1_700_000_000_123_000_000n, ctimeNs: 1_700_000_000_123_000_000n }))).toBe(0);
+    expect(
+      fileBirthMs("/irrelevant", () => ({
+        birthtimeNs: 1_700_000_000_123_000_000n,
+        ctimeNs: 1_700_000_000_123_000_000n,
+      })),
+    ).toBe(0);
   });
 });
 
@@ -162,7 +194,10 @@ describe("replication/sqlite module setup: restore-on-start skip check", () => {
     rmSync(file);
     const blobs = fakeBlobs();
     putSnapshot(blobs);
-    const instance = boundaryCast<Replication>(await module.setup(module.configSchema.parse(skippedConfig(file)), moduleDeps(blobs, dir, bootStartedAt)), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(module.configSchema.parse(skippedConfig(file)), moduleDeps(blobs, dir, bootStartedAt)),
+      "host",
+    );
     instance.close();
   });
 });
@@ -179,7 +214,12 @@ describe("checkSkippedRestore: the restore sidecar", () => {
     putSnapshot(blobs);
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), blobs, logger, bootStartedAt, () => Date.now());
-    expect(infos).toEqual([{ message: "replication/sqlite: restore-on-start skipped", data: { file, reason: "file restored earlier in this boot" } }]);
+    expect(infos).toEqual([
+      {
+        message: "replication/sqlite: restore-on-start skipped",
+        data: { file, reason: "file restored earlier in this boot" },
+      },
+    ]);
   });
 
   it("ignores a sidecar left by a different boot and judges freshness normally", async () => {
@@ -191,7 +231,9 @@ describe("checkSkippedRestore: the restore sidecar", () => {
     markRestoredThisBoot(file, bootStartedAt - 999_999);
     const blobs = fakeBlobs();
     putSnapshot(blobs);
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt, () => Date.now())).rejects.toThrow(/was created during this start-up/);
+    await expect(
+      checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt, () => Date.now()),
+    ).rejects.toThrow(/was created during this start-up/);
   });
 });
 
@@ -203,7 +245,9 @@ describe("checkSkippedRestore", () => {
     writeFileSync(file, "x");
     const blobs = fakeBlobs();
     putSnapshot(blobs);
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(/was created during this start-up/);
+    await expect(
+      checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now()),
+    ).rejects.toThrow(/was created during this start-up/);
   });
 
   it("rejects a fresh file next to a replica whose only snapshot carries a generation name with an order key and random part", async () => {
@@ -212,8 +256,13 @@ describe("checkSkippedRestore", () => {
     const file = join(dir, "live.db");
     writeFileSync(file, "x");
     const blobs = fakeBlobs();
-    blobs.blobs.set(`replica/gen/20260101T000000Z-${"0".repeat(11)}1${"ab".repeat(16)}/snapshot.db`, { data: new Uint8Array([1]), contentType: "application/vnd.sqlite3" });
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(/was created during this start-up/);
+    blobs.blobs.set(`replica/gen/20260101T000000Z-${"0".repeat(11)}1${"ab".repeat(16)}/snapshot.db`, {
+      data: new Uint8Array([1]),
+      contentType: "application/vnd.sqlite3",
+    });
+    await expect(
+      checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now()),
+    ).rejects.toThrow(/was created during this start-up/);
   });
 
   it("logs and stays clean, with no blobstore call, when the stubbed birth time is before this boot's start", async () => {
@@ -223,7 +272,12 @@ describe("checkSkippedRestore", () => {
     writeFileSync(file, "x");
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), failingBlobs(), logger, Date.now() + 60_000, () => Date.now());
-    expect(infos).toEqual([{ message: "replication/sqlite: restore-on-start skipped", data: { file, reason: "file present, older than this process" } }]);
+    expect(infos).toEqual([
+      {
+        message: "replication/sqlite: restore-on-start skipped",
+        data: { file, reason: "file present, older than this process" },
+      },
+    ]);
   });
 
   it("falls back to whether any table holds a row when the birth time is unavailable, and rejects a database without tables", async () => {
@@ -234,7 +288,9 @@ describe("checkSkippedRestore", () => {
     app.close();
     const blobs = fakeBlobs();
     putSnapshot(blobs);
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now(), () => 0)).rejects.toThrow(/birth time unavailable on this file system; judged by whether any table holds a row/);
+    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now(), () => 0)).rejects.toThrow(
+      /birth time unavailable on this file system; judged by whether any table holds a row/,
+    );
   });
 
   it("rejects a database whose tables hold no rows when the birth time is unavailable, the shape a schema created during this boot leaves behind", async () => {
@@ -243,11 +299,13 @@ describe("checkSkippedRestore", () => {
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
     app.exec("CREATE TABLE pages (id TEXT PRIMARY KEY, title TEXT)");
-    app.exec("CREATE TABLE \"odd \"\"name\" (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+    app.exec('CREATE TABLE "odd ""name" (id INTEGER PRIMARY KEY AUTOINCREMENT)');
     app.close();
     const blobs = fakeBlobs();
     putSnapshot(blobs);
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now(), () => 0)).rejects.toThrow(/birth time unavailable on this file system; judged by whether any table holds a row/);
+    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now(), () => 0)).rejects.toThrow(
+      /birth time unavailable on this file system; judged by whether any table holds a row/,
+    );
   });
 
   it("stays clean when the birth time is unavailable and a table already holds a row", async () => {
@@ -256,14 +314,22 @@ describe("checkSkippedRestore", () => {
     const file = join(dir, "live.db");
     const app = new DatabaseSync(file);
     app.exec("CREATE TABLE pages (id TEXT PRIMARY KEY, title TEXT)");
-    app.exec("CREATE TABLE \"odd \"\"name\" (id INTEGER PRIMARY KEY)");
-    app.prepare("INSERT INTO \"odd \"\"name\" (id) VALUES (1)").run();
+    app.exec('CREATE TABLE "odd ""name" (id INTEGER PRIMARY KEY)');
+    app.prepare('INSERT INTO "odd ""name" (id) VALUES (1)').run();
     app.close();
     const blobs = fakeBlobs();
     putSnapshot(blobs);
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), blobs, logger, Date.now(), () => 0);
-    expect(infos).toEqual([{ message: "replication/sqlite: restore-on-start skipped", data: { file, reason: "file present, birth time unavailable on this file system; judged by whether any table holds a row" } }]);
+    expect(infos).toEqual([
+      {
+        message: "replication/sqlite: restore-on-start skipped",
+        data: {
+          file,
+          reason: "file present, birth time unavailable on this file system; judged by whether any table holds a row",
+        },
+      },
+    ]);
   });
 
   it("stays quiet when no restore point exists, whatever the birth time", async () => {
@@ -274,7 +340,12 @@ describe("checkSkippedRestore", () => {
     const blobs = fakeBlobs();
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), blobs, logger, Date.now() - 1000, () => Date.now());
-    expect(infos).toEqual([{ message: "replication/sqlite: restore-on-start skipped", data: { file, reason: "file present, no restore point" } }]);
+    expect(infos).toEqual([
+      {
+        message: "replication/sqlite: restore-on-start skipped",
+        data: { file, reason: "file present, no restore point" },
+      },
+    ]);
   });
 
   it("fails the boot when the blobstore cannot be asked whether a restore point exists for a fresh file", async () => {
@@ -282,7 +353,9 @@ describe("checkSkippedRestore", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     writeFileSync(file, "x");
-    await expect(checkSkippedRestore(skippedConfig(file), failingBlobs(), silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(/could not check whether a restore point exists/);
+    await expect(
+      checkSkippedRestore(skippedConfig(file), failingBlobs(), silentLogger, Date.now() - 1000, () => Date.now()),
+    ).rejects.toThrow(/could not check whether a restore point exists/);
   });
 
   it("never asks the blobstore for an old file, even when the blobstore itself would fail", async () => {
@@ -292,7 +365,12 @@ describe("checkSkippedRestore", () => {
     writeFileSync(file, "x");
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), failingBlobs(), logger, Date.now() + 60_000, () => Date.now());
-    expect(infos).toEqual([{ message: "replication/sqlite: restore-on-start skipped", data: { file, reason: "file present, older than this process" } }]);
+    expect(infos).toEqual([
+      {
+        message: "replication/sqlite: restore-on-start skipped",
+        data: { file, reason: "file present, older than this process" },
+      },
+    ]);
   });
 
   it("uses the real fileBirthMs by default; nothing to assert where the file system reports none", async () => {
@@ -304,6 +382,8 @@ describe("checkSkippedRestore", () => {
     if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
     const blobs = fakeBlobs();
     putSnapshot(blobs);
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt)).rejects.toThrow(/was created during this start-up/);
+    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt)).rejects.toThrow(
+      /was created during this start-up/,
+    );
   });
 });

@@ -27,7 +27,11 @@ const ROUTES = {
 };
 
 async function site(config: { maxCascade?: number } = {}) {
-  const s = await routedSite({ model: MODEL, routes: ROUTES, config: { mounts: { type: "settings", field: "mounts" }, ...config } });
+  const s = await routedSite({
+    model: MODEL,
+    routes: ROUTES,
+    config: { mounts: { type: "settings", field: "mounts" }, ...config },
+  });
   const save = async (type: string, id: string, options?: IndexOptions) => {
     const runId = randomUUID();
     const indexed = await s.paths.index(type, id, runId, undefined, undefined, options);
@@ -36,7 +40,9 @@ async function site(config: { maxCascade?: number } = {}) {
   };
   const create = async (type: string, slug: string, more: Record<string, unknown> = {}): Promise<string> => {
     const { id } = expectOk(await s.content.create(type, { slug, title: slug, status: "published", ...more }));
-    expectOk(await s.content.update(type, id, { slug: `${slug}-en`, title: slug, status: "published" }, { locale: "en" }));
+    expectOk(
+      await s.content.update(type, id, { slug: `${slug}-en`, title: slug, status: "published" }, { locale: "en" }),
+    );
     return id;
   };
   const remove = async (type: string, id: string, breakAddresses?: number) => {
@@ -44,7 +50,14 @@ async function site(config: { maxCascade?: number } = {}) {
     let answer: Awaited<ReturnType<typeof save>> | undefined;
     await s.db.scope({ pipeline: "test", group: 1 }, async () => {
       expectOk(await s.raw.remove(type, id));
-      answer = await s.paths.index(type, id, runId, undefined, undefined, breakAddresses === undefined ? {} : { breakAddresses });
+      answer = await s.paths.index(
+        type,
+        id,
+        runId,
+        undefined,
+        undefined,
+        breakAddresses === undefined ? {} : { breakAddresses },
+      );
       return isErr(answer) ? "rollback" : "commit";
     });
     await s.paths.announce(runId);
@@ -52,7 +65,11 @@ async function site(config: { maxCascade?: number } = {}) {
   };
   const mount = (page: string | null) => s.content.set("settings", { title: "Site", mounts: { posts: page } });
   const reachable = (type: string, id: string) => s.paths.pathsOf(type, id, "reachable");
-  const stored = async () => JSON.stringify([expectOk(await s.db.findMany("site_paths", {}, { sort: { id: "asc" } })).items, expectOk(await s.db.findMany("site_docs", {}, { sort: { id: "asc" } })).items]);
+  const stored = async () =>
+    JSON.stringify([
+      expectOk(await s.db.findMany("site_paths", {}, { sort: { id: "asc" } })).items,
+      expectOk(await s.db.findMany("site_docs", {}, { sort: { id: "asc" } })).items,
+    ]);
   const rebuild = async () => expectOk(await s.paths.applyRebuild(expectOk(await s.paths.planRebuild()), null));
   return { ...s, save, create, remove, mount, reachable, stored, rebuild };
 }
@@ -67,7 +84,13 @@ describe("the delete of a page others get their address from", () => {
     await s.create("pages", "grandchild", { parent: child });
     for (const agreed of [undefined, 1]) {
       const refused = expectErr(await s.remove("pages", top, agreed), "CONFLICT");
-      expect(refused.details).toEqual({ reason: "addressesLost", consent: "breakAddresses", total: 2, children: [{ type: "pages", id: child }], mounted: [] });
+      expect(refused.details).toEqual({
+        reason: "addressesLost",
+        consent: "breakAddresses",
+        total: 2,
+        children: [{ type: "pages", id: child }],
+        mounted: [],
+      });
     }
     expect(s.reachable("pages", child)).toEqual({ de: "/top/child", en: "/en/top-en/child-en" });
   });
@@ -80,7 +103,20 @@ describe("the delete of a page others get their address from", () => {
     s.emitted.length = 0;
     expectOk(await s.remove("pages", top, 2));
     expect([s.reachable("pages", child), s.reachable("pages", grandchild)]).toEqual([NONE, NONE]);
-    expect(s.emitted.flat().filter(({ to }) => to === null).map(({ from }) => from).sort()).toEqual(["/en/top-en", "/en/top-en/child-en", "/en/top-en/child-en/grandchild-en", "/top", "/top/child", "/top/child/grandchild"]);
+    expect(
+      s.emitted
+        .flat()
+        .filter(({ to }) => to === null)
+        .map(({ from }) => from)
+        .sort(),
+    ).toEqual([
+      "/en/top-en",
+      "/en/top-en/child-en",
+      "/en/top-en/child-en/grandchild-en",
+      "/top",
+      "/top/child",
+      "/top/child/grandchild",
+    ]);
     const after = await s.stored();
     await s.rebuild();
     expect(await s.stored()).toBe(after);
@@ -91,9 +127,15 @@ describe("the delete of a page others get their address from", () => {
     const s = await site();
     const blog = await s.create("pages", "blog");
     expectOk(await s.mount(blog));
-    expect(expectErr(await s.remove("pages", blog), "CONFLICT").details).toMatchObject({ total: 0, mounted: ["posts"] });
+    expect(expectErr(await s.remove("pages", blog), "CONFLICT").details).toMatchObject({
+      total: 0,
+      mounted: ["posts"],
+    });
     const post = await s.create("posts", "post");
-    expect(expectErr(await s.remove("pages", blog, 0), "CONFLICT").details).toMatchObject({ total: 1, mounted: ["posts"] });
+    expect(expectErr(await s.remove("pages", blog, 0), "CONFLICT").details).toMatchObject({
+      total: 1,
+      mounted: ["posts"],
+    });
     expectOk(await s.remove("pages", blog, 1));
     expect(s.reachable("posts", post)).toEqual(NONE);
     const after = await s.stored();
@@ -105,7 +147,9 @@ describe("the delete of a page others get their address from", () => {
     const s = await site({ maxCascade: 3 });
     const top = await s.create("pages", "top");
     await s.create("pages", "child", { parent: top });
-    expect(expectErr(await s.remove("pages", top, 1), "VALIDATION").details).toMatchObject({ fields: [{ reason: "cascadeTooLarge", cost: 4 }] });
+    expect(expectErr(await s.remove("pages", top, 1), "VALIDATION").details).toMatchObject({
+      fields: [{ reason: "cascadeTooLarge", cost: 4 }],
+    });
   });
 
   it("says ahead how many documents lose their address", async () => {
@@ -154,10 +198,18 @@ describe("a document whose page above is gone", () => {
   it("names the missing document above, also from further below, in the tree, beside its paths and in the preview", async () => {
     const s = await orphaned();
     const above = { type: "pages", id: s.top };
-    expect(expectOk(await s.paths.tree("pages")).map(({ id, missingAbove }) => [id, missingAbove])).toEqual(expect.arrayContaining([[s.child, above], [s.grandchild, above], [s.other, null]]));
+    expect(expectOk(await s.paths.tree("pages")).map(({ id, missingAbove }) => [id, missingAbove])).toEqual(
+      expect.arrayContaining([
+        [s.child, above],
+        [s.grandchild, above],
+        [s.other, null],
+      ]),
+    );
     expect(s.paths.missingAbove("pages", s.grandchild)).toEqual(above);
     expect(s.paths.missingAbove("pages", s.other)).toBeNull();
-    expect(expectOk(await s.paths.preview("pages", { id: s.grandchild, slug: "grandchild" })).reasonDetail).toEqual({ code: "parentMissing" });
+    expect(expectOk(await s.paths.preview("pages", { id: s.grandchild, slug: "grandchild" })).reasonDetail).toEqual({
+      code: "parentMissing",
+    });
   });
 
   it("holds for the entries of a collection whose page is gone, whose settings can be saved, and only a new page that is missing is refused", async () => {
@@ -170,7 +222,9 @@ describe("a document whose page above is gone", () => {
     const added = await s.create("posts", "added");
     expect(s.paths.missingAbove("posts", added)).toEqual({ type: "pages", id: blog });
     expectOk(await s.mount(blog));
-    expect(expectErr(await s.mount(randomUUID()), "VALIDATION").details).toMatchObject({ fields: [{ reason: "mountTargetMissing" }] });
+    expect(expectErr(await s.mount(randomUUID()), "VALIDATION").details).toMatchObject({
+      fields: [{ reason: "mountTargetMissing" }],
+    });
     expectOk(await s.mount(null));
     expect(s.reachable("posts", post).de).toBe("/post");
   });

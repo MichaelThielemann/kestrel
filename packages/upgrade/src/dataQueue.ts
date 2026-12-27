@@ -26,10 +26,16 @@ interface QueueRow extends Document {
 /** Looks into the copied `events_queue` for events that no pipeline has taken yet: those that wait, and the dead ones. */
 export async function queueFindings(db: Persistence): Promise<{ findings: Finding[]; error?: string }> {
   const ensured = await db.ensureCollection("events_queue", QUEUE_SCHEMA);
-  if (isErr(ensured)) return { findings: [], error: `could not read the events_queue collection: ${ensured.error.message}` };
+  if (isErr(ensured))
+    return { findings: [], error: `could not read the events_queue collection: ${ensured.error.message}` };
 
-  const unfanned = await db.findMany<QueueRow>("events_queue", { pipeline: null, state: { in: ["pending", "running"] } }, { limit: 10_000 });
-  if (isErr(unfanned)) return { findings: [], error: `could not read pending/running rows from events_queue: ${unfanned.error.message}` };
+  const unfanned = await db.findMany<QueueRow>(
+    "events_queue",
+    { pipeline: null, state: { in: ["pending", "running"] } },
+    { limit: 10_000 },
+  );
+  if (isErr(unfanned))
+    return { findings: [], error: `could not read pending/running rows from events_queue: ${unfanned.error.message}` };
   const dead = await db.findMany<QueueRow>("events_queue", { pipeline: null, state: "dead" }, { limit: 10_000 });
   if (isErr(dead)) return { findings: [], error: `could not read dead rows from events_queue: ${dead.error.message}` };
 

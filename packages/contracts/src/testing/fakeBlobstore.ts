@@ -15,8 +15,19 @@ export interface FakeBlobstore extends Blobstore {
 export function createFakeBlobstore(): FakeBlobstore {
   const blobs = new Map<string, Uint8Array>();
   let failing: { cause: unknown } | undefined;
-  const failed = (action: "write" | "read" | "remove" | "move" | "list", key: string): Err<BlobstoreError> | undefined =>
-    failing === undefined ? undefined : err(storageFailure(`blobstore/fake: could not ${action} the ${action === "list" ? "files" : "file"}`, failing.cause, { call: `${action} ${JSON.stringify(key)}` }));
+  const failed = (
+    action: "write" | "read" | "remove" | "move" | "list",
+    key: string,
+  ): Err<BlobstoreError> | undefined =>
+    failing === undefined
+      ? undefined
+      : err(
+          storageFailure(
+            `blobstore/fake: could not ${action} the ${action === "list" ? "files" : "file"}`,
+            failing.cause,
+            { call: `${action} ${JSON.stringify(key)}` },
+          ),
+        );
   return {
     failWith(cause) {
       failing = { cause };
@@ -46,7 +57,12 @@ export function createFakeBlobstore(): FakeBlobstore {
       const refused = failed("move", from);
       if (refused !== undefined) return refused;
       const data = blobs.get(from);
-      if (data === undefined) return err(failure("NOT_FOUND", "blobstore/fake: the file to move was not found", { cause: new Error(`move ${JSON.stringify(from)}`) }));
+      if (data === undefined)
+        return err(
+          failure("NOT_FOUND", "blobstore/fake: the file to move was not found", {
+            cause: new Error(`move ${JSON.stringify(from)}`),
+          }),
+        );
       blobs.delete(from);
       blobs.set(to, data);
       return ok(undefined);

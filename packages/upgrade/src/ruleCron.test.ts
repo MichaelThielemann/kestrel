@@ -70,14 +70,20 @@ describe("cron/syntax", () => {
   });
 
   it("reads an expression written as a template literal and in a .mjs or .js config", async () => {
-    await write("kestrel.config.mjs", "export default { modules: [], triggers: [{ cron: `*/x * * * *`, pipeline: 'a' }] };\n");
+    await write(
+      "kestrel.config.mjs",
+      "export default { modules: [], triggers: [{ cron: `*/x * * * *`, pipeline: 'a' }] };\n",
+    );
     const findings = await cronSyntaxRule.check(context());
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain('minute "*/x"');
   });
 
   it("stays silent for expressions inside the syntax, including steps, lists and ranges", async () => {
-    await write("kestrel.config.ts", config('{ cron: "*/15 0-6,22 1-31 * 1-5", pipeline: "a" }, { cron: "0 3 * * 0", pipeline: "b" }'));
+    await write(
+      "kestrel.config.ts",
+      config('{ cron: "*/15 0-6,22 1-31 * 1-5", pipeline: "a" }, { cron: "0 3 * * 0", pipeline: "b" }'),
+    );
     expect(await cronSyntaxRule.check(context())).toEqual([]);
   });
 
@@ -87,7 +93,10 @@ describe("cron/syntax", () => {
   });
 
   it("ignores a cron string that is no trigger, an expression it cannot read and files that are no config", async () => {
-    await write("kestrel.config.ts", config('{ cron: "-30 3 * * *" }, { cron: schedule, pipeline: "a" }, { http: "GET /x", pipeline: "a" }'));
+    await write(
+      "kestrel.config.ts",
+      config('{ cron: "-30 3 * * *" }, { cron: schedule, pipeline: "a" }, { http: "GET /x", pipeline: "a" }'),
+    );
     await write("src/other.ts", 'export const t = { cron: "-30 3 * * *", pipeline: "a" };\n');
     await write("node_modules/dep/kestrel.config.ts", config('{ cron: "-30 3 * * *", pipeline: "a" }'));
     expect(await cronSyntaxRule.check(context())).toEqual([]);
@@ -102,7 +111,11 @@ describe("cron/syntax", () => {
 describe("cron/syntax on a 6.1 project", () => {
   async function check(extra: string[] = []): Promise<UpgradeReport> {
     const lines: string[] = [];
-    await runCli(["check", "--root", FIXTURE, "--json", ...extra], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+    await runCli(["check", "--root", FIXTURE, "--json", ...extra], {
+      stdout: (line) => lines.push(line),
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR - 1,
+    });
     return boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
   }
 

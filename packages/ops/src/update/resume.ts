@@ -11,51 +11,130 @@ import { unlessNamed } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { laterDeploys, recordSuperseded } from "./superseded.ts";
 import { retireStep, verifyCommand } from "./verify.ts";
-import { UPDATE_EXIT, type RollbackReason, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
+import {
+  UPDATE_EXIT,
+  type RollbackReason,
+  type UpdateContext,
+  type UpdateExitCode,
+  type UpdateOutcome,
+  type UpdateRecord,
+  type UpdateRun,
+  type UpdateRunState,
+} from "./types.ts";
 import { discardedText, heldText } from "./written.ts";
 import { fixedText, literal } from "../redact.ts";
 
-async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState, cause?: unknown): Promise<UpdateOutcome> {
+async function outcome(
+  ctx: UpdateContext,
+  runId: string,
+  exitCode: UpdateExitCode,
+  message: string,
+  fallback: UpdateRunState,
+  cause?: unknown,
+): Promise<UpdateOutcome> {
   const run = await readUpdateRun(ctx, runId).catch(() => null);
-  return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run), ...(cause === undefined ? {} : { notes: notesOf(cause) }) };
+  return {
+    exitCode,
+    runId,
+    state: run?.state ?? fallback,
+    message,
+    report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run),
+    ...(cause === undefined ? {} : { notes: notesOf(cause) }),
+  };
 }
 
 function reasonOf(record: UpdateRecord): RollbackReason {
   const kind = record.data.reason;
   if (kind === "requested") return { kind: "requested" };
   if (kind === "abort") return { kind: "abort" };
-  return { kind: "automatic", failure: typeof record.data.failure === "string" ? record.data.failure : "the deploy failed after the stop" };
+  return {
+    kind: "automatic",
+    failure: typeof record.data.failure === "string" ? record.data.failure : "the deploy failed after the stop",
+  };
 }
 
-async function rollBackAgain(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason, { discarded, held }: { discarded: string; held: string }): Promise<UpdateOutcome> {
+async function rollBackAgain(
+  ctx: UpdateContext,
+  run: UpdateRun,
+  reason: RollbackReason,
+  { discarded, held }: { discarded: string; held: string },
+): Promise<UpdateOutcome> {
   try {
     const result = await ctx.steps.rollback(ctx, run, reason);
-    if (reason.kind === "abort") await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: result.ended });
-    if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`the rollback of run ${literal(run.runId)} ran again`, run.versions?.from ?? null)}${discarded}`, "rolled-back");
-    return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
+    if (reason.kind === "abort")
+      await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: result.ended });
+    if (result.ended === "stopped")
+      return outcome(
+        ctx,
+        run.runId,
+        UPDATE_EXIT.refused,
+        fixedText`${stoppedAfterRollback(ctx, fixedText`the rollback of run ${literal(run.runId)} ran again`, run.versions?.from ?? null)}${discarded}`,
+        "rolled-back",
+      );
+    return outcome(
+      ctx,
+      run.runId,
+      reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done,
+      fixedText`rolled back: the previous release runs on generation ${literal(result.generation)}${discarded}`,
+      "rolled-back",
+    );
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the rollback did not finish: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${held}`, "rolling-back", error);
+    return outcome(
+      ctx,
+      run.runId,
+      UPDATE_EXIT.refused,
+      fixedText`the rollback did not finish: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${held}`,
+      "rolling-back",
+      error,
+    );
   }
 }
 
-async function finishStarted(ctx: UpdateContext, run: UpdateRun, started: StartedPrevious, reason: RollbackReason): Promise<UpdateOutcome | null> {
+async function finishStarted(
+  ctx: UpdateContext,
+  run: UpdateRun,
+  started: StartedPrevious,
+  reason: RollbackReason,
+): Promise<UpdateOutcome | null> {
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
   const begun = begunRollback(run)?.seq ?? Number.POSITIVE_INFINITY;
   const stopped = stoppedBefore(run.records.filter((r) => r.seq < begun));
   try {
     const finished = await finishStartedRollback(ctx, run, started);
     if (finished === null) return null;
-    if (reason.kind === "abort") await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: finished.ended });
-    return outcome(ctx, run.runId, reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done, fixedText`rolled back: the previous release runs verified on generation ${literal(finished.generation)}${discardedText(stopped, false)}`, "rolled-back");
+    if (reason.kind === "abort")
+      await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: finished.ended });
+    return outcome(
+      ctx,
+      run.runId,
+      reason.kind === "automatic" ? UPDATE_EXIT.rolledBack : UPDATE_EXIT.done,
+      fixedText`rolled back: the previous release runs verified on generation ${literal(finished.generation)}${discardedText(stopped, false)}`,
+      "rolled-back",
+    );
   } catch (caught) {
     const error = await failureOf(ctx, caught);
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the previous release runs on generation ${literal(started.generation)} since the rollback started it, but it could not be verified: ${messageOf(error)}; update resume ${scope} verifies it again, update rollback ${scope} rolls back again and asks before it discards what the previous release wrote${heldText(stopped)}`, "rolling-back", error);
+    return outcome(
+      ctx,
+      run.runId,
+      UPDATE_EXIT.refused,
+      fixedText`the previous release runs on generation ${literal(started.generation)} since the rollback started it, but it could not be verified: ${messageOf(error)}; update resume ${scope} verifies it again, update rollback ${scope} rolls back again and asks before it discards what the previous release wrote${heldText(stopped)}`,
+      "rolling-back",
+      error,
+    );
   }
 }
 
 async function guardedAgain(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason): Promise<UpdateOutcome> {
   const guarded = await guardAgain(ctx, run, reason);
-  if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back again: ${guarded.message}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} asks again`, run.state, guarded.cause);
+  if (!guarded.ok)
+    return outcome(
+      ctx,
+      run.runId,
+      UPDATE_EXIT.refused,
+      fixedText`not rolled back again: ${guarded.message}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} asks again`,
+      run.state,
+      guarded.cause,
+    );
   return rollBackAgain(ctx, run, reason, guarded);
 }
 
@@ -70,10 +149,18 @@ async function rollbackPrepared(ctx: UpdateContext, run: UpdateRun): Promise<boo
   }
 }
 
-async function guardAgain(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason): Promise<{ ok: true; discarded: string; held: string } | { ok: false; message: string; cause?: unknown }> {
+async function guardAgain(
+  ctx: UpdateContext,
+  run: UpdateRun,
+  reason: RollbackReason,
+): Promise<{ ok: true; discarded: string; held: string } | { ok: false; message: string; cause?: unknown }> {
   if (run.cutoverBackup === null) return { ok: true, discarded: "", held: "" };
   const manifest = await readManifest(ctx, run.cutoverBackup);
-  if (manifest === null) return { ok: false, message: fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete` };
+  if (manifest === null)
+    return {
+      ok: false,
+      message: fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete`,
+    };
   return guardRollback(ctx, run, manifest, "ask", reason);
 }
 
@@ -99,18 +186,28 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun, reason: RollbackRe
 export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
   const action = resumeAction(run);
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
-  if (action === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${abortStartedPrevious(run) ? fixedText` (update abort began to start the previous release; update abort ${scope} ends the run)` : run.state === "rolling-back" ? fixedText` (no rollback began; update rollback ${scope} starts one)` : literal("")}`, run.state);
+  if (action === null)
+    return outcome(
+      ctx,
+      run.runId,
+      UPDATE_EXIT.refused,
+      fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${abortStartedPrevious(run) ? fixedText` (update abort began to start the previous release; update abort ${scope} ends the run)` : run.state === "rolling-back" ? fixedText` (no rollback began; update rollback ${scope} starts one)` : literal("")}`,
+      run.state,
+    );
   await ctx.journal.record("resume", "started", { phase: "resume", state: run.state, lastDone: run.lastDone });
   switch (action) {
     case "rollback": {
       const passed = passedGuard(run);
       const opened = passed ?? begunRollback(run);
-      const reason: RollbackReason = opened === undefined ? { kind: "automatic", failure: "verification failed" } : reasonOf(opened);
-      if (passed !== undefined && reason.kind === "requested") await recordSuperseded(ctx, run, await laterDeploys(ctx, run));
+      const reason: RollbackReason =
+        opened === undefined ? { kind: "automatic", failure: "verification failed" } : reasonOf(opened);
+      if (passed !== undefined && reason.kind === "requested")
+        await recordSuperseded(ctx, run, await laterDeploys(ctx, run));
       const started = startedPrevious(run);
       const finished = started === null ? null : await finishStarted(ctx, run, started, reason);
       if (finished !== null) return finished;
-      if ((started !== null && passed === undefined) || !(await rollbackPrepared(ctx, run))) return guardedAgain(ctx, run, reason);
+      if ((started !== null && passed === undefined) || !(await rollbackPrepared(ctx, run)))
+        return guardedAgain(ctx, run, reason);
       const stopped = stoppedBefore(run.records);
       return rollBackAgain(ctx, run, reason, { discarded: discardedText(stopped, false), held: heldText(stopped) });
     }
@@ -118,18 +215,46 @@ export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<Update
     case "rollback-failed-step": {
       const reason: RollbackReason = { kind: "automatic", failure: failedAfterStop(run) ?? "verification failed" };
       const guarded = await guardAgain(ctx, run, reason);
-      if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back: ${guarded.message}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} asks again`, run.state, guarded.cause);
+      if (!guarded.ok)
+        return outcome(
+          ctx,
+          run.runId,
+          UPDATE_EXIT.refused,
+          fixedText`not rolled back: ${guarded.message}; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} asks again`,
+          run.state,
+          guarded.cause,
+        );
       return rollBackAgain(ctx, run, reason, guarded);
     }
     case "verify":
-      if (run.promoted === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is halted without a recorded promotion, so it cannot be verified again; update rollback and update abort end it`, run.state);
+      if (run.promoted === null)
+        return outcome(
+          ctx,
+          run.runId,
+          UPDATE_EXIT.refused,
+          fixedText`run ${literal(run.runId)} is halted without a recorded promotion, so it cannot be verified again; update rollback and update abort end it`,
+          run.state,
+        );
       return verifyCommand(ctx, run);
     case "deploy":
       return ctx.steps.continueDeploy(ctx, run);
     case "retire": {
       const retired = await retireStep(ctx, run, true);
-      if (!retired.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`retiring the previous releases failed again: ${retired.error}; their droplets can still be started by the platform until update resume, run again once the target answers, has retired them`, run.state);
-      return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`the previous releases of run ${literal(run.runId)} are retired`, run.state);
+      if (!retired.ok)
+        return outcome(
+          ctx,
+          run.runId,
+          UPDATE_EXIT.refused,
+          fixedText`retiring the previous releases failed again: ${retired.error}; their droplets can still be started by the platform until update resume, run again once the target answers, has retired them`,
+          run.state,
+        );
+      return outcome(
+        ctx,
+        run.runId,
+        UPDATE_EXIT.done,
+        fixedText`the previous releases of run ${literal(run.runId)} are retired`,
+        run.state,
+      );
     }
   }
 }

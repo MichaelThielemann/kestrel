@@ -23,7 +23,11 @@ function upstreamIndexOf(steps: readonly string[], upstream: string): number {
   return steps.findIndex((step) => step === upstream || step.startsWith(`${upstream}:`));
 }
 
-export function upstreamViolations(candidates: readonly ObjectBindingCandidate[], registry: Record<string, ObjectBindingDisposition>, pipelines: readonly ExamplePipeline[]): string[] {
+export function upstreamViolations(
+  candidates: readonly ObjectBindingCandidate[],
+  registry: Record<string, ObjectBindingDisposition>,
+  pipelines: readonly ExamplePipeline[],
+): string[] {
   const violations: string[] = [];
   for (const candidate of candidates) {
     const entry = registry[`${candidate.module}#${candidate.step}`];
@@ -33,7 +37,8 @@ export function upstreamViolations(candidates: readonly ObjectBindingCandidate[]
       const at = pipeline.steps.indexOf(name);
       if (at === -1) continue;
       const upstreamAt = upstreamIndexOf(pipeline.steps, entry.upstream);
-      if (upstreamAt === -1 || upstreamAt >= at) violations.push(`${pipeline.file}: "${pipeline.name}" runs ${name} without ${entry.upstream} before it`);
+      if (upstreamAt === -1 || upstreamAt >= at)
+        violations.push(`${pipeline.file}: "${pipeline.name}" runs ${name} without ${entry.upstream} before it`);
     }
   }
   return violations;
@@ -53,7 +58,10 @@ describe("object binding candidate scan", () => {
     const key = `${candidate.module}#${candidate.step}`;
     it(key, () => {
       const entry = OBJECT_BINDING_REGISTRY[key];
-      if (!entry) expect.fail(`${key} reads params.* plus another request-controlled value or an input schema (reads=${JSON.stringify(candidate.reads)}); it needs a foreign-id test or a waiver in objectBinding.waivers.ts`);
+      if (!entry)
+        expect.fail(
+          `${key} reads params.* plus another request-controlled value or an input schema (reads=${JSON.stringify(candidate.reads)}); it needs a foreign-id test or a waiver in objectBinding.waivers.ts`,
+        );
       if (entry.kind === "waiver") {
         expect(entry.reason.trim().length, `${key}: waiver reason must not be empty`).toBeGreaterThan(0);
         return;
@@ -61,7 +69,9 @@ describe("object binding candidate scan", () => {
       const file = join(PACKAGES, entry.file);
       expect(existsSync(file), `${key}: waivers.ts names "${entry.file}" which does not exist`).toBe(true);
       const text = readFileSync(file, "utf8");
-      expect(text.includes(`it("${entry.title}"`), `${key}: no test titled "${entry.title}" in ${entry.file}`).toBe(true);
+      expect(text.includes(`it("${entry.title}"`), `${key}: no test titled "${entry.title}" in ${entry.file}`).toBe(
+        true,
+      );
     });
   }
 
@@ -78,8 +88,16 @@ describe("object binding candidate scan", () => {
 });
 
 describe("upstreamViolations", () => {
-  const candidate: ObjectBindingCandidate = { module: "widget/default", step: "reassign", reads: ["params.id"], hasInput: false, hasQuery: false };
-  const registry: Record<string, ObjectBindingDisposition> = { "widget/default#reassign": { kind: "waiver", reason: "x", upstream: "authz.require" } };
+  const candidate: ObjectBindingCandidate = {
+    module: "widget/default",
+    step: "reassign",
+    reads: ["params.id"],
+    hasInput: false,
+    hasQuery: false,
+  };
+  const registry: Record<string, ObjectBindingDisposition> = {
+    "widget/default#reassign": { kind: "waiver", reason: "x", upstream: "authz.require" },
+  };
 
   it("passes when the upstream step runs before the candidate", () => {
     const pipelines: ExamplePipeline[] = [{ file: "p.ts", name: "p", steps: ["authz.require", "widget.reassign"] }];
@@ -99,10 +117,16 @@ describe("upstreamViolations", () => {
   });
 
   it("matches a bare upstream name against a factory step spec carrying an arg", () => {
-    const factoryRegistry: Record<string, ObjectBindingDisposition> = { "widget/default#reassign": { kind: "waiver", reason: "x", upstream: "authn.verifyUser" } };
-    const withArg: ExamplePipeline[] = [{ file: "p.ts", name: "p", steps: ["authn.verifyUser:reassignTo", "widget.reassign"] }];
+    const factoryRegistry: Record<string, ObjectBindingDisposition> = {
+      "widget/default#reassign": { kind: "waiver", reason: "x", upstream: "authn.verifyUser" },
+    };
+    const withArg: ExamplePipeline[] = [
+      { file: "p.ts", name: "p", steps: ["authn.verifyUser:reassignTo", "widget.reassign"] },
+    ];
     expect(upstreamViolations([candidate], factoryRegistry, withArg)).toEqual([]);
-    const withDifferentArg: ExamplePipeline[] = [{ file: "q.ts", name: "q", steps: ["authn.verifyUser:result.reassignTo", "widget.reassign"] }];
+    const withDifferentArg: ExamplePipeline[] = [
+      { file: "q.ts", name: "q", steps: ["authn.verifyUser:result.reassignTo", "widget.reassign"] },
+    ];
     expect(upstreamViolations([candidate], factoryRegistry, withDifferentArg)).toEqual([]);
   });
 });
@@ -160,7 +184,9 @@ describe("scanObjectBindingCandidates: shapes it must reject", () => {
       steps: () => ({ act: async (ctx) => ctx }),
       describe: () => ({ act: { summary: "s", reads: someExternalReads, writes: [] } }),
     }`);
-    expect(() => writeAndScan(join(scratchRoot, "nonliteral-module"), source)).toThrow(/step "act".*reads.*not a literal array/s);
+    expect(() => writeAndScan(join(scratchRoot, "nonliteral-module"), source)).toThrow(
+      /step "act".*reads.*not a literal array/s,
+    );
   });
 
   function actModule(name: string, steps: string, describe: string): string {
@@ -178,46 +204,95 @@ describe("scanObjectBindingCandidates: shapes it must reject", () => {
   const actEntry = (reads: string) => `{ summary: "s", reads: ${reads}, writes: [] }`;
 
   it("throws naming the file and context for a computed key in steps", () => {
-    const source = actModule("widget/computedstep", "{ [stepName]: async (ctx) => ctx }", `{ act: ${actEntry('["params.id", "payload"]')} }`);
-    expect(() => writeAndScan(join(scratchRoot, "computed-step-module"), source)).toThrow(/"steps".*member the scan cannot read \(computed key, numeric key or accessor\)/s);
+    const source = actModule(
+      "widget/computedstep",
+      "{ [stepName]: async (ctx) => ctx }",
+      `{ act: ${actEntry('["params.id", "payload"]')} }`,
+    );
+    expect(() => writeAndScan(join(scratchRoot, "computed-step-module"), source)).toThrow(
+      /"steps".*member the scan cannot read \(computed key, numeric key or accessor\)/s,
+    );
   });
 
   it("throws naming the file and step for a getter in a describe() entry", () => {
-    const source = actModule("widget/getter", "{ act: async (ctx) => ctx }", `{ act: { summary: "s", get reads() { return ["params.id", "payload"]; }, writes: [] } }`);
-    expect(() => writeAndScan(join(scratchRoot, "getter-module"), source)).toThrow(/step "act".*member the scan cannot read/s);
+    const source = actModule(
+      "widget/getter",
+      "{ act: async (ctx) => ctx }",
+      `{ act: { summary: "s", get reads() { return ["params.id", "payload"]; }, writes: [] } }`,
+    );
+    expect(() => writeAndScan(join(scratchRoot, "getter-module"), source)).toThrow(
+      /step "act".*member the scan cannot read/s,
+    );
   });
 
   it("throws for a setter and for a numeric key in a describe() entry", () => {
-    const setter = actModule("widget/setter", "{ act: async (ctx) => ctx }", `{ act: { summary: "s", reads: [], set writes(value) {} } }`);
-    expect(() => writeAndScan(join(scratchRoot, "setter-module"), setter)).toThrow(/step "act".*member the scan cannot read/s);
-    const numeric = actModule("widget/numeric", "{ act: async (ctx) => ctx }", `{ act: { summary: "s", reads: [], writes: [], 400: "x" } }`);
-    expect(() => writeAndScan(join(scratchRoot, "numeric-module"), numeric)).toThrow(/step "act".*member the scan cannot read/s);
+    const setter = actModule(
+      "widget/setter",
+      "{ act: async (ctx) => ctx }",
+      `{ act: { summary: "s", reads: [], set writes(value) {} } }`,
+    );
+    expect(() => writeAndScan(join(scratchRoot, "setter-module"), setter)).toThrow(
+      /step "act".*member the scan cannot read/s,
+    );
+    const numeric = actModule(
+      "widget/numeric",
+      "{ act: async (ctx) => ctx }",
+      `{ act: { summary: "s", reads: [], writes: [], 400: "x" } }`,
+    );
+    expect(() => writeAndScan(join(scratchRoot, "numeric-module"), numeric)).toThrow(
+      /step "act".*member the scan cannot read/s,
+    );
   });
 
   it.each([
     ["a template without a literal root", "`${base}.id`"],
     ["a template whose literal head names no root segment", "`par${x}`"],
   ])("throws naming the file and step for %s in reads", (_label, element) => {
-    const source = actModule("widget/template", "{ act: async (ctx) => ctx }", `{ act: ${actEntry(`["params.id", ${element}]`)} }`);
-    expect(() => writeAndScan(join(scratchRoot, "template-module"), source)).toThrow(/step "act".*"reads" contains a non-literal element/s);
+    const source = actModule(
+      "widget/template",
+      "{ act: async (ctx) => ctx }",
+      `{ act: ${actEntry(`["params.id", ${element}]`)} }`,
+    );
+    expect(() => writeAndScan(join(scratchRoot, "template-module"), source)).toThrow(
+      /step "act".*"reads" contains a non-literal element/s,
+    );
   });
 
   it("reads a template with a literal root segment and still finds the candidate", () => {
-    const source = actModule("widget/payloadroot", "{ act: async (ctx) => ctx }", `{ act: ${actEntry('["params.id", `payload.${path}`]')} }`);
+    const source = actModule(
+      "widget/payloadroot",
+      "{ act: async (ctx) => ctx }",
+      `{ act: ${actEntry('["params.id", `payload.${path}`]')} }`,
+    );
     const scan = writeAndScan(join(scratchRoot, "payload-root-module"), source);
     expect(scan.candidates.map((c) => c.step)).toEqual(["act"]);
     expect(scan.candidates[0]?.reads).toEqual(["params.id", "payload."]);
   });
 
   it("unions what a reads array spreads from ternaries of literal arrays", () => {
-    const source = actModule("widget/spreadreads", "{ act: (arg) => async (ctx) => ctx }", `{ act: (arg) => (${actEntry('["params.id", ...(arg === "one" ? ["payload.x"] : []), ...(arg === "two" ? ["foundRefs?"] : [])]')}) }`);
-    expect(writeAndScan(join(scratchRoot, "spread-reads-module"), source).candidates.map((c) => c.reads)).toEqual([["params.id", "payload.x", "foundRefs?"]]);
+    const source = actModule(
+      "widget/spreadreads",
+      "{ act: (arg) => async (ctx) => ctx }",
+      `{ act: (arg) => (${actEntry('["params.id", ...(arg === "one" ? ["payload.x"] : []), ...(arg === "two" ? ["foundRefs?"] : [])]')}) }`,
+    );
+    expect(writeAndScan(join(scratchRoot, "spread-reads-module"), source).candidates.map((c) => c.reads)).toEqual([
+      ["params.id", "payload.x", "foundRefs?"],
+    ]);
   });
 
-  it.each(["...others", "...(arg ? others : [])", "...arg.split(',')"])("throws naming the file and step for %s in reads", (element) => {
-    const source = actModule("widget/spreadcomputed", "{ act: (arg) => async (ctx) => ctx }", `{ act: (arg) => (${actEntry(`["params.id", ${element}]`)}) }`);
-    expect(() => writeAndScan(join(scratchRoot, "spread-computed-module"), source)).toThrow(/step "act".*"reads" is not a literal array/s);
-  });
+  it.each(["...others", "...(arg ? others : [])", "...arg.split(',')"])(
+    "throws naming the file and step for %s in reads",
+    (element) => {
+      const source = actModule(
+        "widget/spreadcomputed",
+        "{ act: (arg) => async (ctx) => ctx }",
+        `{ act: (arg) => (${actEntry(`["params.id", ${element}]`)}) }`,
+      );
+      expect(() => writeAndScan(join(scratchRoot, "spread-computed-module"), source)).toThrow(
+        /step "act".*"reads" is not a literal array/s,
+      );
+    },
+  );
 
   it("throws naming the file for a describe() defined elsewhere (an import the scan cannot follow)", () => {
     const source = `import { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { describeWidget } from "./describe.ts";\nexport default defineModule({\n  name: "widget/elsewhere",\n  provides: [],\n  requires: [],\n  configSchema: {},\n  async setup() { return {}; },\n  steps: () => ({ act: async (ctx) => ctx }),\n  describe: describeWidget,\n});\n`;
@@ -259,6 +334,10 @@ describe("scanObjectBindingCandidates: shapes it must reject", () => {
     }`);
     const result = writeAndScan(join(scratchRoot, "optional-module"), source);
     expect(result.candidates).toHaveLength(1);
-    expect(result.candidates[0]).toMatchObject({ module: "widget/optional", step: "act", reads: ["params.id?", "payload?"] });
+    expect(result.candidates[0]).toMatchObject({
+      module: "widget/optional",
+      step: "act",
+      reads: ["params.id?", "payload?"],
+    });
   });
 });

@@ -56,7 +56,10 @@ export function ledgerIds(file: string): string[] {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     if (!tables(db).includes(CONTENT_LEDGER)) return [];
-    return boundaryCast<Array<{ id: string }>>(db.prepare(`SELECT "id" FROM "${CONTENT_LEDGER}" ORDER BY "id"`).all(), "host").map((row) => row.id);
+    return boundaryCast<Array<{ id: string }>>(
+      db.prepare(`SELECT "id" FROM "${CONTENT_LEDGER}" ORDER BY "id"`).all(),
+      "host",
+    ).map((row) => row.id);
   } finally {
     db.close();
   }
@@ -83,19 +86,29 @@ function executable(command: string, dir: string): string {
   for (const entry of (process.env.PATH ?? "").split(delimiter)) {
     if (entry !== "" && existsSync(join(entry, command))) return join(entry, command);
   }
-  throw new OpsError(`update.localBoot.command: ${command} is not found on PATH, so the release cannot be started on this machine`, 2, "update.localBoot.command", { hint: fixedText`install it, or give its path` });
+  throw new OpsError(
+    `update.localBoot.command: ${command} is not found on PATH, so the release cannot be started on this machine`,
+    2,
+    "update.localBoot.command",
+    { hint: fixedText`install it, or give its path` },
+  );
 }
 
-const fill = (value: string, places: Readonly<Record<string, string>>): string => value.replace(/\{(database|blobs|port|build)\}/g, (_, name: string) => places[name] ?? "");
+const fill = (value: string, places: Readonly<Record<string, string>>): string =>
+  value.replace(/\{(database|blobs|port|build)\}/g, (_, name: string) => places[name] ?? "");
 
 const PORT_TRIES = 5;
 
 const STDERR_KEPT = 8000;
 
-const saysTaken = (stderr: string, port: number): boolean => stderr.split("\n").some((line) => /EADDRINUSE|port in use/.test(line) && new RegExp(`:${port}(?!\\d)`).test(line));
+const saysTaken = (stderr: string, port: number): boolean =>
+  stderr.split("\n").some((line) => /EADDRINUSE|port in use/.test(line) && new RegExp(`:${port}(?!\\d)`).test(line));
 
 function lastOutput(stderr: string): string {
-  const lines = stderr.split("\n").map((line) => line.trim()).filter((line) => !/^(?:}?|Node\.js v\S+)$/.test(line));
+  const lines = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => !/^(?:}?|Node\.js v\S+)$/.test(line));
   const last = lines.slice(-3);
   const error = lines.filter((line) => /\b\w*Error(?: \[\w+\])?: /.test(line) && !line.startsWith("[cause]: ")).at(-1);
   return (error === undefined || last.includes(error) ? last : [error, ...last]).join(" | ");
@@ -122,16 +135,33 @@ interface LocalProcess {
   outputRead: Promise<void>;
 }
 
-async function ready(url: string, started: number, timeoutSeconds: number, local: LocalProcess, element: string): Promise<boolean> {
+async function ready(
+  url: string,
+  started: number,
+  timeoutSeconds: number,
+  local: LocalProcess,
+  element: string,
+): Promise<boolean> {
   for (;;) {
     const ended = local.ended();
     if (ended !== null) await Promise.race([local.outputRead, wait(1000)]);
     if (local.portTaken()) return false;
-    if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element, { hint: fixedText`its last output names the cause; the command of update.localBoot on a copy of the data shows all of it` });
+    if (ended !== null)
+      throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element, {
+        hint: fixedText`its last output names the cause; the command of update.localBoot on a copy of the data shows all of it`,
+      });
     const status = await statusOf(url);
     const late = Date.now() > started + timeoutSeconds * 1000;
     if (status === 200 && (late || local.booted())) return !local.portTaken();
-    if (late) throw new OpsError(`the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`, 1, element, { hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds` });
+    if (late)
+      throw new OpsError(
+        `the local start of the release did not answer ${url} with 200 within ${timeoutSeconds} s (update.localBoot.timeoutSeconds); its last answer was ${status === null ? "none" : `status ${status}`}`,
+        1,
+        element,
+        {
+          hint: fixedText`look at what the release logs at its start; when it only takes longer, raise update.localBoot.timeoutSeconds`,
+        },
+      );
     await wait(200);
   }
 }
@@ -159,7 +189,9 @@ export interface LocalStart {
 
 /** The statement that another process answers the ready path of `start`, whose release is stopped; `null` when its address does not answer with 200 any more. */
 export async function answeredByAnother(start: LocalStart): Promise<string | null> {
-  return (await statusOf(start.url)) === 200 ? `${start.url} still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running` : null;
+  return (await statusOf(start.url)) === 200
+    ? `${start.url} still answers with 200 after the release was stopped, so another process answers there: one that took the port, or a server the start command left running`
+    : null;
 }
 
 /**
@@ -186,7 +218,14 @@ export async function startLocally(ctx: UpdateContext, boot: LocalBoot, input: L
     const bootMs = await startOn(port, url, report, ctx, boot, input);
     if (bootMs !== null) return { bootMs, url, report };
   }
-  throw new OpsError(`the local start of the release found its port taken by another process ${PORT_TRIES} times in a row, the last time port ${port}`, 1, input.element, { hint: fixedText`run the command again; when it fails the same way, look for a program that opens many ports on this machine` });
+  throw new OpsError(
+    `the local start of the release found its port taken by another process ${PORT_TRIES} times in a row, the last time port ${port}`,
+    1,
+    input.element,
+    {
+      hint: fixedText`run the command again; when it fails the same way, look for a program that opens many ports on this machine`,
+    },
+  );
 }
 
 function endGroup(pid: number): void {
@@ -197,21 +236,44 @@ function endGroup(pid: number): void {
   }
 }
 
-async function startOn(port: number, url: string, report: string, ctx: UpdateContext, boot: LocalBoot, input: LocalStartInput): Promise<number | null> {
+async function startOn(
+  port: number,
+  url: string,
+  report: string,
+  ctx: UpdateContext,
+  boot: LocalBoot,
+  input: LocalStartInput,
+): Promise<number | null> {
   const dir = resolve(ctx.release.dir, boot.dir);
-  const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
+  const places = {
+    database: input.database,
+    blobs: input.blobsDir,
+    port: String(port),
+    build: `kestrel-ops-local-${ctx.runId}`,
+  };
   const env: Record<string, string> = { ...ctx.host.localBootEnv };
   for (const [name, value] of Object.entries(boot.env)) env[name] = fill(value, places);
   Object.assign(env, { [BOOT_REPORT_ENV]: report, [LOCAL_START_ENV]: "1" });
   const [command = "", ...args] = boot.command;
   const started = Date.now();
-  const release: HeldRelease = { command: executable(command, dir), args: args.map((arg) => fill(arg, places)), dir, env };
-  const holder = spawn(process.execPath, ["-e", HOLDER_SCRIPT], { env: {}, stdio: ["ignore", "ignore", "pipe", "ipc"], detached: true });
+  const release: HeldRelease = {
+    command: executable(command, dir),
+    args: args.map((arg) => fill(arg, places)),
+    dir,
+    env,
+  };
+  const holder = spawn(process.execPath, ["-e", HOLDER_SCRIPT], {
+    env: {},
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
+    detached: true,
+  });
   holder.send(release, () => undefined);
   let pid: number | null = null;
   let ended: string | null = null;
   const secrets = new Redactor();
-  for (const value of secretValues(env, secretEnvNames(ctx.host, ctx.update))) for (const part of [value, ...value.split("\n").filter((line) => line.length >= EMBEDDED_SECRET_LENGTH)]) secrets.add(part);
+  for (const value of secretValues(env, secretEnvNames(ctx.host, ctx.update)))
+    for (const part of [value, ...value.split("\n").filter((line) => line.length >= EMBEDDED_SECRET_LENGTH)])
+      secrets.add(part);
   const masked = (text: string): string => ctx.redactor.apply(secrets.apply(text));
   let stderr = "";
   let portTaken = false;
@@ -239,12 +301,22 @@ async function startOn(port: number, url: string, report: string, ctx: UpdateCon
     });
   });
   try {
-    const answered = ready(url, started, boot.timeoutSeconds, { ended: () => ended, portTaken: () => portTaken, booted: () => existsSync(report), outputRead }, input.element);
+    const answered = ready(
+      url,
+      started,
+      boot.timeoutSeconds,
+      { ended: () => ended, portTaken: () => portTaken, booted: () => existsSync(report), outputRead },
+      input.element,
+    );
     const listens = await (ctx.interrupt?.race(answered) ?? answered);
     return listens ? Date.now() - started : null;
   } catch (error) {
     const last = lastOutput(masked(stderr));
-    if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error, ...(error.hint === undefined ? {} : { hint: error.hint }) });
+    if (last !== "" && error instanceof OpsError)
+      throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, {
+        cause: error,
+        ...(error.hint === undefined ? {} : { hint: error.hint }),
+      });
     throw error;
   } finally {
     if (holder.connected) holder.disconnect();
@@ -263,22 +335,55 @@ async function startOn(port: number, url: string, report: string, ctx: UpdateCon
  * stays in the database, except its instance state: the live start writes that again from the migrated documents, while a
  * row of the local start would tell of files and addresses it did not have.
  */
-export async function runContentMigrations(ctx: UpdateContext, input: ContentMigrationInput): Promise<ContentMigrationResult> {
+export async function runContentMigrations(
+  ctx: UpdateContext,
+  input: ContentMigrationInput,
+): Promise<ContentMigrationResult> {
   const before = new Set(ledgerIds(input.database));
   const pending = input.expected.filter((id) => !before.has(id));
   if (pending.length === 0) return { ran: false, applied: [], bootMs: null, undelivered: [] };
   const boot = ctx.update.localBoot;
-  if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
+  if (boot === undefined)
+    throw new OpsError(
+      fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`,
+      2,
+      "update.localBoot",
+      { hint: LOCAL_BOOT_HINT },
+    );
   const untouched = input.before ?? untouchedCopy(input.database);
   if (input.before === undefined) copyFileSync(input.database, untouched);
-  const start = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
+  const start = await startLocally(ctx, boot, {
+    database: input.database,
+    blobsDir: input.blobsDir,
+    element: "content-migrations",
+  });
   const after = ledgerIds(input.database).filter((id) => !before.has(id));
   const unplanned = after.filter((id) => !input.expected.includes(id));
-  if (unplanned.length > 0) throw new OpsError(`the local start applied content migrations the plan does not name: ${unplanned.join(", ")}; the plan is older than the release or than the stored data`, 1, "content-migrations", { hint: fixedText`run update prepare again for this release` });
+  if (unplanned.length > 0)
+    throw new OpsError(
+      `the local start applied content migrations the plan does not name: ${unplanned.join(", ")}; the plan is older than the release or than the stored data`,
+      1,
+      "content-migrations",
+      { hint: fixedText`run update prepare again for this release` },
+    );
   const missing = pending.filter((id) => !after.includes(id));
   const foreign = missing.length > 0 ? await answeredByAnother(start) : null;
-  if (foreign !== null) throw new OpsError(`the local start ended without applying ${missing.join(", ")}, so the stored documents are not converted: ${foreign}`, 1, "content-migrations", { hint: fixedText`run the command again, which starts the release on another port; when it fails the same way, ${MISSING_HINT}` });
-  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`, 1, "content-migrations", { hint: MISSING_HINT });
+  if (foreign !== null)
+    throw new OpsError(
+      `the local start ended without applying ${missing.join(", ")}, so the stored documents are not converted: ${foreign}`,
+      1,
+      "content-migrations",
+      {
+        hint: fixedText`run the command again, which starts the release on another port; when it fails the same way, ${MISSING_HINT}`,
+      },
+    );
+  if (missing.length > 0)
+    throw new OpsError(
+      `the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`,
+      1,
+      "content-migrations",
+      { hint: MISSING_HINT },
+    );
   const { named, undelivered } = reportedStart(start.report);
   warnUnlisted(ctx, input.database, untouched, input.instanceState, named);
   putBackState(input.database, untouched, input.instanceState);

@@ -50,7 +50,12 @@ export function ownSessions({ db, now, sessionTtlSeconds, ended }: OwnSessionsDe
       const currentId = sessionId(currentToken);
       const sessions = found.value.items
         .filter((row) => !ended(row, at))
-        .map((row) => ({ id: row.id, createdAt: Math.min(row.expiresAt - sessionTtlSeconds * 1000, at), lastSeenAt: typeof row.lastSeenAt === "number" ? row.lastSeenAt : null, current: row.id === currentId }));
+        .map((row) => ({
+          id: row.id,
+          createdAt: Math.min(row.expiresAt - sessionTtlSeconds * 1000, at),
+          lastSeenAt: typeof row.lastSeenAt === "number" ? row.lastSeenAt : null,
+          current: row.id === currentId,
+        }));
       return ok(sessions.sort((a, b) => b.createdAt - a.createdAt));
     },
     end: async (userId, handle) => {

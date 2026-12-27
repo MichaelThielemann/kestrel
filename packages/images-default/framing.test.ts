@@ -25,7 +25,15 @@ function framing(partial: Partial<Framing>): Framing {
 }
 
 function inside(crop: PixelCrop, ow: number, oh: number): boolean {
-  return [crop.left, crop.top, crop.width, crop.height].every(Number.isInteger) && crop.left >= 0 && crop.top >= 0 && crop.width >= 1 && crop.height >= 1 && crop.left + crop.width <= ow && crop.top + crop.height <= oh;
+  return (
+    [crop.left, crop.top, crop.width, crop.height].every(Number.isInteger) &&
+    crop.left >= 0 &&
+    crop.top >= 0 &&
+    crop.width >= 1 &&
+    crop.height >= 1 &&
+    crop.left + crop.width <= ow &&
+    crop.top + crop.height <= oh
+  );
 }
 
 describe("ratioKey", () => {
@@ -57,7 +65,12 @@ describe("effectiveCrop", () => {
   it("centres the largest rectangle of the size's ratio on the focus", () => {
     const set = framing({ focus: { x: 0.2, y: 0.4, w: 0.1, h: 0.2 } });
     expect(effectiveCrop(set, square, 4000, 2000)).toEqual({ left: 0, top: 0, width: 2000, height: 2000 });
-    expect(effectiveCrop(framing({ focus: { x: 0.6, y: 0.4, w: 0.1, h: 0.2 } }), square, 4000, 2000)).toEqual({ left: 1600, top: 0, width: 2000, height: 2000 });
+    expect(effectiveCrop(framing({ focus: { x: 0.6, y: 0.4, w: 0.1, h: 0.2 } }), square, 4000, 2000)).toEqual({
+      left: 1600,
+      top: 0,
+      width: 2000,
+      height: 2000,
+    });
   });
 
   it("shifts the rectangle back inside the image for a focus at the edge or in a corner", () => {
@@ -86,7 +99,10 @@ describe("effectiveCrop", () => {
   });
 
   it("uses the manual crop of the size's ratio before the focus", () => {
-    const set = framing({ focus: { x: 0.9, y: 0.9, w: 0.1, h: 0.1 }, crops: { "1:1": { x: 0.1, y: 0.2, w: 0.25, h: 0.5 } } });
+    const set = framing({
+      focus: { x: 0.9, y: 0.9, w: 0.1, h: 0.1 },
+      crops: { "1:1": { x: 0.1, y: 0.2, w: 0.25, h: 0.5 } },
+    });
     expect(effectiveCrop(set, square, 4000, 2000)).toEqual({ left: 400, top: 400, width: 1000, height: 1000 });
     expect(effectiveCrop(set, hero, 4000, 2000)).toEqual({ left: 444, top: 0, width: 3556, height: 2000 });
   });
@@ -108,19 +124,36 @@ describe("effectiveCrop", () => {
   });
 
   it("gives whole pixels that never leave the image", () => {
-    const dims: Array<[number, number]> = [[1, 1], [3, 7], [17, 5], [333, 211], [4000, 3000], [3001, 4003]];
+    const dims: Array<[number, number]> = [
+      [1, 1],
+      [3, 7],
+      [17, 5],
+      [333, 211],
+      [4000, 3000],
+      [3001, 4003],
+    ];
     const sizes = [hero, square, portrait, { width: 1000, height: 562, fit: "cover" as const }];
     const frames: Framing[] = [
       framing({ focus: { x: 0, y: 0, w: 0, h: 0 } }),
       framing({ focus: { x: 1, y: 1, w: 0, h: 0 } }),
       framing({ focus: { x: 0.333, y: 0.777, w: 0.1, h: 0.05 } }),
-      framing({ crops: { "16:9": { x: 0.999, y: 0, w: 0.001, h: 0.001 }, "1:1": { x: 0, y: 0, w: 1, h: 1 }, "1:2": { x: 0.3, y: 0.3, w: 0.7, h: 0.7 } } }),
+      framing({
+        crops: {
+          "16:9": { x: 0.999, y: 0, w: 0.001, h: 0.001 },
+          "1:1": { x: 0, y: 0, w: 1, h: 1 },
+          "1:2": { x: 0.3, y: 0.3, w: 0.7, h: 0.7 },
+        },
+      }),
     ];
     for (const [ow, oh] of dims) {
       for (const size of sizes) {
         for (const frame of frames) {
           const crop = effectiveCrop(frame, size, ow, oh);
-          if (crop !== null) expect(inside(crop, ow, oh), `${ow}x${oh} ${size.width}x${size.height ?? ""} ${JSON.stringify(frame)}`).toBe(true);
+          if (crop !== null)
+            expect(
+              inside(crop, ow, oh),
+              `${ow}x${oh} ${size.width}x${size.height ?? ""} ${JSON.stringify(frame)}`,
+            ).toBe(true);
         }
       }
     }
@@ -129,7 +162,10 @@ describe("effectiveCrop", () => {
 
 describe("cropForRatio and centredCrop", () => {
   it("cropForRatio answers per ratio key what effectiveCrop answers per size", () => {
-    const set = framing({ focus: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, crops: { "1:2": { x: 0.5, y: 0, w: 0.25, h: 1 } } });
+    const set = framing({
+      focus: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 },
+      crops: { "1:2": { x: 0.5, y: 0, w: 0.25, h: 1 } },
+    });
     expect(cropForRatio(set, "16:9", 4000, 3000)).toEqual(effectiveCrop(set, hero, 4000, 3000));
     expect(cropForRatio(set, "1:2", 4000, 3000)).toEqual(effectiveCrop(set, portrait, 4000, 3000));
     expect(cropForRatio(set, "not-a-key", 4000, 3000)).toBeNull();
@@ -139,8 +175,17 @@ describe("cropForRatio and centredCrop", () => {
     expect(centredCrop("3:2", 1920, 1281)).toEqual({ left: 0, top: 1, width: 1920, height: 1280 });
     expect(cropForRatio(framing({ focus: { x: 0.5, y: 0, w: 0, h: 0 } }), "3:2", 1920, 1281)).toBeNull();
     expect(cropForRatio(framing({ focus: { x: 0.5, y: 1, w: 0, h: 0 } }), "3:2", 1920, 1281)).toBeNull();
-    expect(cropForRatio(framing({ crops: { "3:2": { x: 0, y: 0, w: 1, h: 1280 / 1281 } } }), "3:2", 1920, 1281)).toBeNull();
-    expect(effectiveCrop(framing({ focus: { x: 0.5, y: 0, w: 0, h: 0 } }), { width: 300, height: 200, fit: "cover" }, 1920, 1281)).toBeNull();
+    expect(
+      cropForRatio(framing({ crops: { "3:2": { x: 0, y: 0, w: 1, h: 1280 / 1281 } } }), "3:2", 1920, 1281),
+    ).toBeNull();
+    expect(
+      effectiveCrop(
+        framing({ focus: { x: 0.5, y: 0, w: 0, h: 0 } }),
+        { width: 300, height: 200, fit: "cover" },
+        1920,
+        1281,
+      ),
+    ).toBeNull();
   });
 
   it("cropForRatio is null for a cut within one pixel of the centred cut on its left and right edges", () => {
@@ -151,7 +196,12 @@ describe("cropForRatio and centredCrop", () => {
 
   it("cropForRatio keeps a smaller cut that shares the centred cut's top-left corner", () => {
     expect(centredCrop("1:1", 1000, 600)).toEqual({ left: 200, top: 0, width: 600, height: 600 });
-    expect(cropForRatio(framing({ crops: { "1:1": { x: 0.2, y: 0, w: 0.3, h: 0.5 } } }), "1:1", 1000, 600)).toEqual({ left: 200, top: 0, width: 300, height: 300 });
+    expect(cropForRatio(framing({ crops: { "1:1": { x: 0.2, y: 0, w: 0.3, h: 0.5 } } }), "1:1", 1000, 600)).toEqual({
+      left: 200,
+      top: 0,
+      width: 300,
+      height: 300,
+    });
   });
 
   it("cropForRatio keeps a cut with one edge two pixels from the centred cut's and the other three within a pixel", () => {
@@ -171,7 +221,12 @@ describe("cropForRatio and centredCrop", () => {
 
   it("cropForRatio keeps a cut two pixels off the centred cut", () => {
     expect(centredCrop("3:2", 1920, 1284)).toEqual({ left: 0, top: 2, width: 1920, height: 1280 });
-    expect(cropForRatio(framing({ focus: { x: 0.5, y: 0, w: 0, h: 0 } }), "3:2", 1920, 1284)).toEqual({ left: 0, top: 0, width: 1920, height: 1280 });
+    expect(cropForRatio(framing({ focus: { x: 0.5, y: 0, w: 0, h: 0 } }), "3:2", 1920, 1284)).toEqual({
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1280,
+    });
   });
 
   it("cropForRatio measures the pixel of tolerance on the oriented dimensions it is given", () => {
@@ -271,7 +326,10 @@ describe("the framing subpath", () => {
 
   it("is published as its own subpath", () => {
     const pkg: unknown = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
-    expect(pkg).toMatchObject({ exports: { "./framing": "./framing.ts" }, publishConfig: { exports: { "./framing": { types: "./dist/framing.d.ts", default: "./dist/framing.js" } } } });
+    expect(pkg).toMatchObject({
+      exports: { "./framing": "./framing.ts" },
+      publishConfig: { exports: { "./framing": { types: "./dist/framing.d.ts", default: "./dist/framing.js" } } },
+    });
   });
 });
 
@@ -284,6 +342,9 @@ describe("the refit subpath", () => {
 
   it("is published as its own subpath", () => {
     const pkg: unknown = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
-    expect(pkg).toMatchObject({ exports: { "./refit": "./refit.ts" }, publishConfig: { exports: { "./refit": { types: "./dist/refit.d.ts", default: "./dist/refit.js" } } } });
+    expect(pkg).toMatchObject({
+      exports: { "./refit": "./refit.ts" },
+      publishConfig: { exports: { "./refit": { types: "./dist/refit.d.ts", default: "./dist/refit.js" } } },
+    });
   });
 });

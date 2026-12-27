@@ -16,7 +16,14 @@ afterEach(async () => {
 
 const OLD_KEY = "old-mfa-key-value";
 
-async function running(env: Record<string, string> = { KESTREL_MFA_KEY: OLD_KEY, SITE_NAME: "Studio", SMTP_USER: "mailer", S3_SECRET_KEY: "s3-secret-value" }): Promise<Scenario> {
+async function running(
+  env: Record<string, string> = {
+    KESTREL_MFA_KEY: OLD_KEY,
+    SITE_NAME: "Studio",
+    SMTP_USER: "mailer",
+    S3_SECRET_KEY: "s3-secret-value",
+  },
+): Promise<Scenario> {
   const s = await createScenario({ env });
   scenarios.push(s);
   return s;
@@ -29,7 +36,10 @@ async function backupOf(s: Scenario, ctx?: UpdateContext): Promise<{ id: string;
 }
 
 const refused = async (promise: Promise<unknown>): Promise<OpsError> => {
-  const error: unknown = await promise.then(() => null, (cause: unknown) => cause);
+  const error: unknown = await promise.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
   if (!(error instanceof OpsError)) throw new Error(`expected a refusal, got ${String(error)}`);
   return error;
 };
@@ -41,8 +51,14 @@ describe("secret variables in a backup", () => {
     ctx.host = { secretEnvNames: ["SMTP_USER"] };
     const { id } = await backupOf(s, ctx);
     const manifest = await readManifest(ctx, id);
-    expect(Object.keys(manifest?.secrets?.fingerprints ?? {}).sort()).toEqual(["KESTREL_MFA_KEY", "S3_SECRET_KEY", "SMTP_USER"]);
-    const stored = new TextDecoder().decode((await ctx.backups.get(ctx.location + keys.manifest(id))) ?? new Uint8Array());
+    expect(Object.keys(manifest?.secrets?.fingerprints ?? {}).sort()).toEqual([
+      "KESTREL_MFA_KEY",
+      "S3_SECRET_KEY",
+      "SMTP_USER",
+    ]);
+    const stored = new TextDecoder().decode(
+      (await ctx.backups.get(ctx.location + keys.manifest(id))) ?? new Uint8Array(),
+    );
     expect(stored).not.toContain(OLD_KEY);
     expect(stored).not.toContain("mailer");
     expect(manifest?.secrets?.salt).toMatch(/^[0-9a-f]{32}$/);
@@ -72,19 +88,30 @@ describe("secret variables in a backup", () => {
       project: { versions: {}, lockfileSha256: null },
     });
     expect(code).toBe(0);
-    const emitted = boundaryCast<{ id: string; manifest: Record<string, unknown> }>(JSON.parse(stdout.slice(stdout.lastIndexOf('{\n  "schema"'))), "json");
+    const emitted = boundaryCast<{ id: string; manifest: Record<string, unknown> }>(
+      JSON.parse(stdout.slice(stdout.lastIndexOf('{\n  "schema"'))),
+      "json",
+    );
     const ctx = await s.h.context({ command: "backup" });
     const stored = await readManifest(ctx, emitted.id);
     expect(stored?.secrets?.salt).toMatch(/^[0-9a-f]{32}$/);
     expect(emitted.manifest.secrets).toBeUndefined();
     expect(emitted.manifest.secretNames).toEqual(["KESTREL_MFA_KEY", "S3_SECRET_KEY"]);
     expect(stdout).not.toContain(stored?.secrets?.salt ?? "-");
-    for (const fingerprint of Object.values(stored?.secrets?.fingerprints ?? {})) expect(stdout).not.toContain(fingerprint);
+    for (const fingerprint of Object.values(stored?.secrets?.fingerprints ?? {}))
+      expect(stdout).not.toContain(fingerprint);
   });
 });
 
-async function restoreContext(s: Scenario, options: { yes?: boolean; answers?: Record<string, string> } = {}): Promise<UpdateContext> {
-  const ctx = await s.h.context({ command: "restore", yes: options.yes ?? false, ...(options.answers === undefined ? {} : { answers: options.answers }) });
+async function restoreContext(
+  s: Scenario,
+  options: { yes?: boolean; answers?: Record<string, string> } = {},
+): Promise<UpdateContext> {
+  const ctx = await s.h.context({
+    command: "restore",
+    yes: options.yes ?? false,
+    ...(options.answers === undefined ? {} : { answers: options.answers }),
+  });
   ctx.host = { storedDataSecretEnvNames: ["KESTREL_MFA_KEY"] };
   return ctx;
 }
@@ -109,7 +136,13 @@ describe("restore against the secret variables of a backup", () => {
     const s = await running();
     const { id } = await backupOf(s);
     s.h.target.configuration.env.KESTREL_MFA_KEY = "new-mfa-key-value";
-    const result = await restoreBackup(await restoreContext(s, { yes: true, answers: { "secrets-changed": "accept", "access-changes": "accept", "unsealed-stop": "accept" } }), { backupId: id });
+    const result = await restoreBackup(
+      await restoreContext(s, {
+        yes: true,
+        answers: { "secrets-changed": "accept", "access-changes": "accept", "unsealed-stop": "accept" },
+      }),
+      { backupId: id },
+    );
     expect(result.backupId).toBe(id);
     expect(result.secrets).toEqual({ bound: ["KESTREL_MFA_KEY"], other: [] });
   });
@@ -126,7 +159,10 @@ describe("restore against the secret variables of a backup", () => {
     const s = await running();
     const { id } = await backupOf(s);
     s.h.target.configuration.env.S3_SECRET_KEY = "rotated-s3-value";
-    const result = await restoreBackup(await restoreContext(s, { yes: true, answers: { "access-changes": "accept", "unsealed-stop": "accept" } }), { backupId: id });
+    const result = await restoreBackup(
+      await restoreContext(s, { yes: true, answers: { "access-changes": "accept", "unsealed-stop": "accept" } }),
+      { backupId: id },
+    );
     expect(result.secrets).toEqual({ bound: [], other: ["S3_SECRET_KEY"] });
     expect(s.h.output.warn.some((line) => line.includes("S3_SECRET_KEY") && line.includes(id))).toBe(true);
     expect(s.h.output.warn.join("\n")).not.toContain("rotated-s3-value");

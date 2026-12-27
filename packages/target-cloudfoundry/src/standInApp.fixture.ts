@@ -3,7 +3,14 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { blobstoreOf, type ObjectStore } from "@michaelthielemann/kestrel-ops";
-import { createReplicationSqlite, listReplica, readOrigin, restoreFromBlobs, type PlacedRestore, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import {
+  createReplicationSqlite,
+  listReplica,
+  readOrigin,
+  restoreFromBlobs,
+  type PlacedRestore,
+  type Replication,
+} from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
@@ -43,11 +50,7 @@ export class StandInApp {
   readonly prefixes: StandInPrefixes;
   readonly kestrelVersion: string;
 
-  constructor(
-    store: ObjectStore,
-    prefixes: StandInPrefixes,
-    kestrelVersion: string = "6.0.0",
-  ) {
+  constructor(store: ObjectStore, prefixes: StandInPrefixes, kestrelVersion: string = "6.0.0") {
     this.store = store;
     this.prefixes = prefixes;
     this.kestrelVersion = kestrelVersion;
@@ -70,9 +73,30 @@ export class StandInApp {
       if (isErr(restored)) throw new Error(restored.error.message);
       this.restoredFrom = restored.value.generation;
       const origin = await readOrigin(blobs, this.prefixes.replica, restored.value.generation);
-      if (!isErr(origin)) placedRestore = { applied: { generation: restored.value.generation, nonce: origin.value.nonce, restoredAt: Date.now() }, origin: origin.value.content };
+      if (!isErr(origin))
+        placedRestore = {
+          applied: { generation: restored.value.generation, nonce: origin.value.nonce, restoredAt: Date.now() },
+          origin: origin.value.content,
+        };
     }
-    const replication = createReplicationSqlite({ file: this.file, prefix: this.prefixes.replica, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true }, blobs, Date.now, { checkIntervalMs: 60_000, kestrelVersion: () => this.kestrelVersion, ...(placedRestore ? { placedRestore } : {}) });
+    const replication = createReplicationSqlite(
+      {
+        file: this.file,
+        prefix: this.prefixes.replica,
+        checkpointBytes: 4 * 1024 * 1024,
+        checkpointSeconds: 300,
+        snapshotSeconds: 86400,
+        retentionSeconds: 172800,
+        restoreOnStart: true,
+      },
+      blobs,
+      Date.now,
+      {
+        checkIntervalMs: 60_000,
+        kestrelVersion: () => this.kestrelVersion,
+        ...(placedRestore ? { placedRestore } : {}),
+      },
+    );
     this.replication = replication;
     this.db = new DatabaseSync(this.file);
     this.db.exec("PRAGMA journal_mode = WAL");
@@ -116,12 +140,22 @@ export class StandInApp {
   async upload(id: string, name: string, bytes: Uint8Array): Promise<string> {
     const key = `${this.prefixes.media}${id}/${name}`;
     await this.store.put(key, bytes);
-    this.run(`INSERT INTO media_items ("id", "filename", "key", "checksum", "size") VALUES (?, ?, ?, ?, ?)`, id, name, key, createHash("sha256").update(bytes).digest("hex"), bytes.byteLength);
+    this.run(
+      `INSERT INTO media_items ("id", "filename", "key", "checksum", "size") VALUES (?, ?, ?, ?, ?)`,
+      id,
+      name,
+      key,
+      createHash("sha256").update(bytes).digest("hex"),
+      bytes.byteLength,
+    );
     return key;
   }
 
   async deleteMedia(id: string): Promise<void> {
-    const row = boundaryCast<{ key: string } | undefined>(this.live.prepare(`SELECT "key" FROM media_items WHERE "id" = ?`).get(id), "host");
+    const row = boundaryCast<{ key: string } | undefined>(
+      this.live.prepare(`SELECT "key" FROM media_items WHERE "id" = ?`).get(id),
+      "host",
+    );
     if (row) await this.store.delete(row.key);
     this.run(`DELETE FROM media_items WHERE "id" = ?`, id);
   }
@@ -133,12 +167,18 @@ export class StandInApp {
     for (const page of pages) {
       const key = `${this.prefixes.delivery}${page.id}/index.html`;
       wanted.add(key);
-      await this.store.put(key, encode(`<h1>${page.title}</h1><p>${page.body}</p>`), { contentType: "text/html; charset=utf-8" });
+      await this.store.put(key, encode(`<h1>${page.title}</h1><p>${page.body}</p>`), {
+        contentType: "text/html; charset=utf-8",
+      });
     }
-    await this.store.put(`${this.prefixes.delivery}sitemap.xml`, encode(pages.map((p) => `/${p.id}/`).join("\n")), { contentType: "application/xml" });
+    await this.store.put(`${this.prefixes.delivery}sitemap.xml`, encode(pages.map((p) => `/${p.id}/`).join("\n")), {
+      contentType: "application/xml",
+    });
     wanted.add(`${this.prefixes.delivery}sitemap.xml`);
-    for (const info of await this.store.list(this.prefixes.delivery)) if (!wanted.has(info.key)) await this.store.delete(info.key);
-    for (const page of pages) await this.store.put(`${this.prefixes.derived}${page.id}/thumb.webp`, encode(`thumb ${page.id} ${page.title}`));
+    for (const info of await this.store.list(this.prefixes.delivery))
+      if (!wanted.has(info.key)) await this.store.delete(info.key);
+    for (const page of pages)
+      await this.store.put(`${this.prefixes.derived}${page.id}/thumb.webp`, encode(`thumb ${page.id} ${page.title}`));
   }
 
   /** Seeds pages, media, users with a session, a second factor and an audit entry, then exports and syncs. */

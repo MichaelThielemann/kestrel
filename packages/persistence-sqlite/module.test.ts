@@ -34,7 +34,10 @@ const deps: Deps = {
 };
 
 async function boot(): Promise<PersistenceSqlite> {
-  const instance = boundaryCast<PersistenceSqlite>(await module.setup(configSchema.parse({ file: ":memory:", acquireTimeoutMs: 15000 }), deps), "host");
+  const instance = boundaryCast<PersistenceSqlite>(
+    await module.setup(configSchema.parse({ file: ":memory:", acquireTimeoutMs: 15000 }), deps),
+    "host",
+  );
   await instance.ensureCollection("t", { a: "string" });
   return instance;
 }
@@ -61,13 +64,26 @@ describe("persistence/sqlite module via runPipeline", () => {
 
   it("createOne and updateOne store a text without what no text column holds and say so", async () => {
     const instance = await boot();
-    const _corrected = { corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000", "U+D800"], written: "x\u0007" }], total: 1 };
+    const _corrected = {
+      corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000", "U+D800"], written: "x\u0007" }],
+      total: 1,
+    };
     const create = definePipeline({ name: "create", steps: ["persistence.createOne:t"] });
-    const created = await runPipeline(create, { body: { a: "\u0000x\ud800\u0007" } }, { modules: [{ module, instance }] });
+    const created = await runPipeline(
+      create,
+      { body: { a: "\u0000x\ud800\u0007" } },
+      { modules: [{ module, instance }] },
+    );
     expect(created).toMatchObject({ status: 200, result: { a: "x\u0007", _corrected } });
     const { id } = boundaryCast<{ id: string }>(created.result, "host");
     const update = definePipeline({ name: "update", steps: ["persistence.updateOne:t"] });
-    expect(await runPipeline(update, { params: { id }, body: { a: "x\u0000\u0007\ud800" } }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { a: "x\u0007", _corrected } });
+    expect(
+      await runPipeline(
+        update,
+        { params: { id }, body: { a: "x\u0000\u0007\ud800" } },
+        { modules: [{ module, instance }] },
+      ),
+    ).toMatchObject({ status: 200, result: { a: "x\u0007", _corrected } });
     expect(expectOk(await instance.findOne("t", { id }))).toEqual({ id, a: "x\u0007" });
     instance.close();
   });
@@ -77,23 +93,41 @@ describe("persistence/sqlite module via runPipeline", () => {
     await instance.ensureCollection("deep", { a: "json", b: "json", c: "json" });
     const under = (name: string) => ({ [name.repeat(9000)]: Array.from({ length: 400 }, () => "x") });
     const body = { a: under("a"), b: under("b"), c: { ...under("c"), text: "x\u0000" } };
-    const _corrected = { corrections: [{ path: "/c/text", changes: ["control-characters"], removed: ["U+0000"], written: "x" }], total: 1 };
-    const created = await runPipeline(definePipeline({ name: "create", steps: ["persistence.createOne:deep"] }), { body }, { modules: [{ module, instance }] });
+    const _corrected = {
+      corrections: [{ path: "/c/text", changes: ["control-characters"], removed: ["U+0000"], written: "x" }],
+      total: 1,
+    };
+    const created = await runPipeline(
+      definePipeline({ name: "create", steps: ["persistence.createOne:deep"] }),
+      { body },
+      { modules: [{ module, instance }] },
+    );
     expect(created).toMatchObject({ status: 200, result: { _corrected } });
     const { id } = boundaryCast<{ id: string }>(created.result, "host");
-    expect(await runPipeline(definePipeline({ name: "update", steps: ["persistence.updateOne:deep"] }), { params: { id }, body }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { _corrected } });
+    expect(
+      await runPipeline(
+        definePipeline({ name: "update", steps: ["persistence.updateOne:deep"] }),
+        { params: { id }, body },
+        { modules: [{ module, instance }] },
+      ),
+    ).toMatchObject({ status: 200, result: { _corrected } });
     instance.close();
   });
 
   it("createOne and updateOne correct a value of the query too, since they store it", async () => {
     const instance = await boot();
-    const _corrected = { corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000"], written: "xy" }], total: 1 };
+    const _corrected = {
+      corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000"], written: "xy" }],
+      total: 1,
+    };
     const create = definePipeline({ name: "create", steps: ["persistence.createOne:t"] });
     const created = await runPipeline(create, { query: { a: "x\u0000y" } }, { modules: [{ module, instance }] });
     expect(created).toMatchObject({ status: 200, result: { a: "xy", _corrected } });
     const { id } = boundaryCast<{ id: string }>(created.result, "host");
     const update = definePipeline({ name: "update", steps: ["persistence.updateOne:t"] });
-    expect(await runPipeline(update, { params: { id }, query: { a: "x\u0000y" } }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { a: "xy", _corrected } });
+    expect(
+      await runPipeline(update, { params: { id }, query: { a: "x\u0000y" } }, { modules: [{ module, instance }] }),
+    ).toMatchObject({ status: 200, result: { a: "xy", _corrected } });
     instance.close();
   });
 
@@ -102,11 +136,19 @@ describe("persistence/sqlite module via runPipeline", () => {
     await instance.ensureCollection("u", { a: "string", secret: "string" });
     const row = expectOk(await instance.createOne("u", { a: "x", secret: "kept" }));
     const keep = { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["a"] } }) };
-    const run = (step: string, input: Record<string, unknown>) => runPipeline(definePipeline({ name: "write", steps: ["test.keep", `persistence.${step}:u`] }), input, { modules: [{ module, instance }], steps: keep, writes: { "test.keep": ["keptFields"] } });
+    const run = (step: string, input: Record<string, unknown>) =>
+      runPipeline(definePipeline({ name: "write", steps: ["test.keep", `persistence.${step}:u`] }), input, {
+        modules: [{ module, instance }],
+        steps: keep,
+        writes: { "test.keep": ["keptFields"] },
+      });
     const sent = [{ body: { a: "y", secret: "z" } }, { body: { a: "y" }, query: { secret: "z" } }];
     for (const input of sent) {
       for (const step of ["createOne", "updateOne"]) {
-        expect(await run(step, { params: { id: row.id }, ...input })).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field: "secret" }] } });
+        expect(await run(step, { params: { id: row.id }, ...input })).toMatchObject({
+          status: 400,
+          details: { reason: "kept-field", fields: [{ field: "secret" }] },
+        });
       }
     }
     expect(expectOk(await instance.findMany("u", {})).items).toEqual([row]);
@@ -118,7 +160,11 @@ describe("persistence/sqlite module via runPipeline", () => {
   it("createOne rejects a non-object body as VALIDATION before the step runs", async () => {
     const instance = await boot();
     const pipeline = definePipeline({ name: "create-invalid", steps: ["persistence.createOne:t"] });
-    const result = await runPipeline(pipeline, { body: boundaryCast<Record<string, unknown>>(JSON.parse("[]"), "json") }, { modules: [{ module, instance }] });
+    const result = await runPipeline(
+      pipeline,
+      { body: boundaryCast<Record<string, unknown>>(JSON.parse("[]"), "json") },
+      { modules: [{ module, instance }] },
+    );
     expect(result.status).toBe(400);
     expect(result.code).toBe("VALIDATION");
     instance.close();
@@ -138,7 +184,11 @@ describe("persistence/sqlite module via runPipeline", () => {
     const instance = await boot();
     const created = expectOk(await instance.createOne("t", { a: "x" }));
     const pipeline = definePipeline({ name: "update", steps: ["persistence.updateOne:t"] });
-    const result = await runPipeline(pipeline, { params: { id: created.id }, body: { a: "y" } }, { modules: [{ module, instance }] });
+    const result = await runPipeline(
+      pipeline,
+      { params: { id: created.id }, body: { a: "y" } },
+      { modules: [{ module, instance }] },
+    );
     expect(result.status).toBe(200);
     expect(result.result).toEqual({ id: created.id, a: "y" });
     instance.close();
@@ -234,7 +284,12 @@ function lockFileOf(file: string): string {
 }
 
 function checksums(paths: readonly string[]): Record<string, string | null> {
-  return Object.fromEntries(paths.map((path) => [path, existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null]));
+  return Object.fromEntries(
+    paths.map((path) => [
+      path,
+      existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null,
+    ]),
+  );
 }
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -261,7 +316,9 @@ function holdInChild(file: string, dir: string): Promise<number> {
       `setInterval(() => {}, 1000);`,
     ].join("\n"),
   );
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, file], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, file], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   children.push(child);
   return new Promise((resolve, reject) => {
     let out = "";
@@ -348,11 +405,18 @@ describe("persistence/sqlite instance lock", () => {
     expect(existsSync(lockFileOf(file))).toBe(true);
 
     const copy = join(dir, "copy.db");
-    const run = await runPipeline(definePipeline({ name: "snapshot", steps: [`persistence.snapshot:${copy}`] }), {}, { modules: [{ module, instance: db }] });
+    const run = await runPipeline(
+      definePipeline({ name: "snapshot", steps: [`persistence.snapshot:${copy}`] }),
+      {},
+      { modules: [{ module, instance: db }] },
+    );
     expect(run.status).toBe(200);
     expect(existsSync(`${copy}.instance-lock`)).toBe(false);
     const snapshot = new DatabaseSync(copy, { readOnly: true });
-    const tables = boundaryCast<Array<{ name: string }>>(snapshot.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all(), "host").map((row) => row.name);
+    const tables = boundaryCast<Array<{ name: string }>>(
+      snapshot.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all(),
+      "host",
+    ).map((row) => row.name);
     snapshot.close();
     expect(tables).toEqual(["t"]);
 
@@ -384,7 +448,11 @@ describe("persistence/sqlite reportStorageFaults", () => {
   });
 
   it("refuses restartOnStorageFault without reportStorageFaults", () => {
-    const parsed = configSchema.safeParse({ file: ":memory:", reportStorageFaults: false, restartOnStorageFault: true });
+    const parsed = configSchema.safeParse({
+      file: ":memory:",
+      reportStorageFaults: false,
+      restartOnStorageFault: true,
+    });
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues[0]?.path).toEqual(["restartOnStorageFault"]);
   });
@@ -405,7 +473,15 @@ describe("persistence/sqlite reportStorageFaults", () => {
       } finally {
         DatabaseSync.prototype.prepare = original;
       }
-      expect(module.health!(db)).toEqual(reportStorageFaults ? { ok: false, reason: "persistence/sqlite: storage fault storage-full: no space left", restartRequired: false } : { ok: true });
+      expect(module.health!(db)).toEqual(
+        reportStorageFaults
+          ? {
+              ok: false,
+              reason: "persistence/sqlite: storage fault storage-full: no space left",
+              restartRequired: false,
+            }
+          : { ok: true },
+      );
       await module.teardown!(db);
     }
   });

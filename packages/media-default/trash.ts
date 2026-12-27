@@ -2,7 +2,18 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaError, MediaItem, MoveOutcome, PurgeFailure, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome, TrashSkipReason } from "./types.ts";
+import type {
+  Media,
+  MediaError,
+  MediaItem,
+  MoveOutcome,
+  PurgeFailure,
+  PurgeOutcome,
+  RestoreOutcome,
+  TrashedItem,
+  TrashOutcome,
+  TrashSkipReason,
+} from "./types.ts";
 import { isLive, isReady, safeFolder } from "./helpers.ts";
 import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
 import type { MediaReason } from "./reasons.ts";
@@ -10,7 +21,8 @@ import { searchMatches } from "./searchTexts.ts";
 
 export function createTrash(rt: Runtime) {
   const { db, logger, now, retentionMs, writes } = rt.env;
-  const notRestored = (item: MediaItem | null): TrashSkipReason => (item?.status === REMOVING ? "delete_started" : "not_found");
+  const notRestored = (item: MediaItem | null): TrashSkipReason =>
+    item?.status === REMOVING ? "delete_started" : "not_found";
 
   const trash: Media["trash"] = async (ids) => {
     const outcome: MoveOutcome = { ids: [], unchanged: [], skipped: [], trashVersions: {} };
@@ -58,15 +70,27 @@ export function createTrash(rt: Runtime) {
       if (isErr(released)) return released;
     }
     const { copyFailed, failed } = trashed.value;
-    const outcome = { path: clean.value, ids: trashed.value.ids, unchanged: trashed.value.unchanged, trashVersions: trashed.value.trashVersions, ...(copyFailed === undefined ? {} : { copyFailed }), ...(failed === undefined ? {} : { failed }) };
+    const outcome = {
+      path: clean.value,
+      ids: trashed.value.ids,
+      unchanged: trashed.value.unchanged,
+      trashVersions: trashed.value.trashVersions,
+      ...(copyFailed === undefined ? {} : { copyFailed }),
+      ...(failed === undefined ? {} : { failed }),
+    };
     if (failed !== undefined) return ok(outcome);
     const removed = await db.deleteMany(FOLDERS, { path: clean.value });
     if (isErr(removed)) return removed;
     const subfolderIds: string[] = [];
-    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
-      subfolderIds.push(row.id);
-      return ok();
-    });
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(
+      FOLDERS,
+      "path",
+      clean.value,
+      async (row) => {
+        subfolderIds.push(row.id);
+        return ok();
+      },
+    );
     if (isErr(nested)) return nested;
     if (subfolderIds.length > 0) {
       const removedSubfolders = await db.deleteMany(FOLDERS, { id: { in: subfolderIds } });
@@ -114,7 +138,8 @@ export function createTrash(rt: Runtime) {
           version = again.value.trashVersion ?? 0;
         } else {
           version = back.value.version;
-          if (back.value.filename !== item.filename) outcome.renamed.push({ id, from: item.filename, to: back.value.filename });
+          if (back.value.filename !== item.filename)
+            outcome.renamed.push({ id, from: item.filename, to: back.value.filename });
         }
       } else outcome.unchanged.push(id);
       outcome.ids.push(id);
@@ -133,19 +158,29 @@ export function createTrash(rt: Runtime) {
     if (query !== undefined && options.texts !== true) filter.filename = { like: `%${query}%` };
     const scanned = await rt.rows.itemsMatching(filter);
     if (isErr(scanned)) return scanned;
-    const matched = scanned.value.filter((row) => query === undefined || searchMatches(row, query, options.texts === true)).sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
+    const matched = scanned.value
+      .filter((row) => query === undefined || searchMatches(row, query, options.texts === true))
+      .sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
     const offset = options.offset ?? 0;
     const sliced = options.limit === undefined ? matched.slice(offset) : matched.slice(offset, offset + options.limit);
     const items = sliced.map((row): TrashedItem => {
       const item = rt.rows.resolveWith(row, key.value);
       const trashedAt = item.trashedAt ?? item.updatedAt;
-      return { ...item, trashedAt, expiresAt: trashedAt + retentionMs, ...(item.status === REMOVING ? { deleteStarted: true } : {}) };
+      return {
+        ...item,
+        trashedAt,
+        expiresAt: trashedAt + retentionMs,
+        ...(item.status === REMOVING ? { deleteStarted: true } : {}),
+      };
     });
     return ok({ items, total: matched.length });
   };
 
   const trashIds: Media["trashIds"] = async (options = {}) => {
-    const trashed = { status: TRASHED, ...(options.expired === true ? { trashedAt: { lte: now() - retentionMs } } : {}) };
+    const trashed = {
+      status: TRASHED,
+      ...(options.expired === true ? { trashedAt: { lte: now() - retentionMs } } : {}),
+    };
     const ids = new Set<string>();
     for (const filter of [trashed, { status: REMOVING }]) {
       const walked = await rt.rows.eachItem(filter, async (item) => {
@@ -163,7 +198,11 @@ export function createTrash(rt: Runtime) {
       const found = await db.findOne<MediaItem>(COLLECTION, { id });
       if (isErr(found)) return found;
       if (found.value?.status === TRASHED || found.value?.status === REMOVING) outcome.ids.push(id);
-      else outcome.skipped.push({ id, reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found" });
+      else
+        outcome.skipped.push({
+          id,
+          reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found",
+        });
     }
     return ok(outcome);
   };
@@ -175,7 +214,10 @@ export function createTrash(rt: Runtime) {
       const found = await db.findOne<MediaItem>(COLLECTION, { id });
       if (isErr(found)) return found;
       if (found.value?.status !== REMOVING) {
-        outcome.skipped.push({ id, reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found" });
+        outcome.skipped.push({
+          id,
+          reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found",
+        });
         return ok();
       }
     }
@@ -207,10 +249,18 @@ export function createTrash(rt: Runtime) {
       failed.push({ id, message: error.message, reason: "delete-failed" });
       logger.error(`media/default: could not delete ${id}: ${error.message}`, { id, ...errorData(error) });
     }
-    if (stopped !== null) for (const id of untried) failed.push({ id, message: `not tried, because the store refused another item: ${stopped.message}`, reason: "not-tried" });
+    if (stopped !== null)
+      for (const id of untried)
+        failed.push({
+          id,
+          message: `not tried, because the store refused another item: ${stopped.message}`,
+          reason: "not-tried",
+        });
     if (failed.length > 0) outcome.failed = failed;
     const first = stopped ?? [...refusals.values()][0];
-    return outcome.ids.length === 0 && first !== undefined ? err({ ...first, details: { ...first.details, failed, skipped: outcome.skipped } }) : ok(outcome);
+    return outcome.ids.length === 0 && first !== undefined
+      ? err({ ...first, details: { ...first.details, failed, skipped: outcome.skipped } })
+      : ok(outcome);
   };
 
   const removeTrashed: Media["removeTrashed"] = async (id) => {
@@ -218,7 +268,12 @@ export function createTrash(rt: Runtime) {
     const purged = await purgeOne(id, outcome);
     if (isErr(purged)) return purged;
     if (outcome.skipped[0]?.reason !== "not_trashed") return ok();
-    return err(failure("CONFLICT", `media/${id} is not in the trash, as after somebody restored it, so it was not deleted`, { details: { reason: "not-trashed" satisfies MediaReason }, hint: "move the item to the trash first, or leave it in the library" }));
+    return err(
+      failure("CONFLICT", `media/${id} is not in the trash, as after somebody restored it, so it was not deleted`, {
+        details: { reason: "not-trashed" satisfies MediaReason },
+        hint: "move the item to the trash first, or leave it in the library",
+      }),
+    );
   };
 
   return { trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge, removeTrashed };

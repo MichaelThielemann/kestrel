@@ -8,7 +8,17 @@ import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 
 /** The `persistence@2` type each content field type of `content-default` is stored as. */
-export const CONTENT_FIELD_STORAGE: Readonly<Record<string, FieldType>> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
+export const CONTENT_FIELD_STORAGE: Readonly<Record<string, FieldType>> = {
+  text: "string",
+  richtext: "string",
+  slug: "string",
+  enum: "string",
+  ref: "string",
+  number: "number",
+  date: "number",
+  boolean: "boolean",
+  json: "json",
+};
 
 /** The storage type of a `content-default` field given as its type name, or `undefined` for a name the module does not know. */
 export function storageTypeOf(contentType: unknown): FieldType | undefined {
@@ -53,13 +63,19 @@ interface Declared {
   locale?: string;
 }
 
-function declaredColumns(model: DataContentModel, typeName: string): { definitions: Record<string, FieldDefinition>; origin: Map<string, Declared> } {
+function declaredColumns(
+  model: DataContentModel,
+  typeName: string,
+): { definitions: Record<string, FieldDefinition>; origin: Map<string, Declared> } {
   const definitions: Record<string, FieldDefinition> = {};
   const origin = new Map<string, Declared>();
   const locales = model.locales ?? [];
   for (const [field, { type, localized }] of Object.entries(model.types[typeName]?.fields ?? {})) {
     if (type === undefined) continue;
-    const columns: Array<{ column: string; locale?: string }> = localized === true ? locales.map((locale) => ({ column: localizedColumn(field, locale), locale })) : [{ column: field }];
+    const columns: Array<{ column: string; locale?: string }> =
+      localized === true
+        ? locales.map((locale) => ({ column: localizedColumn(field, locale), locale }))
+        : [{ column: field }];
     for (const { column, locale } of columns) {
       definitions[column] = { type };
       origin.set(column, locale === undefined ? { field } : { field, locale });
@@ -84,7 +100,10 @@ export function columnTypeFindings(file: string, model: DataContentModel | undef
     for (const { field: column, stored, declared } of incompatibleColumns(definitions, existing, COLUMN_TYPE)) {
       const { field, locale } = origin.get(column) ?? { field: column };
       const kind = definitions[column]?.type ?? "";
-      const named = locale === undefined ? `"${typeName}.${field}"` : `"${typeName}.${field}" in locale "${locale}" (column ${column})`;
+      const named =
+        locale === undefined
+          ? `"${typeName}.${field}"`
+          : `"${typeName}.${field}" in locale "${locale}" (column ${column})`;
       findings.push({
         id: `data/column-type:${typeName}.${column}`,
         rule: "data/column-type",
@@ -92,7 +111,8 @@ export function columnTypeFindings(file: string, model: DataContentModel | undef
         tier: "data",
         where: { path: `${typeName}.${column}` },
         message: `${named} is declared as ${kind} (${declared}) but its column is stored as ${stored}; persistence-sqlite from 7.0 refuses to open the collection, so the module that declares it fails to boot`,
-        suggestion: "declare the field with its stored type again, or add a new field with the new type, copy the values over with a migration (defineMigration) and only then remove the old one",
+        suggestion:
+          "declare the field with its stored type again, or add a new field with the new type, copy the values over with a migration (defineMigration) and only then remove the old one",
         fix: { kind: "none" },
         docs: upgradingDocs("a-field-whose-column-has-a-type-of-the-other-kind-stops-the-start"),
       });

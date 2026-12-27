@@ -19,9 +19,7 @@ function hasControlCharacter(content: Buffer | string): boolean {
 
 function trackedTextFiles(): string[] {
   const out = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
-  return out
-    .split("\0")
-    .filter((f) => f !== "" && TEXT_EXTENSIONS.test(f) && !f.startsWith("fixtures/"));
+  return out.split("\0").filter((f) => f !== "" && TEXT_EXTENSIONS.test(f) && !f.startsWith("fixtures/"));
 }
 
 describe("versioned text files", () => {

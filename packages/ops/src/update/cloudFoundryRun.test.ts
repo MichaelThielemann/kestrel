@@ -21,7 +21,15 @@ describe("a read the platform refuses", { timeout: 60_000 }, () => {
     const run = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), { version: "6.0.0" });
     runs.push(run);
     run.addRelease({ version: "6.0.1" });
-    run.cf.routes.unshift(({ method, url }) => (method === "GET" && url.pathname === "/v3/audit_events" ? { code: 0, stdout: JSON.stringify({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: "refused" }] }), stderr: "" } : undefined));
+    run.cf.routes.unshift(({ method, url }) =>
+      method === "GET" && url.pathname === "/v3/audit_events"
+        ? {
+            code: 0,
+            stdout: JSON.stringify({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: "refused" }] }),
+            stderr: "",
+          }
+        : undefined,
+    );
     return run;
   }
 
@@ -33,7 +41,9 @@ describe("a read the platform refuses", { timeout: 60_000 }, () => {
     expect(prepared.code, prepared.stderr).toBe(UPDATE_EXIT.refused);
     expect(prepared.stdout + prepared.stderr).toContain("/v3/audit_events?target_guids=");
     expect(prepared.stdout + prepared.stderr).toContain("CF-BadQueryParameter");
-    expect((await s.run(runIdOf(prepared.json))).records.some((r) => r.step === "preflight" && r.state === "failed")).toBe(true);
+    expect(
+      (await s.run(runIdOf(prepared.json))).records.some((r) => r.step === "preflight" && r.state === "failed"),
+    ).toBe(true);
     expect(await s.store.list(`${RUN_LOCATION}updates/prod/receipts/`)).toEqual([]);
     expect(s.cf.actions).toEqual([]);
   });
@@ -46,7 +56,9 @@ describe("a read the platform refuses", { timeout: 60_000 }, () => {
     expect(deployed.stdout + deployed.stderr).toContain("/v3/audit_events?target_guids=");
     expect(s.cf.actions).toEqual([]);
     expect(s.cf.calls.some((argv) => argv[0] === "create-package")).toBe(false);
-    expect((await s.run(runIdOf(deployed.json))).records.some((r) => r.step === "gate" && r.state === "failed")).toBe(true);
+    expect((await s.run(runIdOf(deployed.json))).records.some((r) => r.step === "gate" && r.state === "failed")).toBe(
+      true,
+    );
     expect(s.current().version).toBe("6.0.0");
   });
 });
@@ -57,14 +69,25 @@ describe("the major of the cutover backup on the Cloud Foundry target", { timeou
     for (const run of runs.splice(0)) await run.dispose();
   });
 
-  async function deployed(kestrelVersion: string | null): Promise<{ manifest: Record<string, unknown>; output: string }> {
-    const s = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), { version: "6.0.0", kestrelVersion });
+  async function deployed(
+    kestrelVersion: string | null,
+  ): Promise<{ manifest: Record<string, unknown>; output: string }> {
+    const s = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), {
+      version: "6.0.0",
+      kestrelVersion,
+    });
     runs.push(s);
     s.addRelease({ version: "6.1.0" });
     const release = join(s.root, "releases", "6.1.0");
     mkdirSync(join(release, "node_modules", "@michaelthielemann", "kestrel"), { recursive: true });
-    writeFileSync(join(release, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "@michaelthielemann/kestrel": "6.1.0" } }));
-    writeFileSync(join(release, "node_modules", "@michaelthielemann", "kestrel", "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel", version: "6.1.0" }));
+    writeFileSync(
+      join(release, "package.json"),
+      JSON.stringify({ name: "example-site", private: true, dependencies: { "@michaelthielemann/kestrel": "6.1.0" } }),
+    );
+    writeFileSync(
+      join(release, "node_modules", "@michaelthielemann", "kestrel", "package.json"),
+      JSON.stringify({ name: "@michaelthielemann/kestrel", version: "6.1.0" }),
+    );
     const target = { dir: "releases/6.1.0" };
     const prepared = await s.update(["prepare"], { target });
     expect(prepared.code, prepared.stderr).toBe(0);

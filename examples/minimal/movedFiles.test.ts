@@ -15,13 +15,20 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function boot(queued: boolean, seconds: number | "default" = KEPT, more: Partial<MovedSiteOptions> = {}) {
   const dir = more.dir ?? tempDir("kestrel-moved-files-");
-  const delivery = { ...(seconds === "default" ? {} : { movedFilesSeconds: seconds }), sitemap: true, siteUrl: "https://example.org", llms: { full: true }, search: { enabled: true } };
+  const delivery = {
+    ...(seconds === "default" ? {} : { movedFilesSeconds: seconds }),
+    sitemap: true,
+    siteUrl: "https://example.org",
+    llms: { full: true },
+    search: { enabled: true },
+  };
   const site = await bootMovedSite({ queued, delivery, ...more, dir });
   running.push(site);
   return { dir, site };
 }
 
-const sitemap = (dir: string) => (existsSync(join(dir, "blobs", "sitemap.xml")) ? readFileSync(join(dir, "blobs", "sitemap.xml"), "utf8") : "");
+const sitemap = (dir: string) =>
+  existsSync(join(dir, "blobs", "sitemap.xml")) ? readFileSync(join(dir, "blobs", "sitemap.xml"), "utf8") : "";
 
 async function moved(site: MovedSite, dir: string, from = "old", to = "new") {
   const id = await site.create(from);
@@ -40,9 +47,17 @@ describe.each([
     await moved(site, dir);
     await expect.poll(() => sitemap(dir).includes("/new<"), { timeout: 2_500 }).toBe(true);
     expect(sitemap(dir)).not.toContain("/old<");
-    const searched = () => (existsSync(join(dir, "blobs", "_search")) ? readdirSync(join(dir, "blobs", "_search")).map((name) => `_search/${name}`) : []);
-    const exported = () => ["llms.txt", "llms-full.txt", ...searched()].map((name) => (existsSync(join(dir, "blobs", name)) ? readFileSync(join(dir, "blobs", name), "utf8") : ""));
-    await expect.poll(() => searched().length > 0 && exported().every((text) => text.includes("/new")), { timeout: 2_500 }).toBe(true);
+    const searched = () =>
+      existsSync(join(dir, "blobs", "_search"))
+        ? readdirSync(join(dir, "blobs", "_search")).map((name) => `_search/${name}`)
+        : [];
+    const exported = () =>
+      ["llms.txt", "llms-full.txt", ...searched()].map((name) =>
+        existsSync(join(dir, "blobs", name)) ? readFileSync(join(dir, "blobs", name), "utf8") : "",
+      );
+    await expect
+      .poll(() => searched().length > 0 && exported().every((text) => text.includes("/new")), { timeout: 2_500 })
+      .toBe(true);
     for (const text of exported()) expect(text).not.toContain("/old");
     expect(file(dir, "/old")).toBe(true);
     await expect.poll(() => staticAnswer(dir, "/old")).toEqual({ status: 301, to: "/new" });
@@ -82,15 +97,19 @@ describe("the file a moved page leaves", () => {
     await expect.poll(() => file(gone.dir, "/old")).toBe(false);
   });
 
-  it("is deleted by the process that starts after the one that moved the page stopped", { timeout: 30_000 }, async () => {
-    const { dir, site } = await boot(false);
-    await moved(site, dir);
-    await site.kestrel.stop();
-    running.splice(running.indexOf(site), 1);
-    expect(file(dir, "/old")).toBe(true);
-    await boot(false, KEPT, { dir });
-    await expect.poll(() => file(dir, "/old"), { timeout: 10_000 }).toBe(false);
-  });
+  it(
+    "is deleted by the process that starts after the one that moved the page stopped",
+    { timeout: 30_000 },
+    async () => {
+      const { dir, site } = await boot(false);
+      await moved(site, dir);
+      await site.kestrel.stop();
+      running.splice(running.indexOf(site), 1);
+      expect(file(dir, "/old")).toBe(true);
+      await boot(false, KEPT, { dir });
+      await expect.poll(() => file(dir, "/old"), { timeout: 10_000 }).toBe(false);
+    },
+  );
 
   it("is not deleted once another page is delivered there", { timeout: 30_000 }, async () => {
     const { dir, site } = await boot(false);
@@ -133,11 +152,19 @@ describe("a page that links to the moved one, while the old file is kept", () =>
     expect([link(), file(dir, "/a"), file(dir, "/b")]).toEqual(["/a – Kestrel", true, false]);
   });
 
-  it("keeps naming its new address when another page takes the old one within the time", { timeout: 30_000 }, async () => {
-    const { dir, site, link } = await linked();
-    await site.create("a", { title: "successor" });
-    await expect.poll(() => staticAnswer(dir, "/a").title).toBe("successor – Kestrel");
-    await pause((KEPT + 1.5) * 1000);
-    expect([link(), staticAnswer(dir, "/a").title, file(dir, "/b")]).toEqual(["/b – Kestrel", "successor – Kestrel", true]);
-  });
+  it(
+    "keeps naming its new address when another page takes the old one within the time",
+    { timeout: 30_000 },
+    async () => {
+      const { dir, site, link } = await linked();
+      await site.create("a", { title: "successor" });
+      await expect.poll(() => staticAnswer(dir, "/a").title).toBe("successor – Kestrel");
+      await pause((KEPT + 1.5) * 1000);
+      expect([link(), staticAnswer(dir, "/a").title, file(dir, "/b")]).toEqual([
+        "/b – Kestrel",
+        "successor – Kestrel",
+        true,
+      ]);
+    },
+  );
 });

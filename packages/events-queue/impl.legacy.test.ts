@@ -17,14 +17,72 @@ describe("events/queue upgrade from a 5.x queue table", () => {
     file = legacyQueueFile();
     const now = Date.now();
     await seedLegacyQueue(file, [
-      { name: "user.deleted", payload: { id: "u1" }, state: "pending", attempts: 0, createdAt: now, availableAt: now, lockedAt: null, lockedBy: null, finishedAt: null, error: null },
-      { name: "user.deleted", payload: { id: "u2" }, state: "running", attempts: 0, createdAt: now, availableAt: now, lockedAt: now - 999_999, lockedBy: "old@host", finishedAt: null, error: null },
-      { name: "user.deleted", payload: { id: "u3" }, state: "dead", attempts: 5, createdAt: now, availableAt: now, lockedAt: null, lockedBy: null, finishedAt: now, error: "boom" },
-      { name: "nobody.subscribes", payload: {}, state: "pending", attempts: 0, createdAt: now, availableAt: now, lockedAt: null, lockedBy: null, finishedAt: null, error: null },
+      {
+        name: "user.deleted",
+        payload: { id: "u1" },
+        state: "pending",
+        attempts: 0,
+        createdAt: now,
+        availableAt: now,
+        lockedAt: null,
+        lockedBy: null,
+        finishedAt: null,
+        error: null,
+      },
+      {
+        name: "user.deleted",
+        payload: { id: "u2" },
+        state: "running",
+        attempts: 0,
+        createdAt: now,
+        availableAt: now,
+        lockedAt: now - 999_999,
+        lockedBy: "old@host",
+        finishedAt: null,
+        error: null,
+      },
+      {
+        name: "user.deleted",
+        payload: { id: "u3" },
+        state: "dead",
+        attempts: 5,
+        createdAt: now,
+        availableAt: now,
+        lockedAt: null,
+        lockedBy: null,
+        finishedAt: now,
+        error: "boom",
+      },
+      {
+        name: "nobody.subscribes",
+        payload: {},
+        state: "pending",
+        attempts: 0,
+        createdAt: now,
+        availableAt: now,
+        lockedAt: null,
+        lockedBy: null,
+        finishedAt: null,
+        error: null,
+      },
     ]);
 
     const db = createPersistenceSqlite({ file });
-    const queue = await createEventsQueue({ pollMs: 500, batch: 20, maxAttempts: 3, backoffSeconds: [5], lockTtlSeconds: 60, retentionDays: 7, relayMs: 5000, relayPipelines: "all", lanes: {}, delayMs: {} }, { db, logger: silentLogger });
+    const queue = await createEventsQueue(
+      {
+        pollMs: 500,
+        batch: 20,
+        maxAttempts: 3,
+        backoffSeconds: [5],
+        lockTtlSeconds: 60,
+        retentionDays: 7,
+        relayMs: 5000,
+        relayPipelines: "all",
+        lanes: {},
+        delayMs: {},
+      },
+      { db, logger: silentLogger },
+    );
     const delivered: string[] = [];
     queue.setDelivery(
       [
@@ -38,7 +96,12 @@ describe("events/queue upgrade from a 5.x queue table", () => {
     );
 
     expect(await queue.tick()).toBe(4);
-    expect(delivered.sort()).toEqual(["anonymizeAuditUser", "anonymizeAuditUser", "reassignRevisionAuthor", "reassignRevisionAuthor"]);
+    expect(delivered.sort()).toEqual([
+      "anonymizeAuditUser",
+      "anonymizeAuditUser",
+      "reassignRevisionAuthor",
+      "reassignRevisionAuthor",
+    ]);
 
     const rows = await db.findMany<QueueRow>(QUEUE, {}, { sort: { createdAt: "asc" } });
     if (!rows.ok) throw new Error("expected findMany to succeed");

@@ -81,20 +81,26 @@ describe.each(WAYS)("%s", (_name, create) => {
     ["the folder in the middle", ["a", "a/b"], "a/b/c"],
     ["every folder", ["a", "a/b", "a/b/c"], undefined],
     ["none", [], "a"],
-  ])("answers only a folder it created itself when another process creates %s in between", async (_which, theirs, first) => {
-    answering((path, options) => {
-      if (path === join(dir, "a", "b", "c") && !fs.existsSync(join(dir, "a"))) throw quotaMkdirError(path, options);
-      if (theirs.some((folder) => path === join(dir, folder))) realSync(path);
-      realSync(path);
-      return undefined;
-    });
-    expect(await create(join(dir, "a", "b", "c"))).toBe(first === undefined ? undefined : join(dir, first));
-    expect(fs.existsSync(join(dir, "a", "b", "c"))).toBe(true);
-  });
+  ])(
+    "answers only a folder it created itself when another process creates %s in between",
+    async (_which, theirs, first) => {
+      answering((path, options) => {
+        if (path === join(dir, "a", "b", "c") && !fs.existsSync(join(dir, "a"))) throw quotaMkdirError(path, options);
+        if (theirs.some((folder) => path === join(dir, folder))) realSync(path);
+        realSync(path);
+        return undefined;
+      });
+      expect(await create(join(dir, "a", "b", "c"))).toBe(first === undefined ? undefined : join(dir, first));
+      expect(fs.existsSync(join(dir, "a", "b", "c"))).toBe(true);
+    },
+  );
 
   it("says that the folder is missing where a link in the path leads nowhere", async () => {
     fs.symlinkSync(join(dir, "unmounted"), join(dir, "data"));
-    for (const path of ["data", "data/a", "data/a/b"]) expect(storageReasonOf(await create(join(dir, path)).catch((cause: unknown) => cause)), path).toBe("storage-missing");
+    for (const path of ["data", "data/a", "data/a/b"])
+      expect(storageReasonOf(await create(join(dir, path)).catch((cause: unknown) => cause)), path).toBe(
+        "storage-missing",
+      );
   });
 
   it("keeps an error that names its cause, and makes no second attempt", async () => {

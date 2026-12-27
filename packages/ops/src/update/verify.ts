@@ -7,12 +7,28 @@ import { rollBackAutomatically } from "./automaticRollback.ts";
 import { readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import type { ReadyProbe } from "./target.ts";
-import { UPDATE_EXIT, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyCheck, type VerifyInput, type VerifyResult, type VerifyVerdict } from "./types.ts";
+import {
+  UPDATE_EXIT,
+  type UpdateContext,
+  type UpdateOutcome,
+  type UpdatePhase,
+  type UpdateRun,
+  type VerifyCheck,
+  type VerifyInput,
+  type VerifyResult,
+  type VerifyVerdict,
+} from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
 
-const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+const sleeper = (ctx: UpdateContext) =>
+  ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function until<T>(ctx: UpdateContext, seconds: number, read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+async function until<T>(
+  ctx: UpdateContext,
+  seconds: number,
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+): Promise<T> {
   const deadline = ctx.clock() + seconds * 1000;
   const sleep = sleeper(ctx);
   for (;;) {
@@ -22,7 +38,8 @@ async function until<T>(ctx: UpdateContext, seconds: number, read: () => Promise
   }
 }
 
-const own = (gens: readonly Generation[], promoted: string): Generation | undefined => gens.find((g) => g.name > promoted && g.snapshot !== null);
+const own = (gens: readonly Generation[], promoted: string): Generation | undefined =>
+  gens.find((g) => g.name > promoted && g.snapshot !== null);
 
 function advanced(gens: readonly Generation[], first: Generation): boolean {
   const since = first.snapshot?.lastModified ?? Number.POSITIVE_INFINITY;
@@ -38,10 +55,20 @@ function isPageKey(prefix: string, key: string): boolean {
   return rest === "index.html" || rest.endsWith("/index.html");
 }
 
-const check = (name: VerifyCheck["name"], ok: boolean, detail: string, hard = true): VerifyCheck => ({ name, hard, ok, detail });
+const check = (name: VerifyCheck["name"], ok: boolean, detail: string, hard = true): VerifyCheck => ({
+  name,
+  hard,
+  ok,
+  detail,
+});
 
 /** What a readiness check found, for a message. */
-export const describeProbe = (probe: ReadyProbe): string => (probe.outcome === "unverifiable" ? `${probe.reason}${probe.status === null ? "" : ` (${probe.status})`}` : probe.outcome === "starting" ? `the release still boots (${probe.status})` : `answered ${probe.status}`);
+export const describeProbe = (probe: ReadyProbe): string =>
+  probe.outcome === "unverifiable"
+    ? `${probe.reason}${probe.status === null ? "" : ` (${probe.status})`}`
+    : probe.outcome === "starting"
+      ? `the release still boots (${probe.status})`
+      : `answered ${probe.status}`;
 
 /**
  * Verifies a started release. Hard checks: an instance runs and the platform recorded no crash since the start, both
@@ -70,7 +97,12 @@ export async function verifyRelease(ctx: UpdateContext, input: VerifyInput): Pro
     const reason = `a check could not read the store or the target: ${describeFailure(error)}`;
     checks.push(check("readable", false, reason));
     ctx.out.error(`verify readable: ${reason}`, notesOf(error));
-    return { verdict: "unverifiable", checks, ready: { outcome: "unverifiable", status: null, reason }, ownGeneration: null };
+    return {
+      verdict: "unverifiable",
+      checks,
+      ready: { outcome: "unverifiable", status: null, reason },
+      ownGeneration: null,
+    };
   }
 }
 
@@ -78,42 +110,128 @@ async function platformChecks(ctx: UpdateContext, startedAt: number): Promise<[V
   const status = await ctx.target.status();
   const crashes = await ctx.target.crashEvents(startedAt);
   return [
-    check("instance", status.state === "started" && status.instances > 0, `${status.state} with ${status.instances} running instance(s)`),
-    check("crashes", crashes.length === 0, crashes.length === 0 ? "no crash since the start" : crashes.map((c) => `${new Date(c.at).toISOString()} ${c.type}${c.reason === null ? "" : `: ${c.reason}`}`).join("; ")),
+    check(
+      "instance",
+      status.state === "started" && status.instances > 0,
+      `${status.state} with ${status.instances} running instance(s)`,
+    ),
+    check(
+      "crashes",
+      crashes.length === 0,
+      crashes.length === 0
+        ? "no crash since the start"
+        : crashes
+            .map((c) => `${new Date(c.at).toISOString()} ${c.type}${c.reason === null ? "" : `: ${c.reason}`}`)
+            .join("; "),
+    ),
   ];
 }
 
 async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: VerifyCheck[]): Promise<VerifyResult> {
   checks.push(...(await platformChecks(ctx, input.startedAt)));
   const running = checks.every((c) => c.ok);
-  const ready = running ? await until(ctx, ctx.update.readyTimeoutSeconds, () => ctx.target.probeReady(), (p) => p.outcome === "ready") : await ctx.target.probeReady();
-  checks.push(check("ready", ready.outcome === "ready", ready.outcome === "starting" ? `${describeProbe(ready)} after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds)` : describeProbe(ready)));
+  const ready = running
+    ? await until(
+        ctx,
+        ctx.update.readyTimeoutSeconds,
+        () => ctx.target.probeReady(),
+        (p) => p.outcome === "ready",
+      )
+    : await ctx.target.probeReady();
+  checks.push(
+    check(
+      "ready",
+      ready.outcome === "ready",
+      ready.outcome === "starting"
+        ? `${describeProbe(ready)} after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds)`
+        : describeProbe(ready),
+    ),
+  );
   if (ready.outcome === "ready" && ready.note !== undefined) ctx.out.warn(`verify ready: ${ready.note}`);
   let ownGeneration: string | null = null;
   if (running && ready.outcome !== "not-ready" && ready.outcome !== "starting") {
     const prefix = ctx.env.app.replicaPrefix;
     const promoted = input.promoted.generation;
-    const ack = await until(ctx, ctx.update.syncWindowSeconds, () => readAcknowledgement(ctx.app, prefix, input.promoted), (read) => read === "applied");
-    checks.push(check("provenance", ack === "applied", ack === "applied" ? `applied.json of ${promoted} names its nonce` : `no applied.json of ${promoted} names the nonce of its origin.json within ${ctx.update.syncWindowSeconds} s; the release did not restore the promoted generation`));
-    const gens = await until(ctx, ctx.update.syncWindowSeconds, () => listGenerations(ctx.app, prefix), (g) => own(g, promoted) !== undefined);
+    const ack = await until(
+      ctx,
+      ctx.update.syncWindowSeconds,
+      () => readAcknowledgement(ctx.app, prefix, input.promoted),
+      (read) => read === "applied",
+    );
+    checks.push(
+      check(
+        "provenance",
+        ack === "applied",
+        ack === "applied"
+          ? `applied.json of ${promoted} names its nonce`
+          : `no applied.json of ${promoted} names the nonce of its origin.json within ${ctx.update.syncWindowSeconds} s; the release did not restore the promoted generation`,
+      ),
+    );
+    const gens = await until(
+      ctx,
+      ctx.update.syncWindowSeconds,
+      () => listGenerations(ctx.app, prefix),
+      (g) => own(g, promoted) !== undefined,
+    );
     const first = own(gens, promoted);
     ownGeneration = first?.name ?? null;
-    checks.push(check("first-snapshot", first !== undefined, first === undefined ? `no generation after ${promoted} shows a snapshot within ${ctx.update.syncWindowSeconds} s` : `generation ${first.name} holds its first snapshot`));
+    checks.push(
+      check(
+        "first-snapshot",
+        first !== undefined,
+        first === undefined
+          ? `no generation after ${promoted} shows a snapshot within ${ctx.update.syncWindowSeconds} s`
+          : `generation ${first.name} holds its first snapshot`,
+      ),
+    );
     if (first !== undefined) {
-      const later = await until(ctx, ctx.update.syncWindowSeconds, () => listGenerations(ctx.app, prefix), (g) => advanced(g, first));
-      checks.push(check("sync-advances", advanced(later, first), advanced(later, first) ? `generation ${first.name} was synced after its first snapshot` : `nothing reached generation ${first.name} after its first snapshot within ${ctx.update.syncWindowSeconds} s (update.syncWindowSeconds); the replication stands still, and what editors save now is lost with the next restart on an empty disk`));
+      const later = await until(
+        ctx,
+        ctx.update.syncWindowSeconds,
+        () => listGenerations(ctx.app, prefix),
+        (g) => advanced(g, first),
+      );
+      checks.push(
+        check(
+          "sync-advances",
+          advanced(later, first),
+          advanced(later, first)
+            ? `generation ${first.name} was synced after its first snapshot`
+            : `nothing reached generation ${first.name} after its first snapshot within ${ctx.update.syncWindowSeconds} s (update.syncWindowSeconds); the replication stands still, and what editors save now is lost with the next restart on an empty disk`,
+        ),
+      );
     }
     const delivery = ctx.env.app.deliveryPrefix;
     const backupKeys = input.cutoverBackup == null ? null : await siteKeys(ctx, input.cutoverBackup);
     if (backupKeys !== null && !backupKeys.some((key) => isPageKey(delivery, key))) {
-      checks.push(check("render-started", true, `skipped: the site.jsonl of cutover backup ${input.cutoverBackup ?? ""} lists no page under ${delivery}, so there is nothing to render`));
+      checks.push(
+        check(
+          "render-started",
+          true,
+          `skipped: the site.jsonl of cutover backup ${input.cutoverBackup ?? ""} lists no page under ${delivery}, so there is nothing to render`,
+        ),
+      );
       const listed = await ctx.app.list(delivery);
       checks.push(check("pages", listed.length > 0, `${listed.length} key(s) under ${delivery}`, false));
     } else {
-      const fresh = (list: readonly { key: string; lastModified: number }[]): number => list.filter((info) => info.lastModified >= input.startedAt && isPageKey(delivery, info.key)).length;
-      const rendered = await until(ctx, ctx.update.renderTimeoutSeconds, () => ctx.app.list(delivery), (list) => fresh(list) > 0);
+      const fresh = (list: readonly { key: string; lastModified: number }[]): number =>
+        list.filter((info) => info.lastModified >= input.startedAt && isPageKey(delivery, info.key)).length;
+      const rendered = await until(
+        ctx,
+        ctx.update.renderTimeoutSeconds,
+        () => ctx.app.list(delivery),
+        (list) => fresh(list) > 0,
+      );
       const pages = fresh(rendered);
-      checks.push(check("render-started", pages > 0, pages > 0 ? `${pages} page(s) under ${delivery} written since the start` : `no page under ${delivery} (index.html at the prefix or below a path) was written within ${ctx.update.renderTimeoutSeconds} s of the start (update.renderTimeoutSeconds); the release did not render again`));
+      checks.push(
+        check(
+          "render-started",
+          pages > 0,
+          pages > 0
+            ? `${pages} page(s) under ${delivery} written since the start`
+            : `no page under ${delivery} (index.html at the prefix or below a path) was written within ${ctx.update.renderTimeoutSeconds} s of the start (update.renderTimeoutSeconds); the release did not render again`,
+        ),
+      );
       checks.push(check("pages", rendered.length > 0, `${rendered.length} key(s) under ${delivery}`, false));
     }
   }
@@ -122,7 +240,12 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
     checks.splice(0, 2, instance, crashes);
   }
   const hardFailed = checks.some((c) => c.hard && !c.ok && c.name !== "ready");
-  const verdict: VerifyVerdict = hardFailed || ready.outcome === "not-ready" ? "failed" : ready.outcome === "unverifiable" || ready.outcome === "starting" ? "unverifiable" : "passed";
+  const verdict: VerifyVerdict =
+    hardFailed || ready.outcome === "not-ready"
+      ? "failed"
+      : ready.outcome === "unverifiable" || ready.outcome === "starting"
+        ? "unverifiable"
+        : "passed";
   for (const c of checks) {
     if (!c.ok && c.hard) ctx.out.error(`verify ${c.name}: ${c.detail}`);
     else if (!c.ok) ctx.out.warn(`verify ${c.name}: ${c.detail}`);
@@ -138,17 +261,50 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
  * leaves the new release running. `known` fills in what the caller knows of the run and its journal listing may not show
  * yet, such as the cutover backup and the promoted generation.
  */
-export async function concludeVerify(ctx: UpdateContext, phase: UpdatePhase, result: VerifyResult, known: (run: UpdateRun) => UpdateRun = (run) => run): Promise<UpdateOutcome> {
+export async function concludeVerify(
+  ctx: UpdateContext,
+  phase: UpdatePhase,
+  result: VerifyResult,
+  known: (run: UpdateRun) => UpdateRun = (run) => run,
+): Promise<UpdateOutcome> {
   if (result.verdict === "failed") {
-    const failure = result.checks.filter((c) => c.hard && !c.ok).map((c) => `${c.name}: ${c.detail}`).join("; ");
-    return rollBackAutomatically(ctx, { phase, what: fixedText`verification failed (${failure})`, failure, verdict: result, known });
+    const failure = result.checks
+      .filter((c) => c.hard && !c.ok)
+      .map((c) => `${c.name}: ${c.detail}`)
+      .join("; ");
+    return rollBackAutomatically(ctx, {
+      phase,
+      what: fixedText`verification failed (${failure})`,
+      failure,
+      verdict: result,
+      known,
+    });
   }
-  await ctx.journal.record("verify", "done", { phase, verdict: result.verdict, checks: result.checks, ownGeneration: result.ownGeneration });
-  if (result.verdict === "unverifiable" && result.ready.outcome === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the new release still boots after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds); it keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once it is ready, and update rollback goes back to the previous release`);
-  if (result.verdict === "unverifiable") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`verification could not tell (${describeProbe(result.ready)}); the new release keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once its readiness can be checked, and update rollback goes back to the previous release`);
+  await ctx.journal.record("verify", "done", {
+    phase,
+    verdict: result.verdict,
+    checks: result.checks,
+    ownGeneration: result.ownGeneration,
+  });
+  if (result.verdict === "unverifiable" && result.ready.outcome === "starting")
+    return outcomeOf(
+      ctx,
+      UPDATE_EXIT.refused,
+      fixedText`the new release still boots after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds); it keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once it is ready, and update rollback goes back to the previous release`,
+    );
+  if (result.verdict === "unverifiable")
+    return outcomeOf(
+      ctx,
+      UPDATE_EXIT.refused,
+      fixedText`verification could not tell (${describeProbe(result.ready)}); the new release keeps running and nothing was rolled back; update resume --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)} verifies it once its readiness can be checked, and update rollback goes back to the previous release`,
+    );
   const retired = await retireStep(ctx, known(await readUpdateRun(ctx, ctx.run.id)));
   if (!retired.ok) return outcomeOf(ctx, UPDATE_EXIT.refused, retireFailed(ctx, retired.error));
-  return outcomeOf(ctx, UPDATE_EXIT.done, fixedText`verified; accept it with update accept --env ${literal(ctx.envName)}, or roll back with update rollback --env ${literal(ctx.envName)}`);
+  return outcomeOf(
+    ctx,
+    UPDATE_EXIT.done,
+    fixedText`verified; accept it with update accept --env ${literal(ctx.envName)}, or roll back with update rollback --env ${literal(ctx.envName)}`,
+  );
 }
 
 function retireFailed(ctx: UpdateContext, error: string): string {
@@ -161,15 +317,29 @@ function retireFailed(ctx: UpdateContext, error: string): string {
  * that retires them. When `again` is set and the app runs another droplet than the one the run deployed, a later
  * deploy replaced it and retired the releases itself: the step is recorded as `skipped`.
  */
-export async function retireStep(ctx: UpdateContext, run: UpdateRun, again = false): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function retireStep(
+  ctx: UpdateContext,
+  run: UpdateRun,
+  again = false,
+): Promise<{ ok: true } | { ok: false; error: string }> {
   if (again && run.stagedDroplet !== null && (await ctx.target.currentDroplet()) !== run.stagedDroplet) {
-    await ctx.journal.record("retire", "skipped", { phase: "deploy", reason: "a later deploy replaced the droplet of this run" });
+    await ctx.journal.record("retire", "skipped", {
+      phase: "deploy",
+      reason: "a later deploy replaced the droplet of this run",
+    });
     return { ok: true };
   }
   await ctx.journal.record("retire", "started", { phase: "deploy" });
   try {
     const retired = await ctx.steps.retire(ctx, run);
-    await ctx.journal.record("retire", "done", { phase: "deploy", droplets: retired.droplets, revisions: retired.revisions, savedDroplet: retired.savedDroplet, kept: retired.kept, leftovers: retired.leftovers });
+    await ctx.journal.record("retire", "done", {
+      phase: "deploy",
+      droplets: retired.droplets,
+      revisions: retired.revisions,
+      savedDroplet: retired.savedDroplet,
+      kept: retired.kept,
+      leftovers: retired.leftovers,
+    });
     return { ok: true };
   } catch (caught) {
     const cause = await failureOf(ctx, caught);
@@ -182,11 +352,26 @@ export async function retireStep(ctx: UpdateContext, run: UpdateRun, again = fal
 
 /** `update verify`: verifies the running release of deploy run `run` again, for a halted run once readiness can be checked. */
 export async function verifyCommand(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
-  if ((run.state !== "halted" && run.state !== "verifying") || run.promoted === null) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; only a started deploy whose verification did not conclude can be verified again`);
+  if ((run.state !== "halted" && run.state !== "verifying") || run.promoted === null)
+    return outcomeOf(
+      ctx,
+      UPDATE_EXIT.refused,
+      fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; only a started deploy whose verification did not conclude can be verified again`,
+    );
   const start = [...run.records].reverse().find((r) => r.step === "start" && r.phase === "deploy");
   const recorded: unknown = start?.data.startedAt;
   const startedAt = typeof recorded === "number" ? recorded : (start?.at ?? run.lastAt);
   await ctx.journal.record("verify", "started", { phase: "verify" });
   const promoted = run.promoted;
-  return concludeVerify(ctx, "verify", await ctx.steps.verify(ctx, { promoted, startedAt, cutoverBackup: run.cutoverBackup }), (read) => ({ ...read, stagedDroplet: read.stagedDroplet ?? run.stagedDroplet, cutoverBackup: read.cutoverBackup ?? run.cutoverBackup, promoted: read.promoted ?? promoted }));
+  return concludeVerify(
+    ctx,
+    "verify",
+    await ctx.steps.verify(ctx, { promoted, startedAt, cutoverBackup: run.cutoverBackup }),
+    (read) => ({
+      ...read,
+      stagedDroplet: read.stagedDroplet ?? run.stagedDroplet,
+      cutoverBackup: read.cutoverBackup ?? run.cutoverBackup,
+      promoted: read.promoted ?? promoted,
+    }),
+  );
 }

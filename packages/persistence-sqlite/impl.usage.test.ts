@@ -10,12 +10,23 @@ import module from "./module.ts";
 const NONE = { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 };
 
 function testClock(tickMs = 0) {
-  const clock = { at: 0, reads: 0, now: () => { clock.reads += 1; return (clock.at += tickMs); }, pass: (ms: number) => void (clock.at += ms) };
+  const clock = {
+    at: 0,
+    reads: 0,
+    now: () => {
+      clock.reads += 1;
+      return (clock.at += tickMs);
+    },
+    pass: (ms: number) => void (clock.at += ms),
+  };
   return clock;
 }
 
 async function openStore(clock: ReturnType<typeof testClock>, acquireTimeoutMs?: number): Promise<PersistenceSqlite> {
-  const db = createPersistenceSqlite({ file: ":memory:", ...(acquireTimeoutMs === undefined ? {} : { acquireTimeoutMs }) }, { now: clock.now });
+  const db = createPersistenceSqlite(
+    { file: ":memory:", ...(acquireTimeoutMs === undefined ? {} : { acquireTimeoutMs }) },
+    { now: clock.now },
+  );
   expectOk(await db.ensureCollection("rows", { name: "string", n: "number" }));
   expectOk(await db.createOne("rows", { id: "a", name: "alpha", n: 1 }));
   return db;
@@ -154,7 +165,18 @@ describe("persistence/sqlite usage()", () => {
       const inside: Array<[string, number]> = [];
       const group = await reads(() =>
         held(db, async () => {
-          for (const name of ["createMany", "createOne", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany"]) inside.push([name, await reads(() => calls[name]!("y"))]);
+          for (const name of [
+            "createMany",
+            "createOne",
+            "findOne",
+            "findMany",
+            "count",
+            "updateOne",
+            "updateMany",
+            "deleteOne",
+            "deleteMany",
+          ])
+            inside.push([name, await reads(() => calls[name]!("y"))]);
         }),
       );
       expect(inside.filter(([, count]) => count !== 2)).toEqual([]);
@@ -166,7 +188,16 @@ describe("persistence/sqlite usage()", () => {
   });
 
   it("is what the module answers for the instance", async () => {
-    const kestrel = await boot({ config: defineConfig({ modules: [{ use: "persistence", config: { file: ":memory:" } }], triggers: [], http: null }), modules: { persistence: module }, pipelines: [definePipeline({ name: "snapshotless", steps: ["persistence.checkpoint"] })], logger: silentLogger });
+    const kestrel = await boot({
+      config: defineConfig({
+        modules: [{ use: "persistence", config: { file: ":memory:" } }],
+        triggers: [],
+        http: null,
+      }),
+      modules: { persistence: module },
+      pipelines: [definePipeline({ name: "snapshotless", steps: ["persistence.checkpoint"] })],
+      logger: silentLogger,
+    });
     expect((await kestrel.run("snapshotless", { trigger: { kind: "cron", name: "test" } })).status).toBe(200);
     expect(kestrel.usage()).toMatchObject([{ module: "persistence/sqlite", waits: { count: 1, timedOut: 0 } }]);
     expect(kestrel.usage()[0]!.busyMs).toBeGreaterThan(0);

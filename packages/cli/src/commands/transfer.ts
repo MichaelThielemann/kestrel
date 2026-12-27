@@ -5,7 +5,15 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStrict, type StrictArgs } from "../args.ts";
 import { writeLines } from "../output.ts";
 import { secretReader } from "../password.ts";
-import { parsePathOption, resolveOperations, TransferClient, TransferError, type Operation, type TransferKind, type TransferStep } from "../transfer/client.ts";
+import {
+  parsePathOption,
+  resolveOperations,
+  TransferClient,
+  TransferError,
+  type Operation,
+  type TransferKind,
+  type TransferStep,
+} from "../transfer/client.ts";
 import { runExport } from "../transfer/export.ts";
 import { noteLines, outcomeLine, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
 import type { Reporter } from "../transfer/jobs.ts";
@@ -39,7 +47,16 @@ const FLAGS = {
 } as const;
 
 const EXPORT_STEPS: TransferStep[] = ["authn.login", "transfer.startExport", "transfer.job", "transfer.exportPart"];
-const IMPORT_STEPS: TransferStep[] = ["authn.login", "transfer.createUpload", "transfer.uploadPart", "transfer.stage", "transfer.check", "transfer.job", "transfer.confirm", "transfer.report"];
+const IMPORT_STEPS: TransferStep[] = [
+  "authn.login",
+  "transfer.createUpload",
+  "transfer.uploadPart",
+  "transfer.stage",
+  "transfer.check",
+  "transfer.job",
+  "transfer.confirm",
+  "transfer.report",
+];
 const DEFAULT_PART_BYTES = 4 * 1024 * 1024;
 
 class UsageError extends Error {}
@@ -62,7 +79,10 @@ function givenPaths(args: StrictArgs): Map<string, Operation> {
   const paths = new Map<string, Operation>();
   for (const value of args.repeated.get("path") ?? []) {
     const parsed = parsePathOption(value);
-    if (parsed === undefined) throw new UsageError(`--path "${value}" must read <step>=<METHOD> <path>, e.g. "transfer.job=GET /transfer/jobs/{id}"`);
+    if (parsed === undefined)
+      throw new UsageError(
+        `--path "${value}" must read <step>=<METHOD> <path>, e.g. "transfer.job=GET /transfer/jobs/{id}"`,
+      );
     paths.set(parsed.step, parsed.operation);
   }
   return paths;
@@ -71,7 +91,8 @@ function givenPaths(args: StrictArgs): Map<string, Operation> {
 function credentialsField(args: StrictArgs): Record<string, string> {
   const user = args.strings.get("user");
   const email = args.strings.get("email");
-  if ((user === undefined) === (email === undefined)) throw new UsageError("give the account with either --user <name> or --email <address>");
+  if ((user === undefined) === (email === undefined))
+    throw new UsageError("give the account with either --user <name> or --email <address>");
   return { ...(user === undefined ? {} : { username: user }), ...(email === undefined ? {} : { email }) };
 }
 
@@ -111,15 +132,22 @@ function serverBase(args: StrictArgs): string {
   } catch {
     throw new UsageError("--url must name the server, e.g. https://example.org");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new UsageError("--url must name the server, e.g. https://example.org");
-  if (url.protocol === "http:" && !LOOPBACK.test(url.hostname)) throw new UsageError(`--url ${url.origin} sends the password unencrypted; use https, plain http only for this machine (localhost)`);
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new UsageError("--url must name the server, e.g. https://example.org");
+  if (url.protocol === "http:" && !LOOPBACK.test(url.hostname))
+    throw new UsageError(
+      `--url ${url.origin} sends the password unencrypted; use https, plain http only for this machine (localhost)`,
+    );
   return `${url.origin}${url.pathname}`.replace(/(?<!\/)\/+$/, "");
 }
 
 async function signIn(args: StrictArgs, kind: TransferKind, steps: readonly TransferStep[]): Promise<TransferClient> {
   const base = serverBase(args);
   const credentials = credentialsField(args);
-  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), { optional: kind === "export" ? ["authn.logout", "transfer.report"] : ["authn.logout"], kind });
+  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), {
+    optional: kind === "export" ? ["authn.logout", "transfer.report"] : ["authn.logout"],
+    kind,
+  });
   const secret = secretReader(process.stdin, process.stderr);
   const password = await secret("Password: ");
   const client = new TransferClient(base, operations);
@@ -127,13 +155,19 @@ async function signIn(args: StrictArgs, kind: TransferKind, steps: readonly Tran
   try {
     await client.login({ ...credentials, password, ...(given === undefined ? {} : { code: given }) });
   } catch (error) {
-    if (!(error instanceof TransferError) || error.code !== "SECOND_FACTOR_REQUIRED" || given !== undefined) throw error;
+    if (!(error instanceof TransferError) || error.code !== "SECOND_FACTOR_REQUIRED" || given !== undefined)
+      throw error;
     await client.login({ ...credentials, password, code: await secret("Code of the second factor: ") });
   }
   return client;
 }
 
-async function signedIn<T>(args: StrictArgs, kind: TransferKind, steps: readonly TransferStep[], work: (client: TransferClient) => Promise<T>): Promise<T> {
+async function signedIn<T>(
+  args: StrictArgs,
+  kind: TransferKind,
+  steps: readonly TransferStep[],
+  work: (client: TransferClient) => Promise<T>,
+): Promise<T> {
   const client = await signIn(args, kind, steps);
   try {
     return await work(client);
@@ -143,13 +177,28 @@ async function signedIn<T>(args: StrictArgs, kind: TransferKind, steps: readonly
 }
 
 async function exportCommand(args: StrictArgs, reporter: Reporter): Promise<number> {
-  const choice = { content: args.repeated.get("content") ?? [], media: args.booleans.has("media"), users: args.booleans.has("users"), locales: args.repeated.get("locale") ?? [], omitHiddenBlocks: args.booleans.has("omit-hidden-blocks") };
-  if (choice.content.length === 0 && !choice.media && !choice.users) throw new UsageError("choose what to export: --content <collection>, --media or --users");
+  const choice = {
+    content: args.repeated.get("content") ?? [],
+    media: args.booleans.has("media"),
+    users: args.booleans.has("users"),
+    locales: args.repeated.get("locale") ?? [],
+    omitHiddenBlocks: args.booleans.has("omit-hidden-blocks"),
+  };
+  if (choice.content.length === 0 && !choice.media && !choice.users)
+    throw new UsageError("choose what to export: --content <collection>, --media or --users");
   const out = args.strings.get("out");
   const given = out === undefined ? undefined : await allowWrite(args, resolve(out));
   const target = async (id: string): Promise<string> => given ?? allowWrite(args, resolve(`kestrel-export-${id}.zip`));
   const result = await signedIn(args, "export", EXPORT_STEPS, (client) => runExport(client, choice, target, reporter));
-  if (args.booleans.has("json")) writeLines(process.stdout, [JSON.stringify({ file: result.file, size: result.size, sha256: result.sha256, counts: result.job.counts ?? null })]);
+  if (args.booleans.has("json"))
+    writeLines(process.stdout, [
+      JSON.stringify({
+        file: result.file,
+        size: result.size,
+        sha256: result.sha256,
+        counts: result.job.counts ?? null,
+      }),
+    ]);
   else writeLines(process.stdout, [`wrote ${result.file} (${result.size} bytes, sha256 ${result.sha256})`]);
   return 0;
 }
@@ -165,14 +214,20 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
     omitHiddenBlocks: args.booleans.has("omit-hidden-blocks"),
     partBytes: positiveInt(args, "part-bytes", DEFAULT_PART_BYTES),
   };
-  if (choice.removeHiddenBlocks && choice.conflictMode !== "overwrite") throw new UsageError("--remove-hidden-blocks takes effect only with --conflict overwrite");
+  if (choice.removeHiddenBlocks && choice.conflictMode !== "overwrite")
+    throw new UsageError("--remove-hidden-blocks takes effect only with --conflict overwrite");
   const path = resolve(file);
   if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
-  const result = await signedIn(args, "import", IMPORT_STEPS, (client) => runImport(client, path, choice, confirmer(args), reporter));
+  const result = await signedIn(args, "import", IMPORT_STEPS, (client) =>
+    runImport(client, path, choice, confirmer(args), reporter),
+  );
   const failed = result.report.filter((line) => isRecord(line) && line.outcome === "failed").length;
   const reportFile = args.strings.get("report");
   if (reportFile !== undefined) writeFileSync(resolve(reportFile), `${JSON.stringify(result.report, null, 2)}\n`);
-  if (args.booleans.has("json")) writeLines(process.stdout, [JSON.stringify({ job: result.job.id, summary: result.job.summary ?? null, report: result.report })]);
+  if (args.booleans.has("json"))
+    writeLines(process.stdout, [
+      JSON.stringify({ job: result.job.id, summary: result.job.summary ?? null, report: result.report }),
+    ]);
   else writeLines(process.stdout, [outcomeLine(result.report), ...noteLines(result.report)]);
   return failed > 0 ? 1 : 0;
 }
@@ -195,7 +250,9 @@ export async function run(argv: readonly string[]): Promise<number> {
     throw new UsageError(sub === undefined ? "name export or import" : `unknown subcommand "${sub}"`);
   } catch (error) {
     if (error instanceof UsageError) return refuse(error.message);
-    const [message = "", ...below] = linesOf(error instanceof TransferError ? error : describeThrown(`the ${sub ?? "command"}`, error));
+    const [message = "", ...below] = linesOf(
+      error instanceof TransferError ? error : describeThrown(`the ${sub ?? "command"}`, error),
+    );
     writeLines(process.stderr, [`kestrel transfer: ${message}`, ...below]);
     return 1;
   }

@@ -11,7 +11,8 @@ import { createUpdateHarness, type UpdateHarness } from "./update/harness.fixtur
 import { deploy } from "./update/deploy.ts";
 import { UPDATE_EXIT } from "./update/types.ts";
 
-const accessDenied = (): Error => Object.assign(new Error("Access Denied."), { name: "AccessDenied", $metadata: { httpStatusCode: 403 } });
+const accessDenied = (): Error =>
+  Object.assign(new Error("Access Denied."), { name: "AccessDenied", $metadata: { httpStatusCode: 403 } });
 
 const isProbe = (key: string): boolean => key.includes("/probes/") || key.includes("/.kestrel-clock/");
 
@@ -38,7 +39,11 @@ function collecting(): { out: Output; warnings: string[]; hints: (string | undef
 const DAY = 24 * 60 * 60 * 1000;
 
 function writeVerifiedBackup(bucket: MemoryBucket, id: string): void {
-  bucket.write(LOCATION + keys.manifest(id), jsonBytes({ schema: "kestrel-ops/backup@1", id, versions: { "@michaelthielemann/kestrel": "6.0.0" } }), "put");
+  bucket.write(
+    LOCATION + keys.manifest(id),
+    jsonBytes({ schema: "kestrel-ops/backup@1", id, versions: { "@michaelthielemann/kestrel": "6.0.0" } }),
+    "put",
+  );
   bucket.write(LOCATION + keys.blobs(id), new Uint8Array(), "put");
   bucket.write(LOCATION + keys.site(id), new Uint8Array(), "put");
   bucket.write(LOCATION + keys.verification(id, bucket.now()), jsonBytes({ ok: true }), "put");
@@ -66,7 +71,15 @@ describe("the clock probe of a key that may not delete it", () => {
     await h.dispose();
     if (environment === undefined) throw new Error("the harness environment is missing");
     const { env } = resolveEnvironment(environment, {});
-    const ctx = { app: store, env, location: LOCATION, runId: "a1b2c3", clock: Date.now, poll: { delayMs: 5, attempts: 50 }, out };
+    const ctx = {
+      app: store,
+      env,
+      location: LOCATION,
+      runId: "a1b2c3",
+      clock: Date.now,
+      poll: { delayMs: 5, attempts: 50 },
+      out,
+    };
     const first = await appClock(ctx);
     const second = await appClock(ctx);
     expect(Math.abs(first.skewMs)).toBeLessThan(5_000);
@@ -78,7 +91,10 @@ describe("the clock probe of a key that may not delete it", () => {
   });
 
   it("warns for a probe the store's own clock measurement could not delete", async () => {
-    const store: ObjectStore = { ...memoryStore(new MemoryBucket("clock-own")), serverTime: async (prefix) => ({ skewMs: 120, leftover: `${prefix}.kestrel-clock/6c1d` }) };
+    const store: ObjectStore = {
+      ...memoryStore(new MemoryBucket("clock-own")),
+      serverTime: async (prefix) => ({ skewMs: 120, leftover: `${prefix}.kestrel-clock/6c1d` }),
+    };
     const { out, warnings } = collecting();
     const clock = await serverClock(store, LOCATION, "d4e5f6", Date.now, {}, out);
     expect(clock.skewMs).toBe(120);
@@ -92,7 +108,10 @@ describe("the clock probe of a key that may not delete it", () => {
     const h = createHarness({ store });
     h.editEnvironments((file) => {
       const prod = file.environments.prod ?? {};
-      prod.app = { ...(prod.app ?? {}), credentials: { accessKeyId: { env: "OPS_ACCESS_KEY" }, secretAccessKey: { env: "OPS_SECRET_KEY" } } };
+      prod.app = {
+        ...(prod.app ?? {}),
+        credentials: { accessKeyId: { env: "OPS_ACCESS_KEY" }, secretAccessKey: { env: "OPS_SECRET_KEY" } },
+      };
     });
     try {
       await h.app.start();
@@ -111,7 +130,11 @@ describe("the clock probe of a key that may not delete it", () => {
 
   it("lets a deploy promote, start and verify the release", async () => {
     const bucket = new MemoryBucket("clock-deploy");
-    const h = createUpdateHarness({ store: refusingProbeDeletes(memoryStore(bucket)), from: { runtime: "6.0.0" }, to: { runtime: "6.0.0" } });
+    const h = createUpdateHarness({
+      store: refusingProbeDeletes(memoryStore(bucket)),
+      from: { runtime: "6.0.0" },
+      to: { runtime: "6.0.0" },
+    });
     harnesses.push(h);
     await h.target.start();
     await h.target.app?.seed();
@@ -162,7 +185,10 @@ describe("the clock probe of a key that may not delete it", () => {
     const backups = memoryStore(backupBucket);
     const h = createHarness({ store: app });
     keepOneManual(h, { bucket: "clock-prune-backups" });
-    const stores = { stores: (config: { bucket: string }) => (config.bucket === "clock-prune-backups" ? backups : app), clock: () => now };
+    const stores = {
+      stores: (config: { bucket: string }) => (config.bucket === "clock-prune-backups" ? backups : app),
+      clock: () => now,
+    };
     try {
       const older = backupId("prod", now, "manual", "0b01");
       writeVerifiedBackup(backupBucket, older);

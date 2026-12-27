@@ -3,13 +3,18 @@ import { rangeWarnings, rulesSince, type RangeWarning, type RuleRange } from "./
 import type { SandboxTable } from "./sandbox.ts";
 import { collidingSandboxEntries } from "./sandboxTable.ts";
 
-export async function detectPlugin(plugins: readonly UpgradePlugin[], root: string): Promise<{ plugin?: UpgradePlugin; issues: LoadIssue[] }> {
+export async function detectPlugin(
+  plugins: readonly UpgradePlugin[],
+  root: string,
+): Promise<{ plugin?: UpgradePlugin; issues: LoadIssue[] }> {
   const issues: LoadIssue[] = [];
   for (const plugin of plugins) {
     try {
       if (await plugin.detect(root)) return { plugin, issues };
     } catch (err) {
-      issues.push({ message: `plugin "${plugin.kind}" detect() threw: ${err instanceof Error ? err.message : String(err)}` });
+      issues.push({
+        message: `plugin "${plugin.kind}" detect() threw: ${err instanceof Error ? err.message : String(err)}`,
+      });
     }
   }
   return { issues };
@@ -24,20 +29,36 @@ export async function detectPlugin(plugins: readonly UpgradePlugin[], root: stri
  * version has already reached: a built-in rule against `range.from`, a plugin rule against
  * `range.fromHost`.
  */
-export function mergeRules(defaultRules: readonly Rule[], plugin: UpgradePlugin | undefined, range: RuleRange = {}): { rules: Rule[]; issues: LoadIssue[]; warnings: RangeWarning[] } {
+export function mergeRules(
+  defaultRules: readonly Rule[],
+  plugin: UpgradePlugin | undefined,
+  range: RuleRange = {},
+): { rules: Rule[]; issues: LoadIssue[]; warnings: RangeWarning[] } {
   const builtInIds = new Set(defaultRules.map((r) => r.id));
   const pluginRules = plugin?.rules ?? [];
   const colliding = pluginRules.filter((r) => builtInIds.has(r.id));
-  const issues: LoadIssue[] = colliding.map((r) => ({ message: `plugin "${plugin?.kind ?? ""}" registers a rule id "${r.id}" that collides with a built-in rule; rename it` }));
+  const issues: LoadIssue[] = colliding.map((r) => ({
+    message: `plugin "${plugin?.kind ?? ""}" registers a rule id "${r.id}" that collides with a built-in rule; rename it`,
+  }));
   const collidingIds = new Set(colliding.map((r) => r.id));
   const builtIn = rulesSince(defaultRules, range.from, "built-in");
-  const own = rulesSince(pluginRules.filter((r) => !collidingIds.has(r.id)), range.fromHost, `plugin "${plugin?.kind ?? ""}"`);
-  return { rules: [...builtIn.rules, ...own.rules], issues, warnings: [...rangeWarnings(range, plugin !== undefined), ...builtIn.warnings, ...own.warnings] };
+  const own = rulesSince(
+    pluginRules.filter((r) => !collidingIds.has(r.id)),
+    range.fromHost,
+    `plugin "${plugin?.kind ?? ""}"`,
+  );
+  return {
+    rules: [...builtIn.rules, ...own.rules],
+    issues,
+    warnings: [...rangeWarnings(range, plugin !== undefined), ...builtIn.warnings, ...own.warnings],
+  };
 }
 
 export function mergeSandboxEntries(plugin: UpgradePlugin): { entries?: SandboxTable; issues: LoadIssue[] } {
   if (plugin.sandbox === undefined) return { issues: [] };
   const colliding = new Set(collidingSandboxEntries(plugin.sandbox));
-  const issues: LoadIssue[] = [...colliding].map((key) => ({ message: `plugin "${plugin.kind}" registers a sandbox entry for "${key}", which a built-in sandbox entry already rewrites; remove it` }));
+  const issues: LoadIssue[] = [...colliding].map((key) => ({
+    message: `plugin "${plugin.kind}" registers a sandbox entry for "${key}", which a built-in sandbox entry already rewrites; remove it`,
+  }));
   return { entries: Object.fromEntries(Object.entries(plugin.sandbox).filter(([key]) => !colliding.has(key))), issues };
 }

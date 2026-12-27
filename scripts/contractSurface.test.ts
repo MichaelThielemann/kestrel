@@ -2,7 +2,20 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyFreeze, applyToolchain, compareSurface, computeHashes, CONTRACTS_DIR, contractCompilerOptions, readSurface, releaseSurface, TOOLCHAIN, trackedFiles, UNFROZEN_FILES, type Surface } from "./contractSurface.ts";
+import {
+  applyFreeze,
+  applyToolchain,
+  compareSurface,
+  computeHashes,
+  CONTRACTS_DIR,
+  contractCompilerOptions,
+  readSurface,
+  releaseSurface,
+  TOOLCHAIN,
+  trackedFiles,
+  UNFROZEN_FILES,
+  type Surface,
+} from "./contractSurface.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 
 describe("the frozen contract surface", () => {
@@ -30,7 +43,8 @@ const options: ts.CompilerOptions = {
 };
 
 const DECLARATION = "export interface Store {\n  save(id: string): Promise<void>;\n}\n";
-const SUITE = 'export function storeTests(make: () => unknown): void {\n  if (make() === undefined) throw new Error("no store");\n}\n';
+const SUITE =
+  'export function storeTests(make: () => unknown): void {\n  if (make() === undefined) throw new Error("no store");\n}\n';
 
 const dirs: string[] = [];
 
@@ -60,7 +74,10 @@ describe("the hash of a contract file", () => {
   });
 
   it("changes with a signature of a frozen declaration", () => {
-    const changed = hashesOf({ "store.ts": DECLARATION.replace("id: string", "id: string, force: boolean"), "store.contract.test.ts": SUITE });
+    const changed = hashesOf({
+      "store.ts": DECLARATION.replace("id: string", "id: string, force: boolean"),
+      "store.contract.test.ts": SUITE,
+    });
     expect(changed["store.ts"]).not.toBe(base["store.ts"]);
     expect(changed["store.contract.test.ts"]).toBe(base["store.contract.test.ts"]);
   });
@@ -68,21 +85,36 @@ describe("the hash of a contract file", () => {
   it("changes with a value of the step access table of a step set", () => {
     const read = (file: string) => readFileSync(join(CONTRACTS_DIR, "src", file), "utf8");
     const source = read("workflow.steps.ts");
-    const files = (text: string) => ({ "workflow.steps.ts": text, "helpers/stepSet.ts": read("helpers/stepSet.ts"), "stepSet.ts": read("stepSet.ts") });
+    const files = (text: string) => ({
+      "workflow.steps.ts": text,
+      "helpers/stepSet.ts": read("helpers/stepSet.ts"),
+      "stepSet.ts": read("stepSet.ts"),
+    });
     const recorded = hashesOf(files(source))["workflow.steps.ts"];
-    const edited = source.replace('"workflow.history": { reads: ["params.id"]', '"workflow.history": { reads: ["params.id", "identity"]');
+    const edited = source.replace(
+      '"workflow.history": { reads: ["params.id"]',
+      '"workflow.history": { reads: ["params.id", "identity"]',
+    );
     expect(edited).not.toBe(source);
     expect(hashesOf(files(edited))["workflow.steps.ts"]).not.toBe(recorded);
   });
 
   it("changes with what a shared suite asserts", () => {
-    const changed = hashesOf({ "store.ts": DECLARATION, "store.contract.test.ts": SUITE.replace("no store", "store missing") });
+    const changed = hashesOf({
+      "store.ts": DECLARATION,
+      "store.contract.test.ts": SUITE.replace("no store", "store missing"),
+    });
     expect(changed["store.contract.test.ts"]).not.toBe(base["store.contract.test.ts"]);
     expect(changed["store.ts"]).toBe(base["store.ts"]);
   });
 
   it("covers only the top-level files that are frozen", () => {
-    const hashes = hashesOf({ "store.ts": DECLARATION, "errors.ts": "export type E = string;\n", "store.unit.test.ts": "export const x = 1;\n", "helpers/util.ts": "export const y = 2;\n" });
+    const hashes = hashesOf({
+      "store.ts": DECLARATION,
+      "errors.ts": "export type E = string;\n",
+      "store.unit.test.ts": "export const x = 1;\n",
+      "helpers/util.ts": "export const y = 2;\n",
+    });
     expect(Object.keys(hashes)).toEqual(["store.ts"]);
   });
 });
@@ -121,7 +153,10 @@ describe("comparing the recorded surface with the files", () => {
   });
 
   it("asks only for a freeze where the file is not released yet or the suite change is already recorded", () => {
-    const entries = recorded({ "store.ts": { addedIn: "Unreleased" }, "store.contract.test.ts": { changedIn: "Unreleased" } });
+    const entries = recorded({
+      "store.ts": { addedIn: "Unreleased" },
+      "store.contract.test.ts": { changedIn: "Unreleased" },
+    });
     const problems = compareSurface(entries, { "store.ts": "x", "store.contract.test.ts": "y" }, TS);
     expect(problems.map((problem) => problem.message)).toEqual([
       expect.stringMatching(/changed again after it was recorded as changed; run pnpm contracts:freeze/),
@@ -137,7 +172,10 @@ describe("comparing the recorded surface with the files", () => {
   });
 
   it("treats a recorded removal as settled while the file stays away, and refuses it when the file is back", () => {
-    const entries: Surface = { typescript: TS, entries: { "store.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } } };
+    const entries: Surface = {
+      typescript: TS,
+      entries: { "store.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } },
+    };
     expect(compareSurface(entries, {}, TS)).toEqual([]);
     expect(compareSurface(entries, { "store.ts": "a" }, TS)).toHaveLength(1);
   });
@@ -147,7 +185,9 @@ describe("comparing the recorded surface with the files", () => {
     expect(compareSurface(old, { "store.ts": "a", "store.contract.test.ts": "b" }, TS)).toEqual([]);
     const problems = compareSurface(old, { "store.ts": "z", "store.contract.test.ts": "b" }, TS);
     expect(problems.at(-1)?.message).toMatch(/recorded with TypeScript 5\.8\.0 and 5\.9\.3 is installed.*--toolchain/);
-    expect(compareSurface(recorded(), { "store.ts": "z", "store.contract.test.ts": "b" }, TS).map((problem) => problem.file)).toEqual(["store.ts"]);
+    expect(
+      compareSurface(recorded(), { "store.ts": "z", "store.contract.test.ts": "b" }, TS).map((problem) => problem.file),
+    ).toEqual(["store.ts"]);
   });
 });
 
@@ -160,23 +200,38 @@ describe("recording the surface", () => {
   });
 
   it("adds a new file as Unreleased without marking it as a change", () => {
-    const { surface } = applyFreeze(recorded(), { "store.ts": "a", "store.contract.test.ts": "b", "media.ts": "m" }, initial);
+    const { surface } = applyFreeze(
+      recorded(),
+      { "store.ts": "a", "store.contract.test.ts": "b", "media.ts": "m" },
+      initial,
+    );
     expect(surface.entries["media.ts"]).toEqual({ hash: "m", addedIn: "Unreleased" });
     expect(surface.entries["store.ts"]).toEqual({ hash: "a", addedIn: "6.0.1" });
   });
 
   it("rehashes a file that is not released yet without marking a change", () => {
-    const { surface } = applyFreeze(recorded({ "store.ts": { addedIn: "Unreleased" } }), { "store.ts": "z", "store.contract.test.ts": "b" }, initial);
+    const { surface } = applyFreeze(
+      recorded({ "store.ts": { addedIn: "Unreleased" } }),
+      { "store.ts": "z", "store.contract.test.ts": "b" },
+      initial,
+    );
     expect(surface.entries["store.ts"]).toEqual({ hash: "z", addedIn: "Unreleased" });
   });
 
   it("refuses a changed released declaration and records nothing", () => {
-    expect(() => applyFreeze(recorded(), { "store.ts": "z", "store.contract.test.ts": "b" }, initial)).toThrow(/store\.ts is frozen since 6\.0\.1 and a frozen contract never changes in place, not even in a major release/);
-    expect(() => applyFreeze(recorded(), { "store.ts": "z", "store.contract.test.ts": "y" }, { ...initial, unchanged: "same" })).toThrow(/never changes in place/);
+    expect(() => applyFreeze(recorded(), { "store.ts": "z", "store.contract.test.ts": "b" }, initial)).toThrow(
+      /store\.ts is frozen since 6\.0\.1 and a frozen contract never changes in place, not even in a major release/,
+    );
+    expect(() =>
+      applyFreeze(recorded(), { "store.ts": "z", "store.contract.test.ts": "y" }, { ...initial, unchanged: "same" }),
+    ).toThrow(/never changes in place/);
   });
 
   it("refuses a released declaration that is back after its removal was recorded", () => {
-    const entries: Surface = { typescript: TS, entries: { "store.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } } };
+    const entries: Surface = {
+      typescript: TS,
+      entries: { "store.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } },
+    };
     expect(() => applyFreeze(entries, { "store.ts": "a" }, initial)).toThrow(/never changes in place/);
   });
 
@@ -186,8 +241,16 @@ describe("recording the surface", () => {
   });
 
   it("keeps the meaning of a changed suite given a reason", () => {
-    const { surface } = applyFreeze(recorded(), { "store.ts": "a", "store.contract.test.ts": "y" }, { ...initial, unchanged: "same assertions, restructured" });
-    expect(surface.entries["store.contract.test.ts"]).toEqual({ hash: "y", addedIn: "6.0.1", unchangedMeaning: "same assertions, restructured" });
+    const { surface } = applyFreeze(
+      recorded(),
+      { "store.ts": "a", "store.contract.test.ts": "y" },
+      { ...initial, unchanged: "same assertions, restructured" },
+    );
+    expect(surface.entries["store.contract.test.ts"]).toEqual({
+      hash: "y",
+      addedIn: "6.0.1",
+      unchangedMeaning: "same assertions, restructured",
+    });
   });
 
   it("drops the reason of a suite that changes again without one, and marks the change", () => {
@@ -198,26 +261,38 @@ describe("recording the surface", () => {
 
   it("does not let a reason replace a change already recorded for the suite", () => {
     const entries = recorded({ "store.contract.test.ts": { changedIn: "Unreleased" } });
-    expect(() => applyFreeze(entries, { "store.ts": "a", "store.contract.test.ts": "y" }, { ...initial, unchanged: "same" })).toThrow(/no released shared suite changed/);
+    expect(() =>
+      applyFreeze(entries, { "store.ts": "a", "store.contract.test.ts": "y" }, { ...initial, unchanged: "same" }),
+    ).toThrow(/no released shared suite changed/);
   });
 
   it("refuses a reason when no released suite changed", () => {
-    expect(() => applyFreeze(recorded(), { "store.ts": "a", "store.contract.test.ts": "b" }, { ...initial, unchanged: "same" })).toThrow(/no released shared suite changed/);
+    expect(() =>
+      applyFreeze(recorded(), { "store.ts": "a", "store.contract.test.ts": "b" }, { ...initial, unchanged: "same" }),
+    ).toThrow(/no released shared suite changed/);
   });
 
   it("records the removal of a released file and forgets a removed file that was never released", () => {
-    const entries: Surface = { ...recorded(), entries: { ...recorded().entries, "new.ts": { hash: "n", addedIn: "Unreleased" } } };
+    const entries: Surface = {
+      ...recorded(),
+      entries: { ...recorded().entries, "new.ts": { hash: "n", addedIn: "Unreleased" } },
+    };
     const { surface } = applyFreeze(entries, { "store.contract.test.ts": "b" }, initial);
     expect(surface.entries["store.ts"]).toEqual({ hash: null, addedIn: "6.0.1", changedIn: "Unreleased" });
     expect(surface.entries["new.ts"]).toBeUndefined();
   });
 
   it("refuses to record anything while the recorded compiler version differs from the installed one", () => {
-    expect(() => applyFreeze(recorded({}, "5.8.0"), { "store.ts": "a", "store.contract.test.ts": "b" }, initial)).toThrow(/--toolchain first/);
+    expect(() =>
+      applyFreeze(recorded({}, "5.8.0"), { "store.ts": "a", "store.contract.test.ts": "b" }, initial),
+    ).toThrow(/--toolchain first/);
   });
 
   it("stamps every Unreleased marker with the version at the release and drops the reasons", () => {
-    const entries = recorded({ "store.ts": { addedIn: "Unreleased" }, "store.contract.test.ts": { changedIn: "Unreleased", unchangedMeaning: "same" } });
+    const entries = recorded({
+      "store.ts": { addedIn: "Unreleased" },
+      "store.contract.test.ts": { changedIn: "Unreleased", unchangedMeaning: "same" },
+    });
     expect(releaseSurface(entries, "6.1.0")).toEqual({
       typescript: TS,
       entries: {
@@ -232,7 +307,13 @@ describe("rehashing after a TypeScript update", () => {
   const files = { "store.ts": "A", "store.contract.test.ts": "B" };
 
   it("rehashes every entry and the compiler version without changing a marker", () => {
-    const old = recorded({ "store.ts": { addedIn: "Unreleased" }, "store.contract.test.ts": { changedIn: "Unreleased", unchangedMeaning: "same" } }, "5.8.0");
+    const old = recorded(
+      {
+        "store.ts": { addedIn: "Unreleased" },
+        "store.contract.test.ts": { changedIn: "Unreleased", unchangedMeaning: "same" },
+      },
+      "5.8.0",
+    );
     expect(applyToolchain(old, files, TS)).toEqual({
       typescript: TS,
       entries: {
@@ -253,7 +334,14 @@ describe("rehashing after a TypeScript update", () => {
   });
 
   it("leaves a recorded removal as it is", () => {
-    const old: Surface = { typescript: "5.8.0", entries: { ...recorded().entries, "gone.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } } };
-    expect(applyToolchain(old, files, TS).entries["gone.ts"]).toEqual({ hash: null, addedIn: "6.0.1", changedIn: "Unreleased" });
+    const old: Surface = {
+      typescript: "5.8.0",
+      entries: { ...recorded().entries, "gone.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } },
+    };
+    expect(applyToolchain(old, files, TS).entries["gone.ts"]).toEqual({
+      hash: null,
+      addedIn: "6.0.1",
+      changedIn: "Unreleased",
+    });
   });
 });

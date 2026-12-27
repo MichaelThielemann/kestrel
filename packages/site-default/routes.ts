@@ -37,11 +37,21 @@ export interface RoutesConfig {
 
 /** A route with every unset option at its default. */
 export function routeWith(input: Partial<Route> = {}): Route {
-  return { slugField: input.slugField ?? "slug", home: input.home ?? null, liveWhen: input.liveWhen ?? {}, labelField: input.labelField ?? "title", parentField: input.parentField ?? null, mount: input.mount ?? false, requireTranslatedFields: input.requireTranslatedFields ?? true };
+  return {
+    slugField: input.slugField ?? "slug",
+    home: input.home ?? null,
+    liveWhen: input.liveWhen ?? {},
+    labelField: input.labelField ?? "title",
+    parentField: input.parentField ?? null,
+    mount: input.mount ?? false,
+    requireTranslatedFields: input.requireTranslatedFields ?? true,
+  };
 }
 
 /** A route configuration with every unset option at its default. */
-export function routesConfig(input: { routes: Record<string, Partial<Route>> } & Partial<Omit<RoutesConfig, "routes">>): RoutesConfig {
+export function routesConfig(
+  input: { routes: Record<string, Partial<Route>> } & Partial<Omit<RoutesConfig, "routes">>,
+): RoutesConfig {
   return {
     routes: Object.fromEntries(Object.entries(input.routes).map(([type, route]) => [type, routeWith(route)])),
     prefixPrimary: input.prefixPrimary ?? false,
@@ -55,7 +65,12 @@ export function routesConfig(input: { routes: Record<string, Partial<Route>> } &
 
 /** `filter` with each field whose `liveWhen` condition no argument can state replaced by the route's own condition, so every check of the step sees the condition that decides publication. */
 export function withRouteConditions(route: Route, filter: Filter): Filter {
-  return Object.fromEntries(Object.entries(filter).map(([name, value]) => [name, name in route.liveWhen && !isStatable(route.liveWhen[name]) ? route.liveWhen[name] : value]));
+  return Object.fromEntries(
+    Object.entries(filter).map(([name, value]) => [
+      name,
+      name in route.liveWhen && !isStatable(route.liveWhen[name]) ? route.liveWhen[name] : value,
+    ]),
+  );
 }
 
 /** Type → id of the mount target page it lives under, or `null` for the top level. */
@@ -91,7 +106,12 @@ export function formatPath(tail: string, locale: string, defaultLocale: string, 
 }
 
 /** A request path split into its locale key and tail; `null` when a required locale prefix is missing. */
-export function splitTail(path: string, locales: readonly string[], defaultLocale: string, prefixPrimary: boolean): { locale: string; explicit: boolean; tail: string } | null {
+export function splitTail(
+  path: string,
+  locales: readonly string[],
+  defaultLocale: string,
+  prefixPrimary: boolean,
+): { locale: string; explicit: boolean; tail: string } | null {
   const segments = path.split("/").filter((s) => s !== "");
   const [first, ...rest] = segments;
   if (first !== undefined && locales.includes(first)) return { locale: first, explicit: true, tail: rest.join("/") };
@@ -115,11 +135,31 @@ export function routesHash(config: RoutesConfig, model: ContentModel): string {
       .map((type) => {
         const route = config.routes[type];
         const fields = model.types[type]?.fields ?? {};
-        return [type, { slug: fields[route?.slugField ?? "slug"] ?? null, parent: route?.parentField ? (fields[route.parentField] ?? null) : null }];
+        return [
+          type,
+          {
+            slug: fields[route?.slugField ?? "slug"] ?? null,
+            parent: route?.parentField ? (fields[route.parentField] ?? null) : null,
+          },
+        ];
       }),
   );
-  const routes = Object.fromEntries(Object.entries(config.routes).map(([type, route]) => [type, Object.fromEntries(Object.entries(route).filter(([name]) => name !== "requireTranslatedFields"))]));
-  const input = { routes, locales: model.locales ?? [], defaultLocale: model.defaultLocale ?? null, prefixPrimary: config.prefixPrimary, reservedPaths: config.reservedPaths, mountTarget: config.mountTarget, maxDepth: config.maxDepth, types };
+  const routes = Object.fromEntries(
+    Object.entries(config.routes).map(([type, route]) => [
+      type,
+      Object.fromEntries(Object.entries(route).filter(([name]) => name !== "requireTranslatedFields")),
+    ]),
+  );
+  const input = {
+    routes,
+    locales: model.locales ?? [],
+    defaultLocale: model.defaultLocale ?? null,
+    prefixPrimary: config.prefixPrimary,
+    reservedPaths: config.reservedPaths,
+    mountTarget: config.mountTarget,
+    maxDepth: config.maxDepth,
+    types,
+  };
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
 
@@ -132,5 +172,7 @@ export function servingHash(config: RoutesConfig, model: ContentModel): string {
   const routes = Object.keys(config.routes)
     .sort()
     .map((type) => [type, config.routes[type]?.slugField, config.routes[type]?.parentField, config.routes[type]?.home]);
-  return createHash("sha256").update(JSON.stringify([routes, model.locales ?? [], model.defaultLocale ?? null])).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify([routes, model.locales ?? [], model.defaultLocale ?? null]))
+    .digest("hex");
 }

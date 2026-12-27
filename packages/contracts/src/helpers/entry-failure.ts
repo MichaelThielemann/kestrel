@@ -38,7 +38,10 @@ export interface EntryLoop<Entry, E extends KestrelError> {
  * when it is refused for good too, whatever the reason, the loop halts. An entry with nothing to write, or one that
  * fails for its own reason before a write, decides nothing.
  */
-export function createEntryLoop<Entry, E extends KestrelError>({ writes, failed }: EntryLoopOptions<Entry, E>): EntryLoop<Entry, E> {
+export function createEntryLoop<Entry, E extends KestrelError>({
+  writes,
+  failed,
+}: EntryLoopOptions<Entry, E>): EntryLoop<Entry, E> {
   let suspect: { entry: Entry; error: E } | null = null;
   const settle = async (): Promise<Result<void, E>> => {
     const settled = suspect;

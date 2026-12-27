@@ -14,7 +14,11 @@ import type { UpdateContext } from "./types.ts";
 export const MEDIA_PACKAGE = "@michaelthielemann/kestrel-media-default";
 
 /** Cleans the bytes of one stored SVG for a storage migration; `Err` holds why it refuses the file. */
-export type SvgSanitizer = (file: { filename: string; contentType: string; data: Uint8Array }) => Promise<Result<Uint8Array, string>>;
+export type SvgSanitizer = (file: {
+  filename: string;
+  contentType: string;
+  data: Uint8Array;
+}) => Promise<Result<Uint8Array, string>>;
 
 const OPS_DIR = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -46,19 +50,35 @@ export function releasePackageDir(ctx: Pick<UpdateContext, "release">, name: str
 }
 
 /** The module packages with a storage an update looks for, also when the release's versions do not name them. */
-export const STORAGE_MODULE_PACKAGES: readonly string[] = [MEDIA_PACKAGE, "@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-authn-multi"];
+export const STORAGE_MODULE_PACKAGES: readonly string[] = [
+  MEDIA_PACKAGE,
+  "@michaelthielemann/kestrel-images-default",
+  "@michaelthielemann/kestrel-authn-multi",
+];
 
 /** Imports export `subpath` (such as `./storage`) of the release's package `name`; null when the release lacks the package or the export. */
-export async function importReleasePackage(ctx: Pick<UpdateContext, "release">, name: string, subpath: string): Promise<unknown> {
+export async function importReleasePackage(
+  ctx: Pick<UpdateContext, "release">,
+  name: string,
+  subpath: string,
+): Promise<unknown> {
   const dir = releasePackageDir(ctx, name);
   if (dir === null) return null;
   const exports: unknown = Reflect.get(Object(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))), "exports");
-  const entry = typeof exports === "object" && exports !== null && !Array.isArray(exports) ? conditional(Reflect.get(exports, subpath)) : null;
+  const entry =
+    typeof exports === "object" && exports !== null && !Array.isArray(exports)
+      ? conditional(Reflect.get(exports, subpath))
+      : null;
   if (entry === null) return null;
   try {
     return await import(pathToFileURL(join(dir, entry)).href);
   } catch (cause) {
-    throw new OpsError(`cannot load ${name}${subpath.slice(1)} of the release on ${process.platform}-${process.arch}: ${messageOf(cause)}`, 2, name, { cause, hint: fixedText`bundle the release for this platform, with its dependencies installed` });
+    throw new OpsError(
+      `cannot load ${name}${subpath.slice(1)} of the release on ${process.platform}-${process.arch}: ${messageOf(cause)}`,
+      2,
+      name,
+      { cause, hint: fixedText`bundle the release for this platform, with its dependencies installed` },
+    );
   }
 }
 
@@ -73,7 +93,9 @@ export async function releaseSvgSanitizer(ctx: Pick<UpdateContext, "release">): 
   return async (file) => {
     try {
       const cleaned = clean(new TextDecoder("utf-8").decode(file.data));
-      return SVG_ROOT.test(cleaned) ? ok(new TextEncoder().encode(cleaned)) : err(`${file.filename} has no svg root element once cleaned`);
+      return SVG_ROOT.test(cleaned)
+        ? ok(new TextEncoder().encode(cleaned))
+        : err(`${file.filename} has no svg root element once cleaned`);
     } catch (cause) {
       return err(`${file.filename} could not be cleaned: ${messageOf(cause)}`);
     }
@@ -93,9 +115,22 @@ export async function releaseStorages(ctx: UpdateContext): Promise<ModuleStorage
     if (dir === null || !exportsStorage(dir)) continue;
     const mod = await importReleasePackage(ctx, name, "./storage");
     const factory: unknown = typeof mod === "object" && mod !== null ? Reflect.get(mod, "storage") : undefined;
-    if (typeof factory !== "function") throw new OpsError(`${name}/storage of the release exports no storage(), so its stored data cannot be planned`, 2, name, { hint: fixedText`install the version of the package that belongs to the release` });
-    const build = boundaryCast<(config: Record<string, unknown>, deps: Record<string, unknown>) => ModuleStorage>(factory, "host");
-    storages.push(name === MEDIA_PACKAGE ? build({ prefix: ctx.env.app.mediaPrefix }, sanitizeSvg === null ? {} : { sanitizeSvg }) : build({}, {}));
+    if (typeof factory !== "function")
+      throw new OpsError(
+        `${name}/storage of the release exports no storage(), so its stored data cannot be planned`,
+        2,
+        name,
+        { hint: fixedText`install the version of the package that belongs to the release` },
+      );
+    const build = boundaryCast<(config: Record<string, unknown>, deps: Record<string, unknown>) => ModuleStorage>(
+      factory,
+      "host",
+    );
+    storages.push(
+      name === MEDIA_PACKAGE
+        ? build({ prefix: ctx.env.app.mediaPrefix }, sanitizeSvg === null ? {} : { sanitizeSvg })
+        : build({}, {}),
+    );
   }
   return orderStorages(storages);
 }

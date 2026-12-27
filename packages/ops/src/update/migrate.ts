@@ -6,7 +6,12 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
-import { STORAGE_VERSIONS, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  STORAGE_VERSIONS,
+  type BlobOps,
+  type ModuleRun,
+  type ModuleStorage,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { readManifest } from "../backup.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
@@ -24,7 +29,8 @@ import type { MigrateInput, MigrateResult, MigrateStep, UpdateContext } from "./
 const PHASE = "contentMigrations";
 const FINISHED = new Set<ModuleRun["state"]>(["current", "recorded", "unrecorded", "migrated"]);
 
-const refused = (message: string): Result<never, BlobstoreError> => err(failure("TRANSIENT", `expand-only: ${message}`));
+const refused = (message: string): Result<never, BlobstoreError> =>
+  err(failure("TRANSIENT", `expand-only: ${message}`));
 
 /**
  * The app's store as the storage migrations of an update reach it: they read every key, and write only keys that do
@@ -41,12 +47,17 @@ export function expandOnlyStore(store: ObjectStore): { blobs: Blobstore; blobOps
     put: async (key, data, options) => {
       const free = await fresh(key);
       if (isErr(free)) return free;
-      return storeResult(`write ${key}`, () => store.put(key, data, options?.contentType === undefined ? {} : { contentType: options.contentType }));
+      return storeResult(`write ${key}`, () =>
+        store.put(key, data, options?.contentType === undefined ? {} : { contentType: options.contentType }),
+      );
     },
     get: (key) => storeResult(`read ${key}`, () => store.get(key)),
     remove: async (key) => refused(`removing ${key} is refused`),
     move: async (from) => refused(`moving ${from} is refused`),
-    list: (prefix) => storeResult(`list ${prefix}`, async () => (await store.list(prefix)).map((info) => ({ key: info.key, size: info.size }))),
+    list: (prefix) =>
+      storeResult(`list ${prefix}`, async () =>
+        (await store.list(prefix)).map((info) => ({ key: info.key, size: info.size })),
+      ),
   };
   const blobOps: BlobOps = {
     copy: async (from, to) => {
@@ -80,10 +91,15 @@ export function changedTables(before: string, after: string): string[] {
         changed.push(table);
         continue;
       }
-      const columnsOf = (schema: string): string[] => boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(), "host").map((c) => c.name);
+      const columnsOf = (schema: string): string[] =>
+        boundaryCast<Array<{ name: string }>>(
+          db.prepare(`PRAGMA ${schema}.table_info(${quote(table)})`).all(),
+          "host",
+        ).map((c) => c.name);
       const oldColumns = columnsOf("before");
       const newColumns = new Set(columnsOf("main"));
-      const count = (sql: string): number => Number(Object.values(boundaryCast<Record<string, unknown>>(db.prepare(sql).get(), "host"))[0]);
+      const count = (sql: string): number =>
+        Number(Object.values(boundaryCast<Record<string, unknown>>(db.prepare(sql).get(), "host"))[0]);
       const t = quote(table);
       if (oldColumns.some((c) => !newColumns.has(c))) {
         changed.push(table);
@@ -104,21 +120,42 @@ export function changedTables(before: string, after: string): string[] {
   }
 }
 
-async function shapeRun(ctx: UpdateContext, storages: readonly ModuleStorage[], file: string, apply: boolean): Promise<ModuleRun[]> {
+async function shapeRun(
+  ctx: UpdateContext,
+  storages: readonly ModuleStorage[],
+  file: string,
+  apply: boolean,
+): Promise<ModuleRun[]> {
   if (storages.length === 0) return [];
   const db = await openDatabase(ctx, file);
   try {
     const { blobs, blobOps } = expandOnlyStore(ctx.app);
     const answers = ctx.answers.answers;
-    const report = await migrateShapes(ctx, { storages, db, blobs, blobOps, apply, blobWrites: true, answers, now: ctx.clock });
-    if (isErr(report)) throw new OpsError(`the storage migrations of the release failed on the copy: ${report.error.message}; nothing outside the copy was removed or overwritten, so the migration starts again from the cutover backup`, 1, "storage-migrations", { cause: report.error });
+    const report = await migrateShapes(ctx, {
+      storages,
+      db,
+      blobs,
+      blobOps,
+      apply,
+      blobWrites: true,
+      answers,
+      now: ctx.clock,
+    });
+    if (isErr(report))
+      throw new OpsError(
+        `the storage migrations of the release failed on the copy: ${report.error.message}; nothing outside the copy was removed or overwritten, so the migration starts again from the cutover backup`,
+        1,
+        "storage-migrations",
+        { cause: report.error },
+      );
     return report.value.modules;
   } finally {
     db.close();
   }
 }
 
-const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap((m) => m.migrations.filter((r) => r.state === "pending" && r.blocked !== "cleanup").map((r) => r.id));
+const pendingIds = (modules: readonly ModuleRun[]): string[] =>
+  modules.flatMap((m) => m.migrations.filter((r) => r.state === "pending" && r.blocked !== "cleanup").map((r) => r.id));
 
 /**
  * Migrates a copy of the cutover backup's database (phase `contentMigrations`, steps `copy`, `storage-migrations`,
@@ -132,13 +169,24 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
  * not name.
  */
 export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Promise<MigrateResult> {
-  const record = (step: MigrateStep, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: PHASE, ...data });
+  const record = (step: MigrateStep, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> =>
+    ctx.journal.record(step, state, { phase: PHASE, ...data });
   const { outFile } = input;
 
   await record("copy", "started", { backupId: input.cutoverBackup });
   const manifest = await readManifest(ctx, input.cutoverBackup);
-  if (manifest === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} has no manifest, so there is nothing to migrate from`, 1, input.cutoverBackup);
-  if (manifest.db === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} holds no database, so there is nothing to migrate from`, 1, input.cutoverBackup);
+  if (manifest === null)
+    throw new OpsError(
+      `the cutover backup ${input.cutoverBackup} has no manifest, so there is nothing to migrate from`,
+      1,
+      input.cutoverBackup,
+    );
+  if (manifest.db === null)
+    throw new OpsError(
+      `the cutover backup ${input.cutoverBackup} holds no database, so there is nothing to migrate from`,
+      1,
+      input.cutoverBackup,
+    );
   const cutover = await cutoverDatabase(ctx, manifest);
   createDirectorySync(dirname(outFile));
   discardDatabase(outFile);
@@ -150,22 +198,50 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   const planned = new Set(input.plan.storage.map((m) => m.id));
   const preview = await shapeRun(ctx, storages, outFile, false);
   const unplanned = pendingIds(preview).filter((id) => !planned.has(id));
-  if (unplanned.length > 0) throw new OpsError(fixedText`the copy needs storage migrations the plan does not name: ${unplanned.join(", ")}`, 1, "storage-migrations", { hint: fixedText`run update prepare again` });
+  if (unplanned.length > 0)
+    throw new OpsError(
+      fixedText`the copy needs storage migrations the plan does not name: ${unplanned.join(", ")}`,
+      1,
+      "storage-migrations",
+      { hint: fixedText`run update prepare again` },
+    );
   await refuseUnsanitizedSvgs(ctx, storages, preview);
   const storage = await shapeRun(ctx, storages, outFile, true);
   const unfinished = storage.filter((m) => !FINISHED.has(m.state));
-  if (unfinished.length > 0) throw new OpsError(`storage migrations still wait on the copy: ${unfinished.map((m) => `${m.module} ${m.state}`).join(", ")}`, 1, "storage-migrations");
+  if (unfinished.length > 0)
+    throw new OpsError(
+      `storage migrations still wait on the copy: ${unfinished.map((m) => `${m.module} ${m.state}`).join(", ")}`,
+      1,
+      "storage-migrations",
+    );
   settleDatabase(outFile);
   const byStorage = changedTables(cutover, outFile);
-  await record("storage-migrations", "done", { modules: storage.map((m) => ({ module: m.module, state: m.state, applied: m.migrations.filter((r) => r.state === "applied").map((r) => r.id) })) });
+  await record("storage-migrations", "done", {
+    modules: storage.map((m) => ({
+      module: m.module,
+      state: m.state,
+      applied: m.migrations.filter((r) => r.state === "applied").map((r) => r.id),
+    })),
+  });
 
   const work = input.plan.storage.length > 0 ? await input.checkStorageCopy(outFile) : input.started;
   if (work !== undefined && input.plan.content.length > 0) discardDatabase(work.file);
 
   await record("content-migrations", "started", { expected: input.plan.content });
-  const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content, instanceState: work?.instanceState ?? [], ...(byStorage.length === 0 ? { before: cutover } : {}) });
+  const content = await runContentMigrations(ctx, {
+    database: outFile,
+    blobsDir: ctx.workspace.path("local-blobs"),
+    expected: input.plan.content,
+    instanceState: work?.instanceState ?? [],
+    ...(byStorage.length === 0 ? { before: cutover } : {}),
+  });
   settleDatabase(outFile);
-  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs, undelivered: content.undelivered });
+  await record("content-migrations", "done", {
+    ran: content.ran,
+    applied: content.applied,
+    bootMs: content.bootMs,
+    undelivered: content.undelivered,
+  });
 
   if (!content.ran && work !== undefined && work.wrote.length > 0) {
     await record("take-over", "started", { wrote: work.wrote, unnamed: work.unnamed });
@@ -177,9 +253,21 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   await record("migrate-check", "started", {});
   const still = pendingIds(await shapeRun(ctx, storages, outFile, false));
   settleDatabase(outFile);
-  if (still.length > 0) throw new OpsError(`storage migrations are still pending on the migrated copy: ${still.join(", ")}`, 1, "migrate-check");
-  const strayStorage = byStorage.filter((table) => table !== STORAGE_VERSIONS && !storage.some((m) => m.state === "migrated"));
-  if (strayStorage.length > 0) throw new OpsError(`the migration changed ${strayStorage.join(", ")} although no migration converted it`, 1, "migrate-check");
+  if (still.length > 0)
+    throw new OpsError(
+      `storage migrations are still pending on the migrated copy: ${still.join(", ")}`,
+      1,
+      "migrate-check",
+    );
+  const strayStorage = byStorage.filter(
+    (table) => table !== STORAGE_VERSIONS && !storage.some((m) => m.state === "migrated"),
+  );
+  if (strayStorage.length > 0)
+    throw new OpsError(
+      `the migration changed ${strayStorage.join(", ")} although no migration converted it`,
+      1,
+      "migrate-check",
+    );
   const changed = changedTables(cutover, outFile);
   const sha = sha256File(outFile);
   await record("migrate-check", "done", { sha256: sha, changedTables: changed });

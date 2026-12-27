@@ -47,7 +47,17 @@ const DECLARED: Record<string, Pick<StepDescription, "reads" | "writes">> = {
   "content.setX": { reads: [], writes: ["result.x"] },
 };
 
-const GUARDED: ResolvedPipeline["steps"][number] = { name: "content.set", fn: async (ctx) => ok(ctx), description: { summary: "content.set", reads: [], writes: ["result"], query: { expectedUpdatedAt: { type: "integer" } }, requiredQuery: ["expectedUpdatedAt"] } };
+const GUARDED: ResolvedPipeline["steps"][number] = {
+  name: "content.set",
+  fn: async (ctx) => ok(ctx),
+  description: {
+    summary: "content.set",
+    reads: [],
+    writes: ["result"],
+    query: { expectedUpdatedAt: { type: "integer" } },
+    requiredQuery: ["expectedUpdatedAt"],
+  },
+};
 
 function pipeline(name: string, steps: readonly string[]): ResolvedPipeline {
   return {
@@ -68,7 +78,9 @@ describe("checkDataflow", () => {
   it("rejects a read of a value only an optional write may provide", () => {
     const p = pipeline("me", ["authn.identifyUser", "authn.loadIdentity"]);
     expect(() => checkDataflow(p, routes("me", "GET /me"), false, false)).toThrow(KestrelBootError);
-    expect(() => checkDataflow(p, routes("me", "GET /me"), false, false)).toThrow(/\[pipelines\/me\] step "authn.loadIdentity" reads "identity" but no earlier step writes it \(earlier writes: none\)/);
+    expect(() => checkDataflow(p, routes("me", "GET /me"), false, false)).toThrow(
+      /\[pipelines\/me\] step "authn.loadIdentity" reads "identity" but no earlier step writes it \(earlier writes: none\)/,
+    );
   });
 
   it("accepts the same read after a step that writes it unconditionally", () => {
@@ -96,7 +108,9 @@ describe("checkDataflow", () => {
   it("only counts a param that every http route of the pipeline binds", () => {
     const p = pipeline("getUser", ["authn.getUser"]);
     expect(() => checkDataflow(p, routes("getUser", "GET /users/:id", "PATCH /users/:id"), false, false)).not.toThrow();
-    expect(() => checkDataflow(p, routes("getUser", "GET /users/:id", "GET /me"), false, false)).toThrow(/reads "params.id"/);
+    expect(() => checkDataflow(p, routes("getUser", "GET /users/:id", "GET /me"), false, false)).toThrow(
+      /reads "params.id"/,
+    );
   });
 
   it("takes a wildcard segment as a param", () => {
@@ -111,30 +125,66 @@ describe("checkDataflow", () => {
 
   it("rejects a step that requires a query parameter in a pipeline a cron or an event starts, and accepts it behind a route or without a trigger", () => {
     const p: ResolvedPipeline = { name: "saveSettings", steps: [GUARDED] };
-    expect(() => checkDataflow(p, [], true, false)).toThrow(/\[pipelines\/saveSettings\] step "content.set" requires the query parameter "expectedUpdatedAt", which a run of the pipeline's cron trigger never carries/);
-    expect(() => checkDataflow(p, routes("saveSettings", "PUT /settings"), false, true)).toThrow(/which a run of the pipeline's event trigger never carries/);
+    expect(() => checkDataflow(p, [], true, false)).toThrow(
+      /\[pipelines\/saveSettings\] step "content.set" requires the query parameter "expectedUpdatedAt", which a run of the pipeline's cron trigger never carries/,
+    );
+    expect(() => checkDataflow(p, routes("saveSettings", "PUT /settings"), false, true)).toThrow(
+      /which a run of the pipeline's event trigger never carries/,
+    );
     expect(() => checkDataflow(p, routes("saveSettings", "PUT /settings"), false, false)).not.toThrow();
     expect(() => checkDataflow(p, [], false, false)).not.toThrow();
-    expect(() => checkDataflow({ name: "saveSettings", steps: [{ ...GUARDED, description: { ...GUARDED.description, requiredQuery: undefined } }] }, [], true, false)).not.toThrow();
+    expect(() =>
+      checkDataflow(
+        {
+          name: "saveSettings",
+          steps: [{ ...GUARDED, description: { ...GUARDED.description, requiredQuery: undefined } }],
+        },
+        [],
+        true,
+        false,
+      ),
+    ).not.toThrow();
   });
 
   it("accepts a step that requires a query parameter in a run an event or a cron starts once an earlier step is sure to write that parameter", () => {
-    const loads = (...writes: string[]): ResolvedPipeline["steps"][number] => ({ name: "queue.loadEntry", fn: async (ctx) => ok(ctx), description: { summary: "queue.loadEntry", reads: ["payload"], writes } });
-    const behind = (...steps: ResolvedPipeline["steps"]) => () => checkDataflow({ name: "saveQueued", steps }, [], false, true);
+    const loads = (...writes: string[]): ResolvedPipeline["steps"][number] => ({
+      name: "queue.loadEntry",
+      fn: async (ctx) => ok(ctx),
+      description: { summary: "queue.loadEntry", reads: ["payload"], writes },
+    });
+    const behind =
+      (...steps: ResolvedPipeline["steps"]) =>
+      () =>
+        checkDataflow({ name: "saveQueued", steps }, [], false, true);
     expect(behind(loads("query"), GUARDED)).not.toThrow();
     expect(behind(loads("query.expectedUpdatedAt"), GUARDED)).not.toThrow();
-    expect(() => checkDataflow({ name: "saveQueued", steps: [loads("query"), GUARDED] }, [], true, false)).not.toThrow();
+    expect(() =>
+      checkDataflow({ name: "saveQueued", steps: [loads("query"), GUARDED] }, [], true, false),
+    ).not.toThrow();
     for (const others of [["query?"], ["query.expectedUpdatedAt?"], ["query.locale"], ["payload"]]) {
-      expect(behind(loads(...others), GUARDED), others.join()).toThrow(/requires the query parameter "expectedUpdatedAt", which a run of the pipeline's event trigger never carries and no earlier step is sure to write/);
+      expect(behind(loads(...others), GUARDED), others.join()).toThrow(
+        /requires the query parameter "expectedUpdatedAt", which a run of the pipeline's event trigger never carries and no earlier step is sure to write/,
+      );
     }
     expect(behind(GUARDED, loads("query"))).toThrow(/requires the query parameter "expectedUpdatedAt"/);
   });
 
   it("names only the required query parameters that no earlier step writes", () => {
-    const writer: ResolvedPipeline["steps"][number] = { name: "queue.loadLocale", fn: async (ctx) => ok(ctx), description: { summary: "queue.loadLocale", reads: [], writes: ["query.locale"] } };
-    const both = { ...GUARDED, description: { ...GUARDED.description, requiredQuery: ["locale", "expectedUpdatedAt"] } };
-    expect(() => checkDataflow({ name: "saveQueued", steps: [writer, both] }, [], true, false)).toThrow(/requires the query parameter "expectedUpdatedAt", which/);
-    expect(() => checkDataflow({ name: "saveQueued", steps: [both] }, [], true, false)).toThrow(/requires the query parameters "locale", "expectedUpdatedAt", which/);
+    const writer: ResolvedPipeline["steps"][number] = {
+      name: "queue.loadLocale",
+      fn: async (ctx) => ok(ctx),
+      description: { summary: "queue.loadLocale", reads: [], writes: ["query.locale"] },
+    };
+    const both = {
+      ...GUARDED,
+      description: { ...GUARDED.description, requiredQuery: ["locale", "expectedUpdatedAt"] },
+    };
+    expect(() => checkDataflow({ name: "saveQueued", steps: [writer, both] }, [], true, false)).toThrow(
+      /requires the query parameter "expectedUpdatedAt", which/,
+    );
+    expect(() => checkDataflow({ name: "saveQueued", steps: [both] }, [], true, false)).toThrow(
+      /requires the query parameters "locale", "expectedUpdatedAt", which/,
+    );
   });
 
   it("satisfies a dotted read with a write of its parent", () => {
@@ -156,7 +206,9 @@ describe("checkDataflow", () => {
     const kept = pipeline("kept", ["content.create", "delivery.exportLlms", "probe.llms"]);
     expect(() => checkDataflow(kept, routes("kept", "POST /pages"), false, false)).not.toThrow();
     const replaced = pipeline("replaced", ["delivery.exportLlms", "content.create", "authn.loadIdentity"]);
-    expect(() => checkDataflow(replaced, routes("replaced", "POST /pages"), false, false)).toThrow(/\(earlier writes: result\)/);
+    expect(() => checkDataflow(replaced, routes("replaced", "POST /pages"), false, false)).toThrow(
+      /\(earlier writes: result\)/,
+    );
   });
 
   it("never checks payload reads", () => {

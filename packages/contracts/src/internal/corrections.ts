@@ -1,5 +1,11 @@
 import type { Context } from "@michaelthielemann/kestrel/context";
-import type { CorrectedAt, CorrectedLine, CorrectedMoreLine, Correction, NotedCorrections } from "../helpers/corrections.ts";
+import type {
+  CorrectedAt,
+  CorrectedLine,
+  CorrectedMoreLine,
+  Correction,
+  NotedCorrections,
+} from "../helpers/corrections.ts";
 import { isRecord } from "../helpers/guards.ts";
 import { CORRECTION_CHANGES, type CorrectionChange } from "../helpers/identifiers.ts";
 import { markupLoss, mergedMarkupLoss } from "../helpers/markup.ts";
@@ -43,8 +49,10 @@ function keysIn(path: CorrectedAt["path"]): Array<string | number> {
 }
 
 const ENDS = PATH_LIMIT / 2;
-const withoutMiddle = (text: string, between: string): string => (text.length <= PATH_LIMIT ? text : `${text.slice(0, ENDS)}${between}${text.slice(-ENDS)}`);
-const cutToLimit = (text: string): string => (text.length <= PATH_LIMIT ? text : withoutMiddle(text, "\u2026").replace(/\p{Cs}/gu, "\ufffd"));
+const withoutMiddle = (text: string, between: string): string =>
+  text.length <= PATH_LIMIT ? text : `${text.slice(0, ENDS)}${between}${text.slice(-ENDS)}`;
+const cutToLimit = (text: string): string =>
+  text.length <= PATH_LIMIT ? text : withoutMiddle(text, "\u2026").replace(/\p{Cs}/gu, "\ufffd");
 
 /**
  * The JSON Pointer to a place as an answer, a report or a log names it. One longer than {@link PATH_LIMIT} is cut in the
@@ -70,7 +78,11 @@ function rankIn(body: Readonly<Record<string, unknown>>): (field: string | undef
  * The first {@link CORRECTIONS_LIMIT} of `list` in the order `body` holds the fields `field` names; those of one field
  * keep their order, and those of a field the body does not have come last.
  */
-export function firstInBody<T>(body: Readonly<Record<string, unknown>>, list: readonly T[], field: (one: T) => string | undefined): T[] {
+export function firstInBody<T>(
+  body: Readonly<Record<string, unknown>>,
+  list: readonly T[],
+  field: (one: T) => string | undefined,
+): T[] {
   const rank = rankIn(body);
   return [...list].sort((a, b) => rank(field(a)) - rank(field(b))).slice(0, CORRECTIONS_LIMIT);
 }
@@ -79,7 +91,15 @@ export function firstInBody<T>(body: Readonly<Record<string, unknown>>, list: re
 export const valueAtPointer = (value: unknown, pointer: string): unknown => valueAt(value, keysOf(pointer));
 
 function valueAt(value: unknown, keys: ReadonlyArray<string | number>): unknown {
-  return keys.reduce((inside: unknown, key) => (isRecord(inside) && Object.hasOwn(inside, key) ? inside[key] : Array.isArray(inside) ? inside[Number(key)] : undefined), value);
+  return keys.reduce(
+    (inside: unknown, key) =>
+      isRecord(inside) && Object.hasOwn(inside, key)
+        ? inside[key]
+        : Array.isArray(inside)
+          ? inside[Number(key)]
+          : undefined,
+    value,
+  );
 }
 
 const fits = (value: unknown): value is string => typeof value === "string" && value.length <= WRITTEN_LIMIT;
@@ -88,22 +108,39 @@ type Found = Omit<Correction, "path">;
 
 function foundIn({ value, changes, removed, markup }: CorrectedAt): Found {
   const isRepeated = fits(value) && !changes.includes(CLEANED);
-  return { ...(isRepeated ? { written: value } : {}), changes, ...(removed === undefined ? {} : { removed }), ...(markup === undefined ? {} : { markup: markupLoss(markup) }) };
+  return {
+    ...(isRepeated ? { written: value } : {}),
+    changes,
+    ...(removed === undefined ? {} : { removed }),
+    ...(markup === undefined ? {} : { markup: markupLoss(markup) }),
+  };
 }
 
 function bothFound(first: Found | undefined, last: Found): Found {
   if (first === undefined) return last;
   const { written } = last;
-  const changes = CORRECTION_CHANGES.filter((change) => first.changes.includes(change) || last.changes.includes(change));
+  const changes = CORRECTION_CHANGES.filter(
+    (change) => first.changes.includes(change) || last.changes.includes(change),
+  );
   const removed = [...new Set([...(first.removed ?? []), ...(last.removed ?? [])])].slice(0, REMOVED_LIMIT);
-  const markup = first.markup !== undefined && last.markup !== undefined ? mergedMarkupLoss(first.markup, last.markup) : (first.markup ?? last.markup);
-  return { ...(written === undefined || changes.includes(CLEANED) ? {} : { written }), changes, ...(removed.length === 0 ? {} : { removed }), ...(markup === undefined ? {} : { markup }) };
+  const markup =
+    first.markup !== undefined && last.markup !== undefined
+      ? mergedMarkupLoss(first.markup, last.markup)
+      : (first.markup ?? last.markup);
+  return {
+    ...(written === undefined || changes.includes(CLEANED) ? {} : { written }),
+    changes,
+    ...(removed.length === 0 ? {} : { removed }),
+    ...(markup === undefined ? {} : { markup }),
+  };
 }
 
 const NOTED_NOW = 1 << CORRECTION_CHANGES.length;
 export const EVERY_CHANGE = NOTED_NOW - 1;
-const bitsOf = (changes: readonly CorrectionChange[]): number => changes.reduce((bits, change) => bits | (1 << CORRECTION_CHANGES.indexOf(change)), 0);
-export const inBits = (bits: number): CorrectionChange[] => CORRECTION_CHANGES.filter((_, i) => (bits & (1 << i)) !== 0);
+const bitsOf = (changes: readonly CorrectionChange[]): number =>
+  changes.reduce((bits, change) => bits | (1 << CORRECTION_CHANGES.indexOf(change)), 0);
+export const inBits = (bits: number): CorrectionChange[] =>
+  CORRECTION_CHANGES.filter((_, i) => (bits & (1 << i)) !== 0);
 
 interface Listed {
   place: number;
@@ -117,7 +154,10 @@ interface Noted extends Listed {
   isKnown: boolean;
 }
 
-const isAt = (place: number) => (one: Listed): boolean => one.place === place;
+const isAt =
+  (place: number) =>
+  (one: Listed): boolean =>
+    one.place === place;
 
 function insertByRank(first: Noted[], one: Noted): void {
   let at = first.length;
@@ -126,15 +166,30 @@ function insertByRank(first: Noted[], one: Noted): void {
   if (first.length > CORRECTIONS_LIMIT) first.pop();
 }
 
-function correctedLine(ctx: Context, { path, found, sent, isKnown }: Noted): Omit<CorrectedLine, "reason" | "document"> {
+function correctedLine(
+  ctx: Context,
+  { path, found, sent, isKnown }: Noted,
+): Omit<CorrectedLine, "reason" | "document"> {
   const keys = keysIn(path);
   const field = sent?.field ?? keys[0];
   const value = sent === undefined ? valueAt(ctx.payload, keys) : sent.value;
   const isRepeated = !isKnown && fits(value) && !found.changes.includes(CLEANED);
-  return { ...(field === undefined ? {} : { field: cutToLimit(String(field)) }), ...(isRepeated ? { value } : {}), path: boundedPointer(path), ...found };
+  return {
+    ...(field === undefined ? {} : { field: cutToLimit(String(field)) }),
+    ...(isRepeated ? { value } : {}),
+    path: boundedPointer(path),
+    ...found,
+  };
 }
 
-const NONE: NotedCorrections["changes"] = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, shortened: 0, "disallowed-markup": 0 };
+const NONE: NotedCorrections["changes"] = {
+  "edge-white-space": 0,
+  "control-characters": 0,
+  "unicode-form": 0,
+  "address-form": 0,
+  shortened: 0,
+  "disallowed-markup": 0,
+};
 
 function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLine, "reason" | "document"> {
   const each = CORRECTION_CHANGES.filter((change) => changes[change] > 0);
@@ -184,7 +239,14 @@ export function correctionNotes(ctx: Context, document: string = ctx.params.id ?
       }
       const at = rank(places.fieldOf(place));
       if (first.length === CORRECTIONS_LIMIT && at >= (first.at(-1)?.rank ?? 0)) return;
-      insertByRank(first, { place, path: one.path, found: foundIn(one), rank: at, sent: one.sent, isKnown: known !== 0 });
+      insertByRank(first, {
+        place,
+        path: one.path,
+        found: foundIn(one),
+        rank: at,
+        sent: one.sent,
+        isKnown: known !== 0,
+      });
     },
     noted() {
       if (opened === undefined) return ctx;
@@ -200,9 +262,16 @@ export function correctionNotes(ctx: Context, document: string = ctx.params.id ?
         else if (!one.isKnown) listed.push(one);
       }
       const named = firstInBody(ctx.payload, listed, ({ place }) => places.fieldOf(place));
-      const corrections: NotedCorrections = { corrections: named.map(({ path, found }) => ({ path: boundedPointer(path), ...found })), total, changes, places, named: named.map(({ path }) => path) };
+      const corrections: NotedCorrections = {
+        corrections: named.map(({ path, found }) => ({ path: boundedPointer(path), ...found })),
+        total,
+        changes,
+        places,
+        named: named.map(({ path }) => path),
+      };
       for (const one of first) ctx.transferJob?.report({ reason: "corrected", document, ...correctedLine(ctx, one) });
-      if (total > CORRECTIONS_LIMIT) ctx.transferJob?.report({ reason: "corrected-more", document, ...closingLine(corrections) });
+      if (total > CORRECTIONS_LIMIT)
+        ctx.transferJob?.report({ reason: "corrected-more", document, ...closingLine(corrections) });
       return { ...ctx, corrections };
     },
   };

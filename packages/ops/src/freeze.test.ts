@@ -60,11 +60,18 @@ describe("backup create --freeze over a running app", { timeout: 30_000 }, () =>
       await running("freeze-unreadable", async (s) => {
         damage(s, await s.newest());
         const writes = s.bucket.writes.length;
-        const refused = await s.h.run([...FREEZE, "--yes", "--answers", s.h.answers({ "unsealed-stop": "accept" })], QUICK);
+        const refused = await s.h.run(
+          [...FREEZE, "--yes", "--answers", s.h.answers({ "unsealed-stop": "accept" })],
+          QUICK,
+        );
         expect(s.stop.mock.calls).toHaveLength(0);
         expect(refused.code).toBe(1);
-        expect(refused.stderr).toContain("; no backup was written, and a start on an empty disk cannot take this generation either; nothing was stopped or changed\n");
-        expect(refused.stderr).toContain("hint: the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again\n");
+        expect(refused.stderr).toContain(
+          "; no backup was written, and a start on an empty disk cannot take this generation either; nothing was stopped or changed\n",
+        );
+        expect(refused.stderr).toContain(
+          "hint: the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again\n",
+        );
         expect(s.h.app.starts).toBe(1);
         expect(s.bucket.writes.slice(writes).filter((write) => write.key.includes("objects/"))).toEqual([]);
       });
@@ -73,8 +80,17 @@ describe("backup create --freeze over a running app", { timeout: 30_000 }, () =>
 
   it("names the signing key and no new snapshot when the replica is not signed with app.replicaSigningKey", async () => {
     await running("freeze-unsigned", async (s) => {
-      s.h.editEnvironments((file) => Reflect.set(Object(file.environments.prod?.app), "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" }));
-      const refused = await s.h.run(FREEZE, { ...QUICK, env: { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: "a-signing-key-of-at-least-thirty-two-characters" } });
+      s.h.editEnvironments((file) =>
+        Reflect.set(Object(file.environments.prod?.app), "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" }),
+      );
+      const refused = await s.h.run(FREEZE, {
+        ...QUICK,
+        env: {
+          OPS_ACCESS_KEY: SECRETS.accessKeyId,
+          OPS_SECRET_KEY: SECRETS.secretAccessKey,
+          REPLICA_SIGNING_KEY: "a-signing-key-of-at-least-thirty-two-characters",
+        },
+      });
       expect(s.stop.mock.calls).toHaveLength(0);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("carries no signature");
@@ -95,7 +111,9 @@ describe("backup create --freeze over a running app", { timeout: 30_000 }, () =>
       s.reads.length = 0;
       const done = await s.h.run(FREEZE, QUICK);
       expect(done.code).toBe(0);
-      const after = (await listGenerations(s.h.store, PREFIXES.replica)).find((generation) => generation.name === before.name) ?? before;
+      const after =
+        (await listGenerations(s.h.store, PREFIXES.replica)).find((generation) => generation.name === before.name) ??
+        before;
       expect(after.segments.map((info) => info.key)).toEqual(before.segments.map((info) => info.key));
       const objects = [after.snapshot?.key ?? "", ...after.segments.map((info) => info.key)];
       expect(objects.map((key) => untilStart.filter((read) => read === key).length)).toEqual(objects.map(() => 1));
@@ -112,7 +130,10 @@ describe("backup create --freeze over a running app", { timeout: 30_000 }, () =>
       };
       const done = await s.h.run(FREEZE, QUICK);
       expect(done.code).toBe(0);
-      const copy = await s.h.run(["restore", "--to", "local", `${s.h.root}/copy`, "--backup", String(done.json.id), "--json"], QUICK);
+      const copy = await s.h.run(
+        ["restore", "--to", "local", `${s.h.root}/copy`, "--backup", String(done.json.id), "--json"],
+        QUICK,
+      );
       expect(copy.code).toBe(0);
       const db = new DatabaseSync(String(copy.json.file), { readOnly: true });
       try {

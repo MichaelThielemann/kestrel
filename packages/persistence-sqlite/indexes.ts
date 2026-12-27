@@ -16,20 +16,41 @@ export function declaredIndexName(collection: string, fields: readonly string[])
  * Creates the declared indexes of `table` and drops every index of the form `declaredIndexName` gives that is no longer
  * declared and whose columns are all in `definitions`.
  */
-export function reconcileIndexes(db: DatabaseSync, logger: Logger, collection: string, table: string, definitions: Record<string, FieldDefinition>, declared: readonly (readonly string[])[]): void {
+export function reconcileIndexes(
+  db: DatabaseSync,
+  logger: Logger,
+  collection: string,
+  table: string,
+  definitions: Record<string, FieldDefinition>,
+  declared: readonly (readonly string[])[],
+): void {
   const wanted = new Set<string>();
   for (const fields of declared) {
     const index = declaredIndexName(collection, fields);
     wanted.add(index);
     const started = Date.now();
-    db.exec(`CREATE INDEX IF NOT EXISTS ${quote(index, "index")} ON ${table} (${fields.map((field) => quote(field, "field")).join(", ")})`);
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS ${quote(index, "index")} ON ${table} (${fields.map((field) => quote(field, "field")).join(", ")})`,
+    );
     const tookMs = Date.now() - started;
-    if (tookMs > INDEX_BUILD_WARN_MS) logWarn(logger, "persistence/sqlite: building an index took longer than one second", { collection, fields: [...fields], tookMs });
+    if (tookMs > INDEX_BUILD_WARN_MS)
+      logWarn(logger, "persistence/sqlite: building an index took longer than one second", {
+        collection,
+        fields: [...fields],
+        tookMs,
+      });
   }
   const pattern = new RegExp(`^${collection}_idx_[0-9a-f]{12}$`);
-  for (const { name: index } of boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host")) {
+  for (const { name: index } of boundaryCast<Array<{ name: string }>>(
+    db.prepare(`PRAGMA index_list(${table})`).all(),
+    "host",
+  )) {
     if (!pattern.test(index) || wanted.has(index)) continue;
-    const columns = boundaryCast<Array<{ name: string | null }>>(db.prepare(`PRAGMA index_info(${quote(index, "index")})`).all(), "host");
-    if (columns.every((c) => c.name !== null && Object.hasOwn(definitions, c.name))) db.exec(`DROP INDEX IF EXISTS ${quote(index, "index")}`);
+    const columns = boundaryCast<Array<{ name: string | null }>>(
+      db.prepare(`PRAGMA index_info(${quote(index, "index")})`).all(),
+      "host",
+    );
+    if (columns.every((c) => c.name !== null && Object.hasOwn(definitions, c.name)))
+      db.exec(`DROP INDEX IF EXISTS ${quote(index, "index")}`);
   }
 }

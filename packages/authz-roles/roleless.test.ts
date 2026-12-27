@@ -22,34 +22,56 @@ function probeFor(identity: Identity | null) {
       return {};
     },
     steps: () => ({
-      requireUser: async (ctx: Context) => (identity === null ? ctx.fail("UNAUTHENTICATED", "not authenticated") : ok({ ...ctx, identity })),
+      requireUser: async (ctx: Context) =>
+        identity === null ? ctx.fail("UNAUTHENTICATED", "not authenticated") : ok({ ...ctx, identity }),
       identifyUser: async (ctx: Context) => ok(identity === null ? ctx : { ...ctx, identity }),
       answer: async (ctx: Context) => ok({ ...ctx, result: { ok: true } }),
     }),
     describe: () => ({
       requireUser: { summary: "A signed-in caller", reads: [], writes: ["identity"], security: "required" as const },
-      identifyUser: { summary: "The caller, if signed in", reads: [], writes: ["identity?"], security: "optional" as const },
+      identifyUser: {
+        summary: "The caller, if signed in",
+        reads: [],
+        writes: ["identity?"],
+        security: "optional" as const,
+      },
       answer: { summary: "Answers", reads: [], writes: ["result"], output: { type: "object" } },
     }),
   });
 }
 
 const ADMIN_PIPELINES = [
-  definePipeline({ name: "listMediaFolders", steps: ["probe.requireUser", "authz.requireRole", "authz.require:media.read", "probe.answer"] }),
+  definePipeline({
+    name: "listMediaFolders",
+    steps: ["probe.requireUser", "authz.requireRole", "authz.require:media.read", "probe.answer"],
+  }),
   definePipeline({ name: "adminSchemaModel", steps: ["probe.requireUser", "authz.requireRole", "probe.answer"] }),
 ];
 const OPEN_TO_ANY_ACCOUNT = [
   definePipeline({ name: "me", steps: ["probe.requireUser", "probe.answer"] }),
   definePipeline({ name: "logout", steps: ["probe.requireUser", "probe.answer"] }),
 ];
-const PUBLIC = [definePipeline({ name: "readPage", steps: ["probe.identifyUser", "authz.require:pages.read", "probe.answer"] })];
+const PUBLIC = [
+  definePipeline({ name: "readPage", steps: ["probe.identifyUser", "authz.require:pages.read", "probe.answer"] }),
+];
 
-function start(identity: Identity | null, pipelines: readonly PipelineDefinition[], authz: Record<string, unknown> = {}): Promise<Kestrel> {
+function start(
+  identity: Identity | null,
+  pipelines: readonly PipelineDefinition[],
+  authz: Record<string, unknown> = {},
+): Promise<Kestrel> {
   return boot({
     config: {
       modules: [
         { use: "./probe.ts", config: {} },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["*"], editor: ["pages.*", "media.*"] }, anonymous: ["pages.read", "media.read"], ...authz } },
+        {
+          use: "@michaelthielemann/kestrel-authz-roles",
+          config: {
+            roles: { admin: ["*"], editor: ["pages.*", "media.*"] },
+            anonymous: ["pages.read", "media.read"],
+            ...authz,
+          },
+        },
       ],
       triggers: [],
       http: null,
@@ -71,7 +93,8 @@ describe("authz/roles: an account without a configured role", () => {
         expect(run.status, `${identity.id} on ${pipeline.name}`).toBe(403);
         expect(run.code).toBe("FORBIDDEN");
       }
-      for (const pipeline of OPEN_TO_ANY_ACCOUNT) expect((await kestrel.run(pipeline.name, { trigger })).status, pipeline.name).toBe(200);
+      for (const pipeline of OPEN_TO_ANY_ACCOUNT)
+        expect((await kestrel.run(pipeline.name, { trigger })).status, pipeline.name).toBe(200);
       await kestrel.stop();
     }
   });
@@ -82,19 +105,25 @@ describe("authz/roles: an account without a configured role", () => {
     const asRoleless = await roleless.run("readPage", { trigger });
     const asAnonymous = await anonymous.run("readPage", { trigger });
     expect(asRoleless.status).toBe(200);
-    expect({ status: asRoleless.status, result: asRoleless.result }).toEqual({ status: asAnonymous.status, result: asAnonymous.result });
+    expect({ status: asRoleless.status, result: asRoleless.result }).toEqual({
+      status: asAnonymous.status,
+      result: asAnonymous.result,
+    });
     await roleless.stop();
     await anonymous.stop();
   });
 
   it("lets an account with a configured role through authz.requireRole", async () => {
     const kestrel = await start(EDITOR, ADMIN_PIPELINES);
-    for (const pipeline of ADMIN_PIPELINES) expect((await kestrel.run(pipeline.name, { trigger })).status, pipeline.name).toBe(200);
+    for (const pipeline of ADMIN_PIPELINES)
+      expect((await kestrel.run(pipeline.name, { trigger })).status, pipeline.name).toBe(200);
     await kestrel.stop();
   });
 
   it("answers 401 on authz.requireRole without a signed-in caller", async () => {
-    const kestrel = await start(null, [definePipeline({ name: "probe", steps: ["probe.identifyUser", "authz.requireRole", "probe.answer"] })]);
+    const kestrel = await start(null, [
+      definePipeline({ name: "probe", steps: ["probe.identifyUser", "authz.requireRole", "probe.answer"] }),
+    ]);
     expect((await kestrel.run("probe", { trigger })).status).toBe(401);
     await kestrel.stop();
   });
@@ -102,12 +131,18 @@ describe("authz/roles: an account without a configured role", () => {
   it("fails boot for a pipeline that needs a signed-in caller but does not require a role, naming it", async () => {
     const leaky = definePipeline({ name: "listUsers", steps: ["probe.requireUser", "probe.answer"] });
     await expect(start(EDITOR, [leaky])).rejects.toThrow(/pipeline "listUsers".*authz\.requireRole/);
-    const beforeAuthn = definePipeline({ name: "listUsers", steps: ["authz.requireRole", "probe.requireUser", "probe.answer"] });
+    const beforeAuthn = definePipeline({
+      name: "listUsers",
+      steps: ["authz.requireRole", "probe.requireUser", "probe.answer"],
+    });
     await expect(start(EDITOR, [beforeAuthn])).rejects.toThrow(/listUsers/);
   });
 
   it("fails boot when authz.requireRole comes only after a step that does the work", async () => {
-    const late = definePipeline({ name: "listUsers", steps: ["probe.requireUser", "probe.answer", "authz.requireRole"] });
+    const late = definePipeline({
+      name: "listUsers",
+      steps: ["probe.requireUser", "probe.answer", "authz.requireRole"],
+    });
     await expect(start(EDITOR, [late])).rejects.toThrow(/pipeline "listUsers".*authz\.requireRole/);
   });
 

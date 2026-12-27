@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot } from "@michaelthielemann/kestrel";
-import { defineModule, type AttachContext, type Deps, type ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
+import {
+  defineModule,
+  type AttachContext,
+  type Deps,
+  type ModuleDefinition,
+} from "@michaelthielemann/kestrel/defineModule";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -52,9 +57,18 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIES], options: { recover?: boolean; triggers?: boolean; logger?: Logger; probe?: ModuleDefinition } = {}) {
+async function bootInstance(
+  delivery: (typeof DELIVERIES)[keyof typeof DELIVERIES],
+  options: { recover?: boolean; triggers?: boolean; logger?: Logger; probe?: ModuleDefinition } = {},
+) {
   const configured = options.recover === true ? { recovery } : {};
-  const triggers = options.triggers === false ? [] : EVENTS_RAISED.flatMap((event) => [{ event, pipeline: "record" }, { event, pipeline: "notify" }]);
+  const triggers =
+    options.triggers === false
+      ? []
+      : EVENTS_RAISED.flatMap((event) => [
+          { event, pipeline: "record" },
+          { event, pipeline: "notify" },
+        ]);
   const kestrel = await boot({
     config: {
       modules: [
@@ -62,7 +76,13 @@ async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIE
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
         ...(options.probe === undefined ? [] : [{ use: "./probe.ts", config: {} }]),
         { use: delivery.use, config: delivery.config },
-        { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "owner", passwordHash: hashPassword("the owner's long password") }, ...configured } },
+        {
+          use: "@michaelthielemann/kestrel-authn-multi",
+          config: {
+            bootstrap: { username: "owner", passwordHash: hashPassword("the owner's long password") },
+            ...configured,
+          },
+        },
         { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY, ...configured } },
         { use: "@michaelthielemann/kestrel-audit-persistence", config: {} },
         { use: "@michaelthielemann/kestrel-inbox-default", config: { types: ["account.changed"] } },
@@ -80,7 +100,11 @@ async function bootInstance(delivery: (typeof DELIVERIES)[keyof typeof DELIVERIE
       "@michaelthielemann/kestrel-audit-persistence": auditPersistence,
       "@michaelthielemann/kestrel-inbox-default": inbox,
     },
-    pipelines: [definePipeline({ name: "record", steps: ["audit.record"] }), definePipeline({ name: "notify", steps: ["inbox.deliver:account.changed?to=id"] }), definePipeline({ name: "forget", steps: ["mfa.forget"] })],
+    pipelines: [
+      definePipeline({ name: "record", steps: ["audit.record"] }),
+      definePipeline({ name: "notify", steps: ["inbox.deliver:account.changed?to=id"] }),
+      definePipeline({ name: "forget", steps: ["mfa.forget"] }),
+    ],
     logger: options.logger ?? silentLogger,
   });
   const db = kestrel.contracts.get(PERSISTENCE);
@@ -110,11 +134,14 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
       await again.kestrel.stop();
       return users;
     })();
-    expect(entries.map(({ event, identityId, ip, params }) => ({ event, identityId, ip, params })).sort((a, b) => a.event.localeCompare(b.event))).toEqual(
-      EVENTS_RAISED.map((event) => ({ event, identityId: "recovery", ip: null, params: { id: user?.id } })),
-    );
+    expect(
+      entries
+        .map(({ event, identityId, ip, params }) => ({ event, identityId, ip, params }))
+        .sort((a, b) => a.event.localeCompare(b.event)),
+    ).toEqual(EVENTS_RAISED.map((event) => ({ event, identityId: "recovery", ip: null, params: { id: user?.id } })));
     const stored = JSON.stringify(entries);
-    for (const secret of [NEW_PASSWORD, ...recovery.passwordHash.split("$").slice(-2), "owner"]) expect(stored).not.toContain(secret);
+    for (const secret of [NEW_PASSWORD, ...recovery.passwordHash.split("$").slice(-2), "owner"])
+      expect(stored).not.toContain(secret);
   });
 
   it("is recorded at the first start with a trigger when the boot that applied it had none", async () => {
@@ -140,7 +167,8 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
     await recorded(first.rows);
     const [user] = await first.rows<Document>("authn_users");
     for (const collection of ["authn_recoveries", RECOVERIES]) {
-      for (const row of await first.rows<Document>(collection)) expectOk(await first.db.updateOne(collection, row.id, { announced: false, userId: user?.id }));
+      for (const row of await first.rows<Document>(collection))
+        expectOk(await first.db.updateOne(collection, row.id, { announced: false, userId: user?.id }));
     }
     await first.kestrel.stop();
 
@@ -164,13 +192,28 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
     const [user] = await applied.rows<Document>("authn_users");
     const authn = await createAuthnMulti(authnSchema.parse({}), applied.db);
     expectOk(await authn.deleteUser(user?.id ?? ""));
-    if (forget) expect((await applied.kestrel.run("forget", { trigger: { kind: "event", name: "user.deleted" }, payload: { id: user?.id } })).status).toBe(200);
+    if (forget)
+      expect(
+        (
+          await applied.kestrel.run("forget", {
+            trigger: { kind: "event", name: "user.deleted" },
+            payload: { id: user?.id },
+          })
+        ).status,
+      ).toBe(200);
     await applied.kestrel.stop();
 
     const { kestrel, rows } = await bootInstance(delivery);
     await kestrel.start();
-    await vi.waitFor(async () => expect(await rows("mfa_recoveries")).toMatchObject([{ announced: true, userId: null }]));
-    const stored = [await rows("audit_entries"), await rows("inbox_messages"), await rows("authn_recoveries"), await rows("mfa_recoveries")];
+    await vi.waitFor(async () =>
+      expect(await rows("mfa_recoveries")).toMatchObject([{ announced: true, userId: null }]),
+    );
+    const stored = [
+      await rows("audit_entries"),
+      await rows("inbox_messages"),
+      await rows("authn_recoveries"),
+      await rows("mfa_recoveries"),
+    ];
     await kestrel.stop();
 
     expect(stored.slice(0, 2)).toEqual([[], []]);
@@ -180,12 +223,14 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
   it("clears the id of an account that is gone at a start without any trigger", async () => {
     const applied = await bootInstance(delivery, { recover: true, triggers: false });
     const [user] = await applied.rows<Document>("authn_users");
-    for (const row of await applied.rows<Document>("authn_users")) expectOk(await applied.db.deleteOne("authn_users", row.id));
+    for (const row of await applied.rows<Document>("authn_users"))
+      expectOk(await applied.db.deleteOne("authn_users", row.id));
     await applied.kestrel.stop();
 
     const { kestrel, rows } = await bootInstance(delivery, { triggers: false });
     await vi.waitFor(async () => {
-      for (const collection of ["authn_recoveries", RECOVERIES]) expect(await rows(collection)).toMatchObject([{ announced: true, userId: null }]);
+      for (const collection of ["authn_recoveries", RECOVERIES])
+        expect(await rows(collection)).toMatchObject([{ announced: true, userId: null }]);
     });
     expect(JSON.stringify([await rows("authn_recoveries"), await rows(RECOVERIES)])).not.toContain(user?.id);
     await kestrel.stop();
@@ -194,7 +239,10 @@ describe.each(Object.entries(DELIVERIES))("a recovery with %s", (_name, delivery
   it("keeps the entry of an existing account whose second factor is removed while the event is pending", async () => {
     const applied = await bootInstance(delivery, { recover: true, triggers: false });
     const [user] = await applied.rows<Document>("authn_users");
-    expect((await applied.kestrel.run("forget", { trigger: { kind: "event", name: "cli" }, payload: { id: user?.id } })).status).toBe(200);
+    expect(
+      (await applied.kestrel.run("forget", { trigger: { kind: "event", name: "cli" }, payload: { id: user?.id } }))
+        .status,
+    ).toBe(200);
     await applied.kestrel.stop();
 
     const { kestrel, rows } = await bootInstance(delivery);
@@ -258,4 +306,3 @@ describe("a stop while neither event of a recovery can be handed over", () => {
     expect(performance.now() - before).toBeLessThan(1900);
   });
 });
-

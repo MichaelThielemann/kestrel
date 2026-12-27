@@ -29,29 +29,58 @@ const ROUTES = {
   events: routeWith({ liveWhen: { status: "published" }, mount: true }),
 };
 
-type Seed = (create: (slug: string, parent?: string) => Promise<string>, mount: (mounts: Record<string, string>) => Promise<void>) => Promise<void>;
+type Seed = (
+  create: (slug: string, parent?: string) => Promise<string>,
+  mount: (mounts: Record<string, string>) => Promise<void>,
+) => Promise<void>;
 
 async function seeded(seed: Seed = async () => {}, maxDepth = 3) {
   const db = createFakePersistence();
   const raw = await createContentDefault(MODEL, db);
   await seed(
-    async (slug, parent) => expectOk(await raw.create("pages", { slug, title: slug, status: "published", ...(parent === undefined ? {} : { parent }) })).id,
+    async (slug, parent) =>
+      expectOk(
+        await raw.create("pages", {
+          slug,
+          title: slug,
+          status: "published",
+          ...(parent === undefined ? {} : { parent }),
+        }),
+      ).id,
     async (mounts) => void expectOk(await raw.set("settings", { title: "Site", mounts })),
   );
-  const routed = await routedSite({ model: MODEL, routes: ROUTES, db, config: { maxDepth, mounts: { type: "settings", field: "mounts" } } });
+  const routed = await routedSite({
+    model: MODEL,
+    routes: ROUTES,
+    db,
+    config: { maxDepth, mounts: { type: "settings", field: "mounts" } },
+  });
   const { content } = routed;
-  const create = async (slug: string, parent?: string) => content.create("pages", { slug, title: slug, status: "published", ...(parent === undefined ? {} : { parent }) });
+  const create = async (slug: string, parent?: string) =>
+    content.create("pages", { slug, title: slug, status: "published", ...(parent === undefined ? {} : { parent }) });
   const page = async (slug: string, parent?: string): Promise<string> => expectOk(await create(slug, parent)).id;
   const save = (id: string, patch: Record<string, unknown>) => content.update("pages", id, patch);
-  const saved = async (id: string, patch: Record<string, unknown>): Promise<void> => void expectOk(await save(id, patch));
+  const saved = async (id: string, patch: Record<string, unknown>): Promise<void> =>
+    void expectOk(await save(id, patch));
   const refused = async (result: ReturnType<typeof save>) => expectErr(await result, "VALIDATION").details?.fields;
   const mount = (mounts: Record<string, string | null>, title = "Site") => content.set("settings", { title, mounts });
   return { ...routed, create, page, save, saved, refused, mount };
 }
 
-const tooDeep = (count: number) => [{ field: "parent", message: expect.any(String) as unknown, reason: "tooDeep", maxDepth: 3, count }];
-const homeHasSubpages = (count: number) => [{ field: "slug", message: expect.any(String) as unknown, reason: "homeHasSubpages", count }];
-const homeHoldsMount = (field: string, collection: string) => [{ field, message: `${collection}: the home page cannot hold a mounted collection`, reason: "homeHoldsMount", collection }];
+const tooDeep = (count: number) => [
+  { field: "parent", message: expect.any(String) as unknown, reason: "tooDeep", maxDepth: 3, count },
+];
+const homeHasSubpages = (count: number) => [
+  { field: "slug", message: expect.any(String) as unknown, reason: "homeHasSubpages", count },
+];
+const homeHoldsMount = (field: string, collection: string) => [
+  {
+    field,
+    message: `${collection}: the home page cannot hold a mounted collection`,
+    reason: "homeHoldsMount",
+    collection,
+  },
+];
 
 describe("site/default tree rules: a save that would break the tree is refused", () => {
   it("refuses the home slug for a page with subpages and counts the pages directly below", async () => {
@@ -116,7 +145,9 @@ describe("site/default tree rules: a home page that already has subpages", () =>
     await s.saved(s.first, { title: "First 2" });
     await s.saved(s.first, { slug: "renamed" });
     await s.saved(s.first, { status: "draft" });
-    expectOk(await s.content.update("pages", s.first, { slug: "first-en", title: "First", status: "draft" }, { locale: "en" }));
+    expectOk(
+      await s.content.update("pages", s.first, { slug: "first-en", title: "First", status: "draft" }, { locale: "en" }),
+    );
     expectOk(await s.content.removeTranslation("pages", s.first, "en"));
   });
 
@@ -124,8 +155,12 @@ describe("site/default tree rules: a home page that already has subpages", () =>
     const s = await broken();
     await s.saved(s.first, { parent: null });
     await s.saved(s.second, { parent: s.first });
-    expect(await s.refused(s.create("third", s.home))).toEqual([expect.objectContaining({ field: "parent", reason: "homeHasNoChildren" })]);
-    expect(await s.refused(s.save(s.first, { parent: s.home }))).toEqual([expect.objectContaining({ reason: "homeHasNoChildren" })]);
+    expect(await s.refused(s.create("third", s.home))).toEqual([
+      expect.objectContaining({ field: "parent", reason: "homeHasNoChildren" }),
+    ]);
+    expect(await s.refused(s.save(s.first, { parent: s.home }))).toEqual([
+      expect.objectContaining({ reason: "homeHasNoChildren" }),
+    ]);
   });
 
   it("is repaired by renaming the home page first, after which it cannot take the home slug back", async () => {
@@ -240,7 +275,9 @@ describe("site/default tree rules: a home page that already has a parent", () =>
     await s.saved(s.home, { title: "Home 2" });
     await s.saved(s.home, { parent: s.other });
     await s.saved(s.home, { slug: "start" });
-    expect(await s.refused(s.save(s.home, { slug: "home" }))).toEqual([expect.objectContaining({ field: "parent", reason: "homeHasNoParent" })]);
+    expect(await s.refused(s.save(s.home, { slug: "home" }))).toEqual([
+      expect.objectContaining({ field: "parent", reason: "homeHasNoParent" }),
+    ]);
   });
 
   it("can be moved to the top level", async () => {

@@ -8,7 +8,11 @@ async function allocatedBytes(work: () => unknown): Promise<number> {
   session.connect();
   try {
     await session.post("HeapProfiler.enable");
-    const sampling = { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
+    const sampling = {
+      samplingInterval: 16384,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    };
     await session.post("HeapProfiler.startSampling", sampling);
     work();
     const { profile } = await session.post("HeapProfiler.stopSampling");
@@ -36,6 +40,8 @@ describe("validate/jsonschema over a large value", () => {
 
   it("looks for an empty text with next to nothing allocated per value", async () => {
     const never = (): boolean => false;
-    expect((await allocatedBytes(() => nullForEmptyTexts({}, value, never, never, () => null))) / VALUES).toBeLessThan(16);
+    expect((await allocatedBytes(() => nullForEmptyTexts({}, value, never, never, () => null))) / VALUES).toBeLessThan(
+      16,
+    );
   });
 });

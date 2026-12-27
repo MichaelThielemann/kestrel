@@ -18,17 +18,36 @@ function argumentOf(step: PipelineStepManifest): string {
  */
 export function workingCopyProblems(manifest: Manifest, collections: readonly string[]): string[] {
   if (collections.length === 0) return [];
-  const contentModules = new Set(manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
+  const contentModules = new Set(
+    manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name),
+  );
   const problems: string[] = [];
   for (const pipeline of manifest.pipelines) {
     pipeline.steps.forEach((step, index) => {
-      if (!contentModules.has(step.module) || !isContentWrite(step.description) || !WRITES_INTO_STORED_LOCALE.has(step.name.slice(step.name.indexOf(".") + 1))) return;
+      if (
+        !contentModules.has(step.module) ||
+        !isContentWrite(step.description) ||
+        !WRITES_INTO_STORED_LOCALE.has(step.name.slice(step.name.indexOf(".") + 1))
+      )
+        return;
       const collection = parseStepArgument(argumentOf(step)).target;
       if (!collections.includes(collection)) return;
-      const applies = pipeline.steps.some((other) => other.name === "revisions.applyCopy" && parseStepArgument(argumentOf(other)).target === collection);
+      const applies = pipeline.steps.some(
+        (other) => other.name === "revisions.applyCopy" && parseStepArgument(argumentOf(other)).target === collection,
+      );
       if (applies) return;
-      const kept = pipeline.steps.slice(0, index).some((other) => other.name === "revisions.keepLive" && parseStepArgument(argumentOf(other)).target === collection && (step.atomic === undefined || other.atomic === step.atomic));
-      if (!kept) problems.push(`revisions/default: pipeline "${pipeline.name}" writes "${collection}" with ${step.spec} without revisions.keepLive:${collection} before it${step.atomic === undefined ? "" : " in the same atomic group"}; the write would change a live locale past its working copy`);
+      const kept = pipeline.steps
+        .slice(0, index)
+        .some(
+          (other) =>
+            other.name === "revisions.keepLive" &&
+            parseStepArgument(argumentOf(other)).target === collection &&
+            (step.atomic === undefined || other.atomic === step.atomic),
+        );
+      if (!kept)
+        problems.push(
+          `revisions/default: pipeline "${pipeline.name}" writes "${collection}" with ${step.spec} without revisions.keepLive:${collection} before it${step.atomic === undefined ? "" : " in the same atomic group"}; the write would change a live locale past its working copy`,
+        );
     });
   }
   return problems;

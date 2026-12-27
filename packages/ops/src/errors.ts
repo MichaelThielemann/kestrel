@@ -1,5 +1,9 @@
 import { isKestrelError } from "@michaelthielemann/kestrel/errors";
-import { STORAGE_REASONS, storageErrorText, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import {
+  STORAGE_REASONS,
+  storageErrorText,
+  storageReasonOf,
+} from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { fixedText, literal } from "./redact.ts";
 
 /** What stands beside the message of an {@link OpsError}. */
@@ -35,13 +39,9 @@ export class OpsError extends Error {
   /** See {@link OpsErrorOptions.output}. */
   readonly output?: string | undefined;
 
-  constructor(
-    message: string,
-    exitCode: 1 | 2 = 1,
-    element?: string,
-    options: OpsErrorOptions | string = {},
-  ) {
-    const { code, backupId, hint, output, cause } = typeof options === "string" ? { code: undefined, backupId: options } : options;
+  constructor(message: string, exitCode: 1 | 2 = 1, element?: string, options: OpsErrorOptions | string = {}) {
+    const { code, backupId, hint, output, cause } =
+      typeof options === "string" ? { code: undefined, backupId: options } : options;
     super(message, cause === undefined ? undefined : { cause });
     this.exitCode = exitCode;
     this.element = element;
@@ -62,7 +62,11 @@ const FULL_DISK_HINT = fixedText`free space on this machine, or raise its quota`
 
 function firstText(cause: unknown, member: "hint" | "output"): string | undefined {
   const seen = new Set<unknown>();
-  for (let link = cause; typeof link === "object" && link !== null && !seen.has(link); link = Reflect.get(link, "cause")) {
+  for (
+    let link = cause;
+    typeof link === "object" && link !== null && !seen.has(link);
+    link = Reflect.get(link, "cause")
+  ) {
     seen.add(link);
     const text: unknown = Reflect.get(link, member);
     if (typeof text === "string" && (member === "hint" || Reflect.get(link, "name") === "OpsError")) return text;
@@ -77,7 +81,14 @@ export function notesOf(cause: unknown): FailureNotes {
   return { ...(hint === undefined ? {} : { hint }), ...(output === undefined ? {} : { output }) };
 }
 
-const WRITTEN_FOR_THE_OPERATOR: ReadonlySet<string> = new Set(["OpsError", "StoreError", "LocalDiskFull", "PreconditionFailed", "ObjectMissing", "Interrupted"]);
+const WRITTEN_FOR_THE_OPERATOR: ReadonlySet<string> = new Set([
+  "OpsError",
+  "StoreError",
+  "LocalDiskFull",
+  "PreconditionFailed",
+  "ObjectMissing",
+  "Interrupted",
+]);
 
 /** The disk of this machine took no more bytes; it says nothing about the replica or the backup that was read. */
 export class LocalDiskFull extends Error {
@@ -90,7 +101,10 @@ export function describeFailure(error: unknown, what?: string): string {
   const message = textOf(error);
   if (isKestrelError(error) || (error instanceof Error && WRITTEN_FOR_THE_OPERATOR.has(error.name))) return message;
   const name = error instanceof Error && error.name !== "Error" ? `${error.name}: ` : "";
-  const reason = error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? "no such file or folder" : STORAGE_REASONS[storageReasonOf(error)].text;
+  const reason =
+    error instanceof Error && Reflect.get(error, "code") === "ENOENT"
+      ? "no such file or folder"
+      : STORAGE_REASONS[storageReasonOf(error)].text;
   return fixedText`${literal(what === undefined ? "" : `${what} failed: `)}${literal(reason)} (${name}${message})`;
 }
 

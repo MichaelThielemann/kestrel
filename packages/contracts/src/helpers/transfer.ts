@@ -25,12 +25,15 @@ export interface ActorSteps {
  */
 export function actorSteps(load: (userId: string) => Promise<Result<Identity | null, KestrelError>>): ActorSteps {
   const identifyActor = async (ctx: Context) => {
-    if (ctx.trigger.kind !== "event") return ctx.fail("FORBIDDEN", `authn.identifyActor runs on event triggers only, not on ${ctx.trigger.kind}`);
+    if (ctx.trigger.kind !== "event")
+      return ctx.fail("FORBIDDEN", `authn.identifyActor runs on event triggers only, not on ${ctx.trigger.kind}`);
     const userId = ctx.actor?.userId;
-    if (typeof userId !== "string" || userId === "") return ctx.fail("UNAUTHENTICATED", "authn.identifyActor: the run names no acting user");
+    if (typeof userId !== "string" || userId === "")
+      return ctx.fail("UNAUTHENTICATED", "authn.identifyActor: the run names no acting user");
     const identity = await load(userId);
     if (isErr(identity)) return ctx.fail(identity.error);
-    if (identity.value === null) return ctx.fail("UNAUTHENTICATED", "authn.identifyActor: the acting user does not exist or is deactivated");
+    if (identity.value === null)
+      return ctx.fail("UNAUTHENTICATED", "authn.identifyActor: the acting user does not exist or is deactivated");
     return ok({ ...ctx, identity: identity.value });
   };
   return { identifyActor };
@@ -40,7 +43,8 @@ export function actorSteps(load: (userId: string) => Promise<Result<Identity | n
 export const actorStepDescriptions: Readonly<Record<keyof ActorSteps, StepDescription>> = {
   identifyActor: {
     effect: "read",
-    summary: "Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account",
+    summary:
+      "Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account",
     reads: ["actor"],
     writes: ["identity"],
     errors: {

@@ -9,7 +9,8 @@ import type { JobRow } from "./store.ts";
 
 const WAITS_FOR_ADVANCE = "transfer/default: advancing the jobs failed; the next transfer.advance tries again";
 
-const jobRow = (id: string, more: Partial<JobRow> = {}): JobRow => boundaryCast<JobRow>({ id, phase: "importing", generation: 0, ...more }, "host");
+const jobRow = (id: string, more: Partial<JobRow> = {}): JobRow =>
+  boundaryCast<JobRow>({ id, phase: "importing", generation: 0, ...more }, "host");
 
 describe("transfer/default passes over the running jobs", () => {
   let jobs: JobRow[];
@@ -27,7 +28,10 @@ describe("transfer/default passes over the running jobs", () => {
     lines = [];
     during = () => undefined;
     passFails = null;
-    const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push({ message, error: data?.error }) };
+    const logger: Logger = {
+      ...silentLogger,
+      error: (message, data) => void lines.push({ message, error: data?.error }),
+    };
     advancing = createAdvancing(logger, "jobs", async () => {
       for (const job of [...jobs]) {
         await advancing.step(job, async () => {
@@ -58,21 +62,32 @@ describe("transfer/default passes over the running jobs", () => {
     failing.set("full", "throws").set("busy", "answers");
     expect(await nudged()).toEqual(["full", "first", "busy", "second"]);
     expect(lines).toHaveLength(2);
-    expect(lines).toEqual(expect.arrayContaining([expect.objectContaining({ message: WAITS_FOR_ADVANCE, error: "full" }), expect.objectContaining({ message: WAITS_FOR_ADVANCE })]));
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ message: WAITS_FOR_ADVANCE, error: "full" }),
+        expect.objectContaining({ message: WAITS_FOR_ADVANCE }),
+      ]),
+    );
   });
 
-  it.each(["answers", "throws"] as const)("name the jobs that failed also when the store fails for all of them afterwards (it %s)", async (how) => {
-    jobs = [jobRow("full"), jobRow("busy")];
-    failing.set("full", "throws").set("busy", "throws");
-    passFails = how;
-    await nudged();
-    expect(lines.map(({ message }) => message)).toEqual([WAITS_FOR_ADVANCE, WAITS_FOR_ADVANCE, WAITS_FOR_ADVANCE]);
-    expect(lines.slice(0, 2).map(({ error }) => error)).toEqual(["full", "busy"]);
-    lines.length = 0;
-    const answered = await advancing.advance().then((result) => expectErr(result, "TRANSIENT").message, (error: unknown) => (error instanceof Error ? error.message : ""));
-    expect(answered).toBe("pass");
-    expect(lines.map(({ error }) => error)).toEqual(["full", "busy"]);
-  });
+  it.each(["answers", "throws"] as const)(
+    "name the jobs that failed also when the store fails for all of them afterwards (it %s)",
+    async (how) => {
+      jobs = [jobRow("full"), jobRow("busy")];
+      failing.set("full", "throws").set("busy", "throws");
+      passFails = how;
+      await nudged();
+      expect(lines.map(({ message }) => message)).toEqual([WAITS_FOR_ADVANCE, WAITS_FOR_ADVANCE, WAITS_FOR_ADVANCE]);
+      expect(lines.slice(0, 2).map(({ error }) => error)).toEqual(["full", "busy"]);
+      lines.length = 0;
+      const answered = await advancing.advance().then(
+        (result) => expectErr(result, "TRANSIENT").message,
+        (error: unknown) => (error instanceof Error ? error.message : ""),
+      );
+      expect(answered).toBe("pass");
+      expect(lines.map(({ error }) => error)).toEqual(["full", "busy"]);
+    },
+  );
 
   it("leave a failed job out until transfer.advance, which takes it again", async () => {
     jobs = [jobRow("full"), jobRow("other")];
@@ -91,17 +106,21 @@ describe("transfer/default passes over the running jobs", () => {
     expect(await nudged()).toEqual(["full", "other"]);
   });
 
-  it.each(["before", "after"] as const)("take a failed job again when transfer.advance runs while the pass is under way, asked for %s it failed", async (when) => {
-    jobs = [jobRow("full"), jobRow("other")];
-    failing.set("full", "answers");
-    const asked: Array<Promise<unknown>> = [];
-    during = (id) => {
-      if (asked.length === 0 && id === (when === "before" ? "full" : "other")) asked.push(advancing.advance().catch(() => undefined));
-    };
-    expect(await nudged()).toEqual(["full", "other", "full", "other"]);
-    await Promise.all(asked);
-    expect(await nudged()).toEqual(["other"]);
-  });
+  it.each(["before", "after"] as const)(
+    "take a failed job again when transfer.advance runs while the pass is under way, asked for %s it failed",
+    async (when) => {
+      jobs = [jobRow("full"), jobRow("other")];
+      failing.set("full", "answers");
+      const asked: Array<Promise<unknown>> = [];
+      during = (id) => {
+        if (asked.length === 0 && id === (when === "before" ? "full" : "other"))
+          asked.push(advancing.advance().catch(() => undefined));
+      };
+      expect(await nudged()).toEqual(["full", "other", "full", "other"]);
+      await Promise.all(asked);
+      expect(await nudged()).toEqual(["other"]);
+    },
+  );
 
   it("take a failed job again when transfer.advance has them run later", async () => {
     jobs = [jobRow("full")];
@@ -123,13 +142,16 @@ describe("transfer/default passes over the running jobs", () => {
     expect(await nudged()).toEqual([]);
   });
 
-  it.each([{ phase: "relinking" }, { generation: 1 }] as const)("take a failed job again once it is %o", async (more) => {
-    jobs = [jobRow("full")];
-    failing.set("full", "answers");
-    await nudged();
-    jobs = [jobRow("full", more)];
-    expect(await nudged()).toEqual(["full"]);
-  });
+  it.each([{ phase: "relinking" }, { generation: 1 }] as const)(
+    "take a failed job again once it is %o",
+    async (more) => {
+      jobs = [jobRow("full")];
+      failing.set("full", "answers");
+      await nudged();
+      jobs = [jobRow("full", more)];
+      expect(await nudged()).toEqual(["full"]);
+    },
+  );
 
   it("forget a failed job that is not running any more", async () => {
     jobs = [jobRow("full")];

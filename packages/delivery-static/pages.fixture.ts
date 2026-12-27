@@ -41,7 +41,31 @@ for (const one of list) {
   `<html lang="de"><body><div class="page"><aside><p>Kontakt</p></aside><main><h1>Fragen</h1><details open><summary>Wie lange?</summary><p>Etwa <time datetime="PT2H">2&nbsp;Stunden</time>.</p></details><figure><picture><source srcset="/m/b.avif"><img src="/m/b.jpg" alt="Halle [Nord]"></picture><figcaption>Die Halle, <cite>2026</cite></figcaption></figure><p>1. Tag: * ab 9_00 Uhr * &gt; <a href="https://example.com/karte?x=1&amp;y=(2)" title="Karte" target="_blank">Karte</a> # 3</p><video controls><source src="/m/c.mp4"></video><p hidden>Entwurf</p></main></div></body></html>`,
 ];
 
-const TEXTS = ["Wort", "a b", "- Strich", "+ plus", "1. Punkt", "12. x", "# Raute", "#kein", "&gt; Zitat", "== x", "~~~", "_u_ *s*", "[x](y)", "`code`", "\\", "a_b", "&amp;", "&lt;b&gt;", "ä ö", "x&nbsp;y", "1.", "-", "a``b"];
+const TEXTS = [
+  "Wort",
+  "a b",
+  "- Strich",
+  "+ plus",
+  "1. Punkt",
+  "12. x",
+  "# Raute",
+  "#kein",
+  "&gt; Zitat",
+  "== x",
+  "~~~",
+  "_u_ *s*",
+  "[x](y)",
+  "`code`",
+  "\\",
+  "a_b",
+  "&amp;",
+  "&lt;b&gt;",
+  "ä ö",
+  "x&nbsp;y",
+  "1.",
+  "-",
+  "a``b",
+];
 const SPACES = ["", " ", "\n", "\n  ", "&nbsp;", " &nbsp; ", ""];
 const COMMENTS = ["", "", "", "", "<!---->", "<!--[-->"];
 const FORMATS = ["em", "strong", "b", "i", "u", "s", "sub", "sup", "small", "mark", "span"];
@@ -75,7 +99,9 @@ export function* htmlGenerator({ seed, count }: { seed: number; count: number })
       case 4:
         return `<img src="${pick(["/a.jpg", "", "https://x.example/b (1).png", "data:image/png;base64,AA"])}"${pick(["", ' alt="Bild [1]"', ' alt=""', ' title="T"'])}>`;
       case 5:
-        return inLink ? text() : `<a${pick([' href="/ziel"', ' href="#a"', ' href="https://x.example/?a=1&amp;b=2" title="t"', "", ' href="mailto:a@b.example"'])}>${many(() => inline(depth - 1, true), 3)}</a>`;
+        return inLink
+          ? text()
+          : `<a${pick([' href="/ziel"', ' href="#a"', ' href="https://x.example/?a=1&amp;b=2" title="t"', "", ' href="mailto:a@b.example"'])}>${many(() => inline(depth - 1, true), 3)}</a>`;
       case 6:
         return `<code>${text()}</code>`;
       case 7:
@@ -89,7 +115,8 @@ export function* htmlGenerator({ seed, count }: { seed: number; count: number })
 
   const block = (depth: number, inLink = false): string => {
     const line = (): string => many(() => inline(3, inLink), 4);
-    const flow = (): string => (below(3) > 0 ? line() : many(() => pick(SPACES) + block(depth - 1, inLink), 3) + pick(["", line()]));
+    const flow = (): string =>
+      below(3) > 0 ? line() : many(() => pick(SPACES) + block(depth - 1, inLink), 3) + pick(["", line()]);
     const row = (): string =>
       `<tr>${many(() => {
         const name = pick(["td", "th"]);

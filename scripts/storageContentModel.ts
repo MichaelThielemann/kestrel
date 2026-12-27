@@ -1,6 +1,16 @@
 import type { FieldType } from "../packages/contracts/src/content.ts";
 
-const EVERY_TYPE = { text: true, richtext: true, slug: true, enum: true, ref: true, number: true, date: true, boolean: true, json: true } satisfies Record<FieldType, true>;
+const EVERY_TYPE = {
+  text: true,
+  richtext: true,
+  slug: true,
+  enum: true,
+  ref: true,
+  number: true,
+  date: true,
+  boolean: true,
+  json: true,
+} satisfies Record<FieldType, true>;
 const FIELD_TYPES = Object.keys(EVERY_TYPE).filter((type): type is FieldType => Object.hasOwn(EVERY_TYPE, type));
 
 /** The collection content-default derives from the fixed model the storage-shape lock records. */

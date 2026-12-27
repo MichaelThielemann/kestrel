@@ -27,7 +27,11 @@ export async function sha256InSlices(body: Uint8Array): Promise<string> {
 }
 
 /** A stored file and its sha256 (hex), with `unpack` the content of a gzip file; `null` when there is none or it cannot be unpacked. */
-export async function readHashed(blobs: Blobstore, key: string, unpack: boolean): Promise<Result<{ body: Uint8Array; hash: string } | null, KestrelError>> {
+export async function readHashed(
+  blobs: Blobstore,
+  key: string,
+  unpack: boolean,
+): Promise<Result<{ body: Uint8Array; hash: string } | null, KestrelError>> {
   const stored = await blobs.get(key);
   if (isErr(stored)) return stored.error.code === "NOT_FOUND" ? ok(null) : stored;
   if (stored.value === null) return ok(null);
@@ -40,7 +44,11 @@ export async function readHashed(blobs: Blobstore, key: string, unpack: boolean)
 }
 
 /** The hash {@link readHashed} answers. */
-export async function hashOfStored(blobs: Blobstore, key: string, unpack: boolean): Promise<Result<string | null, KestrelError>> {
+export async function hashOfStored(
+  blobs: Blobstore,
+  key: string,
+  unpack: boolean,
+): Promise<Result<string | null, KestrelError>> {
   const read = await readHashed(blobs, key, unpack);
   return isErr(read) ? read : ok(read.value?.hash ?? null);
 }
@@ -57,7 +65,10 @@ export async function joined(parts: readonly Uint8Array[]): Promise<Uint8Array> 
 }
 
 /** The encoded bytes of a text given in pieces and their sha256 (hex), with a turn of the event loop between slices; `null` once `stopping` answers true. */
-export async function encodePieces(pieces: Iterable<string>, stopping: () => boolean): Promise<{ parts: Uint8Array[]; hash: string } | null> {
+export async function encodePieces(
+  pieces: Iterable<string>,
+  stopping: () => boolean,
+): Promise<{ parts: Uint8Array[]; hash: string } | null> {
   const encoder = new TextEncoder();
   const hash = createHash("sha256");
   const parts: Uint8Array[] = [];

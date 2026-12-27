@@ -13,12 +13,36 @@ export const deliveryModuleRule: Rule = {
   id: "host/delivery-module",
   check(ctx) {
     const tokens = ctx.project.input.config.modules.map((m) => useToken(m.use));
-    if (!tokens.includes("events-inmemory") || tokens.includes("events-direct") || tokens.includes("events-queue")) return [];
+    if (!tokens.includes("events-inmemory") || tokens.includes("events-direct") || tokens.includes("events-queue"))
+      return [];
     const configSource = ctx.readFile(ctx.project.configFile) ?? "";
     const pkgFile = join(ctx.root, "package.json");
-    const configEdit = insertModuleListEntry(ctx.project.configFile, configSource, { anchorUse: "@michaelthielemann/kestrel-events-inmemory", position: "after", use: DIRECT, config: "{}" });
-    const edits = configEdit === undefined ? [] : [configEdit, setDependencyRange(pkgFile, ctx.readFile(pkgFile) ?? "{}", "dependencies", DIRECT, KESTREL_RANGE)];
-    return [{ id: "host/delivery-module", rule: "host/delivery-module", severity: "error", tier: "source", where: { file: ctx.project.configFile }, message: "no delivery module next to events-inmemory", suggestion: "add events-direct", fix: edits.length === 0 ? { kind: "manual" } : { kind: "auto", edits }, docs: "n/a" }];
+    const configEdit = insertModuleListEntry(ctx.project.configFile, configSource, {
+      anchorUse: "@michaelthielemann/kestrel-events-inmemory",
+      position: "after",
+      use: DIRECT,
+      config: "{}",
+    });
+    const edits =
+      configEdit === undefined
+        ? []
+        : [
+            configEdit,
+            setDependencyRange(pkgFile, ctx.readFile(pkgFile) ?? "{}", "dependencies", DIRECT, KESTREL_RANGE),
+          ];
+    return [
+      {
+        id: "host/delivery-module",
+        rule: "host/delivery-module",
+        severity: "error",
+        tier: "source",
+        where: { file: ctx.project.configFile },
+        message: "no delivery module next to events-inmemory",
+        suggestion: "add events-direct",
+        fix: edits.length === 0 ? { kind: "manual" } : { kind: "auto", edits },
+        docs: "n/a",
+      },
+    ];
   },
 };
 

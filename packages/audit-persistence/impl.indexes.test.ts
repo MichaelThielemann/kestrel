@@ -13,7 +13,16 @@ afterEach(() => probe.stop());
 async function filledAudit() {
   probe = probePlans();
   const audit = await createAuditPersistence(probe.db, () => NOW);
-  for (let i = 0; i < 4; i += 1) expectOk(await audit.record({ eventId: null, event: "auth.loggedIn", at: NOW - i * 30 * DAY, identityId: "admin", params: {} }));
+  for (let i = 0; i < 4; i += 1)
+    expectOk(
+      await audit.record({
+        eventId: null,
+        event: "auth.loggedIn",
+        at: NOW - i * 30 * DAY,
+        identityId: "admin",
+        params: {},
+      }),
+    );
   probe.reset();
   return audit;
 }
@@ -36,6 +45,7 @@ describe("audit/persistence indexes", () => {
   it("removes the entries older than the retention through the time index", async () => {
     const audit = await filledAudit();
     expect(expectOk(await audit.prune(45))).toBe(2);
-    for (const statement of probe.serving(COLLECTION, "DELETE", '"at" <')) expect(statement.indexes).toContain(AT_INDEX);
+    for (const statement of probe.serving(COLLECTION, "DELETE", '"at" <'))
+      expect(statement.indexes).toContain(AT_INDEX);
   });
 });

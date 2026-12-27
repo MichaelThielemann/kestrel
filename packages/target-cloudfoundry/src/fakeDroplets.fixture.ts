@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { fakeJson, type FakeCfAnswer, type FakeCloudFoundry, type FakeCfApp, type FakeCfRequest } from "./fakeCloudFoundry.fixture.ts";
+import {
+  fakeJson,
+  type FakeCfAnswer,
+  type FakeCloudFoundry,
+  type FakeCfApp,
+  type FakeCfRequest,
+} from "./fakeCloudFoundry.fixture.ts";
 
 /** One droplet the fake platform holds. */
 export interface FakeDroplet {
@@ -31,10 +37,13 @@ export interface FakeRevision {
   createdAt: string;
 }
 
-const notFound = (): FakeCfAnswer => fakeJson({ errors: [{ code: 10010, title: "CF-ResourceNotFound", detail: "not found" }] });
-const unprocessable = (detail: string): FakeCfAnswer => fakeJson({ errors: [{ code: 10008, title: "CF-UnprocessableEntity", detail }] });
+const notFound = (): FakeCfAnswer =>
+  fakeJson({ errors: [{ code: 10010, title: "CF-ResourceNotFound", detail: "not found" }] });
+const unprocessable = (detail: string): FakeCfAnswer =>
+  fakeJson({ errors: [{ code: 10008, title: "CF-UnprocessableEntity", detail }] });
 
-const field = (value: unknown, ...path: string[]): unknown => path.reduce<unknown>((at, key) => (typeof at === "object" && at !== null ? Reflect.get(at, key) : undefined), value);
+const field = (value: unknown, ...path: string[]): unknown =>
+  path.reduce<unknown>((at, key) => (typeof at === "object" && at !== null ? Reflect.get(at, key) : undefined), value);
 
 /**
  * Droplets, revisions, the web process and environment updates of the fake platform, as extra routes and a
@@ -66,13 +75,35 @@ export class FakeDroplets {
   }
 
   /** Adds a staged droplet of `app`; `current` makes it the app's current droplet and records a revision for it. */
-  addDroplet(app: FakeCfApp, options: { guid?: string; current?: boolean; bits?: string; processTypes?: Record<string, string>; image?: string } = {}): FakeDroplet {
-    const droplet: FakeDroplet = { guid: options.guid ?? randomUUID(), app: app.guid, state: "STAGED", createdAt: this.stamp(), processTypes: options.processTypes ?? { web: "node .output/server/index.mjs" }, bits: options.bits ?? `bits of droplet ${this.droplets.size + 1}`, image: options.image ?? null };
+  addDroplet(
+    app: FakeCfApp,
+    options: {
+      guid?: string;
+      current?: boolean;
+      bits?: string;
+      processTypes?: Record<string, string>;
+      image?: string;
+    } = {},
+  ): FakeDroplet {
+    const droplet: FakeDroplet = {
+      guid: options.guid ?? randomUUID(),
+      app: app.guid,
+      state: "STAGED",
+      createdAt: this.stamp(),
+      processTypes: options.processTypes ?? { web: "node .output/server/index.mjs" },
+      bits: options.bits ?? `bits of droplet ${this.droplets.size + 1}`,
+      image: options.image ?? null,
+    };
     this.droplets.set(droplet.guid, droplet);
     if (options.current === true) {
       app.droplet = droplet.guid;
       const revisions = this.revisions.get(app.guid) ?? [];
-      revisions.push({ guid: randomUUID(), version: revisions.length + 1, droplet: droplet.guid, createdAt: this.stamp() });
+      revisions.push({
+        guid: randomUUID(),
+        version: revisions.length + 1,
+        droplet: droplet.guid,
+        createdAt: this.stamp(),
+      });
       this.revisions.set(app.guid, revisions);
     }
     return droplet;
@@ -82,20 +113,45 @@ export class FakeDroplets {
   process(app: FakeCfApp): FakeProcess {
     const known = this.processes.get(app.guid);
     if (known !== undefined) return known;
-    const created: FakeProcess = { guid: randomUUID(), command: null, memoryMb: 1024, diskMb: 2048, healthCheck: { type: "port", endpoint: null, timeout: null, invocationTimeout: null } };
+    const created: FakeProcess = {
+      guid: randomUUID(),
+      command: null,
+      memoryMb: 1024,
+      diskMb: 2048,
+      healthCheck: { type: "port", endpoint: null, timeout: null, invocationTimeout: null },
+    };
     this.processes.set(app.guid, created);
     return created;
   }
 
   private processJson(app: FakeCfApp): unknown {
     const p = this.process(app);
-    const data: Record<string, unknown> = { timeout: p.healthCheck.timeout, invocation_timeout: p.healthCheck.invocationTimeout };
+    const data: Record<string, unknown> = {
+      timeout: p.healthCheck.timeout,
+      invocation_timeout: p.healthCheck.invocationTimeout,
+    };
     if (p.healthCheck.type === "http") data.endpoint = p.healthCheck.endpoint;
-    return { guid: p.guid, type: "web", command: p.command, instances: app.instances, memory_in_mb: p.memoryMb, disk_in_mb: p.diskMb, health_check: { type: p.healthCheck.type, data } };
+    return {
+      guid: p.guid,
+      type: "web",
+      command: p.command,
+      instances: app.instances,
+      memory_in_mb: p.memoryMb,
+      disk_in_mb: p.diskMb,
+      health_check: { type: p.healthCheck.type, data },
+    };
   }
 
   private dropletJson(d: FakeDroplet): unknown {
-    return { guid: d.guid, state: d.state, created_at: d.createdAt, process_types: d.processTypes, image: d.image, error: d.state === "FAILED" ? this.failUploads : null, links: { app: { href: `https://api.example.test/v3/apps/${d.app}` } } };
+    return {
+      guid: d.guid,
+      state: d.state,
+      created_at: d.createdAt,
+      process_types: d.processTypes,
+      image: d.image,
+      error: d.state === "FAILED" ? this.failUploads : null,
+      links: { app: { href: `https://api.example.test/v3/apps/${d.app}` } },
+    };
   }
 
   private route(request: FakeCfRequest): FakeCfAnswer | undefined {
@@ -104,9 +160,18 @@ export class FakeDroplets {
     if (method !== "GET") this.bodies.push({ method, path: url.pathname, data });
     if (parts[1] === "apps" && app !== undefined) {
       const tail = parts.slice(3).join("/");
-      if (method === "GET" && tail === "droplets") return fakeJson({ pagination: { next: null }, resources: [...this.droplets.values()].filter((d) => d.app === app.guid).map((d) => this.dropletJson(d)) });
+      if (method === "GET" && tail === "droplets")
+        return fakeJson({
+          pagination: { next: null },
+          resources: [...this.droplets.values()].filter((d) => d.app === app.guid).map((d) => this.dropletJson(d)),
+        });
       if (method === "GET" && tail === "revisions" && this.revisions.has(app.guid)) {
-        const all = (this.revisions.get(app.guid) ?? []).map((r) => ({ guid: r.guid, version: r.version, created_at: r.createdAt, droplet: { guid: r.droplet } }));
+        const all = (this.revisions.get(app.guid) ?? []).map((r) => ({
+          guid: r.guid,
+          version: r.version,
+          created_at: r.createdAt,
+          droplet: { guid: r.droplet },
+        }));
         const newestFirst = url.searchParams.get("order_by") === "-created_at";
         const ordered = newestFirst ? [...all].reverse() : all;
         const perPage = Number(url.searchParams.get("per_page") ?? "50");
@@ -139,7 +204,12 @@ export class FakeDroplets {
           const type = field(health, "type");
           const num = (value: unknown): number | null => (typeof value === "number" ? value : null);
           const endpoint = field(health, "data", "endpoint");
-          p.healthCheck = { type: typeof type === "string" ? type : p.healthCheck.type, endpoint: typeof endpoint === "string" ? endpoint : null, timeout: num(field(health, "data", "timeout")), invocationTimeout: num(field(health, "data", "invocation_timeout")) };
+          p.healthCheck = {
+            type: typeof type === "string" ? type : p.healthCheck.type,
+            endpoint: typeof endpoint === "string" ? endpoint : null,
+            timeout: num(field(health, "data", "timeout")),
+            invocationTimeout: num(field(health, "data", "invocation_timeout")),
+          };
         }
         return fakeJson(this.processJson(owner));
       }
@@ -158,8 +228,20 @@ export class FakeDroplets {
     if (method === "POST" && parts.length === 2) {
       const appGuid = field(JSON.parse(data), "relationships", "app", "data", "guid");
       const types = field(JSON.parse(data), "process_types");
-      if (typeof appGuid !== "string" || this.cf.all.every((a) => a.guid !== appGuid)) return unprocessable("app not found");
-      const droplet: FakeDroplet = { guid: randomUUID(), app: appGuid, state: "AWAITING_UPLOAD", createdAt: this.stamp(), processTypes: typeof types === "object" && types !== null ? Object.fromEntries(Object.entries(types).map(([k, v]) => [k, String(v)])) : {}, bits: "", image: null };
+      if (typeof appGuid !== "string" || this.cf.all.every((a) => a.guid !== appGuid))
+        return unprocessable("app not found");
+      const droplet: FakeDroplet = {
+        guid: randomUUID(),
+        app: appGuid,
+        state: "AWAITING_UPLOAD",
+        createdAt: this.stamp(),
+        processTypes:
+          typeof types === "object" && types !== null
+            ? Object.fromEntries(Object.entries(types).map(([k, v]) => [k, String(v)]))
+            : {},
+        bits: "",
+        image: null,
+      };
       this.droplets.set(droplet.guid, droplet);
       return fakeJson(this.dropletJson(droplet));
     }
@@ -189,12 +271,14 @@ export class FakeDroplets {
     const guid = args[args.indexOf("--droplet") + 1] ?? "";
     const path = args[args.indexOf("--path") + 1] ?? "";
     const droplet = this.droplets.get(guid);
-    if (app === undefined || droplet === undefined || droplet.app !== app.guid) return { code: 1, stdout: "FAILED\n", stderr: "Droplet not found\n" };
+    if (app === undefined || droplet === undefined || droplet.app !== app.guid)
+      return { code: 1, stdout: "FAILED\n", stderr: "Droplet not found\n" };
     if (this.failDownloads > 0) {
       this.failDownloads -= 1;
       return { code: 1, stdout: "FAILED\n", stderr: "dial tcp: i/o timeout\n" };
     }
-    if (!this.downloads) return { code: 1, stdout: "FAILED\n", stderr: "Downloading droplets is not supported by this platform\n" };
+    if (!this.downloads)
+      return { code: 1, stdout: "FAILED\n", stderr: "Downloading droplets is not supported by this platform\n" };
     writeFileSync(path, droplet.bits);
     return { code: 0, stdout: `Droplet downloaded successfully at ${path}\nOK\n`, stderr: "" };
   }

@@ -13,7 +13,10 @@ import { capName } from "./nameLength.ts";
  * did not pass `sanitize.svg`, a stored type that is not one media type — is demoted: every `.` turned
  * into `-`, plus `.bin`, published as `application/octet-stream`.
  */
-export function publishedFileOf(item: Pick<MediaItem, "key" | "contentType"> & { svgSanitized?: boolean | null }): { name: string; contentType: string } {
+export function publishedFileOf(item: Pick<MediaItem, "key" | "contentType"> & { svgSanitized?: boolean | null }): {
+  name: string;
+  contentType: string;
+} {
   const name = urlNameOf(item.key);
   const extension = extname(name).slice(1);
   if (extension === NEUTRAL_EXTENSION) return { name, contentType: NEUTRAL_TYPE };

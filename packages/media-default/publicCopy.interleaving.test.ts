@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
@@ -13,19 +16,55 @@ function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; c
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
 const BLOB_METHODS = ["put", "get", "remove", "move", "list"] as const;
-const PERSISTENCE_METHODS = ["createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany"] as const;
+const PERSISTENCE_METHODS = [
+  "createOne",
+  "createMany",
+  "findOne",
+  "findMany",
+  "count",
+  "updateOne",
+  "updateMany",
+  "deleteOne",
+  "deleteMany",
+] as const;
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const CONFIG: Config = {
+  allowedTypes: ["*"],
+  deniedTypes: [],
+  maxBytes: 1000,
+  locales: [],
+  prefix: "media/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+};
 
 interface Fixture {
   media: Media;
@@ -46,7 +85,9 @@ async function setupReadyItem(folder = "", copy: CopyState = "present"): Promise
   const blobs = fakeBlobstore();
   const db = createFakePersistence();
   const media = await createMediaDefault(CONFIG, blobs, db, noLogger);
-  const item = expectOk(await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) }, folder)).item;
+  const item = expectOk(
+    await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) }, folder),
+  ).item;
   const copyKey = `site/media/${item.id}/${item.filename}`;
   if (copy === "missing") blobs.blobs.delete(copyKey);
   if (copy === "wrong size") blobs.blobs.set(copyKey, { data: new Uint8Array([1]), contentType: "image/png" });
@@ -56,13 +97,23 @@ async function setupReadyItem(folder = "", copy: CopyState = "present"): Promise
 
 const COPY_STATES: CopyState[] = ["present", "missing", "wrong size"];
 
-async function assertConsistent(db: FakePersistence, id: string, copyKey: string, blobs: ReturnType<typeof fakeBlobstore>): Promise<void> {
+async function assertConsistent(
+  db: FakePersistence,
+  id: string,
+  copyKey: string,
+  blobs: ReturnType<typeof fakeBlobstore>,
+): Promise<void> {
   const row = expectOk(await db.findOne<{ id: string; status: string }>("media_items", { id }));
   const rowReady = row !== null && row.status === "ready";
   expect(blobs.blobs.has(copyKey)).toBe(rowReady);
 }
 
-async function forEveryGap(make: () => Promise<Fixture>, targetOf: (f: Fixture) => () => Promise<void>, betweenOf: (f: Fixture) => () => Promise<void>, check: (f: Fixture) => Promise<void>): Promise<void> {
+async function forEveryGap(
+  make: () => Promise<Fixture>,
+  targetOf: (f: Fixture) => () => Promise<void>,
+  betweenOf: (f: Fixture) => () => Promise<void>,
+  check: (f: Fixture) => Promise<void>,
+): Promise<void> {
   const probe = await make();
   const n = await countGateCalls(targetOf(probe));
 
@@ -84,33 +135,59 @@ describe("media-default publicCopy: syncPublic vs remove", { timeout: 60_000 }, 
 
   for (const copy of COPY_STATES) {
     it(`holds copy-exists-iff-row-ready with remove dropped into every gap of syncPublic, copy ${copy} beforehand`, async () => {
-      await forEveryGap(() => setupReadyItem("", copy), (f) => () => f.media.syncPublic().then(() => undefined), (f) => () => f.media.remove(f.id).then(() => undefined), check);
+      await forEveryGap(
+        () => setupReadyItem("", copy),
+        (f) => () => f.media.syncPublic().then(() => undefined),
+        (f) => () => f.media.remove(f.id).then(() => undefined),
+        check,
+      );
     });
 
     it(`holds copy-exists-iff-row-ready with syncPublic dropped into every gap of remove, copy ${copy} beforehand`, async () => {
-      await forEveryGap(() => setupReadyItem("", copy), (f) => () => f.media.remove(f.id).then(() => undefined), (f) => () => f.media.syncPublic().then(() => undefined), check);
+      await forEveryGap(
+        () => setupReadyItem("", copy),
+        (f) => () => f.media.remove(f.id).then(() => undefined),
+        (f) => () => f.media.syncPublic().then(() => undefined),
+        check,
+      );
     });
 
     it(`holds copy-exists-iff-row-ready with removeFolder dropped into every gap of syncPublic, copy ${copy} beforehand`, async () => {
-      await forEveryGap(() => setupReadyItem("a", copy), (f) => () => f.media.syncPublic().then(() => undefined), (f) => () => f.media.removeFolder("a").then(() => undefined), check);
+      await forEveryGap(
+        () => setupReadyItem("a", copy),
+        (f) => () => f.media.syncPublic().then(() => undefined),
+        (f) => () => f.media.removeFolder("a").then(() => undefined),
+        check,
+      );
     });
 
     it(`holds copy-exists-iff-row-ready with syncPublic dropped into every gap of removeFolder, copy ${copy} beforehand`, async () => {
-      await forEveryGap(() => setupReadyItem("a", copy), (f) => () => f.media.removeFolder("a").then(() => undefined), (f) => () => f.media.syncPublic().then(() => undefined), check);
+      await forEveryGap(
+        () => setupReadyItem("a", copy),
+        (f) => () => f.media.removeFolder("a").then(() => undefined),
+        (f) => () => f.media.syncPublic().then(() => undefined),
+        check,
+      );
     });
   }
 
   it("a ready item's copy ends with its own bytes after a sync, whichever gap of the sync a delete of another item lands in", async () => {
     const make = async (): Promise<Fixture & { other: string }> => {
       const f = await setupReadyItem("", "wrong size");
-      const other = expectOk(await f.media.upload({ filename: "b.png", contentType: "image/png", data: new Uint8Array([4, 5]) })).item.id;
+      const other = expectOk(
+        await f.media.upload({ filename: "b.png", contentType: "image/png", data: new Uint8Array([4, 5]) }),
+      ).item.id;
       return { ...f, other };
     };
     const probe = await make();
     const n = await countGateCalls(() => probe.media.syncPublic().then(() => undefined));
     for (let index = 0; index < n; index++) {
       const f = await make();
-      await runWithGapAt(index, () => f.media.syncPublic().then(() => undefined), () => f.media.remove(f.other).then(() => undefined));
+      await runWithGapAt(
+        index,
+        () => f.media.syncPublic().then(() => undefined),
+        () => f.media.remove(f.other).then(() => undefined),
+      );
       expect(Array.from(f.blobs.blobs.get(f.copyKey)?.data ?? []), `gap ${index}`).toEqual([1, 2, 3]);
     }
   });
@@ -143,7 +220,9 @@ describe("media-default publicCopy: syncPublic vs remove", { timeout: 60_000 }, 
 });
 
 describe("media-default publicCopy: syncPublic vs upload", { timeout: 60_000 }, () => {
-  async function setupEmpty(uploadStaleAfterMs: number): Promise<{ media: Media; blobs: ReturnType<typeof fakeBlobstore>; db: FakePersistence }> {
+  async function setupEmpty(
+    uploadStaleAfterMs: number,
+  ): Promise<{ media: Media; blobs: ReturnType<typeof fakeBlobstore>; db: FakePersistence }> {
     const blobs = fakeBlobstore();
     const db = createFakePersistence();
     const media = await createMediaDefault({ ...CONFIG, uploadStaleAfterMs }, blobs, db, noLogger);
@@ -152,7 +231,8 @@ describe("media-default publicCopy: syncPublic vs upload", { timeout: 60_000 }, 
   }
 
   it("with a large stale bound, syncPublic dropped into every gap of upload never removes the copy it is about to publish", async () => {
-    const upload = (f: { media: Media }) => () => f.media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) }).then(() => undefined);
+    const upload = (f: { media: Media }) => () =>
+      f.media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) }).then(() => undefined);
     const sync = (f: { media: Media }) => () => f.media.syncPublic().then(() => undefined);
     const probe = await setupEmpty(900000);
     const n = await countGateCalls(upload(probe));
@@ -160,7 +240,8 @@ describe("media-default publicCopy: syncPublic vs upload", { timeout: 60_000 }, 
     const check = async (f: { blobs: ReturnType<typeof fakeBlobstore>; db: FakePersistence }): Promise<void> => {
       const rows = expectOk(await f.db.findMany<{ id: string; status: string }>("media_items", {}));
       const row = rows.items[0];
-      if (row !== undefined && row.status === "ready") expect(f.blobs.blobs.has(`site/media/${row.id}/a.png`)).toBe(true);
+      if (row !== undefined && row.status === "ready")
+        expect(f.blobs.blobs.has(`site/media/${row.id}/a.png`)).toBe(true);
     };
 
     for (let index = 0; index < n; index++) {
@@ -172,7 +253,9 @@ describe("media-default publicCopy: syncPublic vs upload", { timeout: 60_000 }, 
 
   it("with a zero-ish stale bound, an upload finishing after the bound elapsed is never torn down mid-flight by the same syncPublic run", async () => {
     const { media, blobs, db } = await setupEmpty(60000);
-    const uploaded = expectOk(await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) })).item;
+    const uploaded = expectOk(
+      await media.upload({ filename: "a.png", contentType: "image/png", data: new Uint8Array([1]) }),
+    ).item;
     const synced = expectOk(await media.syncPublic());
     expect(synced).toEqual({ written: 0, removed: 0, missing: 0 });
     expect(blobs.blobs.has(`site/media/${uploaded.id}/a.png`)).toBe(true);
@@ -198,7 +281,9 @@ describe("media-default publicCopy: syncPublic over more than one page", { timeo
     const ids: string[] = [];
     const copyOf = new Map<string, string>();
     for (let i = 0; i < ITEMS; i++) {
-      const item = expectOk(await media.upload({ filename: `f${i}.png`, contentType: "image/png", data: new Uint8Array([i % 256, 1]) })).item;
+      const item = expectOk(
+        await media.upload({ filename: `f${i}.png`, contentType: "image/png", data: new Uint8Array([i % 256, 1]) }),
+      ).item;
       ids.push(item.id);
       copyOf.set(item.id, `site/media/${item.id}/${item.filename}`);
     }
@@ -214,7 +299,11 @@ describe("media-default publicCopy: syncPublic over more than one page", { timeo
     for (let index = 0; index < n; index++) {
       const lib = await library();
       const deleted = lib.ids[0]!;
-      await runWithGapAt(index, () => lib.media.syncPublic().then(() => undefined), () => lib.media.remove(deleted).then(() => undefined));
+      await runWithGapAt(
+        index,
+        () => lib.media.syncPublic().then(() => undefined),
+        () => lib.media.remove(deleted).then(() => undefined),
+      );
       expect(lib.blobs.blobs.has(lib.copyOf.get(deleted)!), `page read ${index}: deleted item`).toBe(false);
       const lost = lib.ids.slice(1).filter((id) => !lib.blobs.blobs.has(lib.copyOf.get(id)!));
       expect(lost, `page read ${index}`).toEqual([]);

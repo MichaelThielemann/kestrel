@@ -72,7 +72,10 @@ export function everyLineReported(findings: readonly Finding[], problem: { modul
   const module = problem.module;
   if (module === undefined) return false;
   const messages = new Set(findings.filter((f) => f.where.module === module).map((f) => f.message));
-  return problem.reason.replace(/^attach\(\) threw: /, "").split("\n").every((line) => messages.has(line));
+  return problem.reason
+    .replace(/^attach\(\) threw: /, "")
+    .split("\n")
+    .every((line) => messages.has(line));
 }
 
 export function summarize(findings: readonly Finding[]): UpgradeReport["summary"] {
@@ -85,8 +88,12 @@ export function summarize(findings: readonly Finding[]): UpgradeReport["summary"
 }
 
 function formatWhere(where: FindingLocation): string {
-  if (where.file !== undefined) return where.line === undefined ? where.file : `${where.file}:${where.line}${where.column === undefined ? "" : `:${where.column}`}`;
-  if (where.pipeline !== undefined) return where.step === undefined ? `pipelines/${where.pipeline}` : `pipelines/${where.pipeline}#${where.step}`;
+  if (where.file !== undefined)
+    return where.line === undefined
+      ? where.file
+      : `${where.file}:${where.line}${where.column === undefined ? "" : `:${where.column}`}`;
+  if (where.pipeline !== undefined)
+    return where.step === undefined ? `pipelines/${where.pipeline}` : `pipelines/${where.pipeline}#${where.step}`;
   if (where.module !== undefined) return where.module;
   return "";
 }
@@ -115,18 +122,25 @@ export function renderHuman(report: UpgradeReport): string {
   const bySeverity = (severity: Severity): Finding[] => report.findings.filter((f) => f.severity === severity);
   const groups: Array<{ title: string; findings: Finding[] }> = [
     { title: `Would not boot on 6.0.0 (${bySeverity("error").length})`, findings: bySeverity("error") },
-    { title: `Behaviour to review (${bySeverity("warning").length + bySeverity("info").length})`, findings: [...bySeverity("warning"), ...bySeverity("info")] },
+    {
+      title: `Behaviour to review (${bySeverity("warning").length + bySeverity("info").length})`,
+      findings: [...bySeverity("warning"), ...bySeverity("info")],
+    },
   ];
   for (const group of groups) {
     if (group.findings.length === 0) continue;
     lines.push(group.title);
     for (const f of group.findings) {
-      lines.push(`  ${f.severity.padEnd(6)} ${f.rule.padEnd(26)} ${formatWhere(f.where).padEnd(24)} ${f.message} [${fixLabel(f.fix)}]`);
+      lines.push(
+        `  ${f.severity.padEnd(6)} ${f.rule.padEnd(26)} ${formatWhere(f.where).padEnd(24)} ${f.message} [${fixLabel(f.fix)}]`,
+      );
       lines.push(`         ${f.suggestion}`);
     }
     lines.push("");
   }
   const summary = report.summary;
-  lines.push(`${summary.error} errors · ${summary.warning} warnings · ${summary.info} info · fixes: ${summary.auto} auto, ${summary.ask} ask, ${summary.manual} manual`);
+  lines.push(
+    `${summary.error} errors · ${summary.warning} warnings · ${summary.info} info · fixes: ${summary.auto} auto, ${summary.ask} ask, ${summary.manual} manual`,
+  );
   return printableLines(lines.join("\n"));
 }

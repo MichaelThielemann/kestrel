@@ -32,7 +32,8 @@ export const configSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["endpoint"],
-        message: "a plain http endpoint outside loopback sends credentials and objects unencrypted; use https, or set allowInsecureEndpoint: true for a network you trust",
+        message:
+          "a plain http endpoint outside loopback sends credentials and objects unencrypted; use https, or set allowInsecureEndpoint: true for a network you trust",
       });
     }
   });
@@ -46,7 +47,11 @@ export default defineModule({
   async setup(config, deps): Promise<BlobstoreS3> {
     const { allowInsecureEndpoint, ...clientConfig } = config;
     if (allowInsecureEndpoint && clientConfig.endpoint !== undefined && isInsecureEndpoint(clientConfig.endpoint)) {
-      logWarn(deps.logger, "blobstore/s3: the endpoint is plain http outside loopback, so credentials and objects travel unencrypted", { endpoint: clientConfig.endpoint });
+      logWarn(
+        deps.logger,
+        "blobstore/s3: the endpoint is plain http outside loopback, so credentials and objects travel unencrypted",
+        { endpoint: clientConfig.endpoint },
+      );
     }
     return createBlobstoreS3(clientConfig);
   },

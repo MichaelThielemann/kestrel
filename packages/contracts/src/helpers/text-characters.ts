@@ -10,7 +10,10 @@ const CONTROL_CHARACTERS = /[\p{Cc}\p{Cs}\uFFFE\uFFFF]/gu;
 const UNSTORABLE = /[\0\p{Cs}]/gu;
 
 function foundIn(text: string, characters: RegExp): FoundCharacter[] {
-  return [...text.matchAll(characters)].map((match) => ({ character: `U+${(match[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`, position: match.index }));
+  return [...text.matchAll(characters)].map((match) => ({
+    character: `U+${(match[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
+    position: match.index,
+  }));
 }
 
 /** Every control character of `text` in the order of its position; see {@link withoutControlCharacters}. */

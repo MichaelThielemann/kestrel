@@ -13,7 +13,10 @@ import { createReplicationSqlite, restoreFromBlobs, type Replication } from "./i
 import { FRAME_HEADER_SIZE, frameSize, parseWalHeader, WAL_HEADER_SIZE } from "./wal.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
-const io = vi.hoisted(() => ({ reads: [] as Array<{ path: string | null; requested: number; read: number }>, fds: new Map<number, string>() }));
+const io = vi.hoisted(() => ({
+  reads: [] as Array<{ path: string | null; requested: number; read: number }>,
+  fds: new Map<number, string>(),
+}));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof FsModule>();
@@ -101,7 +104,11 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function setup(overrides: { checkpointBytes?: number; checkpointSeconds?: number } = {}, options: { checkIntervalMs?: number } = {}, blobs = memoryBlobs()) {
+function setup(
+  overrides: { checkpointBytes?: number; checkpointSeconds?: number } = {},
+  options: { checkIntervalMs?: number } = {},
+  blobs = memoryBlobs(),
+) {
   const dir = tempDir("kestrel-repl-inc-");
   dirs.push(dir);
   const file = join(dir, "live.db");
@@ -109,8 +116,22 @@ function setup(overrides: { checkpointBytes?: number; checkpointSeconds?: number
   apps.push(app);
   app.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   let t = Date.UTC(2026, 0, 1);
-  const clock = { now: () => t, advance: (ms: number) => { t += ms; } };
-  const config = { file, prefix: "replica/", checkpointBytes: 1024 * 1024 * 1024, checkpointSeconds: 100_000, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, ...overrides };
+  const clock = {
+    now: () => t,
+    advance: (ms: number) => {
+      t += ms;
+    },
+  };
+  const config = {
+    file,
+    prefix: "replica/",
+    checkpointBytes: 1024 * 1024 * 1024,
+    checkpointSeconds: 100_000,
+    snapshotSeconds: 24 * 3600,
+    retentionSeconds: 48 * 3600,
+    restoreOnStart: true,
+    ...overrides,
+  };
   const repl = createReplicationSqlite(config, blobs, clock.now, options);
   open.push(repl);
   const stmt = app.prepare("INSERT INTO t (v) VALUES (?)");
@@ -119,12 +140,20 @@ function setup(overrides: { checkpointBytes?: number; checkpointSeconds?: number
     for (let i = 0; i < n; i++) stmt.run(`${i}-`.padEnd(width, "x"));
     app.exec("COMMIT");
   };
-  const fingerprint = (db: DatabaseSync) => boundaryCast<{ n: number; s: number | null }>(db.prepare("SELECT count(*) AS n, sum(length(v) * id) AS s FROM t").get(), "host");
+  const fingerprint = (db: DatabaseSync) =>
+    boundaryCast<{ n: number; s: number | null }>(
+      db.prepare("SELECT count(*) AS n, sum(length(v) * id) AS s FROM t").get(),
+      "host",
+    );
   const restored = async (target: { at?: number } = {}) => {
     const out = join(dir, `restore-${Math.random().toString(36).slice(2)}.db`);
     expectOk(await restoreFromBlobs(blobs, "replica/", target, out));
     const db = new DatabaseSync(out);
-    const result = { ...fingerprint(db), check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host").integrity_check };
+    const result = {
+      ...fingerprint(db),
+      check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host")
+        .integrity_check,
+    };
     db.close();
     return result;
   };
@@ -214,7 +243,9 @@ describe("replication/sqlite incremental WAL shipping", () => {
     let active = 0;
     let maxActive = 0;
     let release: () => void = () => {};
-    const gate = new Promise<void>((r) => { release = r; });
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
     blobs.put = async (key, data, options) => {
       active += 1;
       maxActive = Math.max(maxActive, active);
@@ -235,7 +266,10 @@ describe("replication/sqlite incremental WAL shipping", () => {
   });
 
   it("keeps the WAL bounded under sustained writes between syncs and restores every point", async () => {
-    const { repl, insert, walSize, clock, restored, live } = setup({ checkpointBytes: 256 * 1024 }, { checkIntervalMs: 5 });
+    const { repl, insert, walSize, clock, restored, live } = setup(
+      { checkpointBytes: 256 * 1024 },
+      { checkIntervalMs: 5 },
+    );
     insert(10);
     expectOk(await repl.sync());
     const points: Array<{ at: number; n: number; s: number | null }> = [];
@@ -262,12 +296,16 @@ describe("replication/sqlite incremental WAL shipping", () => {
     let release: () => void = () => {};
     let hold = false;
     let entered: () => void = () => {};
-    const inPut = new Promise<void>((r) => { entered = r; });
+    const inPut = new Promise<void>((r) => {
+      entered = r;
+    });
     blobs.put = async (key, data, options) => {
       if (hold && key.includes("/wal/")) {
         hold = false;
         entered();
-        await new Promise<void>((r) => { release = r; });
+        await new Promise<void>((r) => {
+          release = r;
+        });
       }
       return put(key, data, options);
     };
@@ -294,7 +332,11 @@ describe("replication/sqlite incremental WAL shipping", () => {
       await sleep(1);
       return put(key, data, options);
     };
-    const { file, repl, insert, restored, live } = setup({ checkpointBytes: 64 * 1024, checkpointSeconds: 1 }, { checkIntervalMs: 2 }, blobs);
+    const { file, repl, insert, restored, live } = setup(
+      { checkpointBytes: 64 * 1024, checkpointSeconds: 1 },
+      { checkIntervalMs: 2 },
+      blobs,
+    );
     insert(10);
     expectOk(await repl.sync());
     const source = `
@@ -321,7 +363,9 @@ describe("replication/sqlite incremental WAL shipping", () => {
       worker.once("error", reject);
     });
     let finished = false;
-    void done.then(() => { finished = true; });
+    void done.then(() => {
+      finished = true;
+    });
     let checkpoints = 0;
     while (!finished) {
       insert(2, 500);

@@ -7,12 +7,43 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createAuthzRoles, type Config } from "./impl.ts";
 
 const holder = (...roles: string[]): Identity => ({ id: roles.join("+"), claims: { roles } });
-const CONFIG: Config = { roleClaim: "roles", anonymous: ["news.read"], roles: { all: ["*"], pages: ["pages.*"], listed: ["pages.read", "pages.write"], deep: ["pages.archive.*"], reader: ["pages.read"], public: ["news.read"], none: [] } };
+const CONFIG: Config = {
+  roleClaim: "roles",
+  anonymous: ["news.read"],
+  roles: {
+    all: ["*"],
+    pages: ["pages.*"],
+    listed: ["pages.read", "pages.write"],
+    deep: ["pages.archive.*"],
+    reader: ["pages.read"],
+    public: ["news.read"],
+    none: [],
+  },
+};
 
-rightsContractTests(async () => ({ rights: createAuthzRoles(CONFIG), all: holder("all"), some: holder("pages"), none: holder("public"), granting: { role: "listed", permission: "pages.write", without: "reader" } }));
+rightsContractTests(async () => ({
+  rights: createAuthzRoles(CONFIG),
+  all: holder("all"),
+  some: holder("pages"),
+  none: holder("public"),
+  granting: { role: "listed", permission: "pages.write", without: "reader" },
+}));
 
-const pipelines = (...entries: Array<[string, string[]]>) => boundaryCast<Pick<Manifest, "pipelines">>({ pipelines: entries.map(([name, steps]) => ({ name, steps: steps.map((spec) => ({ spec, name: spec.split(":")[0] })) })) }, "host");
-const BOOTED = pipelines(["readPage", ["authz.require:pages.read", "authz.fields:pages?shape=item"]], ["savePage", ["authz.require:pages.write", "authz.keepFields:pages"]], ["listUsers", ["authz.require:users.read", "authz.fields:users?shape=array"]]);
+const pipelines = (...entries: Array<[string, string[]]>) =>
+  boundaryCast<Pick<Manifest, "pipelines">>(
+    {
+      pipelines: entries.map(([name, steps]) => ({
+        name,
+        steps: steps.map((spec) => ({ spec, name: spec.split(":")[0] })),
+      })),
+    },
+    "host",
+  );
+const BOOTED = pipelines(
+  ["readPage", ["authz.require:pages.read", "authz.fields:pages?shape=item"]],
+  ["savePage", ["authz.require:pages.write", "authz.keepFields:pages"]],
+  ["listUsers", ["authz.require:users.read", "authz.fields:users?shape=array"]],
+);
 
 describe("comparing the permissions of two identities", () => {
   const authz = createAuthzRoles(CONFIG);
@@ -38,7 +69,8 @@ describe("comparing the permissions of two identities", () => {
   it("counts a role the configuration does not declare as nothing for its holder and as everything against others", async () => {
     expect(await covers(holder("gone"), holder("reader"))).toBe(false);
     expect(await covers(holder("gone", "pages"), holder("reader"))).toBe(true);
-    for (const own of [undefined, holder("pages"), holder("gone"), holder("gone", "pages")]) expect(await covers(own, holder("reader", "gone"))).toBe(false);
+    for (const own of [undefined, holder("pages"), holder("gone"), holder("gone", "pages")])
+      expect(await covers(own, holder("reader", "gone"))).toBe(false);
     expect(await covers(holder("all"), holder("reader", "gone"))).toBe(true);
   });
 
@@ -55,8 +87,21 @@ describe("comparing the permissions of two identities", () => {
 });
 
 describe("comparing what two identities see", () => {
-  const roles = { full: ["*"], whole: ["pages.*"], part: ["pages.*"], less: ["pages.*"], inside: ["pages.*"], manager: ["pages.*", "users.*"], other: ["news.*"] };
-  const fields = { part: { pages: ["id", "title"] }, less: { pages: ["id"] }, inside: { pages: ["id", "title", "seo.description"] }, manager: { users: ["id"] } };
+  const roles = {
+    full: ["*"],
+    whole: ["pages.*"],
+    part: ["pages.*"],
+    less: ["pages.*"],
+    inside: ["pages.*"],
+    manager: ["pages.*", "users.*"],
+    other: ["news.*"],
+  };
+  const fields = {
+    part: { pages: ["id", "title"] },
+    less: { pages: ["id"] },
+    inside: { pages: ["id", "title", "seo.description"] },
+    manager: { users: ["id"] },
+  };
   const config: Config = { roleClaim: "roles", anonymous: [], anonymousFields: { pages: ["id"] }, roles, fields };
 
   it("needs every field the other one keeps, whole where the other keeps it whole", async () => {
@@ -68,7 +113,10 @@ describe("comparing what two identities see", () => {
     expect(await covers("less", "part")).toBe(false);
     expect(await covers("inside", "part")).toBe(true);
     expect(await covers("part", "inside")).toBe(false);
-    const whole = createAuthzRoles({ ...config, fields: { ...fields, less: { pages: ["id", "title", "seo"] } } }, BOOTED);
+    const whole = createAuthzRoles(
+      { ...config, fields: { ...fields, less: { pages: ["id", "title", "seo"] } } },
+      BOOTED,
+    );
     expect(expectOk(await whole.covers(holder("less"), holder("inside")))).toBe(true);
     expect(expectOk(await whole.covers(holder("inside"), holder("less")))).toBe(false);
   });

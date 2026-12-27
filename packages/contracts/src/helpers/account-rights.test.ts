@@ -7,7 +7,10 @@ import { failure } from "../errors.ts";
 import { accountBeyondRights, actsForCaller, refusedAccountChange, roleBeyondRights } from "./account-rights.ts";
 
 const identity = { id: "u-1", claims: {} };
-const run = (kind: "http" | "event" | "cron", more: Record<string, unknown> = {}) => ({ ...createContext(boundaryCast<ContextInput>({ trigger: { kind, name: "test" } }, "host")), ...more });
+const run = (kind: "http" | "event" | "cron", more: Record<string, unknown> = {}) => ({
+  ...createContext(boundaryCast<ContextInput>({ trigger: { kind, name: "test" } }, "host")),
+  ...more,
+});
 const deciding = (allowed: boolean): Accounts & { asked: unknown[] } => {
   const asked: unknown[] = [];
   return { asked, mayChange: async (caller, id) => (asked.push([caller?.id, id]), ok(allowed)) };
@@ -42,13 +45,19 @@ describe("the refusal to change an account", () => {
 
   it("is the failure of the comparison when that fails", async () => {
     const error = failure("TRANSIENT", "unreachable");
-    expect(await refusedAccountChange(run("http"), { mayChange: async () => err(error) }, "u-2", "authn/multi")).toBe(error);
+    expect(await refusedAccountChange(run("http"), { mayChange: async () => err(error) }, "u-2", "authn/multi")).toBe(
+      error,
+    );
   });
 });
 
 describe("the refusal to give roles", () => {
   it("names each of them", () => {
-    expect(roleBeyondRights("authn/multi", ["admin"])).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining('the role "admin" grants') as unknown, details: { reason: "role-beyond-rights", roles: ["admin"] } });
+    expect(roleBeyondRights("authn/multi", ["admin"])).toMatchObject({
+      code: "FORBIDDEN",
+      message: expect.stringContaining('the role "admin" grants') as unknown,
+      details: { reason: "role-beyond-rights", roles: ["admin"] },
+    });
     expect(roleBeyondRights("authn/multi", ["admin", "chief"]).message).toContain('the roles "admin", "chief" grant');
   });
 });

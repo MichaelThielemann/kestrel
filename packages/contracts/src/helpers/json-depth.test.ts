@@ -5,7 +5,14 @@ import { storableTexts } from "./corrections.texts.ts";
 import { deepEqual } from "./guards.ts";
 import { collectInternalRefs } from "./links.ts";
 import { schemaWalk } from "./schema-walk.ts";
-import { depthRefusal, JSON_DEPTH_LIMIT, nestsTooDeep, tooDeepField, unreadableDepth, visitValues } from "./json-depth.ts";
+import {
+  depthRefusal,
+  JSON_DEPTH_LIMIT,
+  nestsTooDeep,
+  tooDeepField,
+  unreadableDepth,
+  visitValues,
+} from "./json-depth.ts";
 
 function lists(levels: number, inner: unknown = "x"): unknown {
   let value = inner;
@@ -33,7 +40,11 @@ async function allocatedBytes(work: () => unknown): Promise<number> {
   session.connect();
   try {
     await session.post("HeapProfiler.enable");
-    const sampling = { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
+    const sampling = {
+      samplingInterval: 16384,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    };
     await session.post("HeapProfiler.startSampling", sampling);
     work();
     const { profile } = await session.post("HeapProfiler.stopSampling");
@@ -97,8 +108,19 @@ describe("what reads a stored value", () => {
       type: "array",
       items: node,
       $defs: {
-        columns: { type: "object", additionalProperties: false, properties: { type: { const: "columns" }, slots: { type: "object", properties: { main: { type: "array", items: node } } } } },
-        text: { type: "object", additionalProperties: false, properties: { type: { const: "text" }, link: { type: "object" }, text: { type: "string", format: "html" } } },
+        columns: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            type: { const: "columns" },
+            slots: { type: "object", properties: { main: { type: "array", items: node } } },
+          },
+        },
+        text: {
+          type: "object",
+          additionalProperties: false,
+          properties: { type: { const: "text" }, link: { type: "object" }, text: { type: "string", format: "html" } },
+        },
       },
     },
     () => false,
@@ -129,17 +151,29 @@ describe("the failures for a value over the limit", () => {
   it("name the field, the cause and the fix in a refused write, and no fix for an entry of the trash", () => {
     expect(depthRefusal("content/default", "notes", { title: "x", body: lists(512) })).toBeUndefined();
     const refused = depthRefusal("content/default", "notes", { title: "x", body: lists(513) });
-    expect(refused).toMatchObject({ code: "VALIDATION", message: `content/default: the value of notes.body was not stored: ${cause}; take out the lists and objects that only wrap others, or spread the content over several entries`, details: { reason: "value-too-deep", field: "body", limit: 512 } });
+    expect(refused).toMatchObject({
+      code: "VALIDATION",
+      message: `content/default: the value of notes.body was not stored: ${cause}; take out the lists and objects that only wrap others, or spread the content over several entries`,
+      details: { reason: "value-too-deep", field: "body", limit: 512 },
+    });
     const kept = depthRefusal("content/default", "notes", { body: lists(513) }, true);
     expect(kept?.message).toBe(`content/default: the value of notes.body keeps the entry in the trash: ${cause}`);
   });
 
   it("name the entry a read broke off at, alone and in a list, and throw every other error again", () => {
     const deep = { id: "n2", body: lists(513) };
-    const expected = { code: "INTERNAL", message: `site/default: notes/n2 cannot be read because of its field "body": ${cause}; save the entry with another value in this field`, details: { reason: "value-too-deep", type: "notes", id: "n2", field: "body", limit: 512 } };
+    const expected = {
+      code: "INTERNAL",
+      message: `site/default: notes/n2 cannot be read because of its field "body": ${cause}; save the entry with another value in this field`,
+      details: { reason: "value-too-deep", type: "notes", id: "n2", field: "body", limit: 512 },
+    };
     expect(unreadableDepth("site/default", "notes", deep, overflow())).toMatchObject(expected);
-    expect(unreadableDepth("site/default", "notes", { items: [{ id: "n1", body: [] }, deep], total: 2 }, overflow())).toMatchObject(expected);
-    expect(unreadableDepth("site/default", "footer", { body: lists(513) }, overflow()).message).toContain("footer cannot be read");
+    expect(
+      unreadableDepth("site/default", "notes", { items: [{ id: "n1", body: [] }, deep], total: 2 }, overflow()),
+    ).toMatchObject(expected);
+    expect(unreadableDepth("site/default", "footer", { body: lists(513) }, overflow()).message).toContain(
+      "footer cannot be read",
+    );
     const other = new TypeError("x");
     expect(() => unreadableDepth("site/default", "notes", deep, other)).toThrow(other);
     expect(() => unreadableDepth("site/default", "notes", { id: "n1", body: [] }, overflow())).toThrow(RangeError);

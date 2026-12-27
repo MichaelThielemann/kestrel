@@ -8,11 +8,15 @@ import { ELIGIBLE, eligible, render } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
 async function jpeg(width: number, height: number): Promise<Uint8Array> {
-  return sharp({ create: { width, height, channels: 3, background: "#336699" } }).jpeg().toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: "#336699" } })
+    .jpeg()
+    .toBuffer();
 }
 
 async function storedQuadrantJpeg(orientation: number): Promise<Uint8Array> {
-  const quadrant = await sharp({ create: { width: 200, height: 100, channels: 3, background: "#ff0000" } }).png().toBuffer();
+  const quadrant = await sharp({ create: { width: 200, height: 100, channels: 3, background: "#ff0000" } })
+    .png()
+    .toBuffer();
   return sharp({ create: { width: 400, height: 200, channels: 3, background: "#0000ff" } })
     .composite([{ input: quadrant, left: 0, top: 0 }])
     .jpeg({ quality: 95 })
@@ -22,7 +26,11 @@ async function storedQuadrantJpeg(orientation: number): Promise<Uint8Array> {
 
 async function meanColour(data: Uint8Array): Promise<[number, number, number]> {
   const { channels } = await sharp(data).stats();
-  return [Math.round(channels[0]?.mean ?? -1), Math.round(channels[1]?.mean ?? -1), Math.round(channels[2]?.mean ?? -1)];
+  return [
+    Math.round(channels[0]?.mean ?? -1),
+    Math.round(channels[1]?.mean ?? -1),
+    Math.round(channels[2]?.mean ?? -1),
+  ];
 }
 
 function isRed([r, g, b]: [number, number, number]): boolean {
@@ -124,7 +132,7 @@ describe("render", () => {
     expect(result.height).toBe(200);
   });
 
-  it("renders in the planned format for format \"original\", regardless of the decoder's own report", async () => {
+  it('renders in the planned format for format "original", regardless of the decoder\'s own report', async () => {
     const data = await jpeg(1200, 800);
     const result = await render(data, original, { width: 2400, height: 1600, format: "png" });
     expect(result.format).toBe("png");
@@ -147,14 +155,32 @@ describe("render", () => {
 describe("sharp cuts after rotate() in the coordinates of the oriented image", () => {
   it("orientation 6 shows the stored top-left quadrant as the oriented top-right cell", async () => {
     const data = await storedQuadrantJpeg(6);
-    const cells = await Promise.all(Object.values(orientedCells).map(async (cell) => meanColour(await sharp(data).rotate().extract(cell).png().toBuffer())));
-    expect(cells.map((c) => (isRed(c) ? "red" : isBlue(c) ? "blue" : "mixed"))).toEqual(["blue", "red", "blue", "blue"]);
+    const cells = await Promise.all(
+      Object.values(orientedCells).map(async (cell) =>
+        meanColour(await sharp(data).rotate().extract(cell).png().toBuffer()),
+      ),
+    );
+    expect(cells.map((c) => (isRed(c) ? "red" : isBlue(c) ? "blue" : "mixed"))).toEqual([
+      "blue",
+      "red",
+      "blue",
+      "blue",
+    ]);
   });
 
   it("orientation 8 shows the stored top-left quadrant as the oriented bottom-left cell", async () => {
     const data = await storedQuadrantJpeg(8);
-    const cells = await Promise.all(Object.values(orientedCells).map(async (cell) => meanColour(await sharp(data).rotate().extract(cell).png().toBuffer())));
-    expect(cells.map((c) => (isRed(c) ? "red" : isBlue(c) ? "blue" : "mixed"))).toEqual(["blue", "blue", "red", "blue"]);
+    const cells = await Promise.all(
+      Object.values(orientedCells).map(async (cell) =>
+        meanColour(await sharp(data).rotate().extract(cell).png().toBuffer()),
+      ),
+    );
+    expect(cells.map((c) => (isRed(c) ? "red" : isBlue(c) ? "blue" : "mixed"))).toEqual([
+      "blue",
+      "blue",
+      "red",
+      "blue",
+    ]);
   });
 });
 
@@ -190,10 +216,17 @@ describe("render with a crop", () => {
 describe("render time limit", () => {
   it("stops a render that runs past the limit inside the image library", async () => {
     const side = 5000;
-    const noisy = await sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer();
+    const noisy = await sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
     const size: Size = { name: "big", width: side - 10, fit: "inside", format: "webp", quality: 80 };
     const started = performance.now();
-    const outcome = await render(noisy, size, { width: side - 10, height: side - 10, format: "webp" }, { timeoutSeconds: 1 }).then(
+    const outcome = await render(
+      noisy,
+      size,
+      { width: side - 10, height: side - 10, format: "webp" },
+      { timeoutSeconds: 1 },
+    ).then(
       () => "finished",
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
@@ -207,7 +240,9 @@ describe("render pixel limit", () => {
   const planned = { width: 100, height: 75, format: "webp" };
 
   it("rejects an interlaced PNG above the limit before decoding it, and renders one at the limit", async () => {
-    const data = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#336699" } }).png({ progressive: true }).toBuffer();
+    const data = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#336699" } })
+      .png({ progressive: true })
+      .toBuffer();
     await expect(render(data, size, planned, { limitInputPixels: 119_999 })).rejects.toThrow(/pixel limit/);
     const rendered = await render(data, size, planned, { limitInputPixels: 120_000 });
     expect([rendered.width, rendered.height]).toEqual([100, 75]);

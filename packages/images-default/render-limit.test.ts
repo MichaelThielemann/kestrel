@@ -12,10 +12,29 @@ import { createContext, type Step, type TriggerKind } from "@michaelthielemann/k
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { createEventsQueue, QUEUE, type Config as QueueConfig, type QueueRow } from "@michaelthielemann/kestrel-events-queue/impl";
+import {
+  createEventsQueue,
+  QUEUE,
+  type Config as QueueConfig,
+  type QueueRow,
+} from "@michaelthielemann/kestrel-events-queue/impl";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 import module from "./module.ts";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, ITEMS, JOBS, VARIANTS, createImages, whenIdle, type Config, type Images, type ItemLease, type Job, type Variant } from "./impl.ts";
+import {
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  ITEMS,
+  JOBS,
+  VARIANTS,
+  createImages,
+  whenIdle,
+  type Config,
+  type Images,
+  type ItemLease,
+  type Job,
+  type Variant,
+} from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import { RENDER_WAIT_WARNING_MS } from "./runs.ts";
 import type { Size } from "./sizes.ts";
@@ -26,18 +45,48 @@ function memoryBlobs(): MemoryBlobs {
   const blobs = new Map<string, Uint8Array>();
   return {
     blobs,
-    async put(key, data) { blobs.set(key, data); return ok(); },
-    async get(key) { return ok(blobs.get(key) ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))); },
+    async put(key, data) {
+      blobs.set(key, data);
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key) ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
+    },
   };
 }
 
 const THUMB: Size = { name: "thumb", width: 64, fit: "inside", format: "webp", quality: 82 };
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const STALE = 60_000;
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: STALE, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: 1, sizes: [THUMB, SQUARE] };
+const CONFIG: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  chunk: 5,
+  staleAfterMs: STALE,
+  maxAttempts: 2,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: 1,
+  sizes: [THUMB, SQUARE],
+};
 const CORNER = { focus: { x: 0, y: 0, w: 0.1, h: 0.1 } };
 const OTHER_CORNER = { focus: { x: 0.9, y: 0.9, w: 0.1, h: 0.1 } };
 const FROM_REQUEST = { fromRequest: true };
@@ -69,7 +118,14 @@ function countingRenderer(pictures: Map<Uint8Array, string>) {
     } finally {
       state.active -= 1;
     }
-    return { data: new TextEncoder().encode(`${size.name}|${call}|${"x".repeat(call)}`), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
+    return {
+      data: new TextEncoder().encode(`${size.name}|${call}|${"x".repeat(call)}`),
+      width: planned.width,
+      height: planned.height,
+      format: planned.format,
+      ext: planned.format,
+      contentType: `image/${planned.format}`,
+    };
   };
   return {
     render,
@@ -98,12 +154,27 @@ async function world(ids: string[] = ["a", "b", "c"]) {
   const emitted: string[][] = [];
   const errors: Array<{ message: string; fields: unknown }> = [];
   const warnings: Array<{ message: string; fields: unknown }> = [];
-  const logger: Logger = { step() {}, info() {}, warn: (message, fields) => { warnings.push({ message, fields }); }, error: (message, fields) => { errors.push({ message, fields }); } };
-  const events: Events = {
-    async emit(_name, data) { emitted.push(boundaryCast<string[]>(data.ids, "host")); },
-    on() { return () => {}; },
+  const logger: Logger = {
+    step() {},
+    info() {},
+    warn: (message, fields) => {
+      warnings.push({ message, fields });
+    },
+    error: (message, fields) => {
+      errors.push({ message, fields });
+    },
   };
-  const original = await sharp({ create: { width: 1000, height: 600, channels: 3, background: "#557799" } }).jpeg().toBuffer();
+  const events: Events = {
+    async emit(_name, data) {
+      emitted.push(boundaryCast<string[]>(data.ids, "host"));
+    },
+    on() {
+      return () => {};
+    },
+  };
+  const original = await sharp({ create: { width: 1000, height: 600, channels: 3, background: "#557799" } })
+    .jpeg()
+    .toBuffer();
   const pictures = new Map<Uint8Array, string>();
   for (const id of ids) {
     const data = new Uint8Array(original);
@@ -118,10 +189,17 @@ async function world(ids: string[] = ["a", "b", "c"]) {
     return ok({ ...loaded.value, data: same ?? loaded.value.data });
   };
   const renders = countingRenderer(pictures);
-  const open = ({ config, render, ...deps }: OpenOptions = {}): Promise<Images> => createImages({ ...CONFIG, ...config }, { blobs, db, media, logger, events, render: render ?? renders.render, ...deps }, () => clock.now);
-  const rows = async (id: string): Promise<Variant[]> => expectOk(await db.findMany<Variant>(VARIANTS, { mediaId: id }, { sort: { size: "desc" } })).items;
+  const open = ({ config, render, ...deps }: OpenOptions = {}): Promise<Images> =>
+    createImages(
+      { ...CONFIG, ...config },
+      { blobs, db, media, logger, events, render: render ?? renders.render, ...deps },
+      () => clock.now,
+    );
+  const rows = async (id: string): Promise<Variant[]> =>
+    expectOk(await db.findMany<Variant>(VARIANTS, { mediaId: id }, { sort: { size: "desc" } })).items;
   const states = async (id: string): Promise<string[]> => (await rows(id)).map((row) => row.state);
-  const item = async (id: string): Promise<ItemLease | null> => expectOk(await db.findOne<ItemLease>(ITEMS, { mediaId: id }));
+  const item = async (id: string): Promise<ItemLease | null> =>
+    expectOk(await db.findOne<ItemLease>(ITEMS, { mediaId: id }));
   const asked = async (id: string): Promise<boolean> => ((await item(id))?.request ?? "") !== "";
   return { blobs, db, media, clock, emitted, errors, warnings, renders, open, rows, states, item, asked };
 }
@@ -147,30 +225,44 @@ async function busyWith(w: World, images: Images, id: string): Promise<{ run: Pr
 }
 
 describe("images/default: the limit for pictures rendered at the same time", () => {
-  it.each([[1, 1], [2, 2], [5, 3]])("with renderConcurrency %i never runs more than %i renders over the queue, saved crops, the sync job and the repair pass", async (renderConcurrency, most) => {
-    const ids = ["a", "b", "c", "d", "e", "f"];
-    const w = await world(ids);
-    const images = await w.open({ config: { renderConcurrency } });
-    await rendered(w, images, ["a", "b"]);
-    const crop = async (id: string, framing: unknown): Promise<void> => {
-      expectOk(await images.setFraming(id, framing));
-      expectOk(await images.generate(id, FROM_REQUEST));
-    };
-    w.renders.state.hold = true;
-    const work = Promise.all([crop("a", CORNER), crop("b", CORNER), images.generate("c"), images.generate("d"), images.sync(), images.resume()]);
-    await until("the renders fill the slots", () => w.renders.state.active >= Math.min(most, 2));
-    w.renders.letGo();
-    await work;
-    await crop("a", OTHER_CORNER);
-    await whenIdle(images);
-    expect(w.renders.state.most).toBeGreaterThanOrEqual(Math.min(most, 2));
-    expect(w.renders.state.most).toBeLessThanOrEqual(renderConcurrency);
-    for (const id of ids) {
-      expect(await w.states(id), id).toEqual(["done", "done"]);
-      expect(await w.asked(id), id).toBe(false);
-    }
-    await images.close();
-  });
+  it.each([
+    [1, 1],
+    [2, 2],
+    [5, 3],
+  ])(
+    "with renderConcurrency %i never runs more than %i renders over the queue, saved crops, the sync job and the repair pass",
+    async (renderConcurrency, most) => {
+      const ids = ["a", "b", "c", "d", "e", "f"];
+      const w = await world(ids);
+      const images = await w.open({ config: { renderConcurrency } });
+      await rendered(w, images, ["a", "b"]);
+      const crop = async (id: string, framing: unknown): Promise<void> => {
+        expectOk(await images.setFraming(id, framing));
+        expectOk(await images.generate(id, FROM_REQUEST));
+      };
+      w.renders.state.hold = true;
+      const work = Promise.all([
+        crop("a", CORNER),
+        crop("b", CORNER),
+        images.generate("c"),
+        images.generate("d"),
+        images.sync(),
+        images.resume(),
+      ]);
+      await until("the renders fill the slots", () => w.renders.state.active >= Math.min(most, 2));
+      w.renders.letGo();
+      await work;
+      await crop("a", OTHER_CORNER);
+      await whenIdle(images);
+      expect(w.renders.state.most).toBeGreaterThanOrEqual(Math.min(most, 2));
+      expect(w.renders.state.most).toBeLessThanOrEqual(renderConcurrency);
+      for (const id of ids) {
+        expect(await w.states(id), id).toEqual(["done", "done"]);
+        expect(await w.asked(id), id).toBe(false);
+      }
+      await images.close();
+    },
+  );
 
   it("uses every slot the limit allows, one picture per slot", async () => {
     const w = await world();
@@ -189,8 +281,13 @@ describe("images/default: the limit for pictures rendered at the same time", () 
   it("renders the sizes of a picture asked for twice once", async () => {
     const w = await world();
     const images = await w.open();
-    const [first, second, third] = await Promise.all([images.generate("a"), images.generate("a"), images.generate("a")]);
-    for (const answer of [first, second, third]) expect(expectOk(answer).map((row) => row.state)).toEqual(["done", "done"]);
+    const [first, second, third] = await Promise.all([
+      images.generate("a"),
+      images.generate("a"),
+      images.generate("a"),
+    ]);
+    for (const answer of [first, second, third])
+      expect(expectOk(answer).map((row) => row.state)).toEqual(["done", "done"]);
     expect(w.renders.started).toEqual(["a/thumb", "a/square"]);
     await images.close();
   });
@@ -221,7 +318,10 @@ describe("images/default: a run that waits for a slot", () => {
     const { w, images, run } = await busy();
     expectOk(await images.setFraming("a", CORNER));
     const answer = expectOk(await images.generate("a", FROM_REQUEST));
-    expect(answer.map((row) => [row.size, row.state])).toEqual([["thumb", "done"], ["square", "pending"]]);
+    expect(answer.map((row) => [row.size, row.state])).toEqual([
+      ["thumb", "done"],
+      ["square", "pending"],
+    ]);
     expect(await w.asked("a")).toBe(true);
     expect(w.renders.started).toEqual(["b/thumb"]);
     w.renders.letGo();
@@ -245,7 +345,10 @@ describe("images/default: a run that waits for a slot", () => {
     w.clock.now += STALE * 10;
     w.renders.letGo();
     await run;
-    expect(expectOk(await waiting).map((row) => [row.state, row.attempts])).toEqual([["done", 1], ["done", 1]]);
+    expect(expectOk(await waiting).map((row) => [row.state, row.attempts])).toEqual([
+      ["done", 1],
+      ["done", 1],
+    ]);
     await images.close();
   });
 
@@ -256,7 +359,9 @@ describe("images/default: a run that waits for a slot", () => {
     const slow: Renderer = async (data, size, planned, options) => {
       if (first) {
         first = false;
-        await new Promise<void>((resolve) => { release = resolve; });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
         throw new Error("no picture");
       }
       return w.renders.render(data, size, planned, options);
@@ -287,7 +392,10 @@ describe("images/default: a run that waits for a slot", () => {
     for (const done of await Promise.all([queued, earlier])) expectOk(done);
     await whenIdle(images);
     expect(w.renders.started).toEqual(["b/thumb", "b/square", "c/thumb", "c/square", "a/square"]);
-    expect((await w.rows("c")).find((row) => row.size === "square")).toMatchObject({ state: "done", renderedCrop: "0,0,600,600" });
+    expect((await w.rows("c")).find((row) => row.size === "square")).toMatchObject({
+      state: "done",
+      renderedCrop: "0,0,600,600",
+    });
     await images.close();
   });
 
@@ -322,7 +430,10 @@ describe("images/default: a run that waits for a slot", () => {
     await run;
     expectOk(await saving);
     await whenIdle(images);
-    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ state: "done", renderedCrop: "0,0,600,600" });
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({
+      state: "done",
+      renderedCrop: "0,0,600,600",
+    });
     await images.close();
   });
 
@@ -345,10 +456,15 @@ describe("images/default: a run that waits for a slot", () => {
     const w = await world();
     let broken = true;
     const put = w.blobs.put.bind(w.blobs);
-    const images = await w.open({ blobs: { ...w.blobs, put: async (key, data, options) => {
-      if (broken && key.startsWith("media-variants/a/")) throw new Error("disk gone");
-      return put(key, data, options);
-    } } });
+    const images = await w.open({
+      blobs: {
+        ...w.blobs,
+        put: async (key, data, options) => {
+          if (broken && key.startsWith("media-variants/a/")) throw new Error("disk gone");
+          return put(key, data, options);
+        },
+      },
+    });
     const [first, second] = await Promise.allSettled([images.generate("a"), images.generate("b")]);
     broken = false;
     expect(first.status).toBe("rejected");
@@ -387,7 +503,10 @@ describe("images/default: a run that waits for a slot", () => {
     const w = await world();
     let failing = false;
     const updateMany = w.db.updateMany.bind(w.db);
-    w.db.updateMany = async (collection, filter, patch) => (failing && collection === ITEMS ? err(failure("TRANSIENT", "database is locked")) : updateMany(collection, filter, patch));
+    w.db.updateMany = async (collection, filter, patch) =>
+      failing && collection === ITEMS
+        ? err(failure("TRANSIENT", "database is locked"))
+        : updateMany(collection, filter, patch);
     const images = await w.open();
     await rendered(w, images, ["a"]);
     const { run } = await busyWith(w, images, "b");
@@ -416,7 +535,10 @@ describe("images/default: a waiting run and other instances", () => {
     w.renders.state.hold = false;
     const next = await w.open();
     expectOk(await next.resume());
-    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ state: "done", renderedCrop: "0,0,600,600" });
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({
+      state: "done",
+      renderedCrop: "0,0,600,600",
+    });
     expect(await w.states("b")).toEqual(["done", "done"]);
 
     w.renders.started.length = 0;
@@ -433,7 +555,13 @@ describe("images/default: a waiting run and other instances", () => {
     const { run } = await busyWith(w, images, "b");
     expectOk(await images.setFraming("a", CORNER));
     expectOk(await images.generate("a", FROM_REQUEST));
-    const other = await w.open({ blobs: { ...w.blobs, list: async (prefix) => (prefix === "site/media/a/variants/" ? err(failure("TRANSIENT", "store gone")) : w.blobs.list(prefix)) } });
+    const other = await w.open({
+      blobs: {
+        ...w.blobs,
+        list: async (prefix) =>
+          prefix === "site/media/a/variants/" ? err(failure("TRANSIENT", "store gone")) : w.blobs.list(prefix),
+      },
+    });
     expectErr(await other.hide(["a"]), "TRANSIENT");
     w.renders.letGo();
     await run;
@@ -451,7 +579,13 @@ describe("images/default: a run that finds a request of somebody else when it st
     await rendered(w, images, ["a"]);
     const { run } = await busyWith(w, images, "b");
     expectOk(await images.setFraming("a", CORNER));
-    const failing = await w.open({ blobs: { ...w.blobs, list: async (prefix) => (prefix === "site/media/a/variants/" ? err(failure("TRANSIENT", "store gone")) : w.blobs.list(prefix)) } });
+    const failing = await w.open({
+      blobs: {
+        ...w.blobs,
+        list: async (prefix) =>
+          prefix === "site/media/a/variants/" ? err(failure("TRANSIENT", "store gone")) : w.blobs.list(prefix),
+      },
+    });
     expectErr(await failing.hide(["a"]), "TRANSIENT");
     expectOk(await images.generate("a", FROM_REQUEST));
     w.renders.letGo();
@@ -467,13 +601,22 @@ describe("images/default: another instance relies on a picture whose holder has 
   async function holding() {
     const w = await world();
     let release = (): void => {};
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const hold = { on: false, reached: false };
     const db: Persistence = {
       ...w.db,
       updateMany: async (...args: Parameters<Persistence["updateMany"]>) => {
         const [collection, filter, patch] = args;
-        if (hold.on && !hold.reached && collection === ITEMS && filter.mediaId === "a" && "writer" in patch && patch.writer === "") {
+        if (
+          hold.on &&
+          !hold.reached &&
+          collection === ITEMS &&
+          filter.mediaId === "a" &&
+          "writer" in patch &&
+          patch.writer === ""
+        ) {
           hold.reached = true;
           await gate;
         }
@@ -484,7 +627,8 @@ describe("images/default: another instance relies on a picture whose holder has 
     const other = await w.open();
     await rendered(w, images, ["a"]);
     const { run } = await busyWith(w, images, "b");
-    const files = (): string[] => [...w.blobs.blobs.keys()].filter((key) => key.startsWith("site/media/a/variants/")).sort();
+    const files = (): string[] =>
+      [...w.blobs.blobs.keys()].filter((key) => key.startsWith("site/media/a/variants/")).sort();
     const during = async (work: () => Promise<unknown>, meanwhile: () => Promise<unknown>): Promise<void> => {
       hold.on = true;
       const working = work();
@@ -511,16 +655,22 @@ describe("images/default: another instance relies on a picture whose holder has 
     ["images.hide", (images) => images.hide(["a"])],
     ["images.plan", (images) => images.plan(["a"])],
     ["images.setFraming", (images) => images.setFraming("a", CORNER)],
-    ["images.syncPublic", (images, w) => {
-      w.blobs.blobs.delete("site/media/a/variants/thumb.webp");
-      return images.syncPublic();
-    }],
+    [
+      "images.syncPublic",
+      (images, w) => {
+        w.blobs.blobs.delete("site/media/a/variants/thumb.webp");
+        return images.syncPublic();
+      },
+    ],
   ])("%s leaves the public files in place that a show meanwhile promised, before any render", async (_step, work) => {
     const { w, images, other, files, during, finish } = await holding();
-    await during(() => work(images, w), async () => {
-      expectOk(await other.hide(["a"]));
-      expectOk(await other.show(["a"]));
-    });
+    await during(
+      () => work(images, w),
+      async () => {
+        expectOk(await other.hide(["a"]));
+        expectOk(await other.show(["a"]));
+      },
+    );
     expect(files()).toEqual(FILES);
     await finish();
     expect(files()).toEqual(FILES);
@@ -528,7 +678,10 @@ describe("images/default: another instance relies on a picture whose holder has 
 
   it("images.show leaves no public file of a picture another instance hid meanwhile", async () => {
     const { images, other, files, during, finish } = await holding();
-    await during(() => images.show(["a"]), async () => expectOk(await other.hide(["a"])));
+    await during(
+      () => images.show(["a"]),
+      async () => expectOk(await other.hide(["a"])),
+    );
     expect(files()).toEqual([]);
     await finish();
     expect(files()).toEqual([]);
@@ -536,8 +689,14 @@ describe("images/default: another instance relies on a picture whose holder has 
 
   it("a framing another instance saved meanwhile is planned at once and rendered in its turn", async () => {
     const { w, images, other, during, finish } = await holding();
-    await during(() => images.plan(["a"]), async () => expectOk(await other.setFraming("a", CORNER)));
-    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ state: "pending", crop: "0,0,600,600" });
+    await during(
+      () => images.plan(["a"]),
+      async () => expectOk(await other.setFraming("a", CORNER)),
+    );
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({
+      state: "pending",
+      crop: "0,0,600,600",
+    });
     await finish();
   });
 
@@ -550,10 +709,13 @@ describe("images/default: another instance relies on a picture whose holder has 
       failing = false;
       return err(failure("TRANSIENT", "store gone"));
     };
-    await during(async () => expectErr(await images.hide(["a"]), "TRANSIENT"), async () => {
-      for (const file of FILES) w.blobs.blobs.delete(file);
-      expectOk(await other.show(["a"]));
-    });
+    await during(
+      async () => expectErr(await images.hide(["a"]), "TRANSIENT"),
+      async () => {
+        for (const file of FILES) w.blobs.blobs.delete(file);
+        expectOk(await other.show(["a"]));
+      },
+    );
     expect(files()).toEqual(FILES);
     await finish();
   });
@@ -569,7 +731,14 @@ describe("images/default: a holder that is asked again each time it lets a pictu
       ...w.db,
       updateMany: async (...args: Parameters<Persistence["updateMany"]>) => {
         const [collection, filter, patch] = args;
-        if (holding && asked < 6 && collection === ITEMS && filter.mediaId === "a" && "writer" in patch && patch.writer === "") {
+        if (
+          holding &&
+          asked < 6 &&
+          collection === ITEMS &&
+          filter.mediaId === "a" &&
+          "writer" in patch &&
+          patch.writer === ""
+        ) {
           asked += 1;
           expectOk(await other.setFraming("a", { focus: { x: asked / 10, y: 0, w: 0.1, h: 0.1 } }));
         }
@@ -590,7 +759,10 @@ describe("images/default: a holder that is asked again each time it lets a pictu
     await run;
     for (const instance of [images, other]) await whenIdle(instance);
     expect(await w.item("a")).toMatchObject({ writer: "", request: "" });
-    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({ state: "done", renderedCrop: "350,0,600,600" });
+    expect((await w.rows("a")).find((row) => row.size === "square")).toMatchObject({
+      state: "done",
+      renderedCrop: "350,0,600,600",
+    });
     await Promise.all([images.close(), other.close()]);
   });
 });
@@ -600,14 +772,16 @@ describe("images/default: crops that arrive faster than their picture renders", 
     const w = await world();
     const other = await w.open();
     let crops = 0;
-    const images = await w.open({ render: async (...args) => {
-      const rendering = w.renders.render(...args);
-      if (w.renders.started.at(-1)!.startsWith("a/") && crops < 20) {
-        crops += 1;
-        expectOk(await other.setFraming("a", { focus: { x: (crops % 9) / 10, y: 0, w: 0.1, h: 0.1 } }));
-      }
-      return rendering;
-    } });
+    const images = await w.open({
+      render: async (...args) => {
+        const rendering = w.renders.render(...args);
+        if (w.renders.started.at(-1)!.startsWith("a/") && crops < 20) {
+          crops += 1;
+          expectOk(await other.setFraming("a", { focus: { x: (crops % 9) / 10, y: 0, w: 0.1, h: 0.1 } }));
+        }
+        return rendering;
+      },
+    });
     expectOk(await images.plan(["a", "b"]));
     const cropped = images.generate("a");
     const waiting = images.generate("b");
@@ -669,7 +843,10 @@ describe("images/default: stopping while runs wait", () => {
 
     module.quiesce!(images);
     expect(expectOk(await queued)).toEqual([]);
-    expect(expectOk(await images.generate("a")).map((row) => [row.state, row.attempts])).toEqual([["done", 1], ["pending", 0]]);
+    expect(expectOk(await images.generate("a")).map((row) => [row.state, row.attempts])).toEqual([
+      ["done", 1],
+      ["pending", 0],
+    ]);
     expectErr(await images.resume(), "CONFLICT");
     expectErr(await images.sync(), "CONFLICT");
     w.renders.letGo();
@@ -716,7 +893,9 @@ describe("images/default: stopping while runs wait", () => {
     const next = await w.open();
     expectOk(await next.resume());
     await whenIdle(next);
-    expect(expectOk(await w.db.findMany<Job>(JOBS, {})).items).toMatchObject([{ state: "done", total: 4, done: 4, failed: 0 }]);
+    expect(expectOk(await w.db.findMany<Job>(JOBS, {})).items).toMatchObject([
+      { state: "done", total: 4, done: 4, failed: 0 },
+    ]);
     await next.close();
   });
 });
@@ -724,14 +903,20 @@ describe("images/default: stopping while runs wait", () => {
 describe("images/default: the sync job while it waits for a slot", () => {
   it.each(["a", "c"])("does not count as abandoned while media/%s renders, so nobody takes it over", async (busy) => {
     const w = await world();
-    const images = await w.open({ config: { staleAfterMs: 300, renderTimeoutMs: 299, sizes: [THUMB] }, render: async (...args) => {
-      if (w.renders.started.length === 0) await new Promise((resolve) => setTimeout(resolve, 200));
-      return w.renders.render(...args);
-    } });
+    const images = await w.open({
+      config: { staleAfterMs: 300, renderTimeoutMs: 299, sizes: [THUMB] },
+      render: async (...args) => {
+        if (w.renders.started.length === 0) await new Promise((resolve) => setTimeout(resolve, 200));
+        return w.renders.render(...args);
+      },
+    });
     const run = images.generate(busy);
     expectOk(await images.sync());
     w.clock.now += 1000;
-    await until("the job is marked as running", async () => expectOk(await w.db.count(JOBS, { state: "running", updatedAt: w.clock.now })) === 1);
+    await until(
+      "the job is marked as running",
+      async () => expectOk(await w.db.count(JOBS, { state: "running", updatedAt: w.clock.now })) === 1,
+    );
     expect(w.renders.started).toEqual([]);
     expectErr(await images.sync(), "CONFLICT");
     expectOk(await run);
@@ -744,10 +929,15 @@ describe("images/default: the sync job while it waits for a slot", () => {
 describe("images/default: a render that does not stop after its time limit", () => {
   const LIMIT = 80;
 
-  function stuck(w: World, calls: number): { render: Renderer; signals: AbortSignal[]; free: () => void; active: () => number; most: () => number } {
+  function stuck(
+    w: World,
+    calls: number,
+  ): { render: Renderer; signals: AbortSignal[]; free: () => void; active: () => number; most: () => number } {
     const signals: AbortSignal[] = [];
     let release = (): void => {};
-    const released = new Promise<void>((resolve) => { release = resolve; });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let active = 0;
     let most = 0;
     const render: Renderer = async (data, size, planned, options) => {
@@ -791,7 +981,12 @@ describe("images/default: a render that does not stop after its time limit", () 
     const since = performance.now();
     expect(expectOk(await images.generate("b")).map((row) => row.state)).toEqual(["done", "done"]);
     expect(performance.now() - since).toBeGreaterThan(LIMIT / 2);
-    expect(w.errors.filter((entry) => entry.message.includes("still runs"))).toEqual([{ message: `images: a render of media/a still runs ${LIMIT}ms after it was given up; its slot is free again, so one more picture than renderConcurrency allows can be in memory`, fields: { mediaId: "a" } }]);
+    expect(w.errors.filter((entry) => entry.message.includes("still runs"))).toEqual([
+      {
+        message: `images: a render of media/a still runs ${LIMIT}ms after it was given up; its slot is free again, so one more picture than renderConcurrency allows can be in memory`,
+        fields: { mediaId: "a" },
+      },
+    ]);
     await images.close();
   });
 
@@ -814,16 +1009,28 @@ describe("images/default: a render that does not stop after its time limit", () 
 });
 
 describe("images/default: a page delivered while a render waits", () => {
-  interface Listed { size: string; state: string; path: string }
+  interface Listed {
+    size: string;
+    state: string;
+    path: string;
+  }
 
   async function delivered(images: Images, id: string): Promise<Listed[]> {
     const attach = boundaryCast<{ attach: Step }>(module.steps!(images), "host").attach;
-    const ctx = expectOk(await attach({ ...createContext({ trigger: { kind: "event", name: "deliver" } }), result: { id, contentType: "image/jpeg" } }));
-    return boundaryCast<{ variants: Listed[] }>(ctx.result, "host").variants.sort((left, right) => right.size.localeCompare(left.size));
+    const ctx = expectOk(
+      await attach({
+        ...createContext({ trigger: { kind: "event", name: "deliver" } }),
+        result: { id, contentType: "image/jpeg" },
+      }),
+    );
+    return boundaryCast<{ variants: Listed[] }>(ctx.result, "host").variants.sort((left, right) =>
+      right.size.localeCompare(left.size),
+    );
   }
 
   function expectFiles(w: World, page: Listed[]): void {
-    for (const variant of page) expect(w.blobs.blobs.has(`site${variant.path.split("?")[0]!}`), variant.path).toBe(true);
+    for (const variant of page)
+      expect(w.blobs.blobs.has(`site${variant.path.split("?")[0]!}`), variant.path).toBe(true);
   }
 
   async function waitingCrop() {
@@ -837,7 +1044,12 @@ describe("images/default: a page delivered while a render waits", () => {
     return { w, images, run };
   }
 
-  async function expectDeliveredAgain(w: World, images: Images, run: Promise<unknown>, before: Listed[]): Promise<void> {
+  async function expectDeliveredAgain(
+    w: World,
+    images: Images,
+    run: Promise<unknown>,
+    before: Listed[],
+  ): Promise<void> {
     expect(w.renders.started).toEqual(["b/thumb"]);
     w.renders.letGo();
     await run;
@@ -845,7 +1057,9 @@ describe("images/default: a page delivered while a render waits", () => {
     expect(w.emitted).toContainEqual(["a"]);
     const after = await delivered(images, "a");
     expect(after.map((variant) => variant.state)).toEqual(["done", "done"]);
-    expect(after.find((variant) => variant.size === "square")!.path).not.toBe(before.find((variant) => variant.size === "square")?.path);
+    expect(after.find((variant) => variant.size === "square")!.path).not.toBe(
+      before.find((variant) => variant.size === "square")?.path,
+    );
     expectFiles(w, after);
     await images.close();
   }
@@ -863,10 +1077,17 @@ describe("images/default: a page delivered while a render waits", () => {
   it("after images.show lists only files that exist also when another process let the picture go while it was asked for it", async () => {
     const { w, images, run } = await waitingCrop();
     expectOk(await images.hide(["a"]));
-    expectOk(await w.db.updateMany<ItemLease>(ITEMS, { mediaId: "a" }, { writer: "another", writerUntil: w.clock.now + STALE }));
+    expectOk(
+      await w.db.updateMany<ItemLease>(
+        ITEMS,
+        { mediaId: "a" },
+        { writer: "another", writerUntil: w.clock.now + STALE },
+      ),
+    );
     const updateMany = w.db.updateMany.bind(w.db);
     w.db.updateMany = async (collection, filter, patch) => {
-      if (collection === ITEMS && Object.keys(filter).join() === "mediaId" && "request" in patch) expectOk(await updateMany(ITEMS, { mediaId: "a", writer: "another" }, { writer: "", writerUntil: 0 }));
+      if (collection === ITEMS && Object.keys(filter).join() === "mediaId" && "request" in patch)
+        expectOk(await updateMany(ITEMS, { mediaId: "a", writer: "another" }, { writer: "", writerUntil: 0 }));
       return updateMany(collection, filter, patch);
     };
     expectOk(await images.show(["a"]));
@@ -894,7 +1115,8 @@ describe("images/default: a page delivered while a render waits", () => {
 
   it("after images.syncPublic lists only files that exist, and is marked again once the render is done", async () => {
     const { w, images, run } = await waitingCrop();
-    for (const key of [...w.blobs.blobs.keys()]) if (key.startsWith("site/media/a/") || key === "media-variants/a/thumb.webp") w.blobs.blobs.delete(key);
+    for (const key of [...w.blobs.blobs.keys()])
+      if (key.startsWith("site/media/a/") || key === "media-variants/a/thumb.webp") w.blobs.blobs.delete(key);
     w.clock.now += 1;
     expectOk(await images.syncPublic());
     const page = await delivered(images, "a");
@@ -906,7 +1128,18 @@ describe("images/default: a page delivered while a render waits", () => {
 
 describe("images/default: a run of events-queue that waits longer than its lock", () => {
   const LOCK_SECONDS = 300;
-  const QUEUE_CONFIG: QueueConfig = { pollMs: 5, batch: 5, maxAttempts: 5, backoffSeconds: [10], lockTtlSeconds: LOCK_SECONDS, retentionDays: 1, relayMs: 5, relayPipelines: "all", lanes: {}, delayMs: {} };
+  const QUEUE_CONFIG: QueueConfig = {
+    pollMs: 5,
+    batch: 5,
+    maxAttempts: 5,
+    backoffSeconds: [10],
+    lockTtlSeconds: LOCK_SECONDS,
+    retentionDays: 1,
+    relayMs: 5,
+    relayPipelines: "all",
+    lanes: {},
+    delayMs: {},
+  };
 
   async function queued(config: Partial<QueueConfig> = {}) {
     const w = await world();
@@ -917,7 +1150,10 @@ describe("images/default: a run of events-queue that waits longer than its lock"
         const done = await generate(createContext(input));
         return done.ok ? { runId: "r", status: 200 } : { runId: "r", status: 500, error: done.error.message };
       };
-      const queue = await createEventsQueue({ ...QUEUE_CONFIG, ...config }, { db: w.db, logger: { step() {}, info() {}, error() {} }, now: () => w.clock.now, instanceId: name });
+      const queue = await createEventsQueue(
+        { ...QUEUE_CONFIG, ...config },
+        { db: w.db, logger: { step() {}, info() {}, error() {} }, now: () => w.clock.now, instanceId: name },
+      );
       queue.setDelivery([{ event: "images.planned", pipeline: "generateImageVariants" }], run);
       return { images, queue };
     };
@@ -939,7 +1175,10 @@ describe("images/default: a run of events-queue that waits longer than its lock"
     };
     const expectRenderedOnce = async (): Promise<void> => {
       expect(w.renders.started.filter((call) => call.startsWith("a/")).sort()).toEqual(["a/square", "a/thumb"]);
-      expect((await w.rows("a")).map((variant) => [variant.state, variant.attempts])).toEqual([["done", 1], ["done", 1]]);
+      expect((await w.rows("a")).map((variant) => [variant.state, variant.attempts])).toEqual([
+        ["done", 1],
+        ["done", 1],
+      ]);
       expect(await w.item("a")).toMatchObject({ writer: "", request: "" });
       for (const { images, queue } of [one, two]) {
         await queue.stopWorker();
@@ -1011,8 +1250,12 @@ describe("images/default: the warning about runs that wait long for a slot", () 
       expect(w.warnings).toEqual([]);
       vi.advanceTimersByTime(1);
       expect(w.warnings).toMatchObject([{ fields: { mediaId: "a", waitedSeconds: 60, waiting: 2 } }]);
-      expect(w.warnings[0]!.message).toBe("images: the render of media/a has waited 60 s for its turn, 2 pictures wait; events-queue counts the wait as run time");
-      expect(w.warnings[0]!.fields).toMatchObject({ hint: "put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait" });
+      expect(w.warnings[0]!.message).toBe(
+        "images: the render of media/a has waited 60 s for its turn, 2 pictures wait; events-queue counts the wait as run time",
+      );
+      expect(w.warnings[0]!.fields).toMatchObject({
+        hint: "put the pipelines that run images.generate or images.refresh into one lane, or raise lockTtlSeconds and runTimeoutSeconds above the wait",
+      });
       vi.advanceTimersByTime(RENDER_WAIT_WARNING_MS - 1);
       expect(w.warnings).toHaveLength(1);
       vi.advanceTimersByTime(1);
@@ -1068,37 +1311,54 @@ describe("images/default: steps and the limit", () => {
     return createContext({ trigger: { kind, name: "t" }, params: { id } });
   }
 
-  it.each(["generate", "refresh", "retryFailed"] as const)("images.%s from an HTTP trigger does not wait, from an event or cron trigger it does", async (name) => {
-    const w = await world(["a", "b", "c", "d"]);
-    const images = await w.open();
-    await rendered(w, images, ["a", "c", "d"]);
-    for (const id of ["a", "c", "d"]) for (const row of await w.rows(id)) expectOk(await w.db.updateOne<Variant>(VARIANTS, row.id, { state: name === "generate" ? "pending" : "failed" }));
-    const { run } = await busyWith(w, images, "b");
-    const step = boundaryCast<Record<string, Step>>(module.steps!(images), "host")[name]!;
-    const answered: string[] = [];
-    const waiting = (["event", "cron"] as const).map((kind, i) => step(ctx(kind, ["c", "d"][i]!)).then((done) => {
-      answered.push(kind);
-      return done;
-    }));
-    expectOk(await step(ctx("http", "a")));
-    expect(answered).toEqual([]);
-    expect(w.renders.started).toEqual(["b/thumb"]);
-    w.renders.letGo();
-    await run;
-    for (const done of await Promise.all(waiting)) expectOk(done);
-    await whenIdle(images);
-    for (const id of ["a", "c", "d"]) expect(await w.states(id), id).toEqual(["done", "done"]);
-    await images.close();
-  });
+  it.each(["generate", "refresh", "retryFailed"] as const)(
+    "images.%s from an HTTP trigger does not wait, from an event or cron trigger it does",
+    async (name) => {
+      const w = await world(["a", "b", "c", "d"]);
+      const images = await w.open();
+      await rendered(w, images, ["a", "c", "d"]);
+      for (const id of ["a", "c", "d"])
+        for (const row of await w.rows(id))
+          expectOk(
+            await w.db.updateOne<Variant>(VARIANTS, row.id, { state: name === "generate" ? "pending" : "failed" }),
+          );
+      const { run } = await busyWith(w, images, "b");
+      const step = boundaryCast<Record<string, Step>>(module.steps!(images), "host")[name]!;
+      const answered: string[] = [];
+      const waiting = (["event", "cron"] as const).map((kind, i) =>
+        step(ctx(kind, ["c", "d"][i]!)).then((done) => {
+          answered.push(kind);
+          return done;
+        }),
+      );
+      expectOk(await step(ctx("http", "a")));
+      expect(answered).toEqual([]);
+      expect(w.renders.started).toEqual(["b/thumb"]);
+      w.renders.letGo();
+      await run;
+      for (const done of await Promise.all(waiting)) expectOk(done);
+      await whenIdle(images);
+      for (const id of ["a", "c", "d"]) expect(await w.states(id), id).toEqual(["done", "done"]);
+      await images.close();
+    },
+  );
 
   function manifest(triggers: Manifest["triggers"]): Manifest {
-    const step = (name: string) => ({ spec: name, name, module: "images/default", description: { summary: "", reads: [], writes: [] } });
+    const step = (name: string) => ({
+      spec: name,
+      name,
+      module: "images/default",
+      description: { summary: "", reads: [], writes: [] },
+    });
     return {
       core: { version: "0.0.0" },
       contracts: [],
       modules: [],
       steps: [],
-      pipelines: [{ name: "serveImageVariant", steps: [step("images.serve")] }, { name: "resumeImages", steps: [step("images.resume")] }],
+      pipelines: [
+        { name: "serveImageVariant", steps: [step("images.serve")] },
+        { name: "resumeImages", steps: [step("images.resume")] },
+      ],
       triggers,
       warnings: [],
     };
@@ -1108,7 +1368,12 @@ describe("images/default: steps and the limit", () => {
     const w = await world([]);
     const images = await w.open();
     const warnings: ModuleWarningInput[] = [];
-    const kestrel: AttachContext = { describe: () => manifest(triggers), observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) };
+    const kestrel: AttachContext = {
+      describe: () => manifest(triggers),
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+      warn: (warning) => warnings.push(warning),
+    };
     images.attach(kestrel);
     await images.close();
     return warnings;
@@ -1116,8 +1381,20 @@ describe("images/default: steps and the limit", () => {
 
   it("the start warns when no trigger runs images.resume, and only then", async () => {
     const none = { http: [], events: [], crons: [] };
-    expect(await warningsWith(none)).toEqual([{ check: "resume-without-trigger", message: "no trigger runs images.resume; a render left waiting when the process stops, such as that of a saved crop, is not made up for until images.generate runs for its item again", hint: "run images.resume on a cron, such as */5 * * * *" }]);
-    expect(await warningsWith({ ...none, crons: boundaryCast<Manifest["triggers"]["crons"]>([{ cron: "*/5 * * * *", pipeline: "resumeImages" }], "host") })).toEqual([]);
+    expect(await warningsWith(none)).toEqual([
+      {
+        check: "resume-without-trigger",
+        message:
+          "no trigger runs images.resume; a render left waiting when the process stops, such as that of a saved crop, is not made up for until images.generate runs for its item again",
+        hint: "run images.resume on a cron, such as */5 * * * *",
+      },
+    ]);
+    expect(
+      await warningsWith({
+        ...none,
+        crons: boundaryCast<Manifest["triggers"]["crons"]>([{ cron: "*/5 * * * *", pipeline: "resumeImages" }], "host"),
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -1130,59 +1407,71 @@ describe("images/default: many operations at once under the limit", () => {
     };
   }
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])("end without a deadlock, a lost crop or a render too many (seed %i)", async (seed) => {
-    const next = random(seed);
-    const ids = ["a", "b", "c", "d"];
-    const w = await world(ids);
-    const renderConcurrency = 1 + (seed % 2);
-    const active = [0, 0];
-    const most = [0, 0];
-    const instances = await Promise.all([0, 1].map((n) => w.open({
-      config: { renderConcurrency },
-      render: async (...args) => {
-        active[n]! += 1;
-        most[n] = Math.max(most[n]!, active[n]!);
-        try {
-          return await w.renders.render(...args);
-        } finally {
-          active[n]! -= 1;
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    "end without a deadlock, a lost crop or a render too many (seed %i)",
+    async (seed) => {
+      const next = random(seed);
+      const ids = ["a", "b", "c", "d"];
+      const w = await world(ids);
+      const renderConcurrency = 1 + (seed % 2);
+      const active = [0, 0];
+      const most = [0, 0];
+      const instances = await Promise.all(
+        [0, 1].map((n) =>
+          w.open({
+            config: { renderConcurrency },
+            render: async (...args) => {
+              active[n]! += 1;
+              most[n] = Math.max(most[n]!, active[n]!);
+              try {
+                return await w.renders.render(...args);
+              } finally {
+                active[n]! -= 1;
+              }
+            },
+          }),
+        ),
+      );
+      const operate = async (): Promise<void> => {
+        const images = instances[Math.floor(next() * 2)]!;
+        const id = ids[Math.floor(next() * ids.length)]!;
+        const framing = { focus: { x: Math.floor(next() * 9) / 10, y: 0, w: 0.1, h: 0.1 } };
+        const which = Math.floor(next() * 8);
+        if (which === 0) expectOk(await images.generate(id));
+        else if (which === 1) expectOk(await images.refresh(id));
+        else if (which === 2) expectOk(await images.hide([id]));
+        else if (which === 3) expectOk(await images.show([id]));
+        else if (which === 4) expectOk(await images.syncPublic());
+        else if (which === 5) expectOk(await images.resume());
+        else {
+          const framed = await images.setFraming(id, framing);
+          if (framed.ok) expectOk(await images.generate(id, FROM_REQUEST));
         }
-      },
-    })));
-    const operate = async (): Promise<void> => {
-      const images = instances[Math.floor(next() * 2)]!;
-      const id = ids[Math.floor(next() * ids.length)]!;
-      const framing = { focus: { x: Math.floor(next() * 9) / 10, y: 0, w: 0.1, h: 0.1 } };
-      const which = Math.floor(next() * 8);
-      if (which === 0) expectOk(await images.generate(id));
-      else if (which === 1) expectOk(await images.refresh(id));
-      else if (which === 2) expectOk(await images.hide([id]));
-      else if (which === 3) expectOk(await images.show([id]));
-      else if (which === 4) expectOk(await images.syncPublic());
-      else if (which === 5) expectOk(await images.resume());
-      else {
-        const framed = await images.setFraming(id, framing);
-        if (framed.ok) expectOk(await images.generate(id, FROM_REQUEST));
-      }
-    };
-    await Promise.all(Array.from({ length: 40 }, async () => {
-      for (let i = Math.floor(next() * 30); i > 0; i -= 1) await tick();
-      await operate();
-    }));
-    for (const images of instances) await whenIdle(images);
-    for (let pass = 0; pass < 3; pass += 1) {
-      w.clock.now += STALE + 1;
-      expectOk(await instances[0]!.resume());
+      };
+      await Promise.all(
+        Array.from({ length: 40 }, async () => {
+          for (let i = Math.floor(next() * 30); i > 0; i -= 1) await tick();
+          await operate();
+        }),
+      );
       for (const images of instances) await whenIdle(images);
-    }
-    expect(Math.max(...most)).toBeLessThanOrEqual(renderConcurrency);
-    for (const id of ids) {
-      expectOk(await instances[0]!.show([id]));
-      const counts = expectOk(await instances[0]!.variantCounts([id])).get(id);
-      expect(counts, id).toEqual({ done: 2, pending: 0, error: 0, failed: 0 });
-      expect(await w.item(id), id).toMatchObject({ writer: "", request: "" });
-      for (const row of await w.rows(id)) expect(w.blobs.blobs.get(`site/media/${id}/variants/${row.size}.webp`), `${id}/${row.size}`).toEqual(w.blobs.blobs.get(row.key));
-    }
-    for (const images of instances) await images.close();
-  });
+      for (let pass = 0; pass < 3; pass += 1) {
+        w.clock.now += STALE + 1;
+        expectOk(await instances[0]!.resume());
+        for (const images of instances) await whenIdle(images);
+      }
+      expect(Math.max(...most)).toBeLessThanOrEqual(renderConcurrency);
+      for (const id of ids) {
+        expectOk(await instances[0]!.show([id]));
+        const counts = expectOk(await instances[0]!.variantCounts([id])).get(id);
+        expect(counts, id).toEqual({ done: 2, pending: 0, error: 0, failed: 0 });
+        expect(await w.item(id), id).toMatchObject({ writer: "", request: "" });
+        for (const row of await w.rows(id))
+          expect(w.blobs.blobs.get(`site/media/${id}/variants/${row.size}.webp`), `${id}/${row.size}`).toEqual(
+            w.blobs.blobs.get(row.key),
+          );
+      }
+      for (const images of instances) await images.close();
+    },
+  );
 });

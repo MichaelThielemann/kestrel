@@ -1,7 +1,11 @@
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
-import { firstInBody, PATH_LIMIT, type CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import {
+  firstInBody,
+  PATH_LIMIT,
+  type CorrectionChange,
+} from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isSuperseded as isEarlierRun } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -16,13 +20,26 @@ export const LANDED: readonly Outcome[] = ["created", "updated", "unchanged", "d
 /** Whether the document of a settled entry is stored: the import wrote it, or left the entry out over a document the target already has. */
 export function isStored(row: EntryRow): boolean {
   if (row.outcome === null) return false;
-  return LANDED.includes(row.outcome) || (row.outcome === "skipped" && row.area === "content" && (row.check?.existingId !== undefined || (row.reason !== null && LEFT_ALONE.includes(row.reason))));
+  return (
+    LANDED.includes(row.outcome) ||
+    (row.outcome === "skipped" &&
+      row.area === "content" &&
+      (row.check?.existingId !== undefined || (row.reason !== null && LEFT_ALONE.includes(row.reason))))
+  );
 }
 
 /** What an event of the transfer module says about the entry it raises; `null` when it is none. */
-export function eventData(value: Record<string, unknown>): { jobId: string; entry: number; pass: Pass; nonce: string; generation: number } | null {
+export function eventData(
+  value: Record<string, unknown>,
+): { jobId: string; entry: number; pass: Pass; nonce: string; generation: number } | null {
   const { jobId, entry, pass, nonce, generation } = value;
-  if (typeof jobId !== "string" || typeof nonce !== "string" || typeof entry !== "number" || typeof generation !== "number") return null;
+  if (
+    typeof jobId !== "string" ||
+    typeof nonce !== "string" ||
+    typeof entry !== "number" ||
+    typeof generation !== "number"
+  )
+    return null;
   if (pass !== "check" && pass !== "import" && pass !== "relink") return null;
   return { jobId, entry, pass, nonce, generation };
 }
@@ -32,7 +49,11 @@ export function isSuperseded(row: EntryRow, event: { generation: number }): bool
   return isEarlierRun(row, event, ["staged", "pending"]);
 }
 
-const WRITTEN: Record<Pass, string> = { check: "", import: ", so whether it was written is not known", relink: ", so whether its cut references were filled in is not known" };
+const WRITTEN: Record<Pass, string> = {
+  check: "",
+  import: ", so whether it was written is not known",
+  relink: ", so whether its cut references were filled in is not known",
+};
 
 /** The reason of an entry whose run was lost, until it gets its outcome. */
 export const LOST_RUN = "no-outcome";
@@ -40,7 +61,12 @@ export const LOST_RUN = "no-outcome";
 /** How an entry runs again that nothing was heard of. When a run of the import held it, the entry has the reason {@link LOST_RUN}: its document may be written. */
 export function putBack(row: EntryRow): Partial<EntryRow> {
   const lost = row.state === "running" && row.pass === "import";
-  return { state: row.pass === "check" ? "staged" : "pending", generation: row.generation + 1, runId: null, ...(lost ? { reason: LOST_RUN } : {}) };
+  return {
+    state: row.pass === "check" ? "staged" : "pending",
+    generation: row.generation + 1,
+    runId: null,
+    ...(lost ? { reason: LOST_RUN } : {}),
+  };
 }
 
 /** Takes the reason {@link putBack} gave off an entry that gets its outcome. */
@@ -52,7 +78,10 @@ export function withoutLostRun(row: EntryRow): Partial<Pick<EntryRow, "reason">>
 export function givenUp(row: EntryRow): Partial<EntryRow> {
   const lost = row.pass === "relink" ? "links-no-outcome" : "no-outcome";
   const reason = row.state === "running" ? lost : "attempts";
-  const message = reason === "attempts" ? `the entry was started ${row.attempts} times without success, and no cause was recorded` : `the entry was started and no outcome was recorded (attempts: ${row.attempts})${WRITTEN[row.pass ?? "import"]}`;
+  const message =
+    reason === "attempts"
+      ? `the entry was started ${row.attempts} times without success, and no cause was recorded`
+      : `the entry was started and no outcome was recorded (attempts: ${row.attempts})${WRITTEN[row.pass ?? "import"]}`;
   const failure = row.failure ?? { code: "TRANSIENT", reason, message };
   if (row.pass !== "check") return { state: "settled", outcome: "failed", ...withoutLostRun(row), failure };
   const verdict = row.state === "running" || row.failure === null ? reason : "check-failed";
@@ -70,7 +99,8 @@ const isSameText = (line: TransferReportLine): boolean => line.reason === TEXT_K
 
 const isCorrection = (line: TransferReportLine): boolean => line.reason === CORRECTED || line.reason === CORRECTED_MORE;
 
-const repeatsNoText = (line: TransferReportLine): boolean => "changes" in line && Array.isArray(line.changes) && line.changes.includes(CLEANED);
+const repeatsNoText = (line: TransferReportLine): boolean =>
+  "changes" in line && Array.isArray(line.changes) && line.changes.includes(CLEANED);
 
 function perPlace(lines: readonly TransferReportLine[]): TransferReportLine[] {
   const places = new Map<unknown, TransferReportLine>();
@@ -88,22 +118,38 @@ function perPlace(lines: readonly TransferReportLine[]): TransferReportLine[] {
  * of the file already. The corrections of the run take the place of those of an earlier one, and are the first ones of the
  * whole entry, whichever step reported them first, with the last number of all when there are more. A value that several steps corrected has one line, the last one with the value of the file.
  */
-export function withLines({ notes, data }: Pick<EntryRow, "notes" | "data">, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
-  const corrected = firstInBody(data, perPlace(lines.filter(({ reason }) => reason === CORRECTED)), ({ field }) => field);
+export function withLines(
+  { notes, data }: Pick<EntryRow, "notes" | "data">,
+  lines: TransferReportLine[],
+): Partial<Pick<EntryRow, "notes">> {
+  const corrected = firstInBody(
+    data,
+    perPlace(lines.filter(({ reason }) => reason === CORRECTED)),
+    ({ field }) => field,
+  );
   const corrections = [...corrected, ...lines.filter(({ reason }) => reason === CORRECTED_MORE).slice(-1)];
   const stored = corrections.length === 0 ? (notes ?? []) : (notes ?? []).filter((line) => !isCorrection(line));
   const known = new Set(stored.map((line) => JSON.stringify(line)));
-  const added = [...lines.filter((line) => !isCorrection(line) && !isSameText(line) && !known.has(JSON.stringify(line))), ...corrections];
+  const added = [
+    ...lines.filter((line) => !isCorrection(line) && !isSameText(line) && !known.has(JSON.stringify(line))),
+    ...corrections,
+  ];
   return added.length === 0 ? {} : { notes: [...stored, ...added] };
 }
 
 /** How the texts or the framing of a medium end whose run wrote none of the texts of the file and left at least one out, because the medium holds another one: `skipped`, with the reason of its `lines`; a framing that was left out ends the same way, as `framing-kept`. Nothing for any other run. */
-export function textsKept(row: EntryRow, lines: readonly TransferReportLine[]): Partial<Pick<EntryRow, "outcome" | "reason">> {
+export function textsKept(
+  row: EntryRow,
+  lines: readonly TransferReportLine[],
+): Partial<Pick<EntryRow, "outcome" | "reason">> {
   const about = lines.filter((line) => line.reason === TEXT_KEPT);
   const unwritten = new Set(about.map((line) => line.field));
-  if (row.area === "framing") return lines.some((line) => line.reason === FRAMING_KEPT) ? { outcome: "skipped", reason: FRAMING_KEPT } : {};
+  if (row.area === "framing")
+    return lines.some((line) => line.reason === FRAMING_KEPT) ? { outcome: "skipped", reason: FRAMING_KEPT } : {};
   const given = MEDIA_TEXTS.filter((field) => typeof row.data[field] === "string" && row.data[field] !== "");
-  return row.area === "details" && !about.every(isSameText) && given.every((field) => unwritten.has(field)) ? { outcome: "skipped", reason: TEXT_KEPT } : {};
+  return row.area === "details" && !about.every(isSameText) && given.every((field) => unwritten.has(field))
+    ? { outcome: "skipped", reason: TEXT_KEPT }
+    : {};
 }
 
 /**
@@ -111,7 +157,11 @@ export function textsKept(row: EntryRow, lines: readonly TransferReportLine[]): 
  * Call it when the notes of an ended run are stored: of runs that end side by side, the last one then sees every note.
  * A row that another run writes in the meantime is left to that run.
  */
-export async function dropSettledNotes(db: Persistence, content: Content, rows: readonly EntryRow[]): Promise<Result<void, KestrelError>> {
+export async function dropSettledNotes(
+  db: Persistence,
+  content: Content,
+  rows: readonly EntryRow[],
+): Promise<Result<void, KestrelError>> {
   for (const row of rows) {
     const { collection, notes } = row;
     if (collection === null || notes === null) continue;
@@ -121,7 +171,11 @@ export async function dropSettledNotes(db: Persistence, content: Content, rows: 
         kept.push(line);
         continue;
       }
-      const found = await content.get(collection, line.document, line.locale === undefined ? {} : { locale: line.locale });
+      const found = await content.get(
+        collection,
+        line.document,
+        line.locale === undefined ? {} : { locale: line.locale },
+      );
       if (isErr(found)) return found;
       if (found.value?.[line.field] !== line.value) kept.push(line);
     }
@@ -135,5 +189,8 @@ export async function dropSettledNotes(db: Persistence, content: Content, rows: 
 /** What the run of the content entry `row` gets to know of its document from `rows`, every entry the file has of it. */
 export function documentOf(row: EntryRow, rows: readonly EntryRow[]): ImportedDocument {
   const incomplete = row.check?.incomplete;
-  return { locales: rows.flatMap((other) => (other.locale === null ? [] : [other.locale])), offline: incomplete?.action === "offline" && incomplete.shared === true };
+  return {
+    locales: rows.flatMap((other) => (other.locale === null ? [] : [other.locale])),
+    offline: incomplete?.action === "offline" && incomplete.shared === true,
+  };
 }

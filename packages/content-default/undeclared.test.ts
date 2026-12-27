@@ -6,14 +6,32 @@ import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/tes
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { dropUndeclaredStep } from "./undeclared.step.ts";
 
-const model: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { title: "text", body: "json" } }, settings: { kind: "single", fields: { footer: "json" } } } };
-const completeness = createFakeCompleteness({ "pages.body": { entries: { known: ["text"] } }, "settings.footer": { known: ["text"] } }, { maxNodes: 5 });
+const model: ContentModel = {
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  types: {
+    pages: { kind: "multi", fields: { title: "text", body: "json" } },
+    settings: { kind: "single", fields: { footer: "json" } },
+  },
+};
+const completeness = createFakeCompleteness(
+  { "pages.body": { entries: { known: ["text"] } }, "settings.footer": { known: ["text"] } },
+  { maxNodes: 5 },
+);
 const LARGE = [1, 2, 3, 4, 5];
 
 function step(arg: string, withProvider = true) {
   const errors: [string, Record<string, unknown> | undefined][] = [];
-  const run = dropUndeclaredStep({ model: () => model, logger: { ...silentLogger, error: (message, data) => void errors.push([message, data]) }, ...(withProvider ? { completeness } : {}) })(arg);
-  return { errors, run: async (result: unknown, payload: Record<string, unknown> = {}) => run({ ...createContext({ trigger: { kind: "http", name: "GET /pages" }, payload }), result }) };
+  const run = dropUndeclaredStep({
+    model: () => model,
+    logger: { ...silentLogger, error: (message, data) => void errors.push([message, data]) },
+    ...(withProvider ? { completeness } : {}),
+  })(arg);
+  return {
+    errors,
+    run: async (result: unknown, payload: Record<string, unknown> = {}) =>
+      run({ ...createContext({ trigger: { kind: "http", name: "GET /pages" }, payload }), result }),
+  };
 }
 
 describe("content.dropUndeclared", () => {
@@ -21,7 +39,10 @@ describe("content.dropUndeclared", () => {
     const { run } = step("pages");
     const page = { id: "a", title: "A", body: [{ text: "x", old: 1 }] };
     expect(expectOk(await run(page)).result).toEqual({ id: "a", title: "A", body: [{ text: "x" }] });
-    expect(expectOk(await run({ items: [page, { id: "b" }], total: 7 })).result).toEqual({ items: [{ id: "a", title: "A", body: [{ text: "x" }] }, { id: "b" }], total: 7 });
+    expect(expectOk(await run({ items: [page, { id: "b" }], total: 7 })).result).toEqual({
+      items: [{ id: "a", title: "A", body: [{ text: "x" }] }, { id: "b" }],
+      total: 7,
+    });
     expect(page.body).toEqual([{ text: "x", old: 1 }]);
   });
 
@@ -38,17 +59,32 @@ describe("content.dropUndeclared", () => {
     expect(failed).toMatchObject({ message: `content/default: ${sentence}`, details: { ...details, locale: "en" } });
     await run({ id: "a", updatedAt: 1, body: LARGE });
     await run({ id: "a", updatedAt: 1, body: LARGE });
-    expect(errors).toEqual([[`content/default: ${sentence}`, { ...details, locale: "en" }], [`content/default: ${sentence}`, { ...details, locale: "de" }]]);
+    expect(errors).toEqual([
+      [`content/default: ${sentence}`, { ...details, locale: "en" }],
+      [`content/default: ${sentence}`, { ...details, locale: "de" }],
+    ]);
   });
 
   it("leaves such a document out of a list and keeps the total, so that the pages of the list stay where they are", async () => {
     const { run, errors } = step("pages");
-    expect(expectOk(await run({ items: [{ id: "a", body: LARGE }, { id: "b", body: [] }], total: 2 })).result).toEqual({ items: [{ id: "b", body: [] }], total: 2 });
+    expect(
+      expectOk(
+        await run({
+          items: [
+            { id: "a", body: LARGE },
+            { id: "b", body: [] },
+          ],
+          total: 2,
+        }),
+      ).result,
+    ).toEqual({ items: [{ id: "b", body: [] }], total: 2 });
     expect(errors).toHaveLength(1);
   });
 
   it("names a single type without an id", async () => {
-    expect(expectErr(await step("settings").run({ footer: LARGE }), "NOT_FOUND").message).toContain('settings is not given out because of its field "footer"');
+    expect(expectErr(await step("settings").run({ footer: LARGE }), "NOT_FOUND").message).toContain(
+      'settings is not given out because of its field "footer"',
+    );
   });
 
   it("takes everything as declared without a provider", async () => {

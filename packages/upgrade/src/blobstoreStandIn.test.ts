@@ -73,10 +73,14 @@ describe("blobstoreStandIn", () => {
     const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");
     await store.put("media/a.png/part", new Uint8Array([1]));
     const read = await store.get("media/a.png");
-    expect(isErr(read) && read.error.message).toBe('blobstore stand-in: could not read "media/a.png": cause unknown (EISDIR)');
+    expect(isErr(read) && read.error.message).toBe(
+      'blobstore stand-in: could not read "media/a.png": cause unknown (EISDIR)',
+    );
     const long = "x".repeat(300);
     const moved = await store.move(long, "b");
-    expect(isErr(moved) && moved.error.message).toBe(`blobstore stand-in: could not move "${long}": name or path longer than the storage allows (ENAMETOOLONG)`);
+    expect(isErr(moved) && moved.error.message).toBe(
+      `blobstore stand-in: could not move "${long}": name or path longer than the storage allows (ENAMETOOLONG)`,
+    );
   });
 
   it.each(["UNKNOWN", "numbered"] as const)("names an exhausted quota as the system does (%s)", async (kind) => {
@@ -84,7 +88,9 @@ describe("blobstoreStandIn", () => {
     const store = boundaryCast<Blobstore>(await mod.setup(VALID_S3_CONFIG, FAKE_DEPS), "host");
     vi.mocked(writeFile).mockRejectedValueOnce(quotaError(kind));
     const written = await store.put("media/a.png", new Uint8Array([1]));
-    expect(isErr(written) && written.error.message).toBe('blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)');
+    expect(isErr(written) && written.error.message).toBe(
+      'blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)',
+    );
   });
 
   it("names an exhausted quota that keeps the folder of a file from being created", async () => {
@@ -95,7 +101,9 @@ describe("blobstoreStandIn", () => {
     };
     vi.mocked(mkdir).mockImplementationOnce(refused).mockImplementationOnce(refused);
     const written = await store.put("media/a.png", new Uint8Array([1]));
-    expect(isErr(written) && written.error.message).toBe('blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)');
+    expect(isErr(written) && written.error.message).toBe(
+      'blobstore stand-in: could not write "media/a.png": no space left (EDQUOT)',
+    );
   });
 
   it("writes under the scratch directory, never the project's own storage", async () => {
@@ -114,6 +122,16 @@ describe("providesBlobstore", () => {
   });
 
   it("is false for a module providing something else", () => {
-    expect(providesBlobstore({ name: "persistence/sqlite", provides: [], requires: [], configSchema: z.any(), async setup() { return {}; } })).toBe(false);
+    expect(
+      providesBlobstore({
+        name: "persistence/sqlite",
+        provides: [],
+        requires: [],
+        configSchema: z.any(),
+        async setup() {
+          return {};
+        },
+      }),
+    ).toBe(false);
   });
 });

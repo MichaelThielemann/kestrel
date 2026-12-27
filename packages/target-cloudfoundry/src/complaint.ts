@@ -14,22 +14,28 @@ const CLOSING = /["'`)>\].,:;!?…]+$/;
 const PUNCTUATION = /^["'`()<>[\].,:;!?…|*>•–—-]{1,3}$/;
 
 const SHOWN_COMMANDS: ReadonlySet<string> = new Set(["target", "app", "create-package", "download-droplet"]);
-const SHOWN_PATHS = /^\/v3\/(apps\/[0-9a-f-]{36}(\/(processes\/web(\/stats)?|droplets(\/current)?|revisions|actions\/(start|stop)))?|droplets\/[0-9a-f-]{36}|deployments|audit_events)(\?|$)/;
+const SHOWN_PATHS =
+  /^\/v3\/(apps\/[0-9a-f-]{36}(\/(processes\/web(\/stats)?|droplets(\/current)?|revisions|actions\/(start|stop)))?|droplets\/[0-9a-f-]{36}|deployments|audit_events)(\?|$)/;
 
 const PLAIN = /^(\p{Lu}?\p{Ll}{0,20}|\p{Lu}{1,14}|\p{Lu}{2,8}s|(\p{Lu}\p{Ll}{2,12}){2,5}|\d{1,5})$/u;
 const NUMBERED = /^([a-z]{1,2}\d{1,2}|x509|cflinuxfs\d|\d{1,5}(ms|s|m|h|[KMGT]i?B?))$/;
 const SETTING = /^["'`]*[A-Z][A-Z\d]*(_[A-Z\d]+)+["'`]*:/;
 const FLAG = /^["'`(<[]*-+[a-z]/i;
 const SHORT_FLAG = /^["'`(<[]*(-[a-z]|--[a-z-]{2,30})["'`)>\].,:;]*$/i;
-const CREDENTIAL = /token|secret|pass(?!ed\b|es\b|ing\b)|pwd|(?<![a-z])pw(?![a-z])|key|cred|cookie|bearer|basic|signature|session|jwt|otp|pin\b|auth(?!ority|ori[sz]ed|enticat)/i;
+const CREDENTIAL =
+  /token|secret|pass(?!ed\b|es\b|ing\b)|pwd|(?<![a-z])pw(?![a-z])|key|cred|cookie|bearer|basic|signature|session|jwt|otp|pin\b|auth(?!ority|ori[sz]ed|enticat)/i;
 const AFTER_CREDENTIAL: ReadonlySet<string> = new Set(
-  "a access again and are auth authenticate back be been credentials expired failed for has have id in incorrect invalid is log logged malformed missing no not or please re-authenticate refresh rejected required revoked session the to token tokens try unknown was were".split(" "),
+  "a access again and are auth authenticate back be been credentials expired failed for has have id in incorrect invalid is log logged malformed missing no not or please re-authenticate refresh rejected required revoked session the to token tokens try unknown was were".split(
+    " ",
+  ),
 );
 
 const HOME_DIRECTORY = /^["'`(<[]*\/(home|Users)\//;
 const BEFORE_NAME: ReadonlySet<string> = new Set(["as", "user", "username"]);
 const WITHIN_NAME: ReadonlySet<string> = new Set(["email", "guid", "id", "name", "with"]);
-const INSTEAD_OF_NAME: ReadonlySet<string> = new Set("a an and are does expected has have in is it no not of or the there this to was were".split(" "));
+const INSTEAD_OF_NAME: ReadonlySet<string> = new Set(
+  "a an and are does expected has have in is it no not of or the there this to was were".split(" "),
+);
 
 /**
  * Whether what cf says about a failed call with `args` may reach the terminal: only for the calls listed here, whose
@@ -42,12 +48,20 @@ export function mayShowComplaint(args: readonly string[]): boolean {
   return SHOWN_COMMANDS.has(command);
 }
 
-const coreOf = (word: string): string => word.replace(OPENING, "").replace(CLOSING, "").replace(/(\p{L})['’](t|s|re|ve|ll|d)$/u, "$1");
+const coreOf = (word: string): string =>
+  word
+    .replace(OPENING, "")
+    .replace(CLOSING, "")
+    .replace(/(\p{L})['’](t|s|re|ve|ll|d)$/u, "$1");
 
 function isPlain(core: string): boolean {
   let numbered = 0;
-  const isName = (name: string): boolean => name.length < 32 && name.split(/[-_]/).every((part) => PLAIN.test(part) || (NUMBERED.test(part) && ++numbered === 1));
-  return core.split("/").every((segment) => GUID.test(segment) || (segment.length <= 100 && segment.split(".").every(isName)));
+  const isName = (name: string): boolean =>
+    name.length < 32 &&
+    name.split(/[-_]/).every((part) => PLAIN.test(part) || (NUMBERED.test(part) && ++numbered === 1));
+  return core
+    .split("/")
+    .every((segment) => GUID.test(segment) || (segment.length <= 100 && segment.split(".").every(isName)));
 }
 
 const isShown = (word: string): boolean => {
@@ -55,7 +69,12 @@ const isShown = (word: string): boolean => {
   if (core === "") return PUNCTUATION.test(word);
   if (word.length > 200) return false;
   const ends = CONNECTION.exec(core)?.slice(1);
-  return TIME.test(core) || isPlain(core) || (ends !== undefined && ends.every((end) => HOST_PORT.test(end))) || (HOST_PORT.test(core) && isPlain(core.replace(/:\d+$/, "")));
+  return (
+    TIME.test(core) ||
+    isPlain(core) ||
+    (ends !== undefined && ends.every((end) => HOST_PORT.test(end))) ||
+    (HOST_PORT.test(core) && isPlain(core.replace(/:\d+$/, "")))
+  );
 };
 
 interface Shown {
@@ -76,7 +95,10 @@ function shownUrl(opening: string, scheme: string, rest: string): Shown {
   const user = at < 0 ? "" : `${MASK}@`;
   const shownPath = at < 0 && path.length > 0 ? `/${isPlain(path.join("/")) ? path.join("/") : MASK}` : "";
   const open = !/["'`]/.test(closing);
-  return { text: `${opening}${scheme}${user}${host}${shownPath}${query < 0 ? "" : `?${MASK}`}${closing}`, last: open && (query >= 0 || at >= 0) };
+  return {
+    text: `${opening}${scheme}${user}${host}${shownPath}${query < 0 ? "" : `?${MASK}`}${closing}`,
+    last: open && (query >= 0 || at >= 0),
+  };
 }
 
 function shownWord(word: string): Shown {
@@ -85,11 +107,15 @@ function shownWord(word: string): Shown {
   const url = URL_WORD.exec(word);
   if (url !== null) return shownUrl(url[1] ?? "", url[2] ?? "", url[3] ?? "");
   const equals = word.indexOf("=");
-  if (equals >= 0) return equals > 0 && isShown(word.slice(0, equals)) ? { text: `${word.slice(0, equals)}=`, last: true } : hidden(true);
+  if (equals >= 0)
+    return equals > 0 && isShown(word.slice(0, equals))
+      ? { text: `${word.slice(0, equals)}=`, last: true }
+      : hidden(true);
   if (/[{}\\]/.test(word)) return hidden(true);
   if (FLAG.test(word)) return SHORT_FLAG.test(word) ? { text: word, last: true } : hidden(true);
   const named = SETTING.test(word) || /["'`]:/.test(word) || (word.includes(":") && CREDENTIAL.test(word));
-  if (named) return /:$/.test(word) && (isShown(word) || SETTING.test(word)) ? { text: word, last: true } : hidden(true);
+  if (named)
+    return /:$/.test(word) && (isShown(word) || SETTING.test(word)) ? { text: word, last: true } : hidden(true);
   return isShown(word) ? { text: word, last: false } : hidden(false);
 }
 
@@ -101,7 +127,8 @@ function isPersonName(state: NameState, core: string): boolean {
 }
 
 function nameStateAfter(state: NameState, word: string, core: string): NameState {
-  if (!isPersonName(state, core)) return BEFORE_NAME.has(core) || (state === "expected" && WITHIN_NAME.has(core)) ? "expected" : "none";
+  if (!isPersonName(state, core))
+    return BEFORE_NAME.has(core) || (state === "expected" && WITHIN_NAME.has(core)) ? "expected" : "none";
   if (typeof state === "object") return word.includes(state.quote) ? "none" : state;
   const opened = /^[(<[]*(["'`])/.exec(word);
   return opened === null || word.includes(opened[1] ?? "", opened[0].length) ? "none" : { quote: opened[1] ?? "" };

@@ -37,7 +37,9 @@ describe("labelledIds", () => {
   });
 
   it("ignores a label it was not asked for", () => {
-    expect(labelledIds(sample, [STORAGE_MIGRATION]).get("6.1.0")).toEqual(new Map([[STORAGE_MIGRATION, ["a-default:rows", "b-default:keys"]]]));
+    expect(labelledIds(sample, [STORAGE_MIGRATION]).get("6.1.0")).toEqual(
+      new Map([[STORAGE_MIGRATION, ["a-default:rows", "b-default:keys"]]]),
+    );
   });
 });
 
@@ -45,20 +47,27 @@ describe("CHANGELOG storage migrations", () => {
   const sections = labelledIds(changelog, [STORAGE_MIGRATION]);
 
   it("finds the storage migrations of the packages", () => {
-    expect(migrations.map((m) => m.id)).toEqual(expect.arrayContaining(["media-default:id-key-layout", "images-default:variant-slots"]));
+    expect(migrations.map((m) => m.id)).toEqual(
+      expect.arrayContaining(["media-default:id-key-layout", "images-default:variant-slots"]),
+    );
   });
 
   it("names every storage migration in the section of the release that introduces it, or under Unreleased before that release has a section", () => {
     const missing = migrations
       .map((m) => ({ ...m, section: sections.has(m.introducedIn) ? m.introducedIn : UNRELEASED }))
       .filter((m) => !(sections.get(m.section)?.get(STORAGE_MIGRATION) ?? []).includes(m.id))
-      .map((m) => `${m.id} (introduced in ${m.introducedIn}) needs a line "${STORAGE_MIGRATION}: ${m.id}" under "## ${m.section}"`);
+      .map(
+        (m) =>
+          `${m.id} (introduced in ${m.introducedIn}) needs a line "${STORAGE_MIGRATION}: ${m.id}" under "## ${m.section}"`,
+      );
     expect(missing).toEqual([]);
   });
 
   it("names only storage migrations that exist", () => {
     const known = new Set(migrations.map((m) => m.id));
-    const unknown = [...sections].flatMap(([section, labels]) => (labels.get(STORAGE_MIGRATION) ?? []).filter((id) => !known.has(id)).map((id) => `${section}: ${id}`));
+    const unknown = [...sections].flatMap(([section, labels]) =>
+      (labels.get(STORAGE_MIGRATION) ?? []).filter((id) => !known.has(id)).map((id) => `${section}: ${id}`),
+    );
     expect(unknown).toEqual([]);
   });
 });

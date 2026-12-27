@@ -18,7 +18,14 @@ import { configSchema } from "./module.ts";
 import { searchTargetsOf, type SearchCollection, type SearchIndex, type SearchSource } from "./search-format.ts";
 
 const STATUS: FieldDefinition = { type: "enum", options: ["draft", "published"], localized: true };
-const PAGE: Record<string, FieldDefinition> = { slug: { type: "slug", required: true, localized: true }, title: { type: "text", localized: true }, html: { type: "text", localized: true }, head: { type: "text", localized: true }, seo: { type: "json", localized: true }, status: STATUS };
+const PAGE: Record<string, FieldDefinition> = {
+  slug: { type: "slug", required: true, localized: true },
+  title: { type: "text", localized: true },
+  html: { type: "text", localized: true },
+  head: { type: "text", localized: true },
+  seo: { type: "json", localized: true },
+  status: STATUS,
+};
 
 const model: ContentModel = {
   locales: ["de", "en"],
@@ -26,9 +33,34 @@ const model: ContentModel = {
   types: {
     pages: { kind: "multi", fields: PAGE },
     blog: { kind: "multi", fields: PAGE },
-    partners: { kind: "multi", fields: { name: "text", bio: { type: "richtext", localized: true }, profile: { type: "ref", to: "pages" }, status: STATUS } },
-    guests: { kind: "multi", fields: { name: "text", bio: { type: "richtext", localized: true }, profile: { type: "ref", to: "pages" }, status: STATUS } },
-    team: { kind: "multi", fields: { name: "text", bio: { type: "richtext", localized: true }, phone: "text", profile: { type: "ref", to: "pages" }, status: STATUS } },
+    partners: {
+      kind: "multi",
+      fields: {
+        name: "text",
+        bio: { type: "richtext", localized: true },
+        profile: { type: "ref", to: "pages" },
+        status: STATUS,
+      },
+    },
+    guests: {
+      kind: "multi",
+      fields: {
+        name: "text",
+        bio: { type: "richtext", localized: true },
+        profile: { type: "ref", to: "pages" },
+        status: STATUS,
+      },
+    },
+    team: {
+      kind: "multi",
+      fields: {
+        name: "text",
+        bio: { type: "richtext", localized: true },
+        phone: "text",
+        profile: { type: "ref", to: "pages" },
+        status: STATUS,
+      },
+    },
   },
 };
 
@@ -73,7 +105,8 @@ function memoryBlobs(): Files {
     async move() {
       throw new Error("n/a");
     },
-    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return store;
 }
@@ -105,21 +138,47 @@ async function harness(options: Options = {}) {
     async render({ path, document }) {
       if (withheld.has(path)) return ok({ kind: "withheld", reason: "gone" });
       const field = (name: string): string => (typeof document[name] === "string" ? document[name] : "");
-      return ok({ kind: "rendered", data: `<html><head>${field("head")}</head><body><main><h1>${field("title")}</h1>${field("html")}</main></body></html>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<html><head>${field("head")}</head><body><main><h1>${field("title")}</h1>${field("html")}</main></body></html>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const lines: Line[] = [];
-  const write = (level: string) => (message: string, data?: Record<string, unknown>) => void lines.push({ level, message, data });
+  const write = (level: string) => (message: string, data?: Record<string, unknown>) =>
+    void lines.push({ level, message, data });
   const logger: Logger = { step() {}, info: write("info"), warn: write("warn"), error: write("error") };
-  const config = configSchema.parse({ types: { pages: {}, blog: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, dependencies: { render: "events" }, data: { collections: DATA }, search: { enabled: true, collections: options.collections ?? { team }, ...options.search }, ...options.config });
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events: { emit: async (name) => void asked.add(name), on: () => () => {} } });
+  const config = configSchema.parse({
+    types: { pages: {}, blog: {} },
+    prefix: "site/",
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+    precompress: true,
+    dependencies: { render: "events" },
+    data: { collections: DATA },
+    search: { enabled: true, collections: options.collections ?? { team }, ...options.search },
+    ...options.config,
+  });
+  const delivery = await createDeliveryStatic(config, {
+    content,
+    site: createSiteDefault(content),
+    renderer,
+    blobs,
+    db,
+    logger,
+    events: { emit: async (name) => void asked.add(name), on: () => () => {} },
+  });
   instances.push(delivery);
   const text = (key: string): string => {
     const data = blobs.files.get(key);
     return data === undefined ? "" : new TextDecoder().decode(key.endsWith(".gz") ? gunzipSync(data) : data);
   };
-  const index = (locale = "de"): SearchIndex => boundaryCast<SearchIndex>(JSON.parse(text(`site/_search/${locale}.json`)), "json");
-  const named = (name: string, locale = "de"): SearchCollection | undefined => index(locale).collections?.find((collection) => collection.name === name);
+  const index = (locale = "de"): SearchIndex =>
+    boundaryCast<SearchIndex>(JSON.parse(text(`site/_search/${locale}.json`)), "json");
+  const named = (name: string, locale = "de"): SearchCollection | undefined =>
+    index(locale).collections?.find((collection) => collection.name === name);
   return {
     db,
     blobs,
@@ -137,15 +196,25 @@ async function harness(options: Options = {}) {
       const { entries } = index(locale);
       const source = named("team", locale)?.source;
       const { items } = boundaryCast<DataFile>(JSON.parse(text(`site/_data/team/${locale}.json`)), "json");
-      return Object.fromEntries(items.map((item) => [typeof item.name === "string" ? item.name : "", source === undefined ? null : searchTargetsOf(source, entries)(item)]));
+      return Object.fromEntries(
+        items.map((item) => [
+          typeof item.name === "string" ? item.name : "",
+          source === undefined ? null : searchTargetsOf(source, entries)(item),
+        ]),
+      );
     },
-    async page(values: Record<string, unknown>, { type = "pages", locale = "de", id }: { type?: "pages" | "blog"; locale?: string; id?: string } = {}): Promise<string> {
-      const saved = id ?? expectOk(await content.create(type, { status: "published", title: "Titel", ...values }, { locale })).id;
+    async page(
+      values: Record<string, unknown>,
+      { type = "pages", locale = "de", id }: { type?: "pages" | "blog"; locale?: string; id?: string } = {},
+    ): Promise<string> {
+      const saved =
+        id ?? expectOk(await content.create(type, { status: "published", title: "Titel", ...values }, { locale })).id;
       if (id !== undefined) expectOk(await content.update(type, id, values, { locale }));
       expectOk(await delivery.publish(type, saved));
       return saved;
     },
-    member: async (values: Record<string, unknown>): Promise<string> => expectOk(await content.create("team", { status: "published", ...values }, { locale: "de" })).id,
+    member: async (values: Record<string, unknown>): Promise<string> =>
+      expectOk(await content.create("team", { status: "published", ...values }, { locale: "de" })).id,
     async exportAll(): Promise<void> {
       expectOk(await delivery.exportData());
       expectOk(await delivery.exportIndexes());
@@ -164,7 +233,12 @@ describe("the collections a search index file names", () => {
     await h.page({ slug: "team", title: "The team", status: "published" }, { locale: "en", id: page });
     await h.page({ slug: "fest", title: "Fest", seo: { description: "Am Samstag" } }, { type: "blog" });
     await h.exportAll();
-    const source = { data: "/_data/team/de.json", title: { path: "name", kind: "text" }, text: [{ path: "bio", kind: "richtext" }], page: "/team" };
+    const source = {
+      data: "/_data/team/de.json",
+      title: { path: "name", kind: "text" },
+      text: [{ path: "bio", kind: "richtext" }],
+      page: "/team",
+    };
     expect(h.index()).toEqual({
       version: 1,
       locale: "de",
@@ -181,7 +255,8 @@ describe("the collections a search index file names", () => {
       { name: "blog", label: "News" },
       { name: "team", label: "Our team", source: { ...source, data: "/_data/team/en.json", page: "/en/team" } },
     ]);
-    for (const locale of ["de", "en"]) expect(h.text(`site/_search/${locale}.json.gz`)).toBe(h.text(`site/_search/${locale}.json`));
+    for (const locale of ["de", "en"])
+      expect(h.text(`site/_search/${locale}.json.gz`)).toBe(h.text(`site/_search/${locale}.json`));
     expect(h.warnings()).toEqual([]);
   });
 
@@ -189,14 +264,18 @@ describe("the collections a search index file names", () => {
     const h = await harness({ collections: {} });
     await h.page({ slug: "team" });
     await h.exportAll();
-    expect(h.text("site/_search/de.json")).toBe('{"version":1,"locale":"de","entries":[\n{"url":"/team","title":"Titel","headings":[],"text":""}\n]}\n');
+    expect(h.text("site/_search/de.json")).toBe(
+      '{"version":1,"locale":"de","entries":[\n{"url":"/team","title":"Titel","headings":[],"text":""}\n]}\n',
+    );
   });
 
   it("leave the recorded options of the export as they are while there are none, so an update reads no page again", async () => {
     const h = await harness({ collections: {} });
     await h.page({ slug: "team" });
     await h.exportAll();
-    expect(expectOk(await h.db.findOne("delivery_state", { id: "applied:export:search" }))).toMatchObject({ value: '{"unlisted":[],"maxTextChars":null}' });
+    expect(expectOk(await h.db.findOne("delivery_state", { id: "applied:export:search" }))).toMatchObject({
+      value: '{"unlisted":[],"maxTextChars":null}',
+    });
   });
 
   it("put nothing of the entries into the search index file, only where their data file is", async () => {
@@ -205,7 +284,8 @@ describe("the collections a search index file names", () => {
     const anna = await h.member({ name: "Anna", bio: "<p>Leitung</p>", phone: "0123" });
     await h.exportAll();
     expect(h.targets()).toEqual({ Anna: "/team" });
-    for (const secret of ["Anna", "Leitung", "phone", "0123", anna]) expect(h.text("site/_search/de.json"), secret).not.toContain(secret);
+    for (const secret of ["Anna", "Leitung", "phone", "0123", anna])
+      expect(h.text("site/_search/de.json"), secret).not.toContain(secret);
   });
 
   it("take effect with the first index export after a start when a name, a field or a page changed, and only once", async () => {
@@ -216,7 +296,10 @@ describe("the collections a search index file names", () => {
     const states: Array<[Record<string, unknown>, object]> = [
       [{ team }, { label: "Team", source: { page: "/team" } }],
       [{ team: { ...team, label: { ...label, de: "Mannschaft" } } }, { label: "Mannschaft" }],
-      [{ team: { ...team, text: ["name"], title: "bio" } }, { label: "Team", source: { title: { path: "bio", kind: "richtext" } } }],
+      [
+        { team: { ...team, text: ["name"], title: "bio" } },
+        { label: "Team", source: { title: { path: "bio", kind: "richtext" } } },
+      ],
       [{ team: { ...team, page: "/leute" } }, { source: { page: "/leute" } }],
     ];
     for (const [collections, expected] of states) {
@@ -236,10 +319,16 @@ describe("the collections a search index file names", () => {
 
 describe("the page the entries of a collection lead to", () => {
   const ways: Record<string, { act: (h: Harness, id: string) => Promise<unknown>; reason: string }> = {
-    "is unpublished": { act: async (h, id) => expectOk(await h.delivery.unpublish("pages", id)), reason: "page-not-delivered" },
+    "is unpublished": {
+      act: async (h, id) => expectOk(await h.delivery.unpublish("pages", id)),
+      reason: "page-not-delivered",
+    },
     "becomes a draft": { act: (h, id) => h.page({ status: "draft" }, { id }), reason: "page-not-delivered" },
-    "gets noindex": { act: async (h, id) => expectOk(await h.content.update("pages", id, { seo: { noindex: true } }, { locale: "de" })), reason: "page-noindex" },
-    "moves": { act: (h, id) => h.page({ slug: "leute" }, { id }), reason: "page-not-delivered" },
+    "gets noindex": {
+      act: async (h, id) => expectOk(await h.content.update("pages", id, { seo: { noindex: true } }, { locale: "de" })),
+      reason: "page-noindex",
+    },
+    moves: { act: (h, id) => h.page({ slug: "leute" }, { id }), reason: "page-not-delivered" },
     "is gone for the renderer": {
       act: async (h, id) => {
         h.withheld.add("/team");
@@ -266,7 +355,15 @@ describe("the page the entries of a collection lead to", () => {
         expect(h.text("site/_search/de.json.gz")).toBe(h.text("site/_search/de.json"));
         expect(h.targets()).toEqual({ Anna: null });
         expect(h.text("site/_data/team/de.json")).toBe(data);
-        expect(h.warnings().filter(({ data: about }) => about?.locale === "de")).toEqual([{ level: "warn", message: expect.stringMatching(/^delivery\/static: search\.collections\.team: .*"\/team".*, so its entries are no hits of the site search in "de"$/) as unknown, data: { collection: "team", locale: "de", page: "/team", reason, hint: expect.any(String) as unknown } }]);
+        expect(h.warnings().filter(({ data: about }) => about?.locale === "de")).toEqual([
+          {
+            level: "warn",
+            message: expect.stringMatching(
+              /^delivery\/static: search\.collections\.team: .*"\/team".*, so its entries are no hits of the site search in "de"$/,
+            ) as unknown,
+            data: { collection: "team", locale: "de", page: "/team", reason, hint: expect.any(String) as unknown },
+          },
+        ]);
         expectOk(await h.delivery.exportSearchIndex());
         expect(h.named("team")).toEqual({ name: "team", label: "Team" });
         expect(h.warnings().filter(({ data: about }) => about?.locale === "de")).toHaveLength(1);
@@ -286,7 +383,12 @@ describe("the page the entries of a collection lead to", () => {
     expectOk(await h.blobs.remove("site/team/index.html"));
     expectOk(await h.delivery.exportSearchIndex());
     expect(h.source()).toBeUndefined();
-    expect(h.warnings().at(-1)?.data).toEqual({ collection: "team", locale: "de", page: "/team", reason: "page-not-rendered" });
+    expect(h.warnings().at(-1)?.data).toEqual({
+      collection: "team",
+      locale: "de",
+      page: "/team",
+      reason: "page-not-rendered",
+    });
   });
 
   it("does not count below unlistedPaths, and the file never names it", async () => {
@@ -294,7 +396,11 @@ describe("the page the entries of a collection lead to", () => {
     await h.page({ slug: "team" });
     await h.exportAll();
     expect(h.text("site/_search/de.json")).not.toContain('"/team"');
-    expect(h.warnings()[0]).toMatchObject({ message: 'delivery/static: search.collections.team: the page at "/team" lies below unlistedPaths, so its entries are no hits of the site search in "de"', data: { reason: "page-unlisted" } });
+    expect(h.warnings()[0]).toMatchObject({
+      message:
+        'delivery/static: search.collections.team: the page at "/team" lies below unlistedPaths, so its entries are no hits of the site search in "de"',
+      data: { reason: "page-unlisted" },
+    });
   });
 
   it("is back with the search index export after it is delivered again, and a second loss warns again", async () => {
@@ -318,7 +424,13 @@ describe("the page the entries of a collection lead to", () => {
     await h.page({ slug: "team", title: "A page of its own", status: "published" }, { locale: "en" });
     await h.exportAll();
     expect(h.source("en")).toBeUndefined();
-    expect(h.warnings()).toMatchObject([{ message: 'delivery/static: search.collections.team: the page at "/team" has no published version that is delivered in "en", so its entries are no hits of the site search in "en"', data: { reason: "page-not-delivered" } }]);
+    expect(h.warnings()).toMatchObject([
+      {
+        message:
+          'delivery/static: search.collections.team: the page at "/team" has no published version that is delivered in "en", so its entries are no hits of the site search in "en"',
+        data: { reason: "page-not-delivered" },
+      },
+    ]);
     await h.page({ slug: "people", title: "Our team", status: "published" }, { locale: "en", id });
     expectOk(await h.delivery.exportSearchIndex());
     expect(h.source("en")?.page).toBe("/en/people");
@@ -346,9 +458,21 @@ describe("the page the entries of a collection lead to", () => {
     expect(h.targets()).toEqual({ Anna: "/anna", Bert: "/team", Cora: null, Dora: "/team" });
     await h.page({ status: "draft" }, { id: all });
     expectOk(await h.delivery.exportIndexes());
-    expect(h.source()).toEqual({ data: "/_data/team/de.json", title: { path: "name", kind: "text" }, text: [{ path: "bio", kind: "richtext" }], pageField: "profile" });
+    expect(h.source()).toEqual({
+      data: "/_data/team/de.json",
+      title: { path: "name", kind: "text" },
+      text: [{ path: "bio", kind: "richtext" }],
+      pageField: "profile",
+    });
     expect(h.targets()).toEqual({ Anna: "/anna", Bert: null, Cora: null, Dora: null });
-    expect(h.warnings().filter(({ data }) => data?.locale === "de").map(({ message }) => message)).toEqual(['delivery/static: search.collections.team: no published page is delivered at "/team", so its entries without a page of their own are no hits of the site search in "de"']);
+    expect(
+      h
+        .warnings()
+        .filter(({ data }) => data?.locale === "de")
+        .map(({ message }) => message),
+    ).toEqual([
+      'delivery/static: search.collections.team: no published page is delivered at "/team", so its entries without a page of their own are no hits of the site search in "de"',
+    ]);
   });
 
   it("is not needed when every entry has its own", async () => {
@@ -369,7 +493,10 @@ describe("the place of an entry on the page", () => {
     const h = await harness({ collections: anchored });
     const anna = await h.member({ name: "Anna" });
     const bert = await h.member({ name: "Bert" });
-    const id = await h.page({ slug: "team", html: `${card(anna)}<p id="team">y</p><p id="team-">z</p><!-- ${card(bert)} -->` });
+    const id = await h.page({
+      slug: "team",
+      html: `${card(anna)}<p id="team">y</p><p id="team-">z</p><!-- ${card(bert)} -->`,
+    });
     await h.exportAll();
     expect(h.source()).toMatchObject({ page: "/team", anchor: "team-{id}", anchored: [anna] });
     expect(h.targets()).toEqual({ Anna: `/team#team-${anna}`, Bert: "/team" });
@@ -391,17 +518,32 @@ describe("the place of an entry on the page", () => {
   });
 
   it("comes from the same read of the page as its text, once per export however many collections name the page", async () => {
-    const h = await harness({ collections: { team: { ...team, anchor: "team-{id}" }, partners: { ...team, page: "/team", anchor: "partner-{id}" }, guests: { ...team, anchor: "team-{id}" } }, config: { data: { collections: { team: DATA.team, partners: DATA.team, guests: DATA.team } } } });
+    const h = await harness({
+      collections: {
+        team: { ...team, anchor: "team-{id}" },
+        partners: { ...team, page: "/team", anchor: "partner-{id}" },
+        guests: { ...team, anchor: "team-{id}" },
+      },
+      config: { data: { collections: { team: DATA.team, partners: DATA.team, guests: DATA.team } } },
+    });
     const id = await h.page({ slug: "team", html: `<p>vorher</p>${card("a")}<p id="partner-b">y</p>` });
     await h.page({ slug: "team", html: card("c"), status: "published" }, { locale: "en", id });
     const key = "site/team/index.html";
     h.blobs.htmlReads.length = 0;
     h.blobs.afterHtmlRead = () => {
-      if (h.blobs.htmlReads.at(-1) === key) h.blobs.files.set(key, new TextEncoder().encode(`<html><body><main><p>nachher</p>${card("z")}</main></body></html>`));
+      if (h.blobs.htmlReads.at(-1) === key)
+        h.blobs.files.set(
+          key,
+          new TextEncoder().encode(`<html><body><main><p>nachher</p>${card("z")}</main></body></html>`),
+        );
     };
     expectOk(await h.delivery.exportSearchIndex());
     expect([...h.blobs.htmlReads].sort()).toEqual(["site/en/team/index.html", key]);
-    expect(["team", "partners", "guests"].map((name) => h.named(name)?.source?.anchored)).toEqual([["a"], ["b"], ["a"]]);
+    expect(["team", "partners", "guests"].map((name) => h.named(name)?.source?.anchored)).toEqual([
+      ["a"],
+      ["b"],
+      ["a"],
+    ]);
     expect(h.index().entries).toMatchObject([{ url: "/team", text: expect.stringContaining("vorher") as unknown }]);
     expect(h.source("en")?.anchored).toEqual(["c"]);
   });
@@ -412,10 +554,16 @@ describe("the place of an entry on the page", () => {
     await h.exportAll();
     const before = h.text("site/_search/de.json");
     await h.page({ html: card("b") }, { id });
-    h.blobs.refused = storageFailure("blobstore: could not read the file", Object.assign(new Error("permission denied"), { code: "EACCES" }));
+    h.blobs.refused = storageFailure(
+      "blobstore: could not read the file",
+      Object.assign(new Error("permission denied"), { code: "EACCES" }),
+    );
     expectErr(await h.delivery.exportSearchIndex(), "TRANSIENT");
     h.blobs.refused = null;
-    expect(expectOk(await h.delivery.readStaleStatus()).exports.search).toMatchObject({ error: expect.any(String) as unknown, reason: "storage-access-denied" });
+    expect(expectOk(await h.delivery.readStaleStatus()).exports.search).toMatchObject({
+      error: expect.any(String) as unknown,
+      reason: "storage-access-denied",
+    });
     expect(h.text("site/_search/de.json")).toBe(before);
     expectOk(await h.delivery.exportSearchIndex());
     expect(h.source()?.anchored).toEqual(["b"]);
@@ -459,6 +607,8 @@ describe("a search index file with collections that is not the last one written"
   });
 
   it("stops the start when a collection cannot be searched", async () => {
-    await expect(harness({ collections: { team: { ...team, title: "phone" } } })).rejects.toThrow(/^delivery\/static: search\.collections\.team\.title: "phone" is not among the fields of data\.collections\.team \(fix: [^)]*\)$/);
+    await expect(harness({ collections: { team: { ...team, title: "phone" } } })).rejects.toThrow(
+      /^delivery\/static: search\.collections\.team\.title: "phone" is not among the fields of data\.collections\.team \(fix: [^)]*\)$/,
+    );
   });
 });

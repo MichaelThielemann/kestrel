@@ -41,7 +41,8 @@ function memory() {
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return { blobs, stored, state };
 }
@@ -57,7 +58,9 @@ function signed(last: Uint8Array, change: (index: Uint8Array) => void): Uint8Arr
   const view = new DataView(index.buffer);
   const little = endianness() === "LE";
   change(index);
-  walChecksum(little ? 0 : 1, index.subarray(0, COPY_CHECKSUM), [0, 0]).forEach((sum, i) => view.setUint32(COPY_CHECKSUM + 4 * i, sum, little));
+  walChecksum(little ? 0 : 1, index.subarray(0, COPY_CHECKSUM), [0, 0]).forEach((sum, i) =>
+    view.setUint32(COPY_CHECKSUM + 4 * i, sum, little),
+  );
   index.copyWithin(INDEX_COPY_BYTES, 0, INDEX_COPY_BYTES);
   return index;
 }
@@ -90,11 +93,27 @@ function setup({ journalMode = "WAL" }: { journalMode?: "WAL" | "DELETE" } = {})
   cleanups.push(() => app.close());
   const store = memory();
   const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
-  const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => void warnings.push({ message, data }) };
+  const logger = {
+    ...silentLogger,
+    warn: (message: string, data?: Record<string, unknown>) => void warnings.push({ message, data }),
+  };
   let t = Date.UTC(2026, 0, 1);
   const start = (overrides: Overrides = {}, options: Pick<ReplicationOptions, "copyBackBytes"> = {}): Replication => {
-    const config = { file, prefix: "replica/", checkpointBytes: 1024 ** 3, checkpointSeconds: 100_000, snapshotSeconds: 1_000_000, retentionSeconds: 10_000_000, restoreOnStart: false, ...overrides };
-    const repl = createReplicationSqlite(config, store.blobs, () => (t += 1000), { logger, checkIntervalMs: 3_600_000, ...options });
+    const config = {
+      file,
+      prefix: "replica/",
+      checkpointBytes: 1024 ** 3,
+      checkpointSeconds: 100_000,
+      snapshotSeconds: 1_000_000,
+      retentionSeconds: 10_000_000,
+      restoreOnStart: false,
+      ...overrides,
+    };
+    const repl = createReplicationSqlite(config, store.blobs, () => (t += 1000), {
+      logger,
+      checkIntervalMs: 3_600_000,
+      ...options,
+    });
     let open = true;
     const close = repl.close.bind(repl);
     repl.close = () => {
@@ -127,7 +146,8 @@ function setup({ journalMode = "WAL" }: { journalMode?: "WAL" | "DELETE" } = {})
     writeIndex(before);
     return { asCommitted, before };
   };
-  const contents = (db: DatabaseSync) => db.prepare("SELECT count(*) AS n, total(length(v) * id) AS s, total(v LIKE 'failed%') AS failed FROM t").get();
+  const contents = (db: DatabaseSync) =>
+    db.prepare("SELECT count(*) AS n, total(length(v) * id) AS s, total(v LIKE 'failed%') AS failed FROM t").get();
   const live = () => ({ ...contents(app), check: "ok" });
   const restored = async () => {
     const out = join(dir, `restored-${Math.random().toString(36).slice(2)}.db`);
@@ -140,13 +160,30 @@ function setup({ journalMode = "WAL" }: { journalMode?: "WAL" | "DELETE" } = {})
     }
   };
   const generations = () => new Set([...store.stored.keys()].map((key) => key.split("/")[2]));
-  return { dir, file, app, add, failCommit, readIndex, writeIndex, live, restored, generations, start, warnings, ...store };
+  return {
+    dir,
+    file,
+    app,
+    add,
+    failCommit,
+    readIndex,
+    writeIndex,
+    live,
+    restored,
+    generations,
+    start,
+    warnings,
+    ...store,
+  };
 }
 
 function checkpointLockHeld(probed: () => void = () => {}): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the statement as this
   const original = StatementSync.prototype.get;
-  vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
+  vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (
+    this: StatementSync,
+    ...args: Parameters<typeof original>
+  ) {
     if (!this.sourceSQL.includes("wal_checkpoint(PASSIVE)")) return original.apply(this, args);
     probed();
     return { busy: 1, log: -1, checkpointed: -1 };
@@ -242,20 +279,23 @@ describe("replication/sqlite: a commit that failed after its frames were written
     expect(await run.restored()).toEqual(run.live());
   });
 
-  it.skipIf(process.platform === "win32")("is not in what is shipped after the files of the database were removed", async () => {
-    const run = setup();
-    const repl = run.start();
-    expectOk(await repl.sync());
-    run.add(3, "before");
-    run.failCommit();
-    const live = run.live();
-    rmSync(`${run.file}-wal`);
-    rmSync(`${run.file}-shm`);
-    await (await openDatabaseFile(run.file))?.release();
-    expectErr(await repl.sync(), "TRANSIENT");
-    expect(repl.health()).toMatchObject({ ok: false, restartRequired: true });
-    expect(await run.restored()).toEqual(live);
-  });
+  it.skipIf(process.platform === "win32")(
+    "is not in what is shipped after the files of the database were removed",
+    async () => {
+      const run = setup();
+      const repl = run.start();
+      expectOk(await repl.sync());
+      run.add(3, "before");
+      run.failCommit();
+      const live = run.live();
+      rmSync(`${run.file}-wal`);
+      rmSync(`${run.file}-shm`);
+      await (await openDatabaseFile(run.file))?.release();
+      expectErr(await repl.sync(), "TRANSIENT");
+      expect(repl.health()).toMatchObject({ ok: false, restartRequired: true });
+      expect(await run.restored()).toEqual(live);
+    },
+  );
 });
 
 describe("replication/sqlite: a replica that holds a failed commit", () => {
@@ -279,7 +319,16 @@ describe("replication/sqlite: a replica that holds a failed commit", () => {
     expect(run.live()).toMatchObject({ n: 23, failed: 0 });
     expect(await run.restored()).toEqual(run.live());
     expect(run.generations().size).toBe(2);
-    expect(run.warnings).toEqual([{ message: expect.stringContaining("a change in the replica was rolled back") as unknown, data: expect.objectContaining({ code: DIVERGED, cause: expect.stringContaining("no committed frame") as unknown, hint: "restore from the new generation, or to a point in time well before this line" }) as unknown }]);
+    expect(run.warnings).toEqual([
+      {
+        message: expect.stringContaining("a change in the replica was rolled back") as unknown,
+        data: expect.objectContaining({
+          code: DIVERGED,
+          cause: expect.stringContaining("no committed frame") as unknown,
+          hint: "restore from the new generation, or to a point in time well before this line",
+        }) as unknown,
+      },
+    ]);
     run.add(2, "later");
     expectOk(await run.repl.sync());
     expect(await run.restored()).toEqual(run.live());
@@ -332,10 +381,14 @@ describe("replication/sqlite: a replica that holds a failed commit", () => {
   it("fails every sync until the new generation is in the replica", async () => {
     const run = await shippedFailedCommit();
     run.add(20, "after");
-    const refusal = storageFailure("blobstore/fs: could not write the file", Object.assign(new Error("full"), { code: "ENOSPC" }));
+    const refusal = storageFailure(
+      "blobstore/fs: could not write the file",
+      Object.assign(new Error("full"), { code: "ENOSPC" }),
+    );
     run.state.put = (key) => (key.includes("snapshot.db") ? refusal : null);
     const synced = (await run.repl.status()).lastSyncAt;
-    for (let i = 0; i < 2; i++) expect(expectErr(await run.repl.sync(), "TRANSIENT").details).toMatchObject({ reason: "storage-full" });
+    for (let i = 0; i < 2; i++)
+      expect(expectErr(await run.repl.sync(), "TRANSIENT").details).toMatchObject({ reason: "storage-full" });
     expect((await run.repl.status()).lastSyncAt).toBe(synced);
     run.state.put = () => null;
     expectOk(await run.repl.sync());
@@ -375,7 +428,8 @@ describe("replication/sqlite: a replica that holds a failed commit", () => {
   });
 });
 
-const UNKNOWN_END = "so neither changes nor snapshots reach the replica, and a start on an empty disk loses the missing changes";
+const UNKNOWN_END =
+  "so neither changes nor snapshots reach the replica, and a start on an empty disk loses the missing changes";
 const INVALID = {
   code: "TRANSIENT",
   message: `replication/sqlite: the header of the -shm file, which tells how far the write-ahead log is committed, is not valid, ${UNKNOWN_END}`,
@@ -421,7 +475,10 @@ describe("replication/sqlite: an index of the log that cannot be read", () => {
     run.add(3, "before");
     const index = run.readIndex();
     run.writeIndex(signed(index, (bytes) => bytes.fill(7, SALTS, COPY_CHECKSUM)));
-    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({ ...INVALID, cause: { message: `${run.file}-shm: it belongs to another log than the -wal file` } });
+    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({
+      ...INVALID,
+      cause: { message: `${run.file}-shm: it belongs to another log than the -wal file` },
+    });
     run.writeIndex(index);
     expectOk(await repl.sync());
     expect(await run.restored()).toEqual(run.live());
@@ -448,7 +505,10 @@ describe("replication/sqlite: an index of the log that cannot be read", () => {
     const torn = index.slice();
     torn[16] = (torn[16] ?? 0) ^ 1;
     checkpointLockHeld(() => run.writeIndex(torn));
-    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({ ...INVALID, cause: { message: `${run.file}-shm: the two copies of its header differ` } });
+    expect(expectErr(await repl.sync(), "TRANSIENT")).toMatchObject({
+      ...INVALID,
+      cause: { message: `${run.file}-shm: the two copies of its header differ` },
+    });
     expect(run.stored.size).toBe(0);
     vi.restoreAllMocks();
     run.writeIndex(index);
@@ -468,7 +528,10 @@ describe("replication/sqlite: an index of the log that cannot be read", () => {
     const stored = run.stored.size;
     const synced = (await repl.status()).lastSyncAt;
     const failed = expectErr(await repl.sync(), "TRANSIENT");
-    expect(failed).toMatchObject({ ...INVALID, cause: { message: `${run.file}-shm: the two copies of its header differ` } });
+    expect(failed).toMatchObject({
+      ...INVALID,
+      cause: { message: `${run.file}-shm: the two copies of its header differ` },
+    });
     expect(run.stored.size).toBe(stored);
     expect((await repl.status()).lastSyncAt).toBe(synced);
     run.writeIndex(index);
@@ -519,25 +582,48 @@ const FULL_DISK = `
   process.exit(0);
 `;
 
-const mounted = (disk: string, command: string[]) => spawnSync("unshare", ["-Urm", "sh", "-c", 'mount -t tmpfs -o size=40m tmpfs "$0" && exec "$@"', disk, ...command], { encoding: "utf8", timeout: 60_000 });
+const mounted = (disk: string, command: string[]) =>
+  spawnSync("unshare", ["-Urm", "sh", "-c", 'mount -t tmpfs -o size=40m tmpfs "$0" && exec "$@"', disk, ...command], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
 const canMount = process.platform === "linux" && mounted(tmpdir(), ["true"]).status === 0;
 
 describe.skipIf(!canMount)("replication/sqlite on a disk that is really full", () => {
   it.each([
     ["", "no", 1],
     [", also with a snapshot between the failed commit and the next write", "yes", 2],
-  ])("ships what is committed and nothing else, and stays restorable once there is space again%s", (_name, snapshotBetween, generations) => {
-    const dir = tempDir("kestrel-repl-full-disk-");
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const [disk, out] = [join(dir, "disk"), join(dir, "out")];
-    for (const folder of [disk, out]) mkdirSync(folder);
-    const impl = fileURLToPath(new URL("./impl.ts", import.meta.url));
-    const run = mounted(disk, [process.execPath, "--disable-warning=ExperimentalWarning", "--input-type=module", "-e", FULL_DISK, impl, disk, out, snapshotBetween]);
-    expect(run.stderr).toBe("");
-    const result: unknown = JSON.parse(run.stdout);
-    const { first, last } = boundaryCast<{ first: [number, unknown]; last: [number, unknown] }>(result, "host");
-    expect(result).toMatchObject({ failure: expect.any(Number) as unknown, answers: [true], warnings: [], generations, checkpointed: true });
-    expect(first[1]).toEqual({ rows: first[0], check: "ok" });
-    expect(last[1]).toEqual({ rows: last[0], check: "ok" });
-  });
+  ])(
+    "ships what is committed and nothing else, and stays restorable once there is space again%s",
+    (_name, snapshotBetween, generations) => {
+      const dir = tempDir("kestrel-repl-full-disk-");
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+      const [disk, out] = [join(dir, "disk"), join(dir, "out")];
+      for (const folder of [disk, out]) mkdirSync(folder);
+      const impl = fileURLToPath(new URL("./impl.ts", import.meta.url));
+      const run = mounted(disk, [
+        process.execPath,
+        "--disable-warning=ExperimentalWarning",
+        "--input-type=module",
+        "-e",
+        FULL_DISK,
+        impl,
+        disk,
+        out,
+        snapshotBetween,
+      ]);
+      expect(run.stderr).toBe("");
+      const result: unknown = JSON.parse(run.stdout);
+      const { first, last } = boundaryCast<{ first: [number, unknown]; last: [number, unknown] }>(result, "host");
+      expect(result).toMatchObject({
+        failure: expect.any(Number) as unknown,
+        answers: [true],
+        warnings: [],
+        generations,
+        checkpointed: true,
+      });
+      expect(first[1]).toEqual({ rows: first[0], check: "ok" });
+      expect(last[1]).toEqual({ rows: last[0], check: "ok" });
+    },
+  );
 });

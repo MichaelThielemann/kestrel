@@ -14,7 +14,10 @@ export const persistenceV2Rule: Rule = {
     for (const mod of configuredModules(ctx.project.input)) {
       const file = files.get(mod.name);
       if (file === undefined) continue;
-      const uses = [...mod.requires.map((c) => ({ c, how: "requires" })), ...(mod.optional ?? []).map((c) => ({ c, how: "optionally uses" }))].filter(({ c }) => c.name === OLD_CONTRACT);
+      const uses = [
+        ...mod.requires.map((c) => ({ c, how: "requires" })),
+        ...(mod.optional ?? []).map((c) => ({ c, how: "optionally uses" })),
+      ].filter(({ c }) => c.name === OLD_CONTRACT);
       for (const { how } of uses) {
         findings.push(
           finding(

@@ -1,5 +1,9 @@
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { createPacer, eachEntryPage, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import {
+  createPacer,
+  eachEntryPage,
+  type Building,
+} from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
@@ -8,7 +12,13 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, cascadeCost, withLimit, type AddressLoss } from "./blockers.ts";
 import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
-import { liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
+import {
+  liveWithoutSlug,
+  lostRows,
+  needsTranslation,
+  translationBlockers,
+  type TranslationBlockers,
+} from "./translationRemoval.ts";
 import { untitledRefusal } from "./untitledRefusal.ts";
 import { createBuildLock } from "./buildLock.ts";
 import { createPathRebuild, type RebuildPlan, type RebuildReport } from "./rebuild.ts";
@@ -17,7 +27,16 @@ import { createPathSources } from "./sources.ts";
 import { createPathStock, RUN_RETENTION_MS } from "./stock.ts";
 import { Abort, chunks, guarded, need, type PathsError } from "./store.ts";
 import { createPathWriter } from "./writer.ts";
-import { defaultLocaleKey, localeKeys, PATHS_MOVED, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
+import {
+  defaultLocaleKey,
+  localeKeys,
+  PATHS_MOVED,
+  tailOf,
+  type Mounts,
+  type Move,
+  type Route,
+  type RoutesConfig,
+} from "./routes.ts";
 import {
   baseOf,
   deriveWithin,
@@ -124,7 +143,14 @@ export interface SitePaths {
    * field that `kept` withholds. The removal of a document others get their address from needs `breakAddresses`; the
    * documents below it are left without one then.
    */
-  index(type: string, id: string, runId: string, locale?: string, kept?: KeptFields, options?: IndexOptions): Promise<Result<{ moves: Move[] }, PathsError>>;
+  index(
+    type: string,
+    id: string,
+    runId: string,
+    locale?: string,
+    kept?: KeptFields,
+    options?: IndexOptions,
+  ): Promise<Result<{ moves: Move[] }, PathsError>>;
   /** The page `type/id` gets its address from, or one above that, which is not stored; `null` when all are there. */
   missingAbove(type: string, id: string): DocumentRef | null;
   /** Brings memory up to the committed rows and raises the run's moves; never fails. */
@@ -141,7 +167,10 @@ export interface SitePaths {
   translationBlockers(type: string, id: string, locale: string): Promise<Result<TranslationBlockers, PathsError>>;
   /** The blockers of each of `ids`, from one read of the path rows and mounts. */
   blockersOf(type: string, ids: readonly string[]): Promise<Result<Map<string, AddressLoss>, PathsError>>;
-  preview(type: string, input: { id?: string; locale?: string; slug: string; parent?: string | null }): Promise<Result<PathPreview, PathsError>>;
+  preview(
+    type: string,
+    input: { id?: string; locale?: string; slug: string; parent?: string | null },
+  ): Promise<Result<PathPreview, PathsError>>;
   /** Re-reads the mount assignment, validates it and moves every document of each type whose mount changed, inside the caller's atomic group. */
   indexMounts(runId: string): Promise<Result<{ moves: Move[] }, PathsError>>;
   /** Every document of the mount target type with its parent, label and valid paths. */
@@ -193,7 +222,19 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   const writer = createPathWriter({ db, format, now });
   const stock = createPathStock({ db, table, locales, readMounts, now });
   const inFlight = new Set<string>();
-  const rebuild = createPathRebuild({ db, content, format, locales, sources, stock, table, writer, lock: createBuildLock(db, deps.leaseMs), logger, now });
+  const rebuild = createPathRebuild({
+    db,
+    content,
+    format,
+    locales,
+    sources,
+    stock,
+    table,
+    writer,
+    lock: createBuildLock(db, deps.leaseMs),
+    logger,
+    now,
+  });
 
   async function view(): Promise<{ rows: PathRows; mounts: Mounts }> {
     const rows = await stock.current();
@@ -219,12 +260,21 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return label(doc, route, id);
   }
 
-  function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}): Abort {
+  function fieldError(
+    field: string,
+    message: string,
+    reason: PathRefusal["reason"],
+    values: Omit<PathRefusal, "field" | "message" | "reason"> = {},
+  ): Abort {
     const refusal: PathRefusal = { field, message, reason, ...values };
     return new Abort(failure("VALIDATION", message, { details: { fields: [refusal] }, ...limitHint(reason) }));
   }
 
-  function ancestorWithoutSlug(rowOf: (id: string) => DocRow | undefined, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
+  function ancestorWithoutSlug(
+    rowOf: (id: string) => DocRow | undefined,
+    row: DocRow,
+    mounts: Mounts,
+  ): { type: string; id: string } | undefined {
     for (let at: DocRow | undefined = row, guard = 0; at && guard <= config.maxDepth; guard++) {
       const source = prefixSource(format, at, mounts);
       if (source === undefined) break;
@@ -235,37 +285,89 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return undefined;
   }
 
-  function refuseLostPaths(rows: readonly DocRow[], stored: PathRows, mounts: Mounts, moving: ReadonlySet<string>, saved: SavedPath | undefined, field: string): void {
+  function refuseLostPaths(
+    rows: readonly DocRow[],
+    stored: PathRows,
+    mounts: Mounts,
+    moving: ReadonlySet<string>,
+    saved: SavedPath | undefined,
+    field: string,
+  ): void {
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const lost = lostRows(rows, stored, moving, saved).filter((row) => saved === undefined || missingAbove(format, row, stored, mounts) === undefined);
+    const lost = lostRows(rows, stored, moving, saved).filter(
+      (row) => saved === undefined || missingAbove(format, row, stored, mounts) === undefined,
+    );
     if (lost.length === 0) return;
     const self = saved === undefined ? undefined : lost.find((r) => docKey(r.type, r.docId) === saved.key);
     if (self && saved) {
       const where = self.locale === "" ? "" : ` in "${self.locale}"`;
       const ancestor = ancestorWithoutSlug((id) => byId.get(id) ?? stored.byId(id), self, mounts);
-      throw fieldError(saved.field, `${saved.unstated ? "a path" : "publishing"}${where} needs a slug${where} on ${ancestor === undefined ? "a page above it" : `the ${ancestor.type} document above it`}; a path takes its segments only from slugs of its own locale`, "parentWithoutSlug", { locale: self.locale, ...(ancestor === undefined ? {} : { ancestor }) });
+      throw fieldError(
+        saved.field,
+        `${saved.unstated ? "a path" : "publishing"}${where} needs a slug${where} on ${ancestor === undefined ? "a page above it" : `the ${ancestor.type} document above it`}; a path takes its segments only from slugs of its own locale`,
+        "parentWithoutSlug",
+        { locale: self.locale, ...(ancestor === undefined ? {} : { ancestor }) },
+      );
     }
     const named = lost.map((r) => `${r.type} (${r.locale === "" ? "no locale" : r.locale})`);
-    const affected = [...new Map(lost.map((r) => [`${r.type}\u0000${r.locale}`, { type: r.type, locale: r.locale }])).values()];
+    const affected = [
+      ...new Map(lost.map((r) => [`${r.type}\u0000${r.locale}`, { type: r.type, locale: r.locale }])).values(),
+    ];
     const below = saved?.unstated === true ? "below" : `${lost.length === 1 ? "is" : "are"} published below and`;
-    throw fieldError(field, `${[...new Set(named)].join(", ")} ${below} would lose ${lost.length === 1 ? "its" : "their"} path; give the page a slug in that locale${saved?.unstated === true ? "" : " or withdraw them first"}`, "publishedBelowLosePath", { affected });
+    throw fieldError(
+      field,
+      `${[...new Set(named)].join(", ")} ${below} would lose ${lost.length === 1 ? "its" : "their"} path; give the page a slug in that locale${saved?.unstated === true ? "" : " or withdraw them first"}`,
+      "publishedBelowLosePath",
+      { affected },
+    );
   }
 
-  function recompute(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, reach: ReadonlySet<string>): { rows: DocRow[]; conflicts: RebuildConflict[]; change: Diff } {
+  function recompute(
+    stored: PathRows,
+    changed: ReadonlyMap<string, readonly Base[]>,
+    mounts: Mounts,
+    reach: ReadonlySet<string>,
+  ): { rows: DocRow[]; conflicts: RebuildConflict[]; change: Diff } {
     const held = [...reach].sort().flatMap((key) => stored.rowsOf(splitKey(key).type, splitKey(key).id));
-    const bases = [...held.filter((row) => !changed.has(docKey(row.type, row.docId))).map(baseOf), ...[...changed.values()].flat()];
+    const bases = [
+      ...held.filter((row) => !changed.has(docKey(row.type, row.docId))).map(baseOf),
+      ...[...changed.values()].flat(),
+    ];
     const derived = deriveWithin(format, bases, reach, stored, mounts);
-    return { ...derived, change: diff(held, held.flatMap((row) => claimOf(row) ?? []), derived.rows) };
+    return {
+      ...derived,
+      change: diff(
+        held,
+        held.flatMap((row) => claimOf(row) ?? []),
+        derived.rows,
+      ),
+    };
   }
 
-  function settle(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>): ReturnType<typeof recompute> {
+  function settle(
+    stored: PathRows,
+    changed: ReadonlyMap<string, readonly Base[]>,
+    mounts: Mounts,
+    moving: ReadonlySet<string>,
+  ): ReturnType<typeof recompute> {
     const reach = new Set([...moving, ...changed.keys()]);
     const settled = recompute(stored, changed, mounts, reach);
     const waiting = settled.change.removedClaims.length > 0 ? stored.waiting() : [];
-    return waiting.length === 0 ? settled : recompute(stored, changed, mounts, new Set([...reach, ...descendants(format, stored, mounts, waiting)]));
+    return waiting.length === 0
+      ? settled
+      : recompute(stored, changed, mounts, new Set([...reach, ...descendants(format, stored, mounts, waiting)]));
   }
 
-  async function settleMoving(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, { saved, loses = false, unbounded = false }: { saved?: SavedPath; loses?: boolean; unbounded?: boolean } = {}): Promise<Move[]> {
+  async function settleMoving(
+    stored: PathRows,
+    changed: ReadonlyMap<string, readonly Base[]>,
+    mounts: Mounts,
+    moving: ReadonlySet<string>,
+    field: (key: string) => string,
+    cascade: { field: string; publishing: boolean },
+    runId: string,
+    { saved, loses = false, unbounded = false }: { saved?: SavedPath; loses?: boolean; unbounded?: boolean } = {},
+  ): Promise<Move[]> {
     const { rows, conflicts, change } = settle(stored, changed, mounts, moving);
     const pathConflicts: PathConflict[] = [];
     const fieldErrors: PathFieldError[] = [];
@@ -276,21 +378,41 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         const where = `${conflict.path} (${conflict.locale === "" ? "no locale" : conflict.locale})`;
         const at = { path: conflict.path, locale: conflict.locale };
         if (conflict.winner === null) {
-          const params = conflict.reason === "locale" && conflict.segment !== undefined ? { segment: conflict.segment } : conflict.reason === "reserved" && conflict.reservedPath !== undefined ? { reservedPath: conflict.reservedPath } : {};
-          fieldErrors.push({ field: field(key), message: conflict.message ?? `${where} cannot be used`, reason: conflict.reason, ...at, ...params });
+          const params =
+            conflict.reason === "locale" && conflict.segment !== undefined
+              ? { segment: conflict.segment }
+              : conflict.reason === "reserved" && conflict.reservedPath !== undefined
+                ? { reservedPath: conflict.reservedPath }
+                : {};
+          fieldErrors.push({
+            field: field(key),
+            message: conflict.message ?? `${where} cannot be used`,
+            reason: conflict.reason,
+            ...at,
+            ...params,
+          });
           continue;
         }
         const label = await labelOf(conflict.winner.type, conflict.winner.id, conflict.locale);
-        pathConflicts.push({ path: conflict.path, locale: conflict.locale, type: conflict.winner.type, id: conflict.winner.id, label, moving: { type: loser.type, id: loser.id } });
+        pathConflicts.push({
+          path: conflict.path,
+          locale: conflict.locale,
+          type: conflict.winner.type,
+          id: conflict.winner.id,
+          label,
+          moving: { type: loser.type, id: loser.id },
+        });
         fieldErrors.push({ field: field(key), message: `${where} is taken`, reason: "taken", ...at });
       }
     }
     const unique = [...new Map(fieldErrors.map((e) => [`${e.field}\u0000${e.message}`, e])).values()];
     fieldErrors.splice(0, fieldErrors.length, ...unique);
     const text = [...new Set(fieldErrors.map((e) => e.message))].join("; ");
-    if (pathConflicts.length > 0) throw new Abort(failure("CONFLICT", text, { details: { fields: fieldErrors, conflicts: pathConflicts } }));
+    if (pathConflicts.length > 0)
+      throw new Abort(failure("CONFLICT", text, { details: { fields: fieldErrors, conflicts: pathConflicts } }));
     if (fieldErrors.length > 0) throw new Abort(failure("VALIDATION", text, { details: { fields: fieldErrors } }));
-    if (!loses) refuseLostPaths(rows, stored, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
+    if (!loses)
+      refuseLostPaths(rows, stored, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
     const cost = cascadeCost(change, rows, saved);
     if (!unbounded && cost > config.maxCascade) {
       const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade}; a larger change blocks every request while it runs`;
@@ -313,44 +435,138 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     });
   }
 
-  async function refuseLiveWithoutSlug(type: string, id: string, fresh: readonly Base[], written: string, route: Route, unstated: boolean): Promise<void> {
+  async function refuseLiveWithoutSlug(
+    type: string,
+    id: string,
+    fresh: readonly Base[],
+    written: string,
+    route: Route,
+    unstated: boolean,
+  ): Promise<void> {
     const base = fresh.find((b) => b.locale === written);
     if (!base || !liveWithoutSlug(base)) return;
     if (!(await hasTranslation(type, id, base.locale))) return;
     const where = base.locale === "" ? "" : ` in "${base.locale}"`;
-    throw fieldError(route.slugField, unstated ? `the document needs a slug of its own${where}` : `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`, "ownSlugMissing", { locale: base.locale });
+    throw fieldError(
+      route.slugField,
+      unstated
+        ? `the document needs a slug of its own${where}`
+        : `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`,
+      "ownSlugMissing",
+      { locale: base.locale },
+    );
   }
 
-  async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, held: readonly DocRow[], route: Route, kept: KeptFields | undefined, unstated: boolean): Promise<void> {
+  async function refuseLiveWithoutTitle(
+    type: string,
+    id: string,
+    fresh: readonly Base[],
+    written: string,
+    held: readonly DocRow[],
+    route: Route,
+    kept: KeptFields | undefined,
+    unstated: boolean,
+  ): Promise<void> {
     const stored = new Map(held.map((r) => [r.locale, r.live]));
-    const candidates = fresh.filter((b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true));
-    const refusal = await untitledRefusal({ type, fields: model.types[type]?.fields ?? {} }, candidates.map((b) => b.locale), async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"), defaultLocale, (locale) => stored.get(locale) === true, route.slugField, kept, unstated);
+    const candidates = fresh.filter(
+      (b) => needsTranslation(b, defaultLocale) && (b.locale === written || stored.get(b.locale) !== true),
+    );
+    const refusal = await untitledRefusal(
+      { type, fields: model.types[type]?.fields ?? {} },
+      candidates.map((b) => b.locale),
+      async (locale) => need(await content.get(type, id, localeOption(locale)), "content@1"),
+      defaultLocale,
+      (locale) => stored.get(locale) === true,
+      route.slugField,
+      kept,
+      unstated,
+    );
     if (refusal === null) return;
-    if (refusal.hidden.length > 0) throw new Abort(keptFailure("kept-required", `site/default: ${unstated ? `nothing of ${type} "${id}" was written` : `${type} "${id}" cannot go live`}`, refusal.hidden));
+    if (refusal.hidden.length > 0)
+      throw new Abort(
+        keptFailure(
+          "kept-required",
+          `site/default: ${unstated ? `nothing of ${type} "${id}" was written` : `${type} "${id}" cannot go live`}`,
+          refusal.hidden,
+        ),
+      );
     const { message, locales, details, hint } = refusal;
-    throw new Abort(failure("VALIDATION", message, { details: { fields: locales.map((refused): PathRefusal => ({ field: route.slugField, reason: "translationIncomplete", ...refused })), ...details }, hint }));
+    throw new Abort(
+      failure("VALIDATION", message, {
+        details: {
+          fields: locales.map((refused): PathRefusal => ({
+            field: route.slugField,
+            reason: "translationIncomplete",
+            ...refused,
+          })),
+          ...details,
+        },
+        hint,
+      }),
+    );
   }
 
   function lossOf(type: string, ids: readonly string[], rows: PathRows, mounts: Mounts): Map<string, AddressLoss> {
-    const below = ids.flatMap((id) => rows.childrenOf(type, id).sort().flatMap((child) => rows.rowsOf(type, child)));
-    const holds = (key: string): boolean => rows.rowsOf(splitKey(key).type, splitKey(key).id).some((row) => row.tail !== null);
-    return new Map([...blockersIn(type, below, mounts, config.mountTarget, ids)].map(([id, blockers]) => {
-      const key = docKey(type, id);
-      const blocked = blockers.children.length > 0 || blockers.mounted.length > 0;
-      return [id, { ...blockers, losing: blocked ? [...descendants(format, rows, mounts, [key])].filter((other) => other !== key && holds(other)).length : 0 }];
-    }));
+    const below = ids.flatMap((id) =>
+      rows
+        .childrenOf(type, id)
+        .sort()
+        .flatMap((child) => rows.rowsOf(type, child)),
+    );
+    const holds = (key: string): boolean =>
+      rows.rowsOf(splitKey(key).type, splitKey(key).id).some((row) => row.tail !== null);
+    return new Map(
+      [...blockersIn(type, below, mounts, config.mountTarget, ids)].map(([id, blockers]) => {
+        const key = docKey(type, id);
+        const blocked = blockers.children.length > 0 || blockers.mounted.length > 0;
+        return [
+          id,
+          {
+            ...blockers,
+            losing: blocked
+              ? [...descendants(format, rows, mounts, [key])].filter((other) => other !== key && holds(other)).length
+              : 0,
+          },
+        ];
+      }),
+    );
   }
 
-  async function removed(type: string, id: string, runId: string, stored: PathRows, mounts: Mounts, agreed: number | undefined): Promise<{ moves: Move[] }> {
+  async function removed(
+    type: string,
+    id: string,
+    runId: string,
+    stored: PathRows,
+    mounts: Mounts,
+    agreed: number | undefined,
+  ): Promise<{ moves: Move[] }> {
     const key = docKey(type, id);
     const loss = lossOf(type, [id], stored, mounts).get(id);
     const blocked = loss === undefined ? undefined : blockedRemoval(type, id, loss, agreed);
     if (blocked) throw new Abort(blocked);
     const { slugField } = routeOf(type);
-    return { moves: await settleMoving(stored, new Map([[key, []]]), mounts, descendants(format, stored, mounts, [key]), () => slugField, { field: slugField, publishing: false }, runId, { loses: true }) };
+    return {
+      moves: await settleMoving(
+        stored,
+        new Map([[key, []]]),
+        mounts,
+        descendants(format, stored, mounts, [key]),
+        () => slugField,
+        { field: slugField, publishing: false },
+        runId,
+        { loses: true },
+      ),
+    };
   }
 
-  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined, { breakAddresses, mayHang = false, unbounded = false }: IndexOptions = {}): Promise<{ moves: Move[] }> {
+  async function index(
+    type: string,
+    id: string,
+    runId: string,
+    written: string,
+    kept: KeptFields | undefined,
+    { breakAddresses, mayHang = false, unbounded = false }: IndexOptions = {},
+  ): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
     const stored = await currentForSave();
@@ -361,12 +577,31 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (!fresh) return removed(type, id, runId, stored, mounts, breakAddresses);
 
     const parent = fresh[0]?.parent ?? null;
-    const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: stored, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth, mayHang });
-    if (refused) throw fieldError((refused.on === "parent" ? route.parentField : null) ?? route.slugField, refused.message, refused.reason, refused.values);
+    const refused = treeRefusal({
+      type,
+      id,
+      parent,
+      ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null,
+      route,
+      rows: stored,
+      mounts,
+      mountTarget: config.mountTarget,
+      defaultLocale,
+      maxDepth: config.maxDepth,
+      mayHang,
+    });
+    if (refused)
+      throw fieldError(
+        (refused.on === "parent" ? route.parentField : null) ?? route.slugField,
+        refused.message,
+        refused.reason,
+        refused.values,
+      );
 
     const unstated = Object.keys(route.liveWhen).some((field) => isKept(kept, field));
     await refuseLiveWithoutSlug(type, id, fresh, written, route, unstated);
-    if (route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, stored.rowsOf(type, id), route, kept, unstated);
+    if (route.requireTranslatedFields)
+      await refuseLiveWithoutTitle(type, id, fresh, written, stored.rowsOf(type, id), route, kept, unstated);
 
     const moving = descendants(format, stored, mounts, [key]);
     const slugChanged = fresh.some((b) => (stored.row(type, id, b.locale)?.own ?? null) !== b.own);
@@ -377,19 +612,30 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const publishing = !slugChanged && !parentChanged && liveChanged && liveField !== undefined;
     const cascade = { field: publishing ? liveField : structural, publishing };
     const aboveField = route.parentField !== null && parent !== null ? route.parentField : route.slugField;
-    return { moves: await settleMoving(stored, new Map([[key, fresh]]), mounts, moving, () => structural, cascade, runId, { saved: { key, locale: written, field: aboveField, unstated }, unbounded }) };
+    return {
+      moves: await settleMoving(stored, new Map([[key, fresh]]), mounts, moving, () => structural, cascade, runId, {
+        saved: { key, locale: written, field: aboveField, unstated },
+        unbounded,
+      }),
+    };
   }
 
   async function indexMounts(runId: string): Promise<{ moves: Move[] }> {
     const settings = config.mounts;
-    if (!settings) throw new Error("site/default: site.indexMounts needs \"mounts\" in the site/default config");
+    if (!settings) throw new Error('site/default: site.indexMounts needs "mounts" in the site/default config');
     const raw = await storedMounts();
     const stored = await currentForSave();
     const problems: PathRefusal[] = [];
-    const refuse = (message: string, reason: PathRefusal["reason"], values: Pick<PathRefusal, "collection" | "collections">) => problems.push({ field: settings.field, message, reason, ...values });
+    const refuse = (
+      message: string,
+      reason: PathRefusal["reason"],
+      values: Pick<PathRefusal, "collection" | "collections">,
+    ) => problems.push({ field: settings.field, message, reason, ...values });
     for (const [type, value] of Object.entries(raw)) {
-      if (config.routes[type]?.mount !== true) refuse(`"${type}" is not a mountable collection`, "notMountable", { collection: type });
-      else if (value !== null && typeof value !== "string") refuse(`${type}: expected a page id or null`, "mountNotAPageId", { collection: type });
+      if (config.routes[type]?.mount !== true)
+        refuse(`"${type}" is not a mountable collection`, "notMountable", { collection: type });
+      else if (value !== null && typeof value !== "string")
+        refuse(`${type}: expected a page id or null`, "mountNotAPageId", { collection: type });
     }
     const next = contentMounts(raw);
     const previous = await readMounts();
@@ -399,17 +645,43 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       const row = stored.row(config.mountTarget, page, defaultLocale);
       const home = row?.parent === null && row.tail === "";
       if (row === undefined && previous[type] === page) continue;
-      if (!row) refuse(`${type}: the page it is assigned to does not exist`, "mountTargetMissing", { collection: type });
-      else if (collectionNewlyOnHome({ before: home, after: home }, { before: previous[type] === page ? [type] : [], after: [type] }) !== undefined) refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
+      if (!row)
+        refuse(`${type}: the page it is assigned to does not exist`, "mountTargetMissing", { collection: type });
+      else if (
+        collectionNewlyOnHome(
+          { before: home, after: home },
+          { before: previous[type] === page ? [type] : [], after: [type] },
+        ) !== undefined
+      )
+        refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
       const other = seen.get(page);
-      if (other !== undefined) refuse(`one page is assigned to both ${other} and ${type}`, "mountTaken", { collections: [other, type] });
+      if (other !== undefined)
+        refuse(`one page is assigned to both ${other} and ${type}`, "mountTaken", { collections: [other, type] });
       seen.set(page, type);
     }
-    if (problems.length > 0) throw new Abort(failure("VALIDATION", `mounts: ${problems.map((p) => p.message).join("; ")}`, { details: { fields: problems } }));
+    if (problems.length > 0)
+      throw new Abort(
+        failure("VALIDATION", `mounts: ${problems.map((p) => p.message).join("; ")}`, {
+          details: { fields: problems },
+        }),
+      );
     const changedTypes = Object.keys(next).filter((t) => next[t] !== previous[t]);
     if (changedTypes.length === 0) return { moves: [] };
-    const moving = descendants(format, stored, next, changedTypes.flatMap((type) => stored.childrenOf(type, null).map((id) => docKey(type, id))));
-    const moves = await settleMoving(stored, new Map(), next, moving, () => settings.field, { field: settings.field, publishing: false }, runId);
+    const moving = descendants(
+      format,
+      stored,
+      next,
+      changedTypes.flatMap((type) => stored.childrenOf(type, null).map((id) => docKey(type, id))),
+    );
+    const moves = await settleMoving(
+      stored,
+      new Map(),
+      next,
+      moving,
+      () => settings.field,
+      { field: settings.field, publishing: false },
+      runId,
+    );
     await writeMounts(next);
     return { moves };
   }
@@ -419,11 +691,16 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     inFlight.add(row.id);
     try {
       if (!(await stock.catchUp(createPacer()))) return false;
-      if (events && row.moves.length > 0) for (const part of chunks(row.moves)) await events.emit(PATHS_MOVED, { moves: part });
+      if (events && row.moves.length > 0)
+        for (const part of chunks(row.moves)) await events.emit(PATHS_MOVED, { moves: part });
       need(await db.updateOne<RunRow>(RUNS, row.id, { announced: true }), "persistence@2");
       return true;
     } catch (e) {
-      logger.error("site/default: announcing path changes failed; site.resumePaths retries", { run: row.runId, seq: row.seq, error: e instanceof Abort ? e.error.message : e instanceof Error ? e.message : String(e) });
+      logger.error("site/default: announcing path changes failed; site.resumePaths retries", {
+        run: row.runId,
+        seq: row.seq,
+        error: e instanceof Abort ? e.error.message : e instanceof Error ? e.message : String(e),
+      });
       return false;
     } finally {
       inFlight.delete(row.id);
@@ -439,7 +716,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const cutoff = now() - ANNOUNCE_GRACE_MS;
     let after = -1;
     for (;;) {
-      const pending = need(await db.findMany<RunRow>(RUNS, { announced: false, seq: { gt: after } }, { sort: { seq: "asc" }, limit: 100 }), "persistence@2").items;
+      const pending = need(
+        await db.findMany<RunRow>(RUNS, { announced: false, seq: { gt: after } }, { sort: { seq: "asc" }, limit: 100 }),
+        "persistence@2",
+      ).items;
       for (const row of pending) {
         after = row.seq;
         const due = row.runId === null || row.at < bootedAt || row.at <= cutoff;
@@ -480,7 +760,21 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       return out;
     },
 
-    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), ...(await view()), mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
+    translationBlockers: (type, id, locale) =>
+      guarded(async () =>
+        translationBlockers(
+          {
+            content,
+            format,
+            route: routeOf(type),
+            ...(await view()),
+            mountTarget: config.mountTarget,
+            defaultLocale,
+            maxDepth: config.maxDepth,
+          },
+          { type, id, locale },
+        ),
+      ),
 
     blockersOf: (type, ids) =>
       guarded(async () => {
@@ -491,7 +785,17 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         });
       }),
 
-    index: (type, id, runId, locale, kept, options) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale, kept, options)),
+    index: (type, id, runId, locale, kept, options) =>
+      guarded(() =>
+        index(
+          type,
+          id,
+          runId,
+          locale !== undefined && locales.includes(locale) ? locale : defaultLocale,
+          kept,
+          options,
+        ),
+      ),
 
     missingAbove: (type, id) => goneAbove(table.row(type, id, defaultLocale)),
 
@@ -499,7 +803,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       try {
         await announceDue(runId);
       } catch (e) {
-        logger.error("site/default: announcing path changes failed; site.resumePaths retries", { error: e instanceof Abort ? e.error.message : e instanceof Error ? e.message : String(e) });
+        logger.error("site/default: announcing path changes failed; site.resumePaths retries", {
+          error: e instanceof Abort ? e.error.message : e instanceof Error ? e.message : String(e),
+        });
       }
     },
 
@@ -509,13 +815,23 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
             guarded(async () => {
               const current = await stock.catchUp(createPacer());
               const at = now();
-              replaced = current ? null : { since: replaced !== null && at - replaced.seen < REPLACED_FORGOTTEN_MS ? replaced.since : at, seen: at };
-              if (!current) throw new Abort(
-                failure("TRANSIENT", "site/default: the paths cannot be brought up to date, because the stored paths are being replaced", {
-                  details: { reason: "site-paths-building" },
-                  hint: "try again once they are stored; when the process that stores them has stopped before it was done, start it again, or restart this one",
-                }),
-              );
+              replaced = current
+                ? null
+                : {
+                    since: replaced !== null && at - replaced.seen < REPLACED_FORGOTTEN_MS ? replaced.since : at,
+                    seen: at,
+                  };
+              if (!current)
+                throw new Abort(
+                  failure(
+                    "TRANSIENT",
+                    "site/default: the paths cannot be brought up to date, because the stored paths are being replaced",
+                    {
+                      details: { reason: "site-paths-building" },
+                      hint: "try again once they are stored; when the process that stores them has stopped before it was done, start it again, or restart this one",
+                    },
+                  ),
+                );
             }),
         }
       : {}),
@@ -524,7 +840,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       guarded(async () => {
         const announced = await announceDue(null);
         await stock.catchUp(createPacer());
-        const pruned = need(await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }), "persistence@2");
+        const pruned = need(
+          await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }),
+          "persistence@2",
+        );
         return { announced, pruned };
       }),
 
@@ -532,7 +851,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     applyRebuild: (plan, runId) => guarded(() => rebuild.apply(plan, runId)),
     building: () => rebuild.building(),
     comparing: () => rebuild.comparing(),
-    replacedFor: () => (replaced === null || now() - replaced.seen >= REPLACED_FORGOTTEN_MS ? null : now() - replaced.since),
+    replacedFor: () =>
+      replaced === null || now() - replaced.seen >= REPLACED_FORGOTTEN_MS ? null : now() - replaced.since,
     end: () => rebuild.end(),
 
     preview: (type, input) =>
@@ -544,16 +864,48 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         const sourceKey = prefixSource(format, { type, parent }, table.mounts);
         const source = sourceKey === undefined ? undefined : table.byId(`${sourceKey}/${locale}`);
         const prefix = sourceKey === undefined ? undefined : (source?.tail ?? null);
-        const tail = prefix === undefined ? tailOf(input.slug, route) : prefix === null ? null : prefix === "" ? input.slug : `${prefix}/${input.slug}`;
+        const tail =
+          prefix === undefined
+            ? tailOf(input.slug, route)
+            : prefix === null
+              ? null
+              : prefix === ""
+                ? input.slug
+                : `${prefix}/${input.slug}`;
         if (tail === null) {
-          if (missingAbove(format, { type, parent }, table, table.mounts) !== undefined) return { path: "", reachable: false, reason: "the page above is not stored", reasonDetail: { code: "parentMissing" }, conflict: null, shadows: [], exposesParentSlug: null };
-          return { path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" }, conflict: null, shadows: [], exposesParentSlug: null };
+          if (missingAbove(format, { type, parent }, table, table.mounts) !== undefined)
+            return {
+              path: "",
+              reachable: false,
+              reason: "the page above is not stored",
+              reasonDetail: { code: "parentMissing" },
+              conflict: null,
+              shadows: [],
+              exposesParentSlug: null,
+            };
+          return {
+            path: "",
+            reachable: false,
+            reason: "a page above has no slug in this locale",
+            reasonDetail: { code: "parentWithoutSlug" },
+            conflict: null,
+            shadows: [],
+            exposesParentSlug: null,
+          };
         }
         const path = pathOfTail(format, tail, locale);
         const bad = violation(format, tail, locale);
         const claim = table.claim(locale, tail);
         const occupant = claim.strong && claim.strong.docId !== input.id ? claim.strong : undefined;
-        const conflict = occupant ? { path, locale, type: occupant.type, id: occupant.docId, label: await labelOf(occupant.type, occupant.docId, locale) } : null;
+        const conflict = occupant
+          ? {
+              path,
+              locale,
+              type: occupant.type,
+              id: occupant.docId,
+              label: await labelOf(occupant.type, occupant.docId, locale),
+            }
+          : null;
         const shadows: PathPreview["shadows"] = [];
         for (const weak of claim.weak) {
           if (weak.docId === input.id || reachablePath(format, weak) === null) continue;
@@ -569,8 +921,23 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
           at = next === undefined ? undefined : table.byId(`${next}/${locale}`);
         }
         const reason = bad ? bad.message : conflict ? "taken" : null;
-        const reasonDetail: PathReasonDetail | null = bad?.reason === "locale" ? { code: "locale", segment: bad.segment } : bad?.reason === "reserved" ? { code: "reserved", reservedPath: bad.reservedPath } : conflict ? { code: "taken" } : null;
-        return { path, reachable: reason === null && (known?.live ?? false), reason, reasonDetail, conflict, shadows, exposesParentSlug };
+        const reasonDetail: PathReasonDetail | null =
+          bad?.reason === "locale"
+            ? { code: "locale", segment: bad.segment }
+            : bad?.reason === "reserved"
+              ? { code: "reserved", reservedPath: bad.reservedPath }
+              : conflict
+                ? { code: "taken" }
+                : null;
+        return {
+          path,
+          reachable: reason === null && (known?.live ?? false),
+          reason,
+          reasonDetail,
+          conflict,
+          shadows,
+          exposesParentSlug,
+        };
       }),
 
     indexMounts: (runId) => guarded(() => indexMounts(runId)),
@@ -592,7 +959,14 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
             paths[l] = row && row.tail !== null && row.valid ? pathOfTail(format, row.tail, l) : null;
             live[l] = row?.live ?? false;
           }
-          return { id, parent: table.row(type, id, defaultLocale)?.parent ?? null, label: name, paths, live, missingAbove: goneAbove(table.row(type, id, defaultLocale)) };
+          return {
+            id,
+            parent: table.row(type, id, defaultLocale)?.parent ?? null,
+            label: name,
+            paths,
+            live,
+            missingAbove: goneAbove(table.row(type, id, defaultLocale)),
+          };
         });
       }),
   };

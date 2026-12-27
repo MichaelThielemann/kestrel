@@ -63,7 +63,8 @@ export function createFakeMedia(options: FakeMediaOptions = {}): FakeMedia {
     return entry?.phase === "ready" ? { ...entry.file } : null;
   };
   const matches = (file: MediaFile, filter: MediaFilter): boolean =>
-    mediaTypeAllowed(filter.types ?? ["*"], filter.excludeTypes ?? [], file.contentType) && (filter.createdSince === undefined || file.createdAt >= filter.createdSince);
+    mediaTypeAllowed(filter.types ?? ["*"], filter.excludeTypes ?? [], file.contentType) &&
+    (filter.createdSince === undefined || file.createdAt >= filter.createdSince);
   const matching = (filter: MediaFilter): MediaFile[] =>
     [...entries.values()]
       .filter((entry) => entry.phase === "ready" && matches(entry.file, filter))
@@ -72,7 +73,8 @@ export function createFakeMedia(options: FakeMediaOptions = {}): FakeMedia {
 
   const store = (input: FakeMediaInput, phase: Entry["phase"]): MediaFile => {
     const contentType = canonicalMediaType(input.contentType);
-    if (contentType === null) throw new Error(`fakeMedia: ${JSON.stringify(input.contentType)} is not exactly one media type`);
+    if (contentType === null)
+      throw new Error(`fakeMedia: ${JSON.stringify(input.contentType)} is not exactly one media type`);
     const id = input.id ?? randomUUID();
     if (entries.has(id)) throw new Error(`fakeMedia: id ${id} is already used`);
     const file: MediaFile = {
@@ -131,7 +133,8 @@ export function createFakeMedia(options: FakeMediaOptions = {}): FakeMedia {
     async scan(filter, scanOptions: MediaScanOptions) {
       await enter("scan", [filter, scanOptions]);
       const { limit } = scanOptions;
-      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new Error(`fakeMedia: scan limit must be an integer from 1 to ${MAX_LIMIT}, got ${limit}`);
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT)
+        throw new Error(`fakeMedia: scan limit must be an integer from 1 to ${MAX_LIMIT}, got ${limit}`);
       const after = scanOptions.after ?? null;
       const items = matching(filter)
         .filter((file) => after === null || file.id > after)

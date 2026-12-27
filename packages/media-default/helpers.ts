@@ -2,12 +2,28 @@ import { extname, resolve as resolvePath } from "node:path";
 import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { MediaFile, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
-import { mediaTypeEssence, mediaTypeMatches, sniffMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import {
+  mediaTypeEssence,
+  mediaTypeMatches,
+  sniffMediaType,
+} from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { isLongerThan, LENGTH_LIMITS, tooLong } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, type KestrelError, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { MediaError, MediaItem, MediaKind, MetadataState, Origin, Provenance, SortField } from "./types.ts";
-import { AVAILABLE, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";
+import {
+  AVAILABLE,
+  METADATA_FORMATS,
+  NAMING_STEPS,
+  ORIGINS,
+  READY,
+  REMOVING,
+  SANITIZE_STEP,
+  STORE_HINT,
+  STRIPPABLE_TYPES,
+  TRASHED,
+  UPLOAD_STEPS,
+} from "./constants.ts";
 import type { StripResult } from "./stripMetadata.ts";
 import { safeName } from "./names.ts";
 import { publishedFileOf } from "./publicNames.ts";
@@ -36,7 +52,8 @@ export function nextUpdatedAt(now: number, stored: number | null | undefined): n
 }
 
 export function transientOnly(error: KestrelError): MediaFilesError {
-  if (error.code !== "TRANSIENT") throw new Error(`media/default: unexpected store error ${error.code}: ${error.message}`);
+  if (error.code !== "TRANSIENT")
+    throw new Error(`media/default: unexpected store error ${error.code}: ${error.message}`);
   return failure("TRANSIENT", error.message, { cause: error });
 }
 
@@ -71,7 +88,11 @@ export function countableByStore(filter: MediaFilter): Filter | null {
   return { ...where, contentType: essence };
 }
 
-export function sortItems(items: MediaItem[], sortBy: SortField | undefined, direction: "asc" | "desc" | undefined): MediaItem[] {
+export function sortItems(
+  items: MediaItem[],
+  sortBy: SortField | undefined,
+  direction: "asc" | "desc" | undefined,
+): MediaItem[] {
   const field = sortBy ?? "createdAt";
   const sign = (direction ?? (sortBy === undefined ? "desc" : "asc")) === "asc" ? 1 : -1;
   return [...items].sort((a, b) => {
@@ -110,7 +131,10 @@ export function writesFiles(step: PipelineStepManifest): boolean {
   return step.description.writes.some((path) => writeRootOf(path) === "files");
 }
 
-export function unsanitisedUpload(pipeline: PipelineManifest, isStep: (step: PipelineStepManifest) => boolean = isUploadStep): string | null {
+export function unsanitisedUpload(
+  pipeline: PipelineManifest,
+  isStep: (step: PipelineStepManifest) => boolean = isUploadStep,
+): string | null {
   const steps = pipeline.steps;
   for (const [at, step] of steps.entries()) {
     if (!isStep(step)) continue;
@@ -118,7 +142,8 @@ export function unsanitisedUpload(pipeline: PipelineManifest, isStep: (step: Pip
     for (const [index, earlier] of steps.slice(0, at).entries()) if (earlier.name === SANITIZE_STEP) sanitizer = index;
     if (sanitizer === -1) return `runs ${step.name} without ${SANITIZE_STEP} before it`;
     const writer = steps.slice(sanitizer + 1, at).find(writesFiles);
-    if (writer !== undefined) return `runs ${writer.name} between ${SANITIZE_STEP} and ${step.name}, which writes the uploaded files again`;
+    if (writer !== undefined)
+      return `runs ${writer.name} between ${SANITIZE_STEP} and ${step.name}, which writes the uploaded files again`;
   }
   return null;
 }
@@ -129,16 +154,37 @@ export interface Unstrippable {
   details: { reason: "metadata-format"; format: string } | { reason: "metadata-unreadable" };
 }
 
-export function unstrippableMessage(filename: string, stripped: StripResult, essence: string, data: Uint8Array): Unstrippable | null {
+export function unstrippableMessage(
+  filename: string,
+  stripped: StripResult,
+  essence: string,
+  data: Uint8Array,
+): Unstrippable | null {
   const name = safeName(filename);
-  if (stripped.kind === "malformed") return { message: `media/default: ${name} could not be read to its end, so its metadata, such as the place it was taken, cannot be removed and it was not stored`, hint: `save or export it again as JPEG, PNG, WebP or GIF and upload that, ${STORE_HINT}`, details: { reason: "metadata-unreadable" } };
+  if (stripped.kind === "malformed")
+    return {
+      message: `media/default: ${name} could not be read to its end, so its metadata, such as the place it was taken, cannot be removed and it was not stored`,
+      hint: `save or export it again as JPEG, PNG, WebP or GIF and upload that, ${STORE_HINT}`,
+      details: { reason: "metadata-unreadable" },
+    };
   if (stripped.kind !== "unsupported") return null;
-  const type = essence in METADATA_FORMATS ? essence : sniffMediaType(data) ?? "";
+  const type = essence in METADATA_FORMATS ? essence : (sniffMediaType(data) ?? "");
   const format = METADATA_FORMATS[type];
-  return format === undefined ? null : { message: `media/default: ${name} is ${format} and its metadata, such as the place it was taken, cannot be removed, so it was not stored`, hint: `convert it to JPEG or PNG and upload that, ${STORE_HINT}`, details: { reason: "metadata-format", format: type } };
+  return format === undefined
+    ? null
+    : {
+        message: `media/default: ${name} is ${format} and its metadata, such as the place it was taken, cannot be removed, so it was not stored`,
+        hint: `convert it to JPEG or PNG and upload that, ${STORE_HINT}`,
+        details: { reason: "metadata-format", format: type },
+      };
 }
 
-export function metadataStateOf(stripping: boolean, stripped: StripResult, essence: string, data: Uint8Array): MetadataState | null {
+export function metadataStateOf(
+  stripping: boolean,
+  stripped: StripResult,
+  essence: string,
+  data: Uint8Array,
+): MetadataState | null {
   if (STRIPPABLE_TYPES.includes(essence)) {
     if (!stripping) return "pending";
     return stripped.kind === "stripped" ? "cleaned" : "uncleanable";
@@ -173,41 +219,56 @@ export function parseProvenance(value: unknown, held?: unknown): Result<Provenan
   if (value === undefined || value === null || value === "") return ok({ origin: "unknown" });
   const sent = sentProvenance(value);
   const raw: unknown = typeof sent !== "string" ? sent : sent.startsWith("{") ? undefined : { origin: sent };
-  if (!isNonNullObject(raw)) return err(failure("VALIDATION", "media/default: provenance must be an object, its JSON or an origin string"));
+  if (!isNonNullObject(raw))
+    return err(failure("VALIDATION", "media/default: provenance must be an object, its JSON or an origin string"));
   const p = storableTexts(raw);
-  if (typeof p.origin !== "string" || !isOrigin(p.origin)) return err(failure("VALIDATION", "media/default: provenance.origin must be human, ai, mixed or unknown"));
+  if (typeof p.origin !== "string" || !isOrigin(p.origin))
+    return err(failure("VALIDATION", "media/default: provenance.origin must be human, ai, mixed or unknown"));
   const out: Provenance = { origin: p.origin };
   for (const member of ["tool", "model"] as const) {
     const name = p[member];
     if (name === undefined || name === "") continue;
-    if (typeof name !== "string") return err(failure("VALIDATION", `media/default: provenance.${member} must be a text`));
-    if (isLongerThan(name, LENGTH_LIMITS.aiTool) && !(isNonNullObject(held) && held[member] === name)) return err(tooLong("media/default", `provenance.${member}`, name, LENGTH_LIMITS.aiTool));
+    if (typeof name !== "string")
+      return err(failure("VALIDATION", `media/default: provenance.${member} must be a text`));
+    if (isLongerThan(name, LENGTH_LIMITS.aiTool) && !(isNonNullObject(held) && held[member] === name))
+      return err(tooLong("media/default", `provenance.${member}`, name, LENGTH_LIMITS.aiTool));
     out[member] = name;
   }
   if (p.at !== undefined) {
-    if (typeof p.at !== "number" || !Number.isFinite(p.at)) return err(failure("VALIDATION", "media/default: provenance.at must be a number, the milliseconds since 1970"));
+    if (typeof p.at !== "number" || !Number.isFinite(p.at))
+      return err(failure("VALIDATION", "media/default: provenance.at must be a number, the milliseconds since 1970"));
     out.at = p.at;
   }
   return ok(out);
 }
 
 export function checkPlainText(field: string, value: string): Result<void, MediaError> {
-  if (isLongerThan(value, LENGTH_LIMITS.mediaText)) return err(tooLong("media/default", field, value, LENGTH_LIMITS.mediaText));
+  if (isLongerThan(value, LENGTH_LIMITS.mediaText))
+    return err(tooLong("media/default", field, value, LENGTH_LIMITS.mediaText));
   return ok();
 }
 
 export function folderPath(folder: string): string {
-  return folder.split("/").filter((p) => p !== "").join("/");
+  return folder
+    .split("/")
+    .filter((p) => p !== "")
+    .join("/");
 }
 
 export function safeFolder(folder: string): Result<string, MediaError> {
   const path = folderPath(folder);
   const parts = path === "" ? [] : path.split("/");
-  if (parts.some((p) => p === "." || p === ".." || !/^[A-Za-z0-9._-]+$/.test(p))) return err(failure("VALIDATION", `media/default: invalid folder ${JSON.stringify(folder)}`));
+  if (parts.some((p) => p === "." || p === ".." || !/^[A-Za-z0-9._-]+$/.test(p)))
+    return err(failure("VALIDATION", `media/default: invalid folder ${JSON.stringify(folder)}`));
   return ok(path);
 }
 
-export function exportTargetPath(base: string, folder: string, filename: string, used: Set<string>): { path: string; conflict: boolean } {
+export function exportTargetPath(
+  base: string,
+  folder: string,
+  filename: string,
+  used: Set<string>,
+): { path: string; conflict: boolean } {
   const ext = extname(filename);
   const stem = ext === "" ? filename : filename.slice(0, -ext.length);
   let candidate = filename;

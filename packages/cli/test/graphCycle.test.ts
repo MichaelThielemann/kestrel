@@ -26,10 +26,26 @@ const LISTENS: [string, string][] = [
   ["ez", "Y"],
 ];
 
-function cycleEdges(pipelines: readonly PipelineDefinition[], listens: readonly [string, string][], depth: number): string[] {
-  const result = buildGraph({ manifest: undefined, pipelines, triggers: listens.map(([event, target]) => ({ event, pipeline: target })), problems: [], notChecked: [] }, { kind: "pipeline", name: "A" }, depth);
+function cycleEdges(
+  pipelines: readonly PipelineDefinition[],
+  listens: readonly [string, string][],
+  depth: number,
+): string[] {
+  const result = buildGraph(
+    {
+      manifest: undefined,
+      pipelines,
+      triggers: listens.map(([event, target]) => ({ event, pipeline: target })),
+      problems: [],
+      notChecked: [],
+    },
+    { kind: "pipeline", name: "A" },
+    depth,
+  );
   if (!result.ok) throw new Error(result.message);
-  return result.graph.events.flatMap((e) => e.listeners.filter((l) => l.cycle === true).map((l) => `${e.name}->${l.pipeline}`)).sort();
+  return result.graph.events
+    .flatMap((e) => e.listeners.filter((l) => l.cycle === true).map((l) => `${e.name}->${l.pipeline}`))
+    .sort();
 }
 
 describe("explain cycle marks", () => {

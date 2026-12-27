@@ -7,7 +7,13 @@ export function collectInternalRefs(whole: unknown): InternalRef[] {
   const keys = new Set<string>();
   visitValues(whole, (value) => {
     if (typeof value === "string") for (const m of value.matchAll(INTERNAL_REF)) keys.add(`${m[1]}:${m[2]}`);
-    else if (isRecord(value) && value.type === "internal" && typeof value.collection === "string" && typeof value.id === "string") keys.add(`${value.collection}:${value.id}`);
+    else if (
+      isRecord(value) &&
+      value.type === "internal" &&
+      typeof value.collection === "string" &&
+      typeof value.id === "string"
+    )
+      keys.add(`${value.collection}:${value.id}`);
     return true;
   });
   return [...keys].map((key) => {

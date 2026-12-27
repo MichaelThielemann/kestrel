@@ -2,7 +2,16 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { recordStorageShapes } from "./storageRecord.ts";
-import { checkStorage, LOCK_FILE, nextLock, parseLock, serializeLock, type MigrationRef, type Recording, type StorageLock } from "./storageShapes.ts";
+import {
+  checkStorage,
+  LOCK_FILE,
+  nextLock,
+  parseLock,
+  serializeLock,
+  type MigrationRef,
+  type Recording,
+  type StorageLock,
+} from "./storageShapes.ts";
 
 /** The workspace root. */
 export const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,7 +58,8 @@ export async function storageMigrations(): Promise<Record<string, MigrationRef[]
     if (!isStorageFunction(storage)) throw new Error(`packages/${dir}: the ./storage export has no storage() function`);
     const described = storage();
     const migrations = isRecord(described) ? described.migrations : undefined;
-    if (!Array.isArray(migrations) || !migrations.every(isMigrationRef)) throw new Error(`packages/${dir}: storage() returned no migrations list`);
+    if (!Array.isArray(migrations) || !migrations.every(isMigrationRef))
+      throw new Error(`packages/${dir}: storage() returned no migrations list`);
     out[dir] = migrations.map((m) => ({ id: m.id, introducedIn: m.introducedIn }));
   }
   return out;
@@ -82,18 +92,38 @@ export async function runStorageCheck(options: StorageCheckOptions = {}): Promis
   const migrations = options.migrations ?? (await storageMigrations());
   const lock = readLock(lockPath);
   if (lock === null) {
-    if (!options.write) return { ok: false, wrote: false, lines: [`${LOCK_FILE} is missing; run pnpm storage:check --write`] };
+    if (!options.write)
+      return { ok: false, wrote: false, lines: [`${LOCK_FILE} is missing; run pnpm storage:check --write`] };
     writeFileSync(lockPath, serializeLock({ version, collections: recording, additive: [], migrated: [] }));
-    return { ok: true, wrote: true, lines: [`wrote ${LOCK_FILE} (${Object.keys(recording).length} collections, ${version})`] };
+    return {
+      ok: true,
+      wrote: true,
+      lines: [`wrote ${LOCK_FILE} (${Object.keys(recording).length} collections, ${version})`],
+    };
   }
   const input = { lock, recording, workspaceVersion: version, migrations };
   const result = checkStorage(input);
-  const justified = result.justified.map((c) => `justified: collection "${c.collection}" (${c.package}): ${c.kind}${c.field === undefined ? "" : ` "${c.field}"`} by ${c.justifiedBy}`);
+  const justified = result.justified.map(
+    (c) =>
+      `justified: collection "${c.collection}" (${c.package}): ${c.kind}${c.field === undefined ? "" : ` "${c.field}"`} by ${c.justifiedBy}`,
+  );
   if (options.write) {
     const next = nextLock(input);
     if ("refused" in next) return { ok: false, wrote: false, lines: [...next.refused, `${LOCK_FILE} was not written`] };
     writeFileSync(lockPath, serializeLock(next.lock));
-    return { ok: true, wrote: true, lines: [...justified, `wrote ${LOCK_FILE} (${Object.keys(recording).length} collections, ${version})`] };
+    return {
+      ok: true,
+      wrote: true,
+      lines: [...justified, `wrote ${LOCK_FILE} (${Object.keys(recording).length} collections, ${version})`],
+    };
   }
-  return { ok: result.ok, wrote: false, lines: [...justified, ...result.problems, ...(result.ok ? [`${LOCK_FILE}: ${Object.keys(recording).length} collections match`] : [])] };
+  return {
+    ok: result.ok,
+    wrote: false,
+    lines: [
+      ...justified,
+      ...result.problems,
+      ...(result.ok ? [`${LOCK_FILE}: ${Object.keys(recording).length} collections match`] : []),
+    ],
+  };
 }

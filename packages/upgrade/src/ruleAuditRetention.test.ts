@@ -57,15 +57,26 @@ describe("audit/retention-days", () => {
     expect(found?.message).toContain("without limit");
     expect(found?.message).toContain("90 days");
     expect(found?.message).toContain("audit.prune");
-    expect(found?.fix).toMatchObject({ kind: "ask", question: "retention-days:kestrel.config.ts:0", choices: [], defaultValue: "3650" });
+    expect(found?.fix).toMatchObject({
+      kind: "ask",
+      question: "retention-days:kestrel.config.ts:0",
+      choices: [],
+      defaultValue: "3650",
+    });
     expect(found?.fix.kind === "ask" ? found.fix.closedChoices : undefined).toBeUndefined();
     expect(YES_RETENTION_DAYS).toBe("3650");
   });
 
   it("asks for an entry without any config and for one whose config holds other keys", async () => {
-    await write("kestrel.config.ts", config(`{ use: "${USE}" }, { use: "./audit.ts", config: {} }, { use: "${USE}?a", config: { other: 1 } }`));
+    await write(
+      "kestrel.config.ts",
+      config(`{ use: "${USE}" }, { use: "./audit.ts", config: {} }, { use: "${USE}?a", config: { other: 1 } }`),
+    );
     const findings = await auditRetentionRule.check(context());
-    expect(findings.map((f) => (f.fix.kind === "ask" ? f.fix.question : f.fix.kind))).toEqual(["retention-days:kestrel.config.ts:0", "retention-days:kestrel.config.ts:1"]);
+    expect(findings.map((f) => (f.fix.kind === "ask" ? f.fix.question : f.fix.kind))).toEqual([
+      "retention-days:kestrel.config.ts:0",
+      "retention-days:kestrel.config.ts:1",
+    ]);
   });
 
   it("writes the answer, also 90, into the entry's config", async () => {
@@ -85,21 +96,33 @@ describe("audit/retention-days", () => {
     const bare = config(`{ use: "${USE}" }`);
     await write("kestrel.config.ts", bare);
     const [first] = await auditRetentionRule.check(context({ "retention-days:kestrel.config.ts:0": "30" }));
-    expect(applyEdits(bare, first?.fix.kind === "auto" ? first.fix.edits : []).text).toBe(config(`{ use: "${USE}", config: { retentionDays: 30 } }`));
+    expect(applyEdits(bare, first?.fix.kind === "auto" ? first.fix.edits : []).text).toBe(
+      config(`{ use: "${USE}", config: { retentionDays: 30 } }`),
+    );
     const other = config(`{ use: "${USE}", config: { other: true } }`);
     await write("kestrel.config.ts", other);
     const [second] = await auditRetentionRule.check(context({ "retention-days:kestrel.config.ts:0": "30" }));
-    expect(applyEdits(other, second?.fix.kind === "auto" ? second.fix.edits : []).text).toBe(config(`{ use: "${USE}", config: { other: true, retentionDays: 30 } }`));
+    expect(applyEdits(other, second?.fix.kind === "auto" ? second.fix.edits : []).text).toBe(
+      config(`{ use: "${USE}", config: { other: true, retentionDays: 30 } }`),
+    );
   });
 
   it("leaves an entry that has the key alone, whatever its value", async () => {
-    await write("kestrel.config.ts", config(`{ use: "${USE}", config: { retentionDays: 365 } }, { use: "${USE}", config: { retentionDays: undefined } }`));
+    await write(
+      "kestrel.config.ts",
+      config(
+        `{ use: "${USE}", config: { retentionDays: 365 } }, { use: "${USE}", config: { retentionDays: undefined } }`,
+      ),
+    );
     expect(await auditRetentionRule.check(context())).toEqual([]);
   });
 
   it("reports nothing without the module, for an unreadable config literal and for a config that does not parse", async () => {
     await write("kestrel.config.ts", config(`{ use: "./other.ts", config: {} }`));
-    await write("a/kestrel.config.ts", config(`{ use: "${USE}", config: settings }, { use: "${USE}", config: { ...base } }`));
+    await write(
+      "a/kestrel.config.ts",
+      config(`{ use: "${USE}", config: settings }, { use: "${USE}", config: { ...base } }`),
+    );
     await write("b/kestrel.config.ts", "export default {{{\n");
     await write("node_modules/dep/kestrel.config.ts", config(`{ use: "${USE}", config: {} }`));
     await write("src/other.ts", config(`{ use: "${USE}", config: {} }`));
@@ -107,9 +130,17 @@ describe("audit/retention-days", () => {
   });
 
   it("numbers every entry of the module in the file, so an entry with the key does not shift the question of the next", async () => {
-    await write("kestrel.config.ts", config(`{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {} }, { use: "${USE}?a", config: settings }, { use: "${USE}", config: {} }`));
+    await write(
+      "kestrel.config.ts",
+      config(
+        `{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {} }, { use: "${USE}?a", config: settings }, { use: "${USE}", config: {} }`,
+      ),
+    );
     const findings = await auditRetentionRule.check(context());
-    expect(findings.map((f) => (f.fix.kind === "ask" ? f.fix.question : ""))).toEqual(["retention-days:kestrel.config.ts:1", "retention-days:kestrel.config.ts:3"]);
+    expect(findings.map((f) => (f.fix.kind === "ask" ? f.fix.question : ""))).toEqual([
+      "retention-days:kestrel.config.ts:1",
+      "retention-days:kestrel.config.ts:3",
+    ]);
   });
 
   it("keeps the question of an entry after an answer is applied, so a reused answers file never gives it another entry's value", async () => {
@@ -118,7 +149,9 @@ describe("audit/retention-days", () => {
     const answers = { "retention-days:kestrel.config.ts:1": "120" };
     const [first] = await auditRetentionRule.check(context(answers));
     expect(first?.fix.kind).toBe("auto");
-    const after = config(`{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {retentionDays: 120} }`);
+    const after = config(
+      `{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {retentionDays: 120} }`,
+    );
     expect(applyEdits(before, first?.fix.kind === "auto" ? first.fix.edits : []).text).toBe(after);
     await write("kestrel.config.ts", after);
     expect(await auditRetentionRule.check(context(answers))).toEqual([]);
@@ -136,9 +169,13 @@ describe("audit/retention-days", () => {
   it("writes each entry's own answer when two entries share a use", async () => {
     const source = config(`{ use: "${USE}", config: {} }, { use: "${USE}", config: {} }`);
     await write("kestrel.config.ts", source);
-    const findings = await auditRetentionRule.check(context({ "retention-days:kestrel.config.ts:0": "10", "retention-days:kestrel.config.ts:1": "20" }));
+    const findings = await auditRetentionRule.check(
+      context({ "retention-days:kestrel.config.ts:0": "10", "retention-days:kestrel.config.ts:1": "20" }),
+    );
     const edits = findings.flatMap((f) => (f.fix.kind === "auto" ? f.fix.edits : []));
-    expect(applyEdits(source, edits).text).toBe(config(`{ use: "${USE}", config: {retentionDays: 10} }, { use: "${USE}", config: {retentionDays: 20} }`));
+    expect(applyEdits(source, edits).text).toBe(
+      config(`{ use: "${USE}", config: {retentionDays: 10} }, { use: "${USE}", config: {retentionDays: 20} }`),
+    );
   });
 
   it("refuses an answer that is no whole number of days above zero, without an edit", async () => {
@@ -155,7 +192,12 @@ describe("audit/retention-days", () => {
 describe("audit/retention-days on a 6.1 project", () => {
   async function run(argv: string[]): Promise<UpgradeReport> {
     const lines: string[] = [];
-    await runCli(argv, { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1, isInteractive: false });
+    await runCli(argv, {
+      stdout: (line) => lines.push(line),
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR - 1,
+      isInteractive: false,
+    });
     return boundaryCast<UpgradeReport>(JSON.parse(lines.find((line) => line.startsWith("{")) ?? "{}"), "json");
   }
 
@@ -173,7 +215,12 @@ describe("audit/retention-days on a 6.1 project", () => {
     const scratch = await createScratchCopy(FIXTURE);
     try {
       const lines: string[] = [];
-      await runCli(["fix", "--root", scratch.dir, "--write", "--yes", "--allow-dirty", "--from", "6.1.0"], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1, isInteractive: false });
+      await runCli(["fix", "--root", scratch.dir, "--write", "--yes", "--allow-dirty", "--from", "6.1.0"], {
+        stdout: (line) => lines.push(line),
+        stderr: () => undefined,
+        forceInstalledMajor: ENGINE_MAJOR - 1,
+        isInteractive: false,
+      });
       expect(await readFile(join(scratch.dir, "kestrel.config.ts"), "utf8")).toContain("config: {retentionDays: 3650}");
       expect(lines.join("\n")).toContain("retentionDays: 3650");
     } finally {
@@ -186,7 +233,15 @@ describe("audit/retention-days on a 6.1 project", () => {
     try {
       const answers = join(scratch.dir, "answers.json");
       await writeFile(answers, JSON.stringify({ "retention-days:kestrel.config.ts:0": "90" }));
-      await runCli(["fix", "--root", scratch.dir, "--write", "--yes", "--allow-dirty", "--from", "6.1.0", "--answers", answers], { stdout: () => undefined, stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1, isInteractive: false });
+      await runCli(
+        ["fix", "--root", scratch.dir, "--write", "--yes", "--allow-dirty", "--from", "6.1.0", "--answers", answers],
+        {
+          stdout: () => undefined,
+          stderr: () => undefined,
+          forceInstalledMajor: ENGINE_MAJOR - 1,
+          isInteractive: false,
+        },
+      );
       expect(await readFile(join(scratch.dir, "kestrel.config.ts"), "utf8")).toContain("config: {retentionDays: 90}");
     } finally {
       await rm(scratch.dir, { recursive: true, force: true });

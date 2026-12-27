@@ -46,30 +46,70 @@ export function createDepsets(rt: Runtime) {
     return deleteSet(setId, keepRows);
   };
 
-  const writeSet = async (output: OutputRef, outputId: string, renderId: string, specs: DependencySpec[], inherited: string[], replaces: string | null): Promise<{ setId: string; created: string[]; count: number } | null> => {
-    const rows: DependencyRow[] = specs.map((spec, n) => ({ id: dependencyRowId(spec, output, renderId, n), type: output.type, docId: output.docId, locale: output.locale, output: outputId, ...spec }));
+  const writeSet = async (
+    output: OutputRef,
+    outputId: string,
+    renderId: string,
+    specs: DependencySpec[],
+    inherited: string[],
+    replaces: string | null,
+  ): Promise<{ setId: string; created: string[]; count: number } | null> => {
+    const rows: DependencyRow[] = specs.map((spec, n) => ({
+      id: dependencyRowId(spec, output, renderId, n),
+      type: output.type,
+      docId: output.docId,
+      locale: output.locale,
+      output: outputId,
+      ...spec,
+    }));
     const created = rows.map((row) => row.id);
     const setId = setIdOf(output.type, output.docId, output.locale, renderId);
     const keys = [...inherited, ...created];
-    const set = await db.createOne<DependencySet>(DEPENDENCY_SETS, { id: setId, output: outputId, keys, createdAt: now(), state: "pending", replaces });
+    const set = await db.createOne<DependencySet>(DEPENDENCY_SETS, {
+      id: setId,
+      output: outputId,
+      keys,
+      createdAt: now(),
+      state: "pending",
+      replaces,
+    });
     if (isErr(set)) {
-      logger.error("delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render", { ...output, ...errorData(set.error) });
+      logger.error(
+        "delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render",
+        { ...output, ...errorData(set.error) },
+      );
       return null;
     }
     if (rows.length > 0) {
       const written = await db.createMany<DependencyRow>(DEPENDENCIES, rows);
       if (isErr(written)) {
-        logger.error("delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render", { ...output, ...errorData(written.error) });
+        logger.error(
+          "delivery/static: could not record the dependencies of a render, the output is marked by every change until its next render",
+          { ...output, ...errorData(written.error) },
+        );
         const rowsGone = await deleteDependencyRows(created);
-        if (isErr(rowsGone)) logger.error("delivery/static: could not remove a partly written dependency set, the sweep removes it", { ...output, ...errorData(rowsGone.error) });
-        else logged("could not remove a partly written dependency set, the sweep removes it", output)(await deleteSet(setId, true));
+        if (isErr(rowsGone))
+          logger.error("delivery/static: could not remove a partly written dependency set, the sweep removes it", {
+            ...output,
+            ...errorData(rowsGone.error),
+          });
+        else
+          logged(
+            "could not remove a partly written dependency set, the sweep removes it",
+            output,
+          )(await deleteSet(setId, true));
         return null;
       }
     }
     return { setId, created, count: keys.length };
   };
 
-  const recordSet = async (output: OutputRef, before: StatusRow | null, renderId: string, plan: SetPlan): Promise<{ setId: string; created: string[]; count: number; inheritsPrevious: boolean } | null> => {
+  const recordSet = async (
+    output: OutputRef,
+    before: StatusRow | null,
+    renderId: string,
+    plan: SetPlan,
+  ): Promise<{ setId: string; created: string[]; count: number; inheritsPrevious: boolean } | null> => {
     const outputId = before?.id ?? statusIdOf(output.type, output.docId, output.locale);
     switch (plan.kind) {
       case "none":
@@ -79,10 +119,17 @@ export function createDepsets(rt: Runtime) {
         return written === null ? null : { ...written, inheritsPrevious: false };
       }
       case "known": {
-        if (dependencies.rendererReadsDocument && !plan.rendererReads.some((r) => r.kind === "document" && r.type === output.type && r.id === output.docId)) {
+        if (
+          dependencies.rendererReadsDocument &&
+          !plan.rendererReads.some((r) => r.kind === "document" && r.type === output.type && r.id === output.docId)
+        ) {
           if (!warnedUnread.has(output.type)) {
             warnedUnread.add(output.type);
-            logWarn(logger, `delivery/static: a render of ${output.type} did not read its own document through this instance, so what it read was not observed; such outputs are re-rendered on every change`, { type: output.type, docId: output.docId, locale: output.locale });
+            logWarn(
+              logger,
+              `delivery/static: a render of ${output.type} did not read its own document through this instance, so what it read was not observed; such outputs are re-rendered on every change`,
+              { type: output.type, docId: output.docId, locale: output.locale },
+            );
           }
           return null;
         }
@@ -107,7 +154,11 @@ export function createDepsets(rt: Runtime) {
     let swept = 0;
     let last: string | undefined;
     for (;;) {
-      const sets = await db.findMany<DependencySet>(DEPENDENCY_SETS, last === undefined ? filter : { ...filter, id: { gt: last } }, { sort: { id: "asc" }, limit: ROW_PAGE });
+      const sets = await db.findMany<DependencySet>(
+        DEPENDENCY_SETS,
+        last === undefined ? filter : { ...filter, id: { gt: last } },
+        { sort: { id: "asc" }, limit: ROW_PAGE },
+      );
       if (isErr(sets)) return err(dbFailure(sets.error));
       for (const set of sets.value.items) {
         const owner = await db.findOne<StatusRow>(STATUS, { id: set.output });
@@ -121,7 +172,9 @@ export function createDepsets(rt: Runtime) {
           }
           continue;
         }
-        const shared = owner.value?.depSet ? await db.findOne<DependencySet>(DEPENDENCY_SETS, { id: owner.value.depSet }) : undefined;
+        const shared = owner.value?.depSet
+          ? await db.findOne<DependencySet>(DEPENDENCY_SETS, { id: owner.value.depSet })
+          : undefined;
         if (shared !== undefined && isErr(shared)) return err(dbFailure(shared.error));
         if (shared !== undefined && shared.value === null) continue;
         const keep = new Set(shared?.value?.keys ?? []);

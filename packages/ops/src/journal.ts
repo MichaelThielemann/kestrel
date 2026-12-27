@@ -100,14 +100,24 @@ export const RUN_STALE_MS = 2 * 60 * 60 * 1000;
 export async function listRuns(store: ObjectStore, location: string, poll?: PollOptions): Promise<RunSummary[]> {
   const byRun = new Map<string, RunSummary>();
   const readable: Array<{ run: RunSummary; key: string }> = [];
-  for (const info of poll === undefined ? await store.list(`${location}runs/`) : await stableList(store, `${location}runs/`, poll)) {
+  for (const info of poll === undefined
+    ? await store.list(`${location}runs/`)
+    : await stableList(store, `${location}runs/`, poll)) {
     const m = /^runs\/([^/]+)\/(\d{6})-(.+)-(started|done|failed|skipped)\.json$/.exec(info.key.slice(location.length));
     if (!m) continue;
     const runId = m[1] ?? "";
     const step = m[3] ?? "";
     let run = byRun.get(runId);
     if (!run) {
-      run = { runId, command: "", env: null, startedAt: info.lastModified, lastAt: info.lastModified, finished: false, backups: [] };
+      run = {
+        runId,
+        command: "",
+        env: null,
+        startedAt: info.lastModified,
+        lastAt: info.lastModified,
+        finished: false,
+        backups: [],
+      };
       byRun.set(runId, run);
     }
     run.lastAt = Math.max(run.lastAt, info.lastModified);

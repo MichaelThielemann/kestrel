@@ -1,11 +1,24 @@
 import { isAstNode, parseTs, propertyKeyName, stringValue, walk, type AstNode } from "./ast.ts";
 
-const TRANSPARENT = new Set(["TSNonNullExpression", "TSAsExpression", "TSSatisfiesExpression", "TSTypeAssertion", "ParenthesizedExpression"]);
-const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ObjectMethod", "ClassMethod"]);
+const TRANSPARENT = new Set([
+  "TSNonNullExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSTypeAssertion",
+  "ParenthesizedExpression",
+]);
+const FUNCTIONS = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ObjectMethod",
+  "ClassMethod",
+]);
 
 function unwrap(value: unknown): AstNode | undefined {
   let node = isAstNode(value) ? value : undefined;
-  while (node !== undefined && TRANSPARENT.has(node.type)) node = isAstNode(node.expression) ? node.expression : undefined;
+  while (node !== undefined && TRANSPARENT.has(node.type))
+    node = isAstNode(node.expression) ? node.expression : undefined;
   return node;
 }
 
@@ -44,7 +57,11 @@ function topLevelDeclarations(root: AstNode): Map<string, AstNode> {
   const program = isAstNode(root.program) ? root.program : undefined;
   const body: unknown[] = program !== undefined && Array.isArray(program.body) ? program.body : [];
   for (const statement of body) {
-    const node = isAstNode(statement) && (statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration") ? statement.declaration : statement;
+    const node =
+      isAstNode(statement) &&
+      (statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration")
+        ? statement.declaration
+        : statement;
     if (!isAstNode(node)) continue;
     if (node.type === "VariableDeclaration" && Array.isArray(node.declarations)) {
       for (const declarator of node.declarations) {
@@ -60,7 +77,9 @@ function topLevelDeclarations(root: AstNode): Map<string, AstNode> {
 }
 
 function memberKey(node: AstNode): string | undefined {
-  return (node.type === "ObjectProperty" || node.type === "ObjectMethod") && node.computed !== true ? propertyKeyName(node) : undefined;
+  return (node.type === "ObjectProperty" || node.type === "ObjectMethod") && node.computed !== true
+    ? propertyKeyName(node)
+    : undefined;
 }
 
 /** A parsed module file, ready to answer which step functions read what from the request query. `undefined` when the file does not parse. */

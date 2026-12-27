@@ -3,7 +3,15 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { copyKeyOf } from "./compress.ts";
 import { readHashed } from "./encoding.ts";
-import { isCertain, isUnchanged, isUnderWay, type OwnedFileRecord, type OwnedFilesConfig, type OwnedFilesDeps, type OwnedFileVersion } from "./ownedfiles.ts";
+import {
+  isCertain,
+  isUnchanged,
+  isUnderWay,
+  type OwnedFileRecord,
+  type OwnedFilesConfig,
+  type OwnedFilesDeps,
+  type OwnedFileVersion,
+} from "./ownedfiles.ts";
 
 const AGAIN_MS = 10 * 60_000;
 const EVERY_MS = 24 * 3_600_000;
@@ -29,15 +37,25 @@ export interface FileComparison {
 }
 
 /** The names of the files below `directory` that start with `start`, each once with its gzip copy. */
-export async function storedNames(blobs: Blobstore, directory: string, start = ""): Promise<Result<Set<string>, KestrelError>> {
+export async function storedNames(
+  blobs: Blobstore,
+  directory: string,
+  start = "",
+): Promise<Result<Set<string>, KestrelError>> {
   const listed = await blobs.list(`${directory}${start}`);
   if (isErr(listed)) return listed;
   const copy = copyKeyOf("");
-  return ok(new Set(listed.value.map(({ key }) => key.slice(directory.length, key.endsWith(copy) ? -copy.length : undefined))));
+  return ok(
+    new Set(listed.value.map(({ key }) => key.slice(directory.length, key.endsWith(copy) ? -copy.length : undefined))),
+  );
 }
 
 /** Compares the stored files with their records in the first pass of a process, in one at least ten minutes later and then once a day, because a write that outlasted its claim, or one of a release that keeps no records, is in none. In between it reads only what the store did not answer for and what was being written. */
-export function createFileComparison(config: OwnedFilesConfig, deps: Pick<OwnedFilesDeps, "blobs" | "records" | "now" | "stopping">, files: ComparedFiles): () => Promise<Result<FileComparison, KestrelError>> {
+export function createFileComparison(
+  config: OwnedFilesConfig,
+  deps: Pick<OwnedFilesDeps, "blobs" | "records" | "now" | "stopping">,
+  files: ComparedFiles,
+): () => Promise<Result<FileComparison, KestrelError>> {
   const { blobs, records } = deps;
   const open = new Set<string>();
   let rounds = 0;
@@ -45,7 +63,11 @@ export function createFileComparison(config: OwnedFilesConfig, deps: Pick<OwnedF
 
   const isDue = (): boolean => rounds === 0 || Math.abs(deps.now() - beganAt) >= (rounds === 1 ? AGAIN_MS : EVERY_MS);
 
-  const strangeIn = async (name: string, record: OwnedFileRecord, lapsed: OwnedFileRecord): Promise<Result<OwnedFileVersion[], KestrelError>> => {
+  const strangeIn = async (
+    name: string,
+    record: OwnedFileRecord,
+    lapsed: OwnedFileRecord,
+  ): Promise<Result<OwnedFileVersion[], KestrelError>> => {
     const key = `${config.directory}${name}`;
     const written = files.isWritten(name);
     const file = await readHashed(blobs, key, false);
@@ -53,9 +75,15 @@ export function createFileComparison(config: OwnedFilesConfig, deps: Pick<OwnedF
     const copy = config.precompress || !written ? await readHashed(blobs, copyKeyOf(key), true) : ok(null);
     if (isErr(copy)) return copy;
     const stored = [file.value, copy.value].filter((read) => read !== null);
-    const named = (versions: OwnedFileRecord, hash: string): boolean => versions.some((version) => version.hash === hash);
-    const hashes = new Set(stored.filter(({ hash, body }) => !named(record, hash) && (written || named(lapsed, hash) || files.isOwn(name, body))).map(({ hash }) => hash));
-    const complete = stored.length === (config.precompress ? 2 : 1) && new Set(stored.map(({ hash }) => hash)).size === 1;
+    const named = (versions: OwnedFileRecord, hash: string): boolean =>
+      versions.some((version) => version.hash === hash);
+    const hashes = new Set(
+      stored
+        .filter(({ hash, body }) => !named(record, hash) && (written || named(lapsed, hash) || files.isOwn(name, body)))
+        .map(({ hash }) => hash),
+    );
+    const complete =
+      stored.length === (config.precompress ? 2 : 1) && new Set(stored.map(({ hash }) => hash)).size === 1;
     if (hashes.size === 0 && written && isCertain(record) && !complete) hashes.add("");
     return ok([...hashes].map((hash) => ({ hash, owners: "", write: randomUUID() })));
   };
@@ -71,7 +99,8 @@ export function createFileComparison(config: OwnedFilesConfig, deps: Pick<OwnedF
     if (due) {
       const names = await files.names();
       if (isErr(names)) return names;
-      for (const name of [...recorded.value.keys(), ...lapsed.value.keys(), ...names.value]) if (rounds > 0 || !files.writtenAtStart || !files.isWritten(name)) open.add(name);
+      for (const name of [...recorded.value.keys(), ...lapsed.value.keys(), ...names.value])
+        if (rounds > 0 || !files.writtenAtStart || !files.isWritten(name)) open.add(name);
       rounds += 1;
       beganAt = deps.now();
     }

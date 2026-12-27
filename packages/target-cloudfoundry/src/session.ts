@@ -7,11 +7,7 @@ import type { CloudFoundryConfig } from "./config.ts";
 export class CfApiError extends OpsError {
   readonly titles: readonly string[];
 
-  constructor(
-    message: string,
-    titles: readonly string[] = [],
-    options: OpsErrorOptions = {},
-  ) {
+  constructor(message: string, titles: readonly string[] = [], options: OpsErrorOptions = {}) {
     super(message, 1, "target", options);
     this.titles = titles;
   }
@@ -26,10 +22,16 @@ const EXCERPT_LENGTH = 200;
  * hold the values of the app's variables. `redact` masks the whole body before anything is cut or collapsed, so no part
  * of a secret it knows stays.
  */
-export function noJsonMessage(path: string, body: string, status: number | null, redact: (text: string) => string = (whole) => whole): string {
+export function noJsonMessage(
+  path: string,
+  body: string,
+  status: number | null,
+  redact: (text: string) => string = (whole) => whole,
+): string {
   const trimmed = redact(body).trim();
   const answered = `cf curl ${path} answered no JSON${status === null ? "" : ` (HTTP ${status})`}`;
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return `${answered}: ${trimmed.length} characters that begin like JSON but do not parse`;
+  if (trimmed.startsWith("{") || trimmed.startsWith("["))
+    return `${answered}: ${trimmed.length} characters that begin like JSON but do not parse`;
   const excerpt = trimmed.replaceAll(/\s+/g, " ").slice(0, EXCERPT_LENGTH);
   return `${answered}: ${excerpt === "" ? "an empty body" : JSON.stringify(excerpt)}`;
 }

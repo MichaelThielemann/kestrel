@@ -12,12 +12,15 @@ import { schemaAt } from "./ruleSchemaPattern.ts";
 const ID = "validate/raw-html";
 const MODULE = "validate/jsonschema";
 const CONTENT = "content/default";
-const BEFORE_UPDATE = "from 7.0.0 on the start fails with it: add the steps before the update, 6.x runs them as well; rawHtml exists from 7.0 on and goes in with the update";
+const BEFORE_UPDATE =
+  "from 7.0.0 on the start fails with it: add the steps before the update, 6.x runs them as well; rawHtml exists from 7.0 on and goes in with the update";
 
 function suggestionOf({ certain, inGroup, takesOrigin, hint }: UncleanedWrite): string {
   if (!inGroup && !takesOrigin) return certain ? BEFORE_UPDATE : hint;
   const onlyFrom7 = `together with the update, since 6.x does not start with ${inGroup ? "these steps in an atomic group" : "an origin in these steps"}`;
-  return certain ? `from 7.0.0 on the start fails with it: add the steps, or rawHtml, ${onlyFrom7}` : `${hint}, ${onlyFrom7}`;
+  return certain
+    ? `from 7.0.0 on the start fails with it: add the steps, or rawHtml, ${onlyFrom7}`
+    : `${hint}, ${onlyFrom7}`;
 }
 
 const STORES = /^(content|persistence)@/;
@@ -25,19 +28,46 @@ const STORES = /^(content|persistence)@/;
 function withHtmlTexts(step: PipelineStepManifest, types: unknown): PipelineStepManifest {
   const type = isRecord(types) ? types[stepTargetOf(step.spec) ?? ""] : undefined;
   const { input } = step.description;
-  if (step.module !== CONTENT || input === undefined || !isRecord(input.properties) || !isRecord(type) || !isRecord(type.fields)) return step;
+  if (
+    step.module !== CONTENT ||
+    input === undefined ||
+    !isRecord(input.properties) ||
+    !isRecord(type) ||
+    !isRecord(type.fields)
+  )
+    return step;
   const { fields } = type;
-  const isHtml = (field: string): boolean => declaredFieldOf(isRecord(fields[field]) ? fields[field].type : fields[field]).richtext === true;
-  const properties = Object.fromEntries(Object.entries(input.properties).map(([field, schema]) => [field, isRecord(schema) && isHtml(field) ? { ...schema, format: "html" } : schema]));
+  const isHtml = (field: string): boolean =>
+    declaredFieldOf(isRecord(fields[field]) ? fields[field].type : fields[field]).richtext === true;
+  const properties = Object.fromEntries(
+    Object.entries(input.properties).map(([field, schema]) => [
+      field,
+      isRecord(schema) && isHtml(field) ? { ...schema, format: "html" } : schema,
+    ]),
+  );
   return { ...step, description: { ...step.description, input: { ...input, properties } } };
 }
 
 function asDeclaredBy7(manifest: Manifest, types: unknown): Manifest {
   if (Number.parseInt(manifest.core.version, 10) >= 7) return manifest;
-  const others = new Set(manifest.modules.filter(({ use, provides }) => use.startsWith("@michaelthielemann/kestrel-") && !provides.some((contract) => STORES.test(contract))).map(({ name }) => name));
+  const others = new Set(
+    manifest.modules
+      .filter(
+        ({ use, provides }) =>
+          use.startsWith("@michaelthielemann/kestrel-") && !provides.some((contract) => STORES.test(contract)),
+      )
+      .map(({ name }) => name),
+  );
   return {
     ...manifest,
-    pipelines: manifest.pipelines.map((pipeline) => ({ ...pipeline, steps: pipeline.steps.map((step) => (others.has(step.module) ? { ...step, description: { ...step.description, storesDocument: false } } : withHtmlTexts(step, types))) })),
+    pipelines: manifest.pipelines.map((pipeline) => ({
+      ...pipeline,
+      steps: pipeline.steps.map((step) =>
+        others.has(step.module)
+          ? { ...step, description: { ...step.description, storesDocument: false } }
+          : withHtmlTexts(step, types),
+      ),
+    })),
   };
 }
 

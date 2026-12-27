@@ -16,7 +16,8 @@ describe("createWorkspace", () => {
     const root = join(tempDir("kestrel-ops-workspace-"), "state", "kestrel");
     const workspace = createWorkspace(root, "r1");
     expect(workspace.dir).toBe(join(root, "runs", "r1"));
-    for (const path of [root, join(root, "runs"), workspace.dir]) expect(fs.statSync(path).mode & 0o777, path).toBe(0o700);
+    for (const path of [root, join(root, "runs"), workspace.dir])
+      expect(fs.statSync(path).mode & 0o777, path).toBe(0o700);
     workspace.dispose();
     expect(fs.existsSync(workspace.dir)).toBe(false);
   });
@@ -34,7 +35,9 @@ describe("createWorkspace", () => {
     } finally {
       vi.mocked(fs.mkdirSync).mockReset();
     }
-    expect(messageOf(refused)).toBe(`no space left (Unknown system error ${QUOTA_ERRNO}: Unknown system error ${QUOTA_ERRNO}, mkdir '${root}')`);
+    expect(messageOf(refused)).toBe(
+      `no space left (Unknown system error ${QUOTA_ERRNO}: Unknown system error ${QUOTA_ERRNO}, mkdir '${root}')`,
+    );
     expect(notesOf(refused)).toEqual({ hint: "free space on this machine, or raise its quota" });
   });
 });

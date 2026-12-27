@@ -29,7 +29,16 @@ const ROUTES: Array<[string, PipelineDefinition["steps"]]> = [
   ["POST /import/:id", ["content.createWithId:events?origin=import"]],
   ["POST /keep/:id", ["content.createWithId:events"]],
   ["DELETE /events/:id", ["content.trash:events", "content.remove:events"]],
-  ["POST /restore/:entry", ["content.loadTrash:events?kind=document", "content.planImport:events", "content.requireRestorable:events", "content.createWithId:events?origin=trash", "content.dropTrash:events"]],
+  [
+    "POST /restore/:entry",
+    [
+      "content.loadTrash:events?kind=document",
+      "content.planImport:events",
+      "content.requireRestorable:events",
+      "content.createWithId:events?origin=trash",
+      "content.dropTrash:events",
+    ],
+  ],
 ];
 
 const persistence = defineModule({
@@ -43,12 +52,19 @@ const persistence = defineModule({
 });
 
 const DAY = Date.UTC(2024, 4, 1);
-const FORMS: Array<[string | number, number]> = [["2024-05-01", DAY], ["2024-05-01T10:00:00Z", DAY + 36_000_000], [DAY, DAY]];
+const FORMS: Array<[string | number, number]> = [
+  ["2024-05-01", DAY],
+  ["2024-05-01T10:00:00Z", DAY + 36_000_000],
+  [DAY, DAY],
+];
 
 async function start() {
   const kestrel = await boot({
     config: {
-      modules: [{ use: "persistence", config: {} }, { use: "content", config: MODEL }],
+      modules: [
+        { use: "persistence", config: {} },
+        { use: "content", config: MODEL },
+      ],
       triggers: ROUTES.map(([http], i) => ({ http, pipeline: `route${i}` })),
       http: { port: 0 },
     },
@@ -57,10 +73,21 @@ async function start() {
     logger: silentLogger,
   });
   const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
-  const send = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown>; text: string }> => {
-    const res = await fetch(`${base}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
+  const send = async (
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: Record<string, unknown>; text: string }> => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+    });
     const text = await res.text();
-    return { status: res.status, body: text === "" ? {} : boundaryCast<Record<string, unknown>>(JSON.parse(text), "json"), text };
+    return {
+      status: res.status,
+      body: text === "" ? {} : boundaryCast<Record<string, unknown>>(JSON.parse(text), "json"),
+      text,
+    };
   };
   return { kestrel, send };
 }
@@ -82,7 +109,10 @@ describe("content/default: ISO dates over HTTP", () => {
     const created = await send("POST", "/events", { at: written, on: written });
     expect(created.body).toMatchObject({ at: stored, on: stored });
     const id = String(created.body.id);
-    expect((await send("PATCH", `/events/${id}?locale=en`, { at: written, on: written })).body).toMatchObject({ at: stored, on: stored });
+    expect((await send("PATCH", `/events/${id}?locale=en`, { at: written, on: written })).body).toMatchObject({
+      at: stored,
+      on: stored,
+    });
     expect((await send("PUT", "/settings", { since: written })).body).toMatchObject({ since: stored });
   });
 
@@ -91,7 +121,9 @@ describe("content/default: ISO dates over HTTP", () => {
     const id = uuid(FORMS.findIndex(([form]) => form === written));
     expect((await send("POST", `/plan/${id}`, { at: written })).status).toBeLessThan(300);
     expect((await send("POST", `/import/${id}`, { at: written })).body).toMatchObject({ at: stored });
-    expect((await send("POST", `/keep/${uuid(100 + FORMS.findIndex(([form]) => form === written))}`, { at: written })).body).toMatchObject({ at: stored });
+    expect(
+      (await send("POST", `/keep/${uuid(100 + FORMS.findIndex(([form]) => form === written))}`, { at: written })).body,
+    ).toMatchObject({ at: stored });
   });
 
   it("restores a date from the trash", async () => {
@@ -116,7 +148,10 @@ describe("content/default: ISO dates over HTTP", () => {
   ])("refuses %s, naming the cause", async (written, message) => {
     const { send } = app;
     const id = String((await send("POST", "/events", {})).body.id);
-    for (const [method, path] of [["POST", "/events"], ["PATCH", `/events/${id}`]] as const) {
+    for (const [method, path] of [
+      ["POST", "/events"],
+      ["PATCH", `/events/${id}`],
+    ] as const) {
       const res = await send(method, path, { at: written });
       expect(res.status).toBe(400);
       expect(res.text).toContain(message);

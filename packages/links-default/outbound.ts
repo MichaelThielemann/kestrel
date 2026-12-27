@@ -9,14 +9,21 @@ import { isIPv6, type LookupFunction } from "node:net";
  */
 export type Fetcher = (
   url: string,
-  init: { method: string; headers: Record<string, string>; signal: AbortSignal; redirect: "manual"; addresses?: string[] },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    signal: AbortSignal;
+    redirect: "manual";
+    addresses?: string[];
+  },
 ) => Promise<{ status: number; headers?: { get(name: string): string | null } }>;
 
 /** Resolves a hostname to every address it has. */
 export type Resolver = (hostname: string) => Promise<string[]>;
 
 /** The system resolver (`dns.lookup`, all addresses). */
-export const systemResolver: Resolver = async (hostname) => (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address);
+export const systemResolver: Resolver = async (hostname) =>
+  (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address);
 
 /**
  * A `lookup` for `net.connect` that answers with the given addresses instead of resolving: all of them in
@@ -29,7 +36,8 @@ export function pinnedLookup(addresses: readonly string[]): LookupFunction {
   return (_hostname, options, callback) => {
     process.nextTick(() => {
       const [first] = entries;
-      if (first === undefined) callback(Object.assign(new Error("no address to connect to"), { code: "ENOTFOUND" }), "", 0);
+      if (first === undefined)
+        callback(Object.assign(new Error("no address to connect to"), { code: "ENOTFOUND" }), "", 0);
       else if (options.all) callback(null, entries);
       else callback(null, first.address, first.family);
     });
@@ -41,14 +49,21 @@ export const httpFetcher: Fetcher = (url, init) =>
   new Promise((resolve, reject) => {
     const target = new URL(url);
     const send = target.protocol === "https:" ? httpsRequest : httpRequest;
-    const options: RequestOptions & { autoSelectFamily?: boolean } = { method: init.method, headers: init.headers, signal: init.signal };
+    const options: RequestOptions & { autoSelectFamily?: boolean } = {
+      method: init.method,
+      headers: init.headers,
+      signal: init.signal,
+    };
     if (init.addresses !== undefined) {
       options.lookup = pinnedLookup(init.addresses);
       options.autoSelectFamily = true;
     }
     const req = send(target, options, (res) => {
       const location = res.headers.location ?? null;
-      resolve({ status: res.statusCode ?? 0, headers: { get: (name) => (name.toLowerCase() === "location" ? location : null) } });
+      resolve({
+        status: res.statusCode ?? 0,
+        headers: { get: (name) => (name.toLowerCase() === "location" ? location : null) },
+      });
       res.on("error", () => undefined);
       res.destroy();
     });

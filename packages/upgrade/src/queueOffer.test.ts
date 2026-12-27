@@ -16,7 +16,15 @@ import { tempDir } from "../../../test-fixtures/tempDir.ts";
 const PERSISTENCE = defineContract<{ x(): void }>()("persistence@2", ["x"]);
 
 function persistenceModule(): ModuleDefinition {
-  return { name: "persistence/sqlite", provides: [PERSISTENCE], requires: [], configSchema: z.object({}), async setup() { return {}; } };
+  return {
+    name: "persistence/sqlite",
+    provides: [PERSISTENCE],
+    requires: [],
+    configSchema: z.object({}),
+    async setup() {
+      return {};
+    },
+  };
 }
 
 let dir: string;
@@ -38,11 +46,17 @@ function contextFor(
   return { root: dir, scratch: dir, project, bootCheck: check, readFile: readFileOrUndefined, answers, previewBoot };
 }
 
-async function directProject(options: { sqliteFile?: string; publishPipeline?: boolean; groupedEmit?: boolean } = {}): Promise<LoadedProject> {
+async function directProject(
+  options: { sqliteFile?: string; publishPipeline?: boolean; groupedEmit?: boolean } = {},
+): Promise<LoadedProject> {
   const configFile = join(dir, "kestrel.config.ts");
-  const configSource = 'export default defineConfig({ modules: [{ use: "@michaelthielemann/kestrel-events-inmemory" }, { use: "@michaelthielemann/kestrel-events-direct" }, { use: "@michaelthielemann/kestrel-persistence-sqlite" }], triggers: [] });\n';
+  const configSource =
+    'export default defineConfig({ modules: [{ use: "@michaelthielemann/kestrel-events-inmemory" }, { use: "@michaelthielemann/kestrel-events-direct" }, { use: "@michaelthielemann/kestrel-persistence-sqlite" }], triggers: [] });\n';
   await writeFile(configFile, configSource);
-  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-direct": "^6.0.0" } }, null, 2));
+  await writeFile(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-direct": "^6.0.0" } }, null, 2),
+  );
 
   const createPageFile = join(dir, "createPage.ts");
   const createPageSteps = options.publishPipeline ? ["content.create", "events.emit:page.created"] : ["content.create"];
@@ -64,7 +78,10 @@ async function directProject(options: { sqliteFile?: string; publishPipeline?: b
         modules: [
           { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
           { use: "@michaelthielemann/kestrel-events-direct", config: {} },
-          { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: options.sqliteFile ?? "./data/kestrel.db" } },
+          {
+            use: "@michaelthielemann/kestrel-persistence-sqlite",
+            config: { file: options.sqliteFile ?? "./data/kestrel.db" },
+          },
         ],
         triggers: [
           { http: "POST /pages", pipeline: "createPage" },
@@ -85,7 +102,11 @@ async function directProject(options: { sqliteFile?: string; publishPipeline?: b
 }
 
 function inputWithModule(project: LoadedProject, use: string, mod: ModuleDefinition): LoadedProject["input"] {
-  return { ...project.input, config: { ...project.input.config, modules: [...project.input.config.modules, { use }] }, modules: { ...project.input.modules, [use]: mod } };
+  return {
+    ...project.input,
+    config: { ...project.input.config, modules: [...project.input.config.modules, { use }] },
+    modules: { ...project.input.modules, [use]: mod },
+  };
 }
 
 describe("offer/event-queue", () => {
@@ -105,37 +126,80 @@ describe("offer/event-queue", () => {
   it("blocks on an open modules/emits question until it is answered none", async () => {
     const p = await directProject();
     const file = join(dir, "migrations.ts");
-    await writeFile(file, 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
+    await writeFile(
+      file,
+      'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n',
+    );
     const withModule: LoadedProject = {
       ...p,
-      input: inputWithModule(p, "./migrations.ts", { name: "migrations/default", provides: [], requires: [], configSchema: z.object({}), async setup() { return {}; } }),
+      input: inputWithModule(p, "./migrations.ts", {
+        name: "migrations/default",
+        provides: [],
+        requires: [],
+        configSchema: z.object({}),
+        async setup() {
+          return {};
+        },
+      }),
       moduleFiles: new Map([["migrations/default", file]]),
     };
     const open = await queueOfferRule.check(contextFor(withModule));
     expect(open[0]?.message).toContain("an open modules/emits finding exists");
-    const answered = await queueOfferRule.check(contextFor(withModule, new Map([["emits:migrations/default", "none"]])));
+    const answered = await queueOfferRule.check(
+      contextFor(withModule, new Map([["emits:migrations/default", "none"]])),
+    );
     expect(answered[0]?.message ?? "").not.toContain("modules/emits");
   });
 
   it("stays blocked while a partial modules/emits answer leaves an event undeclared", async () => {
     const p = await directProject();
     const file = join(dir, "migrations.ts");
-    await writeFile(file, 'export default defineModule({ name: "migrations/default", emits: ["migrations.applied"], async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); await deps.get(EVENTS).emit("migrations.failed", {}); return {}; } });\n');
+    await writeFile(
+      file,
+      'export default defineModule({ name: "migrations/default", emits: ["migrations.applied"], async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); await deps.get(EVENTS).emit("migrations.failed", {}); return {}; } });\n',
+    );
     const withModule: LoadedProject = {
       ...p,
-      input: inputWithModule(p, "./migrations.ts", { name: "migrations/default", provides: [], requires: [], emits: ["migrations.applied"], configSchema: z.object({}), async setup() { return {}; } }),
+      input: inputWithModule(p, "./migrations.ts", {
+        name: "migrations/default",
+        provides: [],
+        requires: [],
+        emits: ["migrations.applied"],
+        configSchema: z.object({}),
+        async setup() {
+          return {};
+        },
+      }),
       moduleFiles: new Map([["migrations/default", file]]),
     };
-    const partial = await queueOfferRule.check(contextFor(withModule, new Map([["emits:migrations/default", "migrations.applied"]])));
+    const partial = await queueOfferRule.check(
+      contextFor(withModule, new Map([["emits:migrations/default", "migrations.applied"]])),
+    );
     expect(partial[0]?.message).toContain("an open modules/emits finding exists");
   });
 
   it("blocks while a module computing its events with emitsFromConfig is only partly checked", async () => {
     const p = await directProject();
     const file = join(dir, "importer.ts");
-    await writeFile(file, 'export default defineModule({ name: "importer/default", emitsFromConfig: () => ["importer.due"], async setup() { return {}; } });\n');
-    const importer: ModuleDefinition = { name: "importer/default", provides: [], requires: [], emitsFromConfig: () => ["importer.due"], configSchema: z.object({}), async setup() { return {}; } };
-    const withModule: LoadedProject = { ...p, input: inputWithModule(p, "./importer.ts", importer), moduleFiles: new Map([["importer/default", file]]) };
+    await writeFile(
+      file,
+      'export default defineModule({ name: "importer/default", emitsFromConfig: () => ["importer.due"], async setup() { return {}; } });\n',
+    );
+    const importer: ModuleDefinition = {
+      name: "importer/default",
+      provides: [],
+      requires: [],
+      emitsFromConfig: () => ["importer.due"],
+      configSchema: z.object({}),
+      async setup() {
+        return {};
+      },
+    };
+    const withModule: LoadedProject = {
+      ...p,
+      input: inputWithModule(p, "./importer.ts", importer),
+      moduleFiles: new Map([["importer/default", file]]),
+    };
     const findings = await queueOfferRule.check(contextFor(withModule));
     expect(findings[0]?.message).toContain("only partly checked by modules/emits");
     expect(findings[0]?.message).not.toContain("an open modules/emits finding exists");
@@ -167,7 +231,10 @@ describe("offer/event-queue", () => {
     const p = await directProject();
     p.input.pipelines = [...p.input.pipelines, { name: "notifySubscribers", steps: ["events.emit:noop"] }];
     p.input.config.triggers = [...p.input.config.triggers, { event: "page.updated", pipeline: "notifySubscribers" }];
-    const ctx: InternalRuleContext = { ...contextFor(p, new Map([["switch-to-queue", "yes"]])), vouchedIdempotentPipelines: ["notifySubscribers"] };
+    const ctx: InternalRuleContext = {
+      ...contextFor(p, new Map([["switch-to-queue", "yes"]])),
+      vouchedIdempotentPipelines: ["notifySubscribers"],
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.question : undefined).toBe("idempotent:publishPage");
@@ -175,7 +242,10 @@ describe("offer/event-queue", () => {
 
   it("moves straight to relay-pipelines once idempotentPipelines vouches for every consumer event pipeline", async () => {
     const p = await directProject();
-    const ctx: InternalRuleContext = { ...contextFor(p, new Map([["switch-to-queue", "yes"]])), vouchedIdempotentPipelines: ["publishPage"] };
+    const ctx: InternalRuleContext = {
+      ...contextFor(p, new Map([["switch-to-queue", "yes"]])),
+      vouchedIdempotentPipelines: ["publishPage"],
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.question : undefined).toBe("relay-pipelines");
@@ -183,13 +253,19 @@ describe("offer/event-queue", () => {
 
   it("withdraws the switch once an idempotent answer is no", async () => {
     const p = await directProject();
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "no"]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "no"],
+    ]);
     expect(await queueOfferRule.check(contextFor(p, answers))).toEqual([]);
   });
 
   it("asks relay-pipelines, defaulting to pipelines that publish or unpublish", async () => {
     const p = await directProject();
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.defaultValue : undefined).toBe("publishPage");
@@ -198,8 +274,14 @@ describe("offer/event-queue", () => {
   it("does not default to a publishing pipeline the event does not trigger, only to event-triggered subscribers", async () => {
     const p = await directProject();
     p.input.pipelines = [...p.input.pipelines, { name: "adminRepublish", steps: ["delivery.publish:pages"] }];
-    p.input.config.triggers = [...p.input.config.triggers, { http: "POST /admin/republish", pipeline: "adminRepublish" }];
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"]]);
+    p.input.config.triggers = [
+      ...p.input.config.triggers,
+      { http: "POST /admin/republish", pipeline: "adminRepublish" },
+    ];
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.defaultValue : undefined).toBe("publishPage");
@@ -207,7 +289,11 @@ describe("offer/event-queue", () => {
 
   it("applies the codemod once relay-pipelines is answered: module swap, relayPipelines, events.relay after the emit", async () => {
     const p = await directProject({ publishPipeline: true });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("auto");
@@ -216,7 +302,9 @@ describe("offer/event-queue", () => {
     const configSource = readFileOrUndefined(p.configFile)!;
     const configEdits = edits.filter((e) => e.file === p.configFile);
     const { text: configText } = applyEdits(configSource, configEdits);
-    expect(configText).toContain('@michaelthielemann/kestrel-events-queue", config: { relayPipelines: ["publishPage"] }');
+    expect(configText).toContain(
+      '@michaelthielemann/kestrel-events-queue", config: { relayPipelines: ["publishPage"] }',
+    );
     expect(configText).not.toContain("events-direct");
 
     const pkgFile = join(dir, "package.json");
@@ -236,8 +324,15 @@ describe("offer/event-queue", () => {
   it("blocks the write, never a partial one, when a relay pipeline's emit step cannot be located", async () => {
     const p = await directProject({ publishPipeline: true });
     const createPageFile = join(dir, "createPage.ts");
-    await writeFile(createPageFile, 'const STEPS = ["content.create", "events.emit:page.created"];\ndefinePipeline({ name: "createPage", steps: STEPS });\n');
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
+    await writeFile(
+      createPageFile,
+      'const STEPS = ["content.create", "events.emit:page.created"];\ndefinePipeline({ name: "createPage", steps: STEPS });\n',
+    );
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("auto");
@@ -259,7 +354,11 @@ export type KnownStep = StepCatalogue<typeof modules>;
 export const definePipeline = pipelineDefiner<KnownStep>();
 `;
     await writeFile(modulesTsFile, modulesTsSource);
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("auto");
@@ -277,7 +376,10 @@ export const definePipeline = pipelineDefiner<KnownStep>();
     const p = await directProject({ publishPipeline: true });
     const createPageFile = join(dir, "createPage.ts");
     const createPageSource = readFileOrUndefined(createPageFile)!;
-    await writeFile(createPageFile, `import eventsDirect from "@michaelthielemann/kestrel-events-direct";\n${createPageSource}`);
+    await writeFile(
+      createPageFile,
+      `import eventsDirect from "@michaelthielemann/kestrel-events-direct";\n${createPageSource}`,
+    );
     const findings = await queueOfferRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("ask");
@@ -291,10 +393,23 @@ export const definePipeline = pipelineDefiner<KnownStep>();
       'const DELIVERY = "@michaelthielemann/kestrel-events-direct";\nexport default defineConfig({ modules: [{ use: "@michaelthielemann/kestrel-events-inmemory" }, { use: DELIVERY }, { use: "@michaelthielemann/kestrel-persistence-sqlite" }], triggers: [] });\n',
     );
     const previewDetails = async (): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[] }> => ({
-      moduleUses: ["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-events-direct", "@michaelthielemann/kestrel-persistence-sqlite"],
+      moduleUses: [
+        "@michaelthielemann/kestrel-events-inmemory",
+        "@michaelthielemann/kestrel-events-direct",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+      ],
       issues: [],
     });
-    const ctx: InternalRuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot: cleanPreviewBoot, previewDetails };
+    const ctx: InternalRuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot: cleanPreviewBoot,
+      previewDetails,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("ask");
@@ -305,8 +420,15 @@ export const definePipeline = pipelineDefiner<KnownStep>();
   it("produces valid, parseable JSON when events-direct was appended last in an unsorted package.json", async () => {
     const p = await directProject({ publishPipeline: true });
     const pkgFile = join(dir, "package.json");
-    await writeFile(pkgFile, '{\n  "name": "app",\n  "dependencies": {\n    "@michaelthielemann/kestrel": "^6.0.0",\n    "@michaelthielemann/kestrel-persistence-sqlite": "^6.0.0",\n    "@michaelthielemann/kestrel-insights": "^6.0.0",\n    "@michaelthielemann/kestrel-events-direct": "^6.0.0"\n  }\n}\n');
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
+    await writeFile(
+      pkgFile,
+      '{\n  "name": "app",\n  "dependencies": {\n    "@michaelthielemann/kestrel": "^6.0.0",\n    "@michaelthielemann/kestrel-persistence-sqlite": "^6.0.0",\n    "@michaelthielemann/kestrel-insights": "^6.0.0",\n    "@michaelthielemann/kestrel-events-direct": "^6.0.0"\n  }\n}\n',
+    );
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
     const pkgSource = readFileOrUndefined(pkgFile)!;
@@ -321,7 +443,11 @@ export const definePipeline = pipelineDefiner<KnownStep>();
 
   it("places events.relay after the whole atomic group when the emit is grouped, never inside it", async () => {
     const p = await directProject({ publishPipeline: true, groupedEmit: true });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
     const createPageFile = join(dir, "createPage.ts");
@@ -345,12 +471,21 @@ export const definePipeline = pipelineDefiner<KnownStep>();
   it("treats no boot tier at all (kestrel not yet on 6) as unverified, not clean", async () => {
     const p = await directProject();
     const check: BootCheck = { errors: [], warnings: [], notChecked: [] };
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: check, readFile: readFileOrUndefined, answers: new Map() };
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: check,
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("ask");
     expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.defaultValue : "n/a").toBeUndefined();
-    expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.prompt : "").toContain("upgrade @michaelthielemann/kestrel to 6");
+    expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.prompt : "").toContain(
+      "upgrade @michaelthielemann/kestrel to 6",
+    );
   });
 
   it("still offers the switch when the boot preview finds no new errors", async () => {
@@ -366,7 +501,15 @@ export const definePipeline = pipelineDefiner<KnownStep>();
     const existing: BootProblem = { code: "setup-failed", owner: "events-direct", reason: "already broken" };
     const check: BootCheck = { errors: [existing], warnings: [], notChecked: [] };
     const previewBoot = async (): Promise<BootCheck> => ({ errors: [existing], warnings: [], notChecked: [] });
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: check, readFile: readFileOrUndefined, answers: new Map(), previewBoot };
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: check,
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("ask");
@@ -374,11 +517,17 @@ export const definePipeline = pipelineDefiner<KnownStep>();
 
   it("re-checks the boot preview using the answered relay pipelines before writing, not the default", async () => {
     const p = await directProject({ publishPipeline: true });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", ""]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", ""],
+    ]);
     const newError: BootProblem = { code: "setup-failed", owner: "events-queue", reason: "boom without any relay" };
     const previewBoot = async (edits: readonly Edit[]): Promise<BootCheck> => {
       const relaysPublishPage = edits.some((e) => e.text.includes("publishPage"));
-      return relaysPublishPage ? { errors: [], warnings: [], notChecked: [] } : { errors: [newError], warnings: [], notChecked: [] };
+      return relaysPublishPage
+        ? { errors: [], warnings: [], notChecked: [] }
+        : { errors: [newError], warnings: [], notChecked: [] };
     };
     const findings = await queueOfferRule.check(contextFor(p, answers, previewBoot));
     expect(findings).toHaveLength(1);
@@ -388,8 +537,22 @@ export const definePipeline = pipelineDefiner<KnownStep>();
 
   it("names the unchecked relay pipeline and its own reason in the final could-not-verify message, not events-queue may not be installed", async () => {
     const p = await directProject({ publishPipeline: true });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
-    const previewBoot = async (): Promise<BootCheck> => ({ errors: [], warnings: [], notChecked: [{ kind: "pipeline", name: "publishPage", because: "config.modules does not pair reliably with the loaded modules" }] });
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
+    const previewBoot = async (): Promise<BootCheck> => ({
+      errors: [],
+      warnings: [],
+      notChecked: [
+        {
+          kind: "pipeline",
+          name: "publishPage",
+          because: "config.modules does not pair reliably with the loaded modules",
+        },
+      ],
+    });
     const findings = await queueOfferRule.check(contextFor(p, answers, previewBoot));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("auto");
@@ -400,7 +563,11 @@ export const definePipeline = pipelineDefiner<KnownStep>();
 
   it("rejects a relay-pipelines answer naming a pipeline the project does not have", async () => {
     const p = await directProject({ publishPipeline: true });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPaeg"]]);
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPaeg"],
+    ]);
     const findings = await queueOfferRule.check(contextFor(p, answers));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("auto");
@@ -412,18 +579,42 @@ export const definePipeline = pipelineDefiner<KnownStep>();
 describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
   it("uses the plugin's own edits for the switch, keeping every built-in gate", async () => {
     const p = await directProject({ publishPipeline: true });
-    await writeFile(p.configFile, 'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n');
+    await writeFile(
+      p.configFile,
+      'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n',
+    );
     const markerFile = join(dir, "marker.ts");
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({
       parts: { "plugin's own module swap": [{ file: markerFile, start: 0, end: 0, text: "// switched\n" }] },
       blockers: [],
     });
     const previewDetails = async (): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[] }> => ({
-      moduleUses: ["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-events-queue", "@michaelthielemann/kestrel-persistence-sqlite"],
+      moduleUses: [
+        "@michaelthielemann/kestrel-events-inmemory",
+        "@michaelthielemann/kestrel-events-queue",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+      ],
       issues: [],
     });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
-    const ctx: InternalRuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers, previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits, previewDetails };
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
+    const ctx: InternalRuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers,
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+      previewDetails,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("auto");
@@ -439,39 +630,90 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
 
   it("swaps package.json's dependency on its own, even when the plugin's switchEdits never touches it (a layer project)", async () => {
     const p = await directProject({ publishPipeline: true });
-    await writeFile(p.configFile, 'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n');
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({ parts: {}, blockers: [] });
+    await writeFile(
+      p.configFile,
+      'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n',
+    );
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({ parts: {}, blockers: [] });
     const previewDetails = async (): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[] }> => ({
-      moduleUses: ["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-events-queue", "@michaelthielemann/kestrel-persistence-sqlite"],
+      moduleUses: [
+        "@michaelthielemann/kestrel-events-inmemory",
+        "@michaelthielemann/kestrel-events-queue",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+      ],
       issues: [],
     });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
-    const ctx: InternalRuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers, previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits, previewDetails };
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
+    const ctx: InternalRuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers,
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+      previewDetails,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("auto");
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
     const pkgFile = join(dir, "package.json");
-    const { text } = applyEdits(readFileOrUndefined(pkgFile)!, edits.filter((e) => e.file === pkgFile));
+    const { text } = applyEdits(
+      readFileOrUndefined(pkgFile)!,
+      edits.filter((e) => e.file === pkgFile),
+    );
     expect(text).toContain('"@michaelthielemann/kestrel-events-queue"');
     expect(text).not.toContain("kestrel-events-direct");
   });
 
   it("does not double-edit package.json when the plugin's own switchEdits already covers it", async () => {
     const p = await directProject({ publishPipeline: true });
-    await writeFile(p.configFile, 'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n');
+    await writeFile(
+      p.configFile,
+      'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n',
+    );
     const pkgFile = join(dir, "package.json");
     const pluginPkgEdit: Edit = { file: pkgFile, start: 0, end: 0, text: "" };
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({
       parts: { "plugin's own package.json handling": [pluginPkgEdit] },
       blockers: [],
     });
     const previewDetails = async (): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[] }> => ({
-      moduleUses: ["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-events-queue", "@michaelthielemann/kestrel-persistence-sqlite"],
+      moduleUses: [
+        "@michaelthielemann/kestrel-events-inmemory",
+        "@michaelthielemann/kestrel-events-queue",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+      ],
       issues: [],
     });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
-    const ctx: InternalRuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers, previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits, previewDetails };
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
+    const ctx: InternalRuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers,
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+      previewDetails,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
@@ -480,8 +722,20 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
 
   it("blocks the offer using the plugin's own deployment markers", async () => {
     const p = await directProject();
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({ parts: {}, blockers: ['nitro.preset is "vercel" with no long-running worker'] });
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits };
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({ parts: {}, blockers: ['nitro.preset is "vercel" with no long-running worker'] });
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("none");
@@ -491,8 +745,20 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
   it("still runs the built-in SERVERLESS_MARKERS check alongside the plugin's own blockers, instead of replacing it", async () => {
     const p = await directProject();
     await writeFile(join(dir, "vercel.json"), "{}");
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({ parts: {}, blockers: ["the plugin's own marker"] });
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits };
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({ parts: {}, blockers: ["the plugin's own marker"] });
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("vercel.json");
@@ -501,10 +767,29 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
 
   it("goes manual, naming the missing part, when the plugin's switchEdits cannot locate one", async () => {
     const p = await directProject({ publishPipeline: true });
-    await writeFile(p.configFile, 'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n');
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({ parts: { "plugin's own module swap": undefined }, blockers: [] });
-    const answers = new Map([["switch-to-queue", "yes"], ["idempotent:publishPage", "yes"], ["relay-pipelines", "publishPage"]]);
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers, previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits };
+    await writeFile(
+      p.configFile,
+      'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n',
+    );
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({ parts: { "plugin's own module swap": undefined }, blockers: [] });
+    const answers = new Map([
+      ["switch-to-queue", "yes"],
+      ["idempotent:publishPage", "yes"],
+      ["relay-pipelines", "publishPage"],
+    ]);
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers,
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("auto");
@@ -513,16 +798,40 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
 
   it("lets a plugin's switchEdits handle a config that never literally names events-direct, verified through the booted module list", async () => {
     const p = await directProject();
-    await writeFile(p.configFile, 'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n');
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({
-      parts: { "plugin's own module swap": [{ file: join(dir, "shared", "model.ts"), start: 0, end: 0, text: "// switched\n" }] },
+    await writeFile(
+      p.configFile,
+      'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n',
+    );
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({
+      parts: {
+        "plugin's own module swap": [
+          { file: join(dir, "shared", "model.ts"), start: 0, end: 0, text: "// switched\n" },
+        ],
+      },
       blockers: [],
     });
     const previewDetails = async (): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[] }> => ({
-      moduleUses: ["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-events-queue", "@michaelthielemann/kestrel-persistence-sqlite"],
+      moduleUses: [
+        "@michaelthielemann/kestrel-events-inmemory",
+        "@michaelthielemann/kestrel-events-queue",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+      ],
       issues: [],
     });
-    const ctx: InternalRuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits, previewDetails };
+    const ctx: InternalRuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+      previewDetails,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("ask");
@@ -530,13 +839,34 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
 
   it("blocks, naming the plugin, when the preview boot shows events-direct still in the booted module list", async () => {
     const p = await directProject();
-    await writeFile(p.configFile, 'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n');
-    const pluginSwitchEdits = async (): Promise<{ parts: Record<string, Edit[] | undefined>; blockers: readonly string[] }> => ({ parts: {}, blockers: [] });
+    await writeFile(
+      p.configFile,
+      'export default defineConfig(presetModuleConfig({ persistenceFile: "./data/kestrel.db" }));\n',
+    );
+    const pluginSwitchEdits = async (): Promise<{
+      parts: Record<string, Edit[] | undefined>;
+      blockers: readonly string[];
+    }> => ({ parts: {}, blockers: [] });
     const previewDetails = async (): Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[] }> => ({
-      moduleUses: ["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-events-direct", "@michaelthielemann/kestrel-persistence-sqlite"],
+      moduleUses: [
+        "@michaelthielemann/kestrel-events-inmemory",
+        "@michaelthielemann/kestrel-events-direct",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+      ],
       issues: [],
     });
-    const ctx: InternalRuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot: cleanPreviewBoot, switchEdits: pluginSwitchEdits, previewDetails, pluginKind: "test-host" };
+    const ctx: InternalRuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot: cleanPreviewBoot,
+      switchEdits: pluginSwitchEdits,
+      previewDetails,
+      pluginKind: "test-host",
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).not.toBe("ask");
@@ -548,8 +878,20 @@ describe("offer/event-queue: UpgradePlugin.switchEdits", () => {
 describe("offer/event-queue: verifyEdits' notChecked-awareness", () => {
   it("treats a relay pipeline the boot preview did not check as unverified, even with no new errors", async () => {
     const p = await directProject({ publishPipeline: true });
-    const previewBoot = async (): Promise<BootCheck> => ({ errors: [], warnings: [], notChecked: [{ kind: "pipeline", name: "publishPage", because: "excluded by --run-setup" }] });
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot };
+    const previewBoot = async (): Promise<BootCheck> => ({
+      errors: [],
+      warnings: [],
+      notChecked: [{ kind: "pipeline", name: "publishPage", because: "excluded by --run-setup" }],
+    });
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("ask");
@@ -558,8 +900,26 @@ describe("offer/event-queue: verifyEdits' notChecked-awareness", () => {
 
   it("names the unchecked relay pipeline and its own reason in the prompt, instead of guessing events-queue is not installed", async () => {
     const p = await directProject({ publishPipeline: true });
-    const previewBoot = async (): Promise<BootCheck> => ({ errors: [], warnings: [], notChecked: [{ kind: "pipeline", name: "publishPage", because: "config.modules does not pair reliably with the loaded modules" }] });
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot };
+    const previewBoot = async (): Promise<BootCheck> => ({
+      errors: [],
+      warnings: [],
+      notChecked: [
+        {
+          kind: "pipeline",
+          name: "publishPage",
+          because: "config.modules does not pair reliably with the loaded modules",
+        },
+      ],
+    });
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     const prompt = findings[0]?.fix.kind === "ask" ? findings[0].fix.prompt : "";
@@ -570,8 +930,20 @@ describe("offer/event-queue: verifyEdits' notChecked-awareness", () => {
 
   it("still offers the switch when every relay pipeline was checked and no new error appeared", async () => {
     const p = await directProject({ publishPipeline: true });
-    const previewBoot = async (): Promise<BootCheck> => ({ errors: [], warnings: [], notChecked: [{ kind: "pipeline", name: "someOtherPipeline", because: "unrelated" }] });
-    const ctx: RuleContext = { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map(), previewBoot };
+    const previewBoot = async (): Promise<BootCheck> => ({
+      errors: [],
+      warnings: [],
+      notChecked: [{ kind: "pipeline", name: "someOtherPipeline", because: "unrelated" }],
+    });
+    const ctx: RuleContext = {
+      root: dir,
+      scratch: dir,
+      project: p,
+      bootCheck: { errors: [], warnings: [], notChecked: [] },
+      readFile: readFileOrUndefined,
+      answers: new Map(),
+      previewBoot,
+    };
     const findings = await queueOfferRule.check(ctx);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("ask");

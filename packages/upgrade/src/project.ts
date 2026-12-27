@@ -9,7 +9,13 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 import type { Finding } from "./report.ts";
 
 export type { LoadIssue, LoadResult } from "./plugin.ts";
-export { describeUnsetEnv, mergeUnsetEnv, startEnvRecording, type EnvRecording, type UnsetEnvRead } from "./envReads.ts";
+export {
+  describeUnsetEnv,
+  mergeUnsetEnv,
+  startEnvRecording,
+  type EnvRecording,
+  type UnsetEnvRead,
+} from "./envReads.ts";
 
 function resolveModuleFile(root: string, use: string): string {
   if (use.startsWith("./") || use.startsWith("../") || isAbsolute(use)) return resolve(root, use);
@@ -17,7 +23,10 @@ function resolveModuleFile(root: string, use: string): string {
 }
 
 /** The loader functions `loadBackendProject` runs, in the shape `@michaelthielemann/kestrel/load` exports them. */
-export type ProjectLoaders = Pick<typeof engineLoad, "loadConfig" | "loadModule" | "loadPipelineFile" | "pipelineFiles">;
+export type ProjectLoaders = Pick<
+  typeof engineLoad,
+  "loadConfig" | "loadModule" | "loadPipelineFile" | "pipelineFiles"
+>;
 
 /**
  * Loads a backend project's config, modules and pipelines file by file, from the given root; one
@@ -25,7 +34,11 @@ export type ProjectLoaders = Pick<typeof engineLoad, "loadConfig" | "loadModule"
  * package's own copy of `@michaelthielemann/kestrel/load`; a caller that boots with the project's
  * own core passes that core's `./load`.
  */
-export async function loadBackendProject(root: string, entry?: string, load: ProjectLoaders = engineLoad): Promise<LoadResult> {
+export async function loadBackendProject(
+  root: string,
+  entry?: string,
+  load: ProjectLoaders = engineLoad,
+): Promise<LoadResult> {
   const recording = startEnvRecording(root);
   try {
     const result = await loadBackendProjectFiles(root, entry, load);
@@ -36,7 +49,11 @@ export async function loadBackendProject(root: string, entry?: string, load: Pro
   }
 }
 
-async function loadBackendProjectFiles(root: string, entry: string | undefined, load: ProjectLoaders): Promise<LoadResult> {
+async function loadBackendProjectFiles(
+  root: string,
+  entry: string | undefined,
+  load: ProjectLoaders,
+): Promise<LoadResult> {
   const { loadConfig, loadModule, loadPipelineFile, pipelineFiles } = load;
   const configFile = entry ?? join(root, "kestrel.config.ts");
   let config: KestrelConfigInput;

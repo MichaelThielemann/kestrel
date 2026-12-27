@@ -3,7 +3,15 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { filesUnder, rowsOf, started, withDatabase, type Changes, type Json, type Site } from "./__fixtures__/emptyTextSite.ts";
+import {
+  filesUnder,
+  rowsOf,
+  started,
+  withDatabase,
+  type Changes,
+  type Json,
+  type Site,
+} from "./__fixtures__/emptyTextSite.ts";
 
 const text = { type: "text" };
 const FIELDS = { section: text, code: text, kind: text, note: text, remark: text, free: text };
@@ -22,13 +30,31 @@ const withFields = (use: string, own: Json): Json => {
 
 const CHANGES: Changes = {
   config(use, own) {
-    if (use === "site-default") return inPages(own, "routes", { liveWhen: { status: "published", section: { ne: "intern" }, code: "", kind: { in: ["", "offer"] } } });
+    if (use === "site-default")
+      return inPages(own, "routes", {
+        liveWhen: { status: "published", section: { ne: "intern" }, code: "", kind: { in: ["", "offer"] } },
+      });
     if (use !== "content-default") return own;
-    return { ...withFields(use, own), liveWhen: { pages: { status: "published", note: { ne: "hidden" } } }, unfilteredPipelines: { pages: ["listPages", "readPage"] } };
+    return {
+      ...withFields(use, own),
+      liveWhen: { pages: { status: "published", note: { ne: "hidden" } } },
+      unfilteredPipelines: { pages: ["listPages", "readPage"] },
+    };
   },
   steps: {
-    listPages: ["authn.identifyUser", "authz.require:pages.read", "content.list:pages?status=published&remark=", "authz.fields:pages?shape=list"],
-    resolvePage: ["authn.identifyUser", "authz.require:pages.read", "redirects.lookup", "site.resolve:pages?home=home&status=published&section=public&code=&kind=", "authz.fields:pages?shape=item"],
+    listPages: [
+      "authn.identifyUser",
+      "authz.require:pages.read",
+      "content.list:pages?status=published&remark=",
+      "authz.fields:pages?shape=list",
+    ],
+    resolvePage: [
+      "authn.identifyUser",
+      "authz.require:pages.read",
+      "redirects.lookup",
+      "site.resolve:pages?home=home&status=published&section=public&code=&kind=",
+      "authz.fields:pages?shape=item",
+    ],
   },
 };
 
@@ -37,7 +63,10 @@ describe("examples/minimal: conditions on a text field with the empty text in it
   let site: Site | undefined;
   let page = "";
   let files: string[] = [];
-  const pageFiles = (): string[] => filesUnder(join(dataDir, "blobs", "site")).map((file) => file.split(" ")[0] ?? "").filter((name) => name.startsWith("preise"));
+  const pageFiles = (): string[] =>
+    filesUnder(join(dataDir, "blobs", "site"))
+      .map((file) => file.split(" ")[0] ?? "")
+      .filter((name) => name.startsWith("preise"));
 
   const delivered = (): Json => rowsOf(dataDir, "delivery_publish_status").find(({ locale }) => locale === "de") ?? {};
 
@@ -48,7 +77,13 @@ describe("examples/minimal: conditions on a text field with the empty text in it
     await vi.waitFor(() => expect(pageFiles()).not.toEqual([]), { timeout: 30_000 });
     files = pageFiles();
     await old.stop();
-    withDatabase(dataDir, (db) => db.exec(`UPDATE pages SET ${Object.keys(EMPTY).map((field) => `${field} = ''`).join(", ")}; DELETE FROM kestrel_storage_versions WHERE module = 'content/default'`));
+    withDatabase(dataDir, (db) =>
+      db.exec(
+        `UPDATE pages SET ${Object.keys(EMPTY)
+          .map((field) => `${field} = ''`)
+          .join(", ")}; DELETE FROM kestrel_storage_versions WHERE module = 'content/default'`,
+      ),
+    );
     site = await started(dataDir, CHANGES);
   });
   afterAll(async () => {
@@ -71,7 +106,10 @@ describe("examples/minimal: conditions on a text field with the empty text in it
   });
 
   it("stores what is sent for such a field unchanged, the empty text and null", async () => {
-    expect(await site!.saved("PATCH", `/pages/${page}`, { note: null, free: "" })).toMatchObject({ note: null, free: null });
+    expect(await site!.saved("PATCH", `/pages/${page}`, { note: null, free: "" })).toMatchObject({
+      note: null,
+      free: null,
+    });
     expect(await site!.saved("PATCH", `/pages/${page}`, { note: "" })).toMatchObject({ note: "" });
     expect((await site!.saved("GET", `/admin/pages/${page}/revisions`)).total).toBe(3);
   });

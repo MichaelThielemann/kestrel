@@ -115,7 +115,10 @@ export function packageVersion(root: string, use: string): string | null {
     const candidate = join(dir, "package.json");
     if (existsSync(candidate)) {
       try {
-        const pkg = boundaryCast<{ name?: unknown; version?: unknown }>(JSON.parse(readFileSync(candidate, "utf8")), "json");
+        const pkg = boundaryCast<{ name?: unknown; version?: unknown }>(
+          JSON.parse(readFileSync(candidate, "utf8")),
+          "json",
+        );
         if (pkg.name === name) return typeof pkg.version === "string" ? pkg.version : null;
       } catch {
         return null;
@@ -142,14 +145,24 @@ export function buildManifest(input: ManifestInput): Manifest {
       provides: mod.provides.map((c) => c.name),
       requires: mod.requires.map((c) => c.name),
       optional: (mod.optional ?? []).map((c) => c.name),
-      config: describeConfig(mod.configSchema, input.rawConfigs.get(mod), input.parsedConfigs?.get(mod), input.configDefaults?.get(mod)),
+      config: describeConfig(
+        mod.configSchema,
+        input.rawConfigs.get(mod),
+        input.parsedConfigs?.get(mod),
+        input.configDefaults?.get(mod),
+      ),
       steps: registered.filter((s) => s.owner === mod.name).map((s) => s.name),
       eventHook: mod.triggers?.event !== undefined,
       atomicScope: mod.atomicScope !== undefined,
       emits: [...new Set([...(mod.emits ?? []), ...(input.computedEmits?.get(mod) ?? [])])],
     };
   });
-  const steps = registered.map((s): StepManifest => ({ name: s.name, module: s.owner, factory: s.factory, description: typeof s.describe === "function" ? s.describe(PLACEHOLDER_ARG) : s.describe }));
+  const steps = registered.map((s): StepManifest => ({
+    name: s.name,
+    module: s.owner,
+    factory: s.factory,
+    description: typeof s.describe === "function" ? s.describe(PLACEHOLDER_ARG) : s.describe,
+  }));
   const pipelines = [...input.pipelines.values()].map((p): PipelineManifest => ({
     name: p.name,
     steps: p.steps.map((s) => ({
@@ -167,7 +180,11 @@ export function buildManifest(input: ManifestInput): Manifest {
     steps,
     pipelines,
     triggers: {
-      http: input.triggers.http.map((r) => ({ method: r.method, path: `/${r.segments.join("/")}`, pipeline: r.pipeline })),
+      http: input.triggers.http.map((r) => ({
+        method: r.method,
+        path: `/${r.segments.join("/")}`,
+        pipeline: r.pipeline,
+      })),
       events: input.triggers.events.map((e) => ({ event: e.event, pipeline: e.pipeline })),
       crons: input.triggers.crons.map((c) => ({ expression: c.expression, pipeline: c.pipeline, ...zone })),
     },

@@ -21,7 +21,10 @@ export interface WalkParts {
   membersOf(node: SchemaNode, key: string): unknown[];
   restOf(judge: Judge, key: string): unknown[];
   entryOf(node: SchemaNode, index: number): unknown;
-  readersBelow(judges: readonly SchemaNode[], around: () => readonly SchemaNode[]): (key: string | number) => () => readonly SchemaNode[];
+  readersBelow(
+    judges: readonly SchemaNode[],
+    around: () => readonly SchemaNode[],
+  ): (key: string | number) => () => readonly SchemaNode[];
 }
 
 const NO_READERS: () => readonly SchemaNode[] = () => [];
@@ -58,7 +61,8 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
 
   const decidingFor = (start: readonly SchemaNode[]): Place["deciding"] => {
     const deciding = new Map<string, unknown[]>();
-    const add = (name: string, values: readonly unknown[]): void => void deciding.set(name, [...new Set([...(deciding.get(name) ?? []), ...values])]);
+    const add = (name: string, values: readonly unknown[]): void =>
+      void deciding.set(name, [...new Set([...(deciding.get(name) ?? []), ...values])]);
     const reached = new Set<SchemaNode>();
     walk.visitAll(start, (schema) => {
       if (reached.has(schema)) return [];
@@ -66,7 +70,11 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
       const { own, members, unions } = walk.shapeOf(schema);
       for (const { name, values } of own.flatMap((node) => walk.fixedOf(node))) add(name, values);
       const branches = unions.flat().filter(isSchemaNode);
-      if (branches.length > 0) add("type", branches.map((branch) => walk.shapeOf(branch).tag));
+      if (branches.length > 0)
+        add(
+          "type",
+          branches.map((branch) => walk.shapeOf(branch).tag),
+        );
       return [...members, ...branches];
     });
     return [...deciding];
@@ -81,7 +89,12 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
     const key = `${isStored}:${schemas.flatMap((schema) => (isSchemaNode(schema) || schema === false ? [identity(schema)] : [])).join()}`;
     const known = places.get(key);
     if (known !== undefined) return known;
-    const place: Place = { schemas, isStored, deciding: decidingFor(walk.distinct(schemas).filter(isSchemaNode)), judged: new Map() };
+    const place: Place = {
+      schemas,
+      isStored,
+      deciding: decidingFor(walk.distinct(schemas).filter(isSchemaNode)),
+      judged: new Map(),
+    };
     places.set(key, place);
     return place;
   };
@@ -90,7 +103,8 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
     if (typeof value === "string") return "s";
     if (!isSchemaNode(value)) return "a";
     let found = "o";
-    for (const [name, values] of deciding) found += Object.hasOwn(value, name) ? `,${values.indexOf(value[name])}` : ",";
+    for (const [name, values] of deciding)
+      found += Object.hasOwn(value, name) ? `,${values.indexOf(value[name])}` : ",";
     return found;
   };
 
@@ -117,7 +131,13 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
     const at = Math.min(index, judged.tuple);
     let place = judged.entries.get(at);
     if (place === undefined) {
-      place = placeOf([...judged.nodes.map((node) => walk.entryOf(node, at)), ...(isStored ? judged.nodes.map((node) => node.items) : [])], isStored);
+      place = placeOf(
+        [
+          ...judged.nodes.map((node) => walk.entryOf(node, at)),
+          ...(isStored ? judged.nodes.map((node) => node.items) : []),
+        ],
+        isStored,
+      );
       judged.entries.set(at, place);
     }
     return place;
@@ -127,7 +147,13 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
     const at = judged.named.has(key) || judged.hasPatterns ? key : null;
     const known = judged.members.get(at);
     if (known !== undefined) return known;
-    const place = placeOf([...judged.nodes.flatMap((node) => walk.membersOf(node, key)), ...(isStored ? judged.judges.flatMap((judge) => walk.restOf(judge, key)) : [])], isStored);
+    const place = placeOf(
+      [
+        ...judged.nodes.flatMap((node) => walk.membersOf(node, key)),
+        ...(isStored ? judged.judges.flatMap((judge) => walk.restOf(judge, key)) : []),
+      ],
+      isStored,
+    );
     if (at === null || judged.named.has(at) || judged.members.size < MEMBER_LIMIT) judged.members.set(at, place);
     return place;
   };
@@ -156,7 +182,13 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
       if (judges.length === 0) return value;
       if (typeof value === "string") {
         if (wants !== undefined && !wants(judges)) return value;
-        return visit(value, judges, [...path], () => (place.nullable ??= walk.mayBeNull(place.schemas)), readersAt(path.length));
+        return visit(
+          value,
+          judges,
+          [...path],
+          () => (place.nullable ??= walk.mayBeNull(place.schemas)),
+          readersAt(path.length),
+        );
       }
       const depth = path.length;
       nodes[depth] = judged.nodes;
@@ -179,7 +211,14 @@ export function stringMapper(walk: WalkParts): SchemaWalk["mapStrings"] {
         const mapped = inside(memberPlace(place, judged, key), key, member);
         if (mapped !== member) (changed ??= new Map()).set(key, mapped);
       }
-      return changed === undefined ? value : Object.fromEntries(Object.entries(value).map(([key, member]: [string, unknown]) => [key, changed?.has(key) === true ? changed.get(key) : member]));
+      return changed === undefined
+        ? value
+        : Object.fromEntries(
+            Object.entries(value).map(([key, member]: [string, unknown]) => [
+              key,
+              changed?.has(key) === true ? changed.get(key) : member,
+            ]),
+          );
     };
     return map(placeOf([walk.root], isStored), whole);
   };

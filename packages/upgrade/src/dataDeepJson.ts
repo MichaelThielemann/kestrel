@@ -23,7 +23,11 @@ function parsed(text: string): unknown {
 }
 
 function* deepIn(db: DatabaseSync, table: string, column: string): Generator<string> {
-  const rows = db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' AND length("${column}") >= ? ORDER BY id`).iterate(SHORTEST_TOO_DEEP);
+  const rows = db
+    .prepare(
+      `SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' AND length("${column}") >= ? ORDER BY id`,
+    )
+    .iterate(SHORTEST_TOO_DEEP);
   for (const row of rows) {
     const { id, value } = boundaryCast<{ id: unknown; value: string }>(row, "host");
     if (nestsTooDeep(parsed(value))) yield `${printable(String(id))} (${column})`;
@@ -31,20 +35,49 @@ function* deepIn(db: DatabaseSync, table: string, column: string): Generator<str
 }
 
 function* deepInTrash(db: DatabaseSync, type: string, fields: readonly string[]): Generator<string> {
-  const rows = db.prepare(`SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? AND length(fields) >= ? ORDER BY documentId, locale, id`).iterate(type, SHORTEST_TOO_DEEP);
+  const rows = db
+    .prepare(
+      `SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? AND length(fields) >= ? ORDER BY documentId, locale, id`,
+    )
+    .iterate(type, SHORTEST_TOO_DEEP);
   for (const row of rows) {
-    const { documentId, locale, fields: text } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(row, "host");
+    const {
+      documentId,
+      locale,
+      fields: text,
+    } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(row, "host");
     const kept = parsed(text);
     if (!isRecord(kept)) continue;
-    for (const field of fields) if (nestsTooDeep(kept[field])) yield `${printable(String(documentId))} (${typeof locale === "string" ? `${field} in ${printable(locale)}` : field})`;
+    for (const field of fields)
+      if (nestsTooDeep(kept[field]))
+        yield `${printable(String(documentId))} (${typeof locale === "string" ? `${field} in ${printable(locale)}` : field})`;
   }
 }
 
-function finding(id: string, type: string, places: readonly string[], isComplete: boolean, message: string, suggestion: string): Finding[] {
+function finding(
+  id: string,
+  type: string,
+  places: readonly string[],
+  isComplete: boolean,
+  message: string,
+  suggestion: string,
+): Finding[] {
   if (places.length === 0) return [];
   const shown = isComplete ? places : places.slice(0, SHOWN);
   const rest = places.length > shown.length ? `, and ${places.length - shown.length} more, which --all names` : "";
-  return [{ id: `${RULE}:${id}`, rule: RULE, severity: "warning", tier: "data", where: { path: type }, message: `${places.length} stored value(s) of "${type}" ${message}: ${shown.join(", ")}${rest}`, suggestion, fix: { kind: "none" }, docs: upgradingDocs("data-deep-json") }];
+  return [
+    {
+      id: `${RULE}:${id}`,
+      rule: RULE,
+      severity: "warning",
+      tier: "data",
+      where: { path: type },
+      message: `${places.length} stored value(s) of "${type}" ${message}: ${shown.join(", ")}${rest}`,
+      suggestion,
+      fix: { kind: "none" },
+      docs: upgradingDocs("data-deep-json"),
+    },
+  ];
 }
 
 /**
@@ -61,12 +94,40 @@ export function deepJsonFindings(file: string, model: DataContentModel | undefin
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     for (const [type, { fields }] of Object.entries(model.types)) {
-      const json = Object.entries(fields).filter(([, declared]) => declared.type === undefined || declared.type === "json");
+      const json = Object.entries(fields).filter(
+        ([, declared]) => declared.type === undefined || declared.type === "json",
+      );
       const existing = existingColumns(file, type);
-      const columns = json.flatMap(([field, { localized }]) => (localized === true ? (model.locales ?? []).map((locale) => localizedColumn(field, locale)) : [field])).filter((column) => IDENTIFIER.test(column) && existing?.has("id") === true && existing.has(column));
+      const columns = json
+        .flatMap(([field, { localized }]) =>
+          localized === true ? (model.locales ?? []).map((locale) => localizedColumn(field, locale)) : [field],
+        )
+        .filter((column) => IDENTIFIER.test(column) && existing?.has("id") === true && existing.has(column));
       findings.push(
-        ...finding(type, type, columns.flatMap((column) => [...deepIn(db, type, column)]), isComplete, `${over}: a write of the field is refused with the reason value-too-deep, and a page may not be able to read it`, "save the field with a value that has fewer lists and objects which only wrap others"),
-        ...finding(`${type}:trash`, type, keepsTrash ? [...deepInTrash(db, type, json.map(([field]) => field))] : [], isComplete, `in the trash ${over}, so their entries cannot be brought back; the reason is value-too-deep`, "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends"),
+        ...finding(
+          type,
+          type,
+          columns.flatMap((column) => [...deepIn(db, type, column)]),
+          isComplete,
+          `${over}: a write of the field is refused with the reason value-too-deep, and a page may not be able to read it`,
+          "save the field with a value that has fewer lists and objects which only wrap others",
+        ),
+        ...finding(
+          `${type}:trash`,
+          type,
+          keepsTrash
+            ? [
+                ...deepInTrash(
+                  db,
+                  type,
+                  json.map(([field]) => field),
+                ),
+              ]
+            : [],
+          isComplete,
+          `in the trash ${over}, so their entries cannot be brought back; the reason is value-too-deep`,
+          "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends",
+        ),
       );
     }
   } finally {

@@ -16,7 +16,13 @@ import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { recipientStepDescriptions, recipientSteps } from "@michaelthielemann/kestrel-contracts/helpers/recipient";
 import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
-import { clearedSessionCookie, sessionCookie, sessionStepDescriptions, sessionSteps, NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import {
+  clearedSessionCookie,
+  sessionCookie,
+  sessionStepDescriptions,
+  sessionSteps,
+  NOT_AUTHENTICATED,
+} from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -28,7 +34,23 @@ import { answerRead, answerUser, createUser, refusedChange, refusedGift, refused
 import { bootstrapWarning } from "./corrections.ts";
 import { accountFindings, type AccountStanding } from "./findings.ts";
 import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti } from "./impl.ts";
-import { BEYOND_ACCOUNT, BEYOND_ROLES, fixedRoles, IMPORTED_FIELDS, IMPORTED_USER_INPUT, importedUser, KEPT_FIELD, NO_ACCOUNT, NO_GRANTOR, READ_USER_OUTPUT, ROLES, TOO_LONG, USERNAME, WRITABLE_FIELDS, WRITTEN_USER_OUTPUT } from "./inputs.ts";
+import {
+  BEYOND_ACCOUNT,
+  BEYOND_ROLES,
+  fixedRoles,
+  IMPORTED_FIELDS,
+  IMPORTED_USER_INPUT,
+  importedUser,
+  KEPT_FIELD,
+  NO_ACCOUNT,
+  NO_GRANTOR,
+  READ_USER_OUTPUT,
+  ROLES,
+  TOO_LONG,
+  USERNAME,
+  WRITABLE_FIELDS,
+  WRITTEN_USER_OUTPUT,
+} from "./inputs.ts";
 import type { AuthnReason } from "./reasons.ts";
 import { isRolesRow } from "./recovery.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -36,7 +58,11 @@ export { AUTHN_REASONS, type AuthnReason } from "./reasons.ts";
 
 const SESSION_TIMES_SCHEMA: JsonSchema = {
   type: "object",
-  properties: { remainingSeconds: { type: "number" }, idleTimeoutSeconds: { type: ["number", "null"] }, idleRemainingSeconds: { type: ["number", "null"] } },
+  properties: {
+    remainingSeconds: { type: "number" },
+    idleTimeoutSeconds: { type: ["number", "null"] },
+    idleRemainingSeconds: { type: ["number", "null"] },
+  },
   required: ["remainingSeconds", "idleTimeoutSeconds", "idleRemainingSeconds"],
 };
 
@@ -44,21 +70,37 @@ const SESSION_LIST_SCHEMA: JsonSchema = {
   type: "array",
   items: {
     type: "object",
-    properties: { id: { type: "string" }, createdAt: { type: "number" }, lastSeenAt: { type: ["number", "null"] }, current: { type: "boolean" } },
+    properties: {
+      id: { type: "string" },
+      createdAt: { type: "number" },
+      lastSeenAt: { type: ["number", "null"] },
+      current: { type: "boolean" },
+    },
     required: ["id", "createdAt", "lastSeenAt", "current"],
   },
 };
 
 function payloadPath(ctx: Context, path: string): unknown {
-  return path.split(".").reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
+  return path
+    .split(".")
+    .reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
 }
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const USER_REFERENCE_SCHEMA: JsonSchema = { type: ["string", "object", "null"], properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id"] };
+const USER_REFERENCE_SCHEMA: JsonSchema = {
+  type: ["string", "object", "null"],
+  properties: { id: { type: "string" }, name: { type: "string" } },
+  required: ["id"],
+};
 
 function nestedInputSchema(path: string, leaf: JsonSchema): JsonSchema {
-  return path.split(".").reduceRight<JsonSchema>((acc, key) => ({ type: "object", properties: { [key]: acc }, additionalProperties: true }), leaf);
+  return path
+    .split(".")
+    .reduceRight<JsonSchema>(
+      (acc, key) => ({ type: "object", properties: { [key]: acc }, additionalProperties: true }),
+      leaf,
+    );
 }
 
 export const configSchema = z
@@ -71,20 +113,57 @@ export const configSchema = z
       .int()
       .min(120)
       .optional()
-      .describe("End a session after this many seconds without a request, up to 60 seconds earlier; unset, only sessionTtlSeconds ends it"),
-    secureCookie: z.boolean().default(true).describe("Mark the session cookie Secure; turn off only to sign in over plain HTTP during development"),
-    adminPermission: z.string().min(1).default("users.manage").describe("The permission that makes a user an admin; the last active holder of it cannot be deactivated, deleted or stripped of it"),
+      .describe(
+        "End a session after this many seconds without a request, up to 60 seconds earlier; unset, only sessionTtlSeconds ends it",
+      ),
+    secureCookie: z
+      .boolean()
+      .default(true)
+      .describe("Mark the session cookie Secure; turn off only to sign in over plain HTTP during development"),
+    adminPermission: z
+      .string()
+      .min(1)
+      .default("users.manage")
+      .describe(
+        "The permission that makes a user an admin; the last active holder of it cannot be deactivated, deleted or stripped of it",
+      ),
     hashFormat: z
       .enum(["scrypt", "scrypt2"])
       .default("scrypt2")
-      .describe('The format new password hashes are written in. "scrypt2" (N=16384, r=8, p=5) also rehashes an older hash at the next successful login or password confirmation; kestrel before 6.1.0 cannot read such hashes. Keep it once set: after switching back to "scrypt", accounts with a scrypt2 hash answer more slowly than unknown names'),
-    bootstrap: z.object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret"), roles: z.array(z.string()).default([]) }).strict().optional(),
+      .describe(
+        'The format new password hashes are written in. "scrypt2" (N=16384, r=8, p=5) also rehashes an older hash at the next successful login or password confirmation; kestrel before 6.1.0 cannot read such hashes. Keep it once set: after switching back to "scrypt", accounts with a scrypt2 hash answer more slowly than unknown names',
+      ),
+    bootstrap: z
+      .object({
+        username: z.string().min(1),
+        passwordHash: z
+          .string()
+          .regex(/^scrypt2?\$/)
+          .describe("secret"),
+        roles: z.array(z.string()).default([]),
+      })
+      .strict()
+      .optional(),
     recovery: z
-      .object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret"), roles: z.array(z.string().min(1)).optional() })
+      .object({
+        username: z.string().min(1),
+        passwordHash: z
+          .string()
+          .regex(/^scrypt2?\$/)
+          .describe("secret"),
+        roles: z.array(z.string().min(1)).optional(),
+      })
       .strict()
       .optional()
-      .describe("Emergency access after a lockout: at the next start, sets passwordHash, and roles when given, on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"),
-    storageMigrations: z.enum(["check", "apply"]).default("check").describe('What setup does with stored data in an older storage shape: "check" refuses to start and names the migration, "apply" runs authn-multi:username-key at start-up'),
+      .describe(
+        "Emergency access after a lockout: at the next start, sets passwordHash, and roles when given, on the existing account named username and ends its sessions, once per value; remove it once the account has signed in",
+      ),
+    storageMigrations: z
+      .enum(["check", "apply"])
+      .default("check")
+      .describe(
+        'What setup does with stored data in an older storage shape: "check" refuses to start and names the migration, "apply" runs authn-multi:username-key at start-up',
+      ),
   })
   .strict();
 
@@ -96,24 +175,52 @@ function credentials(payload: Record<string, unknown>): Record<string, string> {
 export const REAUTH_REQUIRED_STATUS = 403;
 
 function windowSeconds(arg: string): number {
-  if (!/^[1-9]\d*$/.test(arg)) throw new Error(`authn.requireRecentAuth:${arg}: the window must be a positive whole number of seconds`);
+  if (!/^[1-9]\d*$/.test(arg))
+    throw new Error(`authn.requireRecentAuth:${arg}: the window must be a positive whole number of seconds`);
   return Number(arg);
 }
 
-type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; readonly authz: Authz | undefined; readonly bootstrapWarning: ModuleWarningInput | undefined; readonly declaredRoles: readonly string[] | undefined; readonly standing: AccountStanding; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
+type Instance = AuthnMulti & {
+  readonly recoveryFor: string | null;
+  readonly logger: Logger;
+  readonly authz: Authz | undefined;
+  readonly bootstrapWarning: ModuleWarningInput | undefined;
+  readonly declaredRoles: readonly string[] | undefined;
+  readonly standing: AccountStanding;
+  announce?: () => () => Promise<void>;
+  settle?: (() => Promise<void>) | undefined;
+  settling?: Promise<void> | undefined;
+};
 
 const RECOVERY_EVENT = "user.passwordSet";
 const RECOVERY_ROLES_EVENT = "user.rolesSet";
 
 function recoverySetWarning(module: string, username: string): ModuleWarningInput {
-  return { check: "recovery-set", message: `${module}: recovery is set for account "${username}", so anyone who can change the configuration can take over the account through it`, hint: "remove recovery from the configuration once the account has signed in" };
+  return {
+    check: "recovery-set",
+    message: `${module}: recovery is set for account "${username}", so anyone who can change the configuration can take over the account through it`,
+    hint: "remove recovery from the configuration once the account has signed in",
+  };
 }
 
 const SIGN_IN_NAME: JsonSchema = { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH };
 
-const NAME_TAKEN = "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)";
+const NAME_TAKEN =
+  "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)";
 
-const IDENTITY_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "roles"], additionalProperties: true } }, required: ["id", "claims"] };
+const IDENTITY_OUTPUT: JsonSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    claims: {
+      type: "object",
+      properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } },
+      required: ["username", "roles"],
+      additionalProperties: true,
+    },
+  },
+  required: ["id", "claims"],
+};
 
 export default defineModule({
   name: "authn/multi",
@@ -127,21 +234,53 @@ export default defineModule({
     const guarded = await guardStorage(storage(), { db: deps.get(PERSISTENCE), mode: config.storageMigrations });
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const rights = deps.find(RIGHTS);
-    const authn = await createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger, rights);
+    const authn = await createAuthnMulti(
+      config,
+      deps.get(PERSISTENCE),
+      Date.now,
+      deps.find(AUTHZ),
+      deps.logger,
+      rights,
+    );
     const ungrantable = await authn.ungrantableRoles();
     const adminRoles = await authn.adminRoles();
     if (isErr(ungrantable)) throw new Error(`authn/multi: setup failed: ${ungrantable.error.message}`);
     if (isErr(adminRoles)) throw new Error(`authn/multi: setup failed: ${adminRoles.error.message}`);
-    const standing: AccountStanding = { adminPermission: config.adminPermission, compared: rights !== undefined || deps.find(AUTHZ) === undefined, ungrantable: ungrantable.value, adminRoles: adminRoles.value, rolesWith: (permissions) => rights?.rolesWith(permissions) ?? [] };
-    const instance: Instance = { ...authn, declaredRoles: rights?.listRoles(), standing, recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value, logger: deps.logger, authz: deps.find(AUTHZ), bootstrapWarning: bootstrapWarning(config.bootstrap) };
+    const standing: AccountStanding = {
+      adminPermission: config.adminPermission,
+      compared: rights !== undefined || deps.find(AUTHZ) === undefined,
+      ungrantable: ungrantable.value,
+      adminRoles: adminRoles.value,
+      rolesWith: (permissions) => rights?.rolesWith(permissions) ?? [],
+    };
+    const instance: Instance = {
+      ...authn,
+      declaredRoles: rights?.listRoles(),
+      standing,
+      recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value,
+      logger: deps.logger,
+      authz: deps.find(AUTHZ),
+      bootstrapWarning: bootstrapWarning(config.bootstrap),
+    };
     const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
     const accounts = async (): Promise<Result<ReadonlySet<string>, KestrelError>> => {
       const listed = await authn.listUsers();
       return isErr(listed) ? listed : ok(new Set(listed.value.map((user) => user.id)));
     };
-    const heard = (event: string): string | undefined => (deps.eventTriggers.some((entry) => entry.event === event) ? event : undefined);
-    instance.announce = () => announceRecoveries({ db, events, accounts, collection: RECOVERIES, event: RECOVERY_EVENT, eventOf: (id) => heard(isRolesRow(id) ? RECOVERY_ROLES_EVENT : RECOVERY_EVENT), module: "authn/multi", logger: deps.logger });
+    const heard = (event: string): string | undefined =>
+      deps.eventTriggers.some((entry) => entry.event === event) ? event : undefined;
+    instance.announce = () =>
+      announceRecoveries({
+        db,
+        events,
+        accounts,
+        collection: RECOVERIES,
+        event: RECOVERY_EVENT,
+        eventOf: (id) => heard(isRolesRow(id) ? RECOVERY_ROLES_EVENT : RECOVERY_EVENT),
+        module: "authn/multi",
+        logger: deps.logger,
+      });
     return instance;
   },
 
@@ -153,7 +292,12 @@ export default defineModule({
 
   attach: (authn, kestrel) => {
     authn.settle = authn.announce?.();
-    for (const warning of [...(authn.bootstrapWarning === undefined ? [] : [authn.bootstrapWarning]), ...unmergedCorrections(kestrel.describe(), "authn/multi"), ...accountFindings(authn.standing, kestrel.describe())]) kestrel.warn?.(warning);
+    for (const warning of [
+      ...(authn.bootstrapWarning === undefined ? [] : [authn.bootstrapWarning]),
+      ...unmergedCorrections(kestrel.describe(), "authn/multi"),
+      ...accountFindings(authn.standing, kestrel.describe()),
+    ])
+      kestrel.warn?.(warning);
     if (authn.recoveryFor === null) return;
     const warning = recoverySetWarning("authn/multi", authn.recoveryFor);
     if (kestrel.warn) kestrel.warn(warning);
@@ -164,9 +308,18 @@ export default defineModule({
     login: async (ctx: Context) => {
       const session = await authn.login(credentials(ctx.payload));
       if (isErr(session)) return ctx.fail(session.error);
-      if (!session.value) return ctx.fail("UNAUTHENTICATED", "invalid credentials", { username: credentials(ctx.payload)[authn.identifier] ?? "" });
+      if (!session.value)
+        return ctx.fail("UNAUTHENTICATED", "invalid credentials", {
+          username: credentials(ctx.payload)[authn.identifier] ?? "",
+        });
       const responseHeaders = { "set-cookie": sessionCookie(session.value.token, authn.sessionCookie) };
-      return ok({ ...ctx, token: session.value.token, identity: session.value.identity, responseHeaders, result: session.value });
+      return ok({
+        ...ctx,
+        token: session.value.token,
+        identity: session.value.identity,
+        responseHeaders,
+        result: session.value,
+      });
     },
     ...sessionSteps(authn, () => authn.sessionCookie),
     loadSession: async (ctx: Context) => {
@@ -181,7 +334,8 @@ export default defineModule({
       const raw = payloadPath(ctx, path);
       if (raw === null || raw === undefined) return ok({ ...ctx, verifiedUser: null });
       const id = typeof raw === "string" ? raw : isRecord(raw) && typeof raw.id === "string" ? raw.id : undefined;
-      if (id === undefined) return ctx.fail("VALIDATION", `authn.verifyUser:${path}: expected a user id, { id }, or null`);
+      if (id === undefined)
+        return ctx.fail("VALIDATION", `authn.verifyUser:${path}: expected a user id, { id }, or null`);
       const user = await authn.getUser(id);
       if (isErr(user)) return ctx.fail(user.error);
       if (!user.value) return ctx.fail("NOT_FOUND", `user ${id} not found`);
@@ -190,7 +344,10 @@ export default defineModule({
     }),
     requireAbsentUser: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.requireAbsentUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.requireAbsentUser: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       if (!USER_ID.test(id)) return ctx.fail("VALIDATION", "authn.requireAbsentUser: params.id is not a user id");
       const user = await authn.getUser(id);
       if (isErr(user)) return ctx.fail(user.error);
@@ -200,7 +357,9 @@ export default defineModule({
     createUser: async (ctx: Context) => {
       const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
       if (refusal !== undefined) return ctx.fail(refusal);
-      const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : [];
+      const roles = Array.isArray(ctx.payload.roles)
+        ? ctx.payload.roles.filter((r): r is string => typeof r === "string")
+        : [];
       return createUser(authn, ctx, roles, () => refusedRoles(authn, ctx, roles));
     },
     createUserWithRoles: stepFactory((arg: string) => {
@@ -208,12 +367,19 @@ export default defineModule({
       return async (ctx: Context) => {
         const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
         if (refusal !== undefined) return ctx.fail(refusal);
-        if (ctx.payload.roles !== undefined) return ctx.fail("VALIDATION", "this pipeline fixes the roles of the account; send none", { reason: "roles-fixed" satisfies AuthnReason, field: "roles" });
+        if (ctx.payload.roles !== undefined)
+          return ctx.fail("VALIDATION", "this pipeline fixes the roles of the account; send none", {
+            reason: "roles-fixed" satisfies AuthnReason,
+            field: "roles",
+          });
         return createUser(authn, ctx, roles);
       };
     }),
     ...actorSteps((id) => authn.actorIdentity(id)),
-    ...recipientSteps((id) => authn.actorIdentity(id), () => authn.authz),
+    ...recipientSteps(
+      (id) => authn.actorIdentity(id),
+      () => authn.authz,
+    ),
     importUser: async (ctx: Context) => {
       const refusal = refusedSentFields(ctx, "users", IMPORTED_FIELDS);
       if (refusal !== undefined) return ctx.fail(refusal);
@@ -244,7 +410,10 @@ export default defineModule({
     },
     getUser: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.getUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.getUser: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       const user = await authn.getUser(id);
       if (isErr(user)) return ctx.fail(user.error);
       if (!user.value) return ctx.fail("NOT_FOUND", `user ${id} not found`);
@@ -252,25 +421,38 @@ export default defineModule({
     },
     updateUser: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.updateUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.updateUser: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
       if (refusal !== undefined) return ctx.fail(refusal);
       const username = str(ctx.payload.username);
-      const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : undefined;
+      const roles = Array.isArray(ctx.payload.roles)
+        ? ctx.payload.roles.filter((r): r is string => typeof r === "string")
+        : undefined;
       if (username === undefined && roles === undefined) return ctx.fail("VALIDATION", "username or roles is required");
       const patch = { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) };
-      const updated = await authn.updateUser(id, patch, async () => (await refusedChange(authn, ctx, id)) ?? refusedRoles(authn, ctx, roles ?? [], id));
+      const updated = await authn.updateUser(
+        id,
+        patch,
+        async () => (await refusedChange(authn, ctx, id)) ?? refusedRoles(authn, ctx, roles ?? [], id),
+      );
       if (isErr(updated)) return ctx.fail(updated.error);
       return ok(answerUser(ctx, patch, updated.value));
     },
     deleteUser: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.deleteUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.deleteUser: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot delete yourself");
       const beyond = await refusedChange(authn, ctx, id);
       if (beyond !== undefined) return ctx.fail(beyond);
       const wanted = ctx.payload.reassignTo;
-      if (wanted !== undefined && wanted !== null && typeof wanted !== "string") return ctx.fail("VALIDATION", "reassignTo must be a user id or null");
+      if (wanted !== undefined && wanted !== null && typeof wanted !== "string")
+        return ctx.fail("VALIDATION", "reassignTo must be a user id or null");
       let reassignTo: { id: string; name: string } | null = null;
       if (typeof wanted === "string") {
         if (wanted === id) return ctx.fail("VALIDATION", "reassignTo must not be the deleted user");
@@ -288,8 +470,12 @@ export default defineModule({
     },
     setPassword: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.setPassword: no params.id (boot's dataflow check already proved this route always provides it)");
-      if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "change your own password with changePassword, which needs the current one");
+      if (id === undefined)
+        throw new Error(
+          "authn.setPassword: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
+      if (ctx.identity?.id === id)
+        return ctx.fail("VALIDATION", "change your own password with changePassword, which needs the current one");
       const check = () => refusedChange(authn, ctx, id);
       const beyond = await check();
       if (beyond !== undefined) return ctx.fail(beyond);
@@ -310,7 +496,10 @@ export default defineModule({
     },
     deactivateUser: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.deactivateUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.deactivateUser: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot deactivate yourself");
       const result = await authn.setActive(id, false, () => refusedChange(authn, ctx, id));
       if (isErr(result)) return ctx.fail(result.error);
@@ -318,7 +507,10 @@ export default defineModule({
     },
     activateUser: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.activateUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.activateUser: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       const result = await authn.setActive(id, true, () => refusedChange(authn, ctx, id));
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true } });
@@ -330,8 +522,12 @@ export default defineModule({
     },
     endSessions: async (ctx: Context) => {
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.endSessions: no params.id (boot's dataflow check already proved this route always provides it)");
-      if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot end your own sessions through a route that acts on another user");
+      if (id === undefined)
+        throw new Error(
+          "authn.endSessions: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
+      if (ctx.identity?.id === id)
+        return ctx.fail("VALIDATION", "you cannot end your own sessions through a route that acts on another user");
       const beyond = await refusedChange(authn, ctx, id);
       if (beyond !== undefined) return ctx.fail(beyond);
       const ended = await authn.endSessions(id);
@@ -347,7 +543,10 @@ export default defineModule({
     endSession: async (ctx: Context) => {
       if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       const id = ctx.params.id;
-      if (id === undefined) throw new Error("authn.endSession: no params.id (boot's dataflow check already proved this route always provides it)");
+      if (id === undefined)
+        throw new Error(
+          "authn.endSession: no params.id (boot's dataflow check already proved this route always provides it)",
+        );
       const current = id === sessionId(ctx.token);
       const result = await authn.endSession(ctx.identity.id, id);
       if (isErr(result)) return ctx.fail(result.error);
@@ -366,7 +565,12 @@ export default defineModule({
         if (!ctx.token) return ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
         const recent = await authn.recentlyAuthenticated(ctx.token, seconds);
         if (isErr(recent)) return ctx.fail(recent.error);
-        if (!recent.value) return ctx.fail(customFailure("REAUTH_REQUIRED", REAUTH_REQUIRED_STATUS, "confirm your password to continue", { details: { maxAgeSeconds: seconds } }));
+        if (!recent.value)
+          return ctx.fail(
+            customFailure("REAUTH_REQUIRED", REAUTH_REQUIRED_STATUS, "confirm your password to continue", {
+              details: { maxAgeSeconds: seconds },
+            }),
+          );
         return ok(ctx);
       };
     }),
@@ -387,15 +591,37 @@ export default defineModule({
       summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie",
       reads: [],
       writes: ["token", "identity", "responseHeaders", "result"],
-      input: { type: "object", properties: { username: SIGN_IN_NAME, email: SIGN_IN_NAME, password: { type: "string" }, code: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, required: ["password"], additionalProperties: false },
-      output: { type: "object", properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT }, required: ["token", "identity"] },
+      input: {
+        type: "object",
+        properties: {
+          username: SIGN_IN_NAME,
+          email: SIGN_IN_NAME,
+          password: { type: "string" },
+          code: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode },
+        },
+        required: ["password"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT },
+        required: ["token", "identity"],
+      },
       errors: { 401: "invalid credentials" },
     },
     ...sessionStepDescriptions,
-    loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_OUTPUT, errors: { 401: "not authenticated" } },
+    loadIdentity: {
+      effect: "none",
+      summary: "Current identity",
+      reads: ["identity"],
+      writes: ["result"],
+      output: IDENTITY_OUTPUT,
+      errors: { 401: "not authenticated" },
+    },
     loadSession: {
       effect: "read",
-      summary: "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock",
+      summary:
+        "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock",
       reads: ["token"],
       writes: ["result"],
       output: SESSION_TIMES_SCHEMA,
@@ -407,12 +633,16 @@ export default defineModule({
       reads: [`payload.${path}`],
       writes: ["verifiedUser"],
       input: nestedInputSchema(path, USER_REFERENCE_SCHEMA),
-      errors: { 400: "the value is neither a user id, { id } nor null, or the user is not active", 404: "user not found" },
+      errors: {
+        400: "the value is neither a user id, { id } nor null, or the user is not active",
+        404: "user not found",
+      },
       atomicSafe: true,
     }),
     requireAbsentUser: {
       effect: "read",
-      summary: "Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused",
+      summary:
+        "Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused",
       reads: ["params.id"],
       writes: [],
       errors: { 400: "params.id is not a user id", 409: "the user still exists" },
@@ -423,37 +653,66 @@ export default defineModule({
       summary: "Create a user; its roles may grant only rights the caller has",
       reads: ["identity?"],
       writes: ["result", NOTES_CORRECTIONS],
-      input: { type: "object", properties: { username: USERNAME, password: { type: "string" }, roles: ROLES }, required: ["username", "password"], additionalProperties: false },
+      input: {
+        type: "object",
+        properties: { username: USERNAME, password: { type: "string" }, roles: ROLES },
+        required: ["username", "password"],
+        additionalProperties: false,
+      },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `invalid input, ${KEPT_FIELD}, or ${TOO_LONG}`, 401: NO_ACCOUNT, 403: BEYOND_ROLES, 409: NAME_TAKEN },
+      errors: {
+        400: `invalid input, ${KEPT_FIELD}, or ${TOO_LONG}`,
+        401: NO_ACCOUNT,
+        403: BEYOND_ROLES,
+        409: NAME_TAKEN,
+      },
     },
     createUserWithRoles: (arg: string) => ({
       effect: "write" as const,
       summary: `Create a user with the roles ${arg.split(",").join(", ")}, which the pipeline declares, so they are not compared with the rights of the caller, such as one who signs up; a request that names roles is refused`,
       reads: [],
       writes: ["result", NOTES_CORRECTIONS],
-      input: { type: "object", properties: { username: USERNAME, password: { type: "string" } }, required: ["username", "password"], additionalProperties: true },
+      input: {
+        type: "object",
+        properties: { username: USERNAME, password: { type: "string" } },
+        required: ["username", "password"],
+        additionalProperties: true,
+      },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `invalid input, ${KEPT_FIELD}, a name of more than ${LENGTH_LIMITS.accountName} characters, or roles in the request (\`details.reason\` \`roles-fixed\`)`, 409: NAME_TAKEN },
+      errors: {
+        400: `invalid input, ${KEPT_FIELD}, a name of more than ${LENGTH_LIMITS.accountName} characters, or roles in the request (\`details.reason\` \`roles-fixed\`)`,
+        409: NAME_TAKEN,
+      },
     }),
     ...actorStepDescriptions,
     ...recipientStepDescriptions,
     importUser: {
       effect: "write",
-      summary: "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id, and only roles that grant rights the caller has",
+      summary:
+        "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id, and only roles that grant rights the caller has",
       reads: ["params.id", "identity?"],
       writes: ["result", NOTES_CORRECTIONS],
       input: IMPORTED_USER_INPUT,
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, ${KEPT_FIELD}, or ${TOO_LONG}`, 401: NO_ACCOUNT, 403: BEYOND_ROLES, 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
+      errors: {
+        400: `the id is not a lower-case UUID, the name or a role is empty, ${KEPT_FIELD}, or ${TOO_LONG}`,
+        401: NO_ACCOUNT,
+        403: BEYOND_ROLES,
+        409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)",
+      },
     },
     planImport: {
       effect: "read",
-      summary: "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else",
+      summary:
+        "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else",
       reads: ["params.id", "identity?"],
       writes: ["importCheck"],
       input: IMPORTED_USER_INPUT,
-      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, or ${KEPT_FIELD}`, 401: NO_ACCOUNT, 403: BEYOND_ROLES },
+      errors: {
+        400: `the id is not a lower-case UUID, the name or a role is empty, or ${KEPT_FIELD}`,
+        401: NO_ACCOUNT,
+        403: BEYOND_ROLES,
+      },
     },
     listUsers: {
       effect: "read",
@@ -472,23 +731,39 @@ export default defineModule({
     },
     updateUser: {
       effect: "write",
-      summary: "Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds",
+      summary:
+        "Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds",
       reads: ["params.id", "identity?"],
       writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: USERNAME, roles: ROLES }, additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `neither username nor roles given, an empty one, ${KEPT_FIELD}, or ${TOO_LONG}`, 401: NO_ACCOUNT, 403: `${BEYOND_ACCOUNT}, or ${BEYOND_ROLES}`, 404: "user not found", 409: `another user holds the username, trimmed, in NFC and ignoring letter case (\`CONFLICT\`, \`details.field\` \`username\`), the last active admin would lose the admin permission (\`LAST_ADMIN\`), or ${NO_GRANTOR}` },
+      errors: {
+        400: `neither username nor roles given, an empty one, ${KEPT_FIELD}, or ${TOO_LONG}`,
+        401: NO_ACCOUNT,
+        403: `${BEYOND_ACCOUNT}, or ${BEYOND_ROLES}`,
+        404: "user not found",
+        409: `another user holds the username, trimmed, in NFC and ignoring letter case (\`CONFLICT\`, \`details.field\` \`username\`), the last active admin would lose the admin permission (\`LAST_ADMIN\`), or ${NO_GRANTOR}`,
+      },
       atomicSafe: true,
     },
     deleteUser: {
       effect: "write",
-      summary: "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user",
+      summary:
+        "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user",
       reads: ["identity", "params.id", "payload.reassignTo"],
       writes: ["result"],
       input: { type: "object", properties: { reassignTo: { type: ["string", "null"] } }, additionalProperties: false },
       output: {
         type: "object",
-        properties: { ok: { type: "boolean" }, username: { type: "string" }, reassignTo: { type: ["object", "null"], properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"] } },
+        properties: {
+          ok: { type: "boolean" },
+          username: { type: "string" },
+          reassignTo: {
+            type: ["object", "null"],
+            properties: { id: { type: "string" }, name: { type: "string" } },
+            required: ["id", "name"],
+          },
+        },
         required: ["ok", "username", "reassignTo"],
       },
       errors: {
@@ -502,21 +777,41 @@ export default defineModule({
     },
     setPassword: {
       effect: "write",
-      summary: "Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user",
+      summary:
+        "Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user",
       reads: ["identity?", "params.id"],
       writes: ["result"],
-      input: { type: "object", properties: { password: { type: "string" } }, required: ["password"], additionalProperties: false },
+      input: {
+        type: "object",
+        properties: { password: { type: "string" } },
+        required: ["password"],
+        additionalProperties: false,
+      },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "password missing or too short, or the caller's own account", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found", 409: "only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set" },
+      errors: {
+        400: "password missing or too short, or the caller's own account",
+        401: NO_ACCOUNT,
+        403: BEYOND_ACCOUNT,
+        404: "user not found",
+        409: "only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set",
+      },
     },
     changePassword: {
       effect: "write",
       summary: "Change own password",
       reads: ["identity", "token?"],
       writes: ["result"],
-      input: { type: "object", properties: { currentPassword: { type: "string" }, newPassword: { type: "string" } }, required: ["currentPassword", "newPassword"], additionalProperties: false },
+      input: {
+        type: "object",
+        properties: { currentPassword: { type: "string" }, newPassword: { type: "string" } },
+        required: ["currentPassword", "newPassword"],
+        additionalProperties: false,
+      },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "wrong current password (`details.field` `current`), missing fields, or new one too short", 401: "not authenticated" },
+      errors: {
+        400: "wrong current password (`details.field` `current`), missing fields, or new one too short",
+        401: "not authenticated",
+      },
     },
     deactivateUser: {
       effect: "write",
@@ -524,7 +819,13 @@ export default defineModule({
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "cannot deactivate yourself", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found", 409: `the last active admin cannot be deactivated (\`LAST_ADMIN\`), or ${NO_GRANTOR}` },
+      errors: {
+        400: "cannot deactivate yourself",
+        401: NO_ACCOUNT,
+        403: BEYOND_ACCOUNT,
+        404: "user not found",
+        409: `the last active admin cannot be deactivated (\`LAST_ADMIN\`), or ${NO_GRANTOR}`,
+      },
       atomicSafe: true,
     },
     activateUser: {
@@ -535,10 +836,17 @@ export default defineModule({
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found" },
     },
-    cleanupSessions: { effect: "write", summary: "Remove expired sessions", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
+    cleanupSessions: {
+      effect: "write",
+      summary: "Remove expired sessions",
+      reads: [],
+      writes: ["result"],
+      output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] },
+    },
     endSessions: {
       effect: "write",
-      summary: "End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused, and a caller needs every right of the user",
+      summary:
+        "End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused, and a caller needs every right of the user",
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
@@ -546,7 +854,8 @@ export default defineModule({
     },
     listSessions: {
       effect: "read",
-      summary: "The caller's own live sessions, newest first: when each began, when it last made a request (null without idleTimeoutSeconds) and which one is the caller's; the id is an opaque handle for authn.endSession, never a token",
+      summary:
+        "The caller's own live sessions, newest first: when each began, when it last made a request (null without idleTimeoutSeconds) and which one is the caller's; the id is an opaque handle for authn.endSession, never a token",
       reads: ["identity", "token"],
       writes: ["result"],
       output: SESSION_LIST_SCHEMA,
@@ -554,10 +863,15 @@ export default defineModule({
     },
     endSession: {
       effect: "write",
-      summary: "End one of the caller's own sessions, named by params.id; another user's session answers 404 like an unknown one. Ending the caller's current session also removes the session cookie",
+      summary:
+        "End one of the caller's own sessions, named by params.id; another user's session answers 404 like an unknown one. Ending the caller's current session also removes the session cookie",
       reads: ["identity", "token", "params.id"],
       writes: ["responseHeaders?", "result"],
-      output: { type: "object", properties: { ok: { type: "boolean" }, current: { type: "boolean" } }, required: ["ok", "current"] },
+      output: {
+        type: "object",
+        properties: { ok: { type: "boolean" }, current: { type: "boolean" } },
+        required: ["ok", "current"],
+      },
       errors: { 401: "not authenticated", 404: "the caller has no such session" },
     },
     endOtherSessions: {
@@ -565,7 +879,11 @@ export default defineModule({
       summary: "End every session of the caller but the current one, and answer how many it ended",
       reads: ["identity", "token"],
       writes: ["result"],
-      output: { type: "object", properties: { ok: { type: "boolean" }, ended: { type: "number" } }, required: ["ok", "ended"] },
+      output: {
+        type: "object",
+        properties: { ok: { type: "boolean" }, ended: { type: "number" } },
+        required: ["ok", "ended"],
+      },
       errors: { 401: "not authenticated" },
     },
     requireRecentAuth: (arg: string) => ({
@@ -580,7 +898,12 @@ export default defineModule({
       summary: "Confirm the caller's password; marks the session as freshly authenticated for authn.requireRecentAuth",
       reads: ["token"],
       writes: ["result"],
-      input: { type: "object", properties: { password: { type: "string" } }, required: ["password"], additionalProperties: false },
+      input: {
+        type: "object",
+        properties: { password: { type: "string" } },
+        required: ["password"],
+        additionalProperties: false,
+      },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 400: "the password is missing or wrong", 401: "not authenticated" },
     },

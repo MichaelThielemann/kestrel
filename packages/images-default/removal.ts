@@ -79,7 +79,12 @@ export function createRemoval(rt: Runtime) {
   }
 
   async function deleteRetiredPath(row: Retired): Promise<Result<void, KestrelError>> {
-    const remembered = await db.createOne<Pruned>(PRUNED, { mediaId: row.mediaId, file: row.file, slot: slotOf(row.mediaId, row.file), prunedAt: now() });
+    const remembered = await db.createOne<Pruned>(PRUNED, {
+      mediaId: row.mediaId,
+      file: row.file,
+      slot: slotOf(row.mediaId, row.file),
+      prunedAt: now(),
+    });
     if (isErr(remembered) && remembered.error.code !== "CONFLICT") return remembered;
     if (config.publicCopy !== undefined) {
       const droppedCopy = await blobs.remove(rt.copies.copyKey(row.mediaId, row.file));
@@ -110,7 +115,12 @@ export function createRemoval(rt: Runtime) {
     });
     if (isErr(walked)) return walked;
     for (const file of [fileOf(variant), ...retiredPaths.map((row) => row.file)]) {
-      const remembered = await db.createOne<Pruned>(PRUNED, { mediaId, file, slot: slotOf(mediaId, file), prunedAt: now() });
+      const remembered = await db.createOne<Pruned>(PRUNED, {
+        mediaId,
+        file,
+        slot: slotOf(mediaId, file),
+        prunedAt: now(),
+      });
       if (isErr(remembered) && remembered.error.code !== "CONFLICT") return remembered;
     }
     if (config.publicCopy !== undefined) {
@@ -181,5 +191,12 @@ export function createRemoval(rt: Runtime) {
     return ok(undefined);
   }
 
-  return { removeVariants, retiredPathsOf, deleteRetiredPath, deleteVariantPaths, removeCopiesOfGoneItem, removeRowsOfGoneItems };
+  return {
+    removeVariants,
+    retiredPathsOf,
+    deleteRetiredPath,
+    deleteVariantPaths,
+    removeCopiesOfGoneItem,
+    removeRowsOfGoneItems,
+  };
 }

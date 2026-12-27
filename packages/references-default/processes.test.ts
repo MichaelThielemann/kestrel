@@ -5,12 +5,30 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { createReferencesDefault, INDEX, META, type IndexEntry, type References, type ReferencesError } from "./impl.ts";
+import {
+  createReferencesDefault,
+  INDEX,
+  META,
+  type IndexEntry,
+  type References,
+  type ReferencesError,
+} from "./impl.ts";
 import { OUTDATED } from "./owner.ts";
 import { site, targets, type Site } from "./site.fixture.ts";
 
-type Point = "before the rows are read" | "before the content is read" | "before the new rows are stored" | "before the old rows go" | "before the rows of deleted entries are looked for" | "after the state of the index is read";
-const POINTS: Point[] = ["before the rows are read", "before the content is read", "before the new rows are stored", "before the old rows go"];
+type Point =
+  | "before the rows are read"
+  | "before the content is read"
+  | "before the new rows are stored"
+  | "before the old rows go"
+  | "before the rows of deleted entries are looked for"
+  | "after the state of the index is read";
+const POINTS: Point[] = [
+  "before the rows are read",
+  "before the content is read",
+  "before the new rows are stored",
+  "before the old rows go",
+];
 
 const PLAIN = { type: "object", properties: { image: { type: "string" } } };
 const MARKED = { type: "object", properties: { image: { type: "string", "x-kestrel-ref": "media" } } };
@@ -25,7 +43,12 @@ function processOn(db: Persistence, content: Content, schema: Record<string, unk
   const store: Persistence = {
     ...db,
     findMany: async (collection: string, filter: Record<string, unknown>, ...rest: [never]) => {
-      if (collection === INDEX) await at("fromId" in filter || "toId" in filter ? "before the rows are read" : "before the rows of deleted entries are looked for");
+      if (collection === INDEX)
+        await at(
+          "fromId" in filter || "toId" in filter
+            ? "before the rows are read"
+            : "before the rows of deleted entries are looked for",
+        );
       return db.findMany(collection, filter, ...rest);
     },
     findOne: async (collection: string, ...rest: [never]) => {
@@ -49,11 +72,24 @@ function processOn(db: Persistence, content: Content, schema: Record<string, unk
       return content.get(type, id, options);
     },
   };
-  return { refs: createReferencesDefault({ targets, schemas: { "pages.body": { schema } } }, read, store, () => 1, createFakeMedia()), interrupt: (point: Point, meanwhile: () => Promise<void>) => void armed.set(point, meanwhile) };
+  return {
+    refs: createReferencesDefault(
+      { targets, schemas: { "pages.body": { schema } } },
+      read,
+      store,
+      () => 1,
+      createFakeMedia(),
+    ),
+    interrupt: (point: Point, meanwhile: () => Promise<void>) => void armed.set(point, meanwhile),
+  };
 }
 
-const targetsIn = async (db: Persistence): Promise<string[]> => expectOk(await db.findMany<IndexEntry>(INDEX, {})).items.map(({ toId }) => toId).sort();
-const users = async (refs: References, id: string): Promise<number> => expectOk(await refs.referrers("media", id)).length;
+const targetsIn = async (db: Persistence): Promise<string[]> =>
+  expectOk(await db.findMany<IndexEntry>(INDEX, {}))
+    .items.map(({ toId }) => toId)
+    .sort();
+const users = async (refs: References, id: string): Promise<number> =>
+  expectOk(await refs.referrers("media", id)).length;
 
 async function save({ docs }: Site, refs: References, id: string, change: Record<string, unknown>): Promise<void> {
   docs.set(id, { ...docs.get(id)!, ...change });
@@ -102,21 +138,33 @@ describe("two processes that write the references of one entry at once", () => {
     expect(await targetsIn(db)).toEqual(["old"]);
   });
 
-  it.each(POINTS)("never leave a reference of the stored entry out, not even for a moment, when the other one saves %s", async (point) => {
-    const { pages, id, db, building, other } = await two();
-    const seen: string[][] = [];
-    const watched = processOn({ ...db, deleteMany: async (...args) => db.deleteMany(...args).finally(async () => void seen.push(await targetsIn(db))) }, pages.content);
-    watched.interrupt(point, () => save(pages, other.refs, id, { hero: "new" }));
-    expectOk(await watched.refs.rebuild());
-    expect(building).toBeDefined();
-    expect(seen.filter((rows) => !rows.includes(String(pages.docs.get(id)?.hero)))).toEqual([]);
-  });
+  it.each(POINTS)(
+    "never leave a reference of the stored entry out, not even for a moment, when the other one saves %s",
+    async (point) => {
+      const { pages, id, db, building, other } = await two();
+      const seen: string[][] = [];
+      const watched = processOn(
+        {
+          ...db,
+          deleteMany: async (...args) =>
+            db.deleteMany(...args).finally(async () => void seen.push(await targetsIn(db))),
+        },
+        pages.content,
+      );
+      watched.interrupt(point, () => save(pages, other.refs, id, { hero: "new" }));
+      expectOk(await watched.refs.rebuild());
+      expect(building).toBeDefined();
+      expect(seen.filter((rows) => !rows.includes(String(pages.docs.get(id)?.hero)))).toEqual([]);
+    },
+  );
 
   it("both succeed when one of them has built the index and begins again while the other one is still at it", async () => {
     const { building, other } = await two();
     building.interrupt("before the rows of deleted entries are looked for", async () => {
       expectOk(await other.refs.rebuild());
-      const begun = new Promise<void>((resolve) => other.interrupt("before the rows are read", () => new Promise(() => resolve())));
+      const begun = new Promise<void>((resolve) =>
+        other.interrupt("before the rows are read", () => new Promise(() => resolve())),
+      );
       void other.refs.rebuild();
       await begun;
     });
@@ -146,8 +194,18 @@ describe("two processes with different configurations on one store", () => {
   }
 
   const refusedFor = async (refs: References, cause: string): Promise<void> => {
-    const refusal = { status: 503, retryable: true, details: { reason: "reference-index-building", cause, retryAfterSeconds: 5 }, hint: expect.stringMatching(/./) as unknown };
-    const reads: Array<() => Promise<Result<unknown, ReferencesError>>> = [() => refs.referrers("media", "used"), () => refs.referrersMany("media", ["used"]), () => refs.report(), () => refs.scan()];
+    const refusal = {
+      status: 503,
+      retryable: true,
+      details: { reason: "reference-index-building", cause, retryAfterSeconds: 5 },
+      hint: expect.stringMatching(/./) as unknown,
+    };
+    const reads: Array<() => Promise<Result<unknown, ReferencesError>>> = [
+      () => refs.referrers("media", "used"),
+      () => refs.referrersMany("media", ["used"]),
+      () => refs.report(),
+      () => refs.scan(),
+    ];
     for (const read of reads) expect(expectErr(await read(), "TRANSIENT")).toMatchObject(refusal);
   };
 
@@ -202,37 +260,46 @@ describe("two processes with different configurations on one store", () => {
     const reading = processOn(db, pages.content, MARKED);
     expectOk(await reading.refs.reconcile());
     reading.interrupt("before the rows are read", () => save(pages, earlier, id, { title: "b" }));
-    expect(expectErr(await reading.refs.referrers("media", "used"), "TRANSIENT").details).toMatchObject({ cause: "entries-outdated" });
+    expect(expectErr(await reading.refs.referrers("media", "used"), "TRANSIENT").details).toMatchObject({
+      cause: "entries-outdated",
+    });
   });
 
-  it.each(POINTS)("never leave out what the next one has found, when it builds the index %s of a save of the earlier one", async (point) => {
-    const pages = site();
-    const id = pages.add({ hero: "h", body: { image: "used" } });
-    const db = createFakePersistence();
-    const [earlier, next] = [processOn(db, pages.content, PLAIN), processOn(db, pages.content, MARKED).refs];
-    expectOk(await earlier.refs.reconcile());
-    const answers: Array<number | string> = [];
-    const ask = async (): Promise<void> => {
-      const found = await next.referrers("media", "used");
-      answers.push(found.ok ? found.value.length : found.error.code);
-    };
-    earlier.interrupt(point, async () => {
-      expectOk(await next.reconcile());
+  it.each(POINTS)(
+    "never leave out what the next one has found, when it builds the index %s of a save of the earlier one",
+    async (point) => {
+      const pages = site();
+      const id = pages.add({ hero: "h", body: { image: "used" } });
+      const db = createFakePersistence();
+      const [earlier, next] = [processOn(db, pages.content, PLAIN), processOn(db, pages.content, MARKED).refs];
+      expectOk(await earlier.refs.reconcile());
+      const answers: Array<number | string> = [];
+      const ask = async (): Promise<void> => {
+        const found = await next.referrers("media", "used");
+        answers.push(found.ok ? found.value.length : found.error.code);
+      };
+      earlier.interrupt(point, async () => {
+        expectOk(await next.reconcile());
+        await ask();
+        for (const later of POINTS) earlier.interrupt(later, ask);
+      });
+      await save(pages, earlier.refs, id, { title: "b" });
       await ask();
-      for (const later of POINTS) earlier.interrupt(later, ask);
-    });
-    await save(pages, earlier.refs, id, { title: "b" });
-    await ask();
-    expect(answers[0]).toBe(1);
-    expect(answers.filter((answer) => answer !== 1 && answer !== "TRANSIENT")).toEqual([]);
-    expectOk(await next.reconcile());
-    expect(await users(next, "used")).toBe(1);
-  });
+      expect(answers[0]).toBe(1);
+      expect(answers.filter((answer) => answer !== 1 && answer !== "TRANSIENT")).toEqual([]);
+      expectOk(await next.reconcile());
+      expect(await users(next, "used")).toBe(1);
+    },
+  );
 
   it("read past a noted entry of a type only the earlier one knows", async () => {
     const { db, next } = await releases();
     expectOk(await db.createOne(OUTDATED, { fromType: "events", fromId: "e1" }));
-    expectOk(await db.createMany(INDEX, [{ fromType: "events", fromId: "e1", field: "hero", toTarget: "media", toId: "h", via: "field", broken: false }]));
+    expectOk(
+      await db.createMany(INDEX, [
+        { fromType: "events", fromId: "e1", field: "hero", toTarget: "media", toId: "h", via: "field", broken: false },
+      ]),
+    );
     await refusedFor(next, "entries-outdated");
     expect(expectOk(await next.reconcile())).toEqual({ rebuilt: false });
     expect(await users(next, "h")).toBe(1);
@@ -255,37 +322,63 @@ describe("two processes with different configurations on one store", () => {
     expect(expectOk(await next.refs.reconcile())).toEqual({ rebuilt: false });
     await refusedFor(next.refs, "other-configuration");
     next.interrupt("before the new rows are stored", async () => void expectOk(await earlier.refs.rebuild()));
-    expect(expectErr(await next.refs.rebuild(), "TRANSIENT")).toMatchObject({ details: { reason: "reference-index-taken-over" }, hint: expect.stringContaining("references.rebuild") as unknown });
+    expect(expectErr(await next.refs.rebuild(), "TRANSIENT")).toMatchObject({
+      details: { reason: "reference-index-taken-over" },
+      hint: expect.stringContaining("references.rebuild") as unknown,
+    });
   });
 });
 
 describe("a build that another configuration interrupts", () => {
   const wider = (content: Content): Content => {
     const model = content.model();
-    return { ...content, model: () => ({ ...model, types: { ...model.types, people: { kind: "multi", fields: { photo: { type: "ref", to: "media" } } } } }) };
+    return {
+      ...content,
+      model: () => ({
+        ...model,
+        types: { ...model.types, people: { kind: "multi", fields: { photo: { type: "ref", to: "media" } } } },
+      }),
+    };
   };
-  const LATE: Point[] = ["before the rows of deleted entries are looked for", "before the content is read", "before the old rows go"];
+  const LATE: Point[] = [
+    "before the rows of deleted entries are looked for",
+    "before the content is read",
+    "before the old rows go",
+  ];
 
-  it.each(LATE)("removes no reference of a type only the next one knows, when that one builds the index %s", async (point) => {
-    const pages = site(1);
-    pages.add({ type: "people", hero: null, photo: "portrait" });
-    const db = createFakePersistence();
-    const [earlier, next] = [processOn(db, pages.content), processOn(db, wider(pages.content))];
-    expectOk(await next.refs.reconcile());
-    const build = async (): Promise<void> => void expectOk(await next.refs.reconcile());
-    earlier.interrupt("before the rows of deleted entries are looked for", point === LATE[0] ? build : async () => earlier.interrupt(point, build));
-    expect(expectErr(await earlier.refs.rebuild(), "TRANSIENT").details).toMatchObject({ reason: "reference-index-taken-over" });
-    expect(await users(next.refs, "portrait")).toBe(1);
-  });
+  it.each(LATE)(
+    "removes no reference of a type only the next one knows, when that one builds the index %s",
+    async (point) => {
+      const pages = site(1);
+      pages.add({ type: "people", hero: null, photo: "portrait" });
+      const db = createFakePersistence();
+      const [earlier, next] = [processOn(db, pages.content), processOn(db, wider(pages.content))];
+      expectOk(await next.refs.reconcile());
+      const build = async (): Promise<void> => void expectOk(await next.refs.reconcile());
+      earlier.interrupt(
+        "before the rows of deleted entries are looked for",
+        point === LATE[0] ? build : async () => earlier.interrupt(point, build),
+      );
+      expect(expectErr(await earlier.refs.rebuild(), "TRANSIENT").details).toMatchObject({
+        reason: "reference-index-taken-over",
+      });
+      expect(await users(next.refs, "portrait")).toBe(1);
+    },
+  );
 
-  it.each([["none was ever built", false], ["the earlier one built it", true]])("lets two processes of the next one build it at once when both find that %s", async (_what, built) => {
+  it.each([
+    ["none was ever built", false],
+    ["the earlier one built it", true],
+  ])("lets two processes of the next one build it at once when both find that %s", async (_what, built) => {
     const pages = site();
     pages.add({ hero: "h", body: { image: "used" } });
     const db = createFakePersistence();
     if (built) expectOk(await processOn(db, pages.content, PLAIN).refs.reconcile());
     const [first, second] = [processOn(db, pages.content, MARKED), processOn(db, pages.content, MARKED)];
     let goOn = (): void => {};
-    const claimed = new Promise<void>((resolve) => first.interrupt("before the rows are read", () => new Promise((released) => ((goOn = released), resolve()))));
+    const claimed = new Promise<void>((resolve) =>
+      first.interrupt("before the rows are read", () => new Promise((released) => ((goOn = released), resolve()))),
+    );
     let rebuilt: ReturnType<References["rebuild"]> | undefined;
     second.interrupt("after the state of the index is read", async () => {
       rebuilt = first.refs.rebuild();
@@ -313,7 +406,9 @@ describe("a build that another configuration interrupts", () => {
       await stopsAt("before the rows of deleted entries are looked for", processOn(db, pages.content, PLAIN));
       await stopsAt("before the rows are read", processOn(db, pages.content, MARKED));
     });
-    expect(expectErr(await building.refs.rebuild(), "TRANSIENT").details).toMatchObject({ reason: "reference-index-taken-over" });
+    expect(expectErr(await building.refs.rebuild(), "TRANSIENT").details).toMatchObject({
+      reason: "reference-index-taken-over",
+    });
     const started = processOn(db, pages.content, MARKED).refs;
     expect(expectOk(await started.reconcile())).toMatchObject({ rebuilt: true });
     expect(await users(started, "used")).toBe(1);
@@ -335,7 +430,8 @@ describe("a process that finds the index unfinished", () => {
     pages.hooks.get = () => void (read += 1);
     return { db, reading, reads: () => read };
   }
-  const cause = async (refs: References): Promise<unknown> => expectErr(await refs.referrers("media", "m1"), "TRANSIENT").details?.cause;
+  const cause = async (refs: References): Promise<unknown> =>
+    expectErr(await refs.referrers("media", "m1"), "TRANSIENT").details?.cause;
 
   it("waits for the process that builds it, and builds nothing itself", async () => {
     vi.useFakeTimers({ toFake: ["performance"] });
@@ -374,7 +470,10 @@ describe("a process that has the store for itself", () => {
       ...db,
       exclusive: true,
       findOne: (collection, filter) => (calls.push(`findOne ${collection}`), db.findOne(collection, filter)),
-      findMany: (collection: string, ...rest: [never, never]) => (calls.push(`findMany ${collection}`), db.findMany(collection, ...rest)),
+      findMany: (collection: string, ...rest: [never, never]) => (
+        calls.push(`findMany ${collection}`),
+        db.findMany(collection, ...rest)
+      ),
       createOne: (collection, data) => (calls.push(`createOne ${collection}`), db.createOne(collection, data)),
       createMany: (collection, data) => (calls.push(`createMany ${collection}`), db.createMany(collection, data)),
       deleteMany: (collection, filter) => (calls.push(`deleteMany ${collection}`), db.deleteMany(collection, filter)),
@@ -384,6 +483,12 @@ describe("a process that has the store for itself", () => {
     expectOk(await refs.reconcile());
     calls.length = 0;
     expectOk(await refs.index("pages", id));
-    expect(calls.sort()).toEqual(["content", "createMany references_index", "deleteMany references_index", "findMany references_index", "findOne references_index"]);
+    expect(calls.sort()).toEqual([
+      "content",
+      "createMany references_index",
+      "deleteMany references_index",
+      "findMany references_index",
+      "findOne references_index",
+    ]);
   });
 });

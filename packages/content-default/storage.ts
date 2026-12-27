@@ -2,15 +2,44 @@ import { setImmediate } from "node:timers/promises";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { createBesideWork, createPacer, eachRowPage, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import {
+  createBesideWork,
+  createPacer,
+  eachRowPage,
+  type Pace,
+} from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { contentFieldDefinition, decisiveFields, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import {
+  contentFieldDefinition,
+  decisiveFields,
+  isTextField,
+} from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { ConditionFields } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
-import { guardStorage, refusalOf, runShapeMigrations, type Detection, type ModuleStorage, type ShapeMigration, type ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  guardStorage,
+  refusalOf,
+  runShapeMigrations,
+  type Detection,
+  type ModuleStorage,
+  type ShapeMigration,
+  type ShapeMigrationError,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { findingsOfGrown, isOfModel, planForms, readForms, warnOfGrown, writeForms, type FormPlan, type Grown, type GrownFinding, type Place, type PlannedType } from "./emptyTextForms.ts";
+import {
+  findingsOfGrown,
+  isOfModel,
+  planForms,
+  readForms,
+  warnOfGrown,
+  writeForms,
+  type FormPlan,
+  type Grown,
+  type GrownFinding,
+  type Place,
+  type PlannedType,
+} from "./emptyTextForms.ts";
 import type { EmptyTexts } from "./emptyTexts.ts";
 import { keptStamps } from "./state.ts";
 
@@ -61,7 +90,13 @@ function placesOf({ locales = [], defaultLocale, types }: ContentModel, type: st
     const { type: kind, localized } = contentFieldDefinition(raw);
     const json = kind === "json";
     if (!json && !isTextField(kind)) return [];
-    return (localized === true ? locales : [undefined]).map((locale) => ({ field, locale, column: locale === undefined ? field : localizedColumn(field, locale), json, decides: !json && locale !== undefined && locale === defaultLocale && decisive.has(field) }));
+    return (localized === true ? locales : [undefined]).map((locale) => ({
+      field,
+      locale,
+      column: locale === undefined ? field : localizedColumn(field, locale),
+      json,
+      decides: !json && locale !== undefined && locale === defaultLocale && decisive.has(field),
+    }));
   });
 }
 
@@ -76,7 +111,18 @@ function typesOf({ model, completeness }: Pick<Conversion, "model" | "completene
     .filter(({ places }) => places.length > 0);
 }
 
-function walkOf({ model, completeness, emptyTexts, pace = createPacer, stopped = () => null, leaves = () => false, wrote }: Conversion, { only, read }: Walked = {}) {
+function walkOf(
+  {
+    model,
+    completeness,
+    emptyTexts,
+    pace = createPacer,
+    stopped = () => null,
+    leaves = () => false,
+    wrote,
+  }: Conversion,
+  { only, read }: Walked = {},
+) {
   const types = typesOf({ model, completeness });
 
   const changeOf = (type: string, places: readonly Place[], row: Document): Change | null => {
@@ -90,7 +136,13 @@ function walkOf({ model, completeness, emptyTexts, pace = createPacer, stopped =
       else change.texts += 1;
     }
     if (!change.json && change.texts === 0) return null;
-    return { ...change, patch: { ...change.patch, ...keptStamps(model.types[type] ?? { fields: {} }, row, change.patch, model.locales ?? []) } };
+    return {
+      ...change,
+      patch: {
+        ...change.patch,
+        ...keptStamps(model.types[type] ?? { fields: {} }, row, change.patch, model.locales ?? []),
+      },
+    };
   };
 
   const eachChange = async (db: Persistence, visit: Visit): Promise<Result<void, ShapeMigrationError>> => {
@@ -123,7 +175,7 @@ function walkOf({ model, completeness, emptyTexts, pace = createPacer, stopped =
   const write = async (db: Persistence, found: Change): Promise<Result<Change | null, ShapeMigrationError>> => {
     const { type } = found;
     const places = types.find((one) => one.type === type)?.places ?? [];
-    for (let change: Change | null = found; change !== null; ) {
+    for (let change: Change | null = found; change !== null;) {
       const { id, updatedAt }: Document = change.row;
       const written = await db.updateMany(type, { id, updatedAt: updatedAt ?? null }, change.patch);
       if (isErr(written)) return written;
@@ -169,7 +221,8 @@ export function storage(conversion: Conversion): ModuleStorage {
     introducedIn: "7.0.0",
     kind: "auto",
     blobWrites: false,
-    summary: "stores an empty text as null, in the text fields and inside the JSON fields with a schema, and records the languages that keep existing without it; updatedAt, versions and trash stay as they are",
+    summary:
+      "stores an empty text as null, in the text fields and inside the JSON fields with a schema, and records the languages that keep existing without it; updatedAt, versions and trash stay as they are",
 
     async detect({ db }): Promise<Result<Detection, ShapeMigrationError>> {
       const found: Detection = { pending: 0, sample: [] };
@@ -220,35 +273,77 @@ export interface Settling {
  * what the conversion read before it. A run that is cut off goes on at the next start, and one that fails is tried again. Throws for
  * a database whose content this release cannot convert.
  */
-export async function createSettling({ db, logger, ...conversion }: Omit<Conversion, "emptyTexts" | "pace" | "stopped" | "leaves" | "wrote"> & { emptyTexts: EmptyTexts; db: Persistence; logger: Logger }): Promise<Settling> {
+export async function createSettling({
+  db,
+  logger,
+  ...conversion
+}: Omit<Conversion, "emptyTexts" | "pace" | "stopped" | "leaves" | "wrote"> & {
+  emptyTexts: EmptyTexts;
+  db: Persistence;
+  logger: Logger;
+}): Promise<Settling> {
   const { emptyTexts, model } = conversion;
   const types = typesOf(conversion);
   const settledTypes = new Set<string>();
   let stopping = false;
-  const stopped = (): ShapeMigrationError | null => (stopping ? failure("TRANSIENT", "content/default: the conversion of the empty texts was ended, because the server stops") : null);
-  const running: Conversion = { ...conversion, stopped, leaves: (type, field, locale) => plan.leaves(type, field, locale), wrote: (type) => void settledTypes.add(type) };
+  const stopped = (): ShapeMigrationError | null =>
+    stopping
+      ? failure("TRANSIENT", "content/default: the conversion of the empty texts was ended, because the server stops")
+      : null;
+  const running: Conversion = {
+    ...conversion,
+    stopped,
+    leaves: (type, field, locale) => plan.leaves(type, field, locale),
+    wrote: (type) => void settledTypes.add(type),
+  };
   const shape = storage(running);
 
-  const report = await runShapeMigrations({ storages: [{ ...shape, migrations: [] }], db, apply: false, blobWrites: false });
-  if (isErr(report)) throw new KestrelBootError(MODULE, `the storage version of the content could not be read: ${report.error.message}`, "setup-failed");
+  const report = await runShapeMigrations({
+    storages: [{ ...shape, migrations: [] }],
+    db,
+    apply: false,
+    blobWrites: false,
+  });
+  if (isErr(report))
+    throw new KestrelBootError(
+      MODULE,
+      `the storage version of the content could not be read: ${report.error.message}`,
+      "setup-failed",
+    );
   const run = report.value.modules[0];
   const refusal = run === undefined ? null : refusalOf(run, "apply");
   if (refusal !== null) throw new KestrelBootError(MODULE, refusal, "setup-failed");
   const pending = run?.state !== "current";
   const recorded = await readForms(db);
-  if (isErr(recorded)) throw new KestrelBootError(MODULE, `the recorded form of the empty texts could not be read: ${recorded.error.message}`, "setup-failed");
+  if (isErr(recorded))
+    throw new KestrelBootError(
+      MODULE,
+      `the recorded form of the empty texts could not be read: ${recorded.error.message}`,
+      "setup-failed",
+    );
 
   const planned = (): FormPlan => planForms(recorded.value, types, emptyTexts);
   let plan = planned();
   const found = await findingsOfGrown(db, model, plan.grown.filter(isOfModel));
-  if (isErr(found)) throw new KestrelBootError(MODULE, `the entries whose empty texts a change of the content model concerns could not be counted: ${found.error.message}`, "setup-failed");
+  if (isErr(found))
+    throw new KestrelBootError(
+      MODULE,
+      `the entries whose empty texts a change of the content model concerns could not be counted: ${found.error.message}`,
+      "setup-failed",
+    );
 
-  const convertAgain = async (convert: ReadonlySet<string>, grown: readonly Grown[]): Promise<Result<Counts, ShapeMigrationError>> => {
+  const convertAgain = async (
+    convert: ReadonlySet<string>,
+    grown: readonly Grown[],
+  ): Promise<Result<Counts, ShapeMigrationError>> => {
     const counted = grown.filter((one) => !isOfModel(one)).map((one) => ({ ...one, entries: 0 }));
     const read = (type: string, row: Document): void => {
       for (const one of counted) if (one.type === type && row[one.place.column] === null) one.entries += 1;
     };
-    const converted = await walkOf(running, { only: new Set([...convert, ...counted.map(({ type }) => type)]), read }).convert(db);
+    const converted = await walkOf(running, {
+      only: new Set([...convert, ...counted.map(({ type }) => type)]),
+      read,
+    }).convert(db);
     if (converted.ok) warnOfGrown(logger, model, counted);
     return converted;
   };
@@ -264,7 +359,10 @@ export async function createSettling({ db, logger, ...conversion }: Omit<Convers
     const { migrations, state } = guarded.value;
     const applied = migrations.find((one) => one.state === "applied")?.outcome?.counts;
     if (state !== "current") for (const { type } of types) settledTypes.add(type);
-    const converted: Result<Counts, ShapeMigrationError> = state === "current" ? await convertAgain(again ? new Set(types.map(({ type }) => type)) : convert, grown) : ok({ texts: applied?.texts ?? 0, entriesWithJson: applied?.entriesWithJson ?? 0 });
+    const converted: Result<Counts, ShapeMigrationError> =
+      state === "current"
+        ? await convertAgain(again ? new Set(types.map(({ type }) => type)) : convert, grown)
+        : ok({ texts: applied?.texts ?? 0, entriesWithJson: applied?.entriesWithJson ?? 0 });
     if (isErr(converted)) return converted;
     const written = await writeForms(db, next);
     return isErr(written) ? written : converted;
@@ -274,9 +372,14 @@ export async function createSettling({ db, logger, ...conversion }: Omit<Convers
     again: settle,
     done(counts) {
       emptyTexts.converting(null);
-      if (counts.texts + counts.entriesWithJson > 0) logger.info(`content/default: empty texts are stored as null now: ${counts.texts} in text fields, and those inside the JSON fields of ${counts.entriesWithJson} entries`, counts);
+      if (counts.texts + counts.entriesWithJson > 0)
+        logger.info(
+          `content/default: empty texts are stored as null now: ${counts.texts} in text fields, and those inside the JSON fields of ${counts.entriesWithJson} entries`,
+          counts,
+        );
     },
-    failed: "content/default: the empty texts of the stored content could not all be stored as null; reads answer null for them already, and the next attempt goes on where this one stopped",
+    failed:
+      "content/default: the empty texts of the stored content could not all be stored as null; reads answer null for them already, and the next attempt goes on where this one stopped",
     logger,
   });
 

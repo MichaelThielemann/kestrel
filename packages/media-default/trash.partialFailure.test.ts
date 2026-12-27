@@ -30,14 +30,24 @@ function flakyBlobs(): Flaky {
       blobs.set(key, data);
       return ok();
     },
-    async get(key) { return ok(blobs.get(key) ?? null); },
+    async get(key) {
+      return ok(blobs.get(key) ?? null);
+    },
     async remove(key) {
       if (self.failRemove(key)) return err(failure("TRANSIENT", `cannot remove ${key}`));
       blobs.delete(key);
       return ok();
     },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", from)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength }))); },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", from));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength })));
+    },
   };
   return self;
 }
@@ -54,7 +64,10 @@ async function setup() {
       return base.updateMany(collection, filter, patch);
     },
   };
-  const providers = new Map<string, unknown>([[BLOBSTORE.name, blobs], [PERSISTENCE.name, db]]);
+  const providers = new Map<string, unknown>([
+    [BLOBSTORE.name, blobs],
+    [PERSISTENCE.name, db],
+  ]);
   const media = boundaryCast<Media>(
     await module.setup(configSchema.parse({ allowedTypes: ["image/*"], publicCopy: { prefix: "site/" } }), {
       get: <T>(contract: { name: string }): T => boundaryCast<T>(providers.get(contract.name), "host"),
@@ -69,18 +82,28 @@ async function setup() {
 }
 
 async function put(media: Media, filename: string, folder = ""): Promise<{ id: string; filename: string }> {
-  const { item } = expectOk(await media.upload({ filename, contentType: "image/png", data: new Uint8Array([filename.length, 1]) }, folder));
+  const { item } = expectOk(
+    await media.upload({ filename, contentType: "image/png", data: new Uint8Array([filename.length, 1]) }, folder),
+  );
   return { id: item.id, filename: item.filename };
 }
 
 const copyKeyOf = (item: { id: string; filename: string }): string => `site/media/${item.id}/${item.filename}`;
 
-function run(media: Media, steps: string[], input: Parameters<typeof runPipeline>[1], seen: { ids: unknown } = { ids: null }) {
+function run(
+  media: Media,
+  steps: string[],
+  input: Parameters<typeof runPipeline>[1],
+  seen: { ids: unknown } = { ids: null },
+) {
   const capture = async (ctx: Context) => {
     seen.ids = boundaryCast<{ ids?: unknown }>(ctx.result, "host").ids;
     return ok(ctx);
   };
-  return runPipeline(definePipeline({ name: "test", steps }), input, { modules: [{ module, instance: media }], steps: { "test.capture": capture } });
+  return runPipeline(definePipeline({ name: "test", steps }), input, {
+    modules: [{ module, instance: media }],
+    steps: { "test.capture": capture },
+  });
 }
 
 describe("media.trash when storage fails in the middle of a block", () => {
@@ -119,7 +142,12 @@ describe("media.trash when storage fails in the middle of a block", () => {
 
     const again = expectOk(await media.trash([a.id, b.id]));
 
-    expect(again).toEqual({ ids: [a.id, b.id], unchanged: [a.id, b.id], skipped: [], trashVersions: { [a.id]: 1, [b.id]: 1 } });
+    expect(again).toEqual({
+      ids: [a.id, b.id],
+      unchanged: [a.id, b.id],
+      skipped: [],
+      trashVersions: { [a.id]: 1, [b.id]: 1 },
+    });
     expect(blobs.blobs.has(copyKeyOf(b))).toBe(false);
   });
 
@@ -171,7 +199,12 @@ describe("media.trash when storage fails in the middle of a block", () => {
 
   it("answers ok when nothing failed and nothing was found", async () => {
     const { media } = await setup();
-    expect(expectOk(await media.trash(["unknown"]))).toEqual({ ids: [], unchanged: [], skipped: [{ id: "unknown", reason: "not_found" }], trashVersions: {} });
+    expect(expectOk(await media.trash(["unknown"]))).toEqual({
+      ids: [],
+      unchanged: [],
+      skipped: [{ id: "unknown", reason: "not_found" }],
+      trashVersions: {},
+    });
   });
 
   it("trashes the rest of a folder and keeps the folder while an item stayed", async () => {
@@ -227,7 +260,13 @@ describe("media.restore when storage fails in the middle of a block", () => {
 
     const again = expectOk(await media.restore([a.id, b.id]));
 
-    expect(again).toEqual({ ids: [a.id, b.id], unchanged: [a.id, b.id], skipped: [], renamed: [], trashVersions: { [a.id]: 2, [b.id]: 2 } });
+    expect(again).toEqual({
+      ids: [a.id, b.id],
+      unchanged: [a.id, b.id],
+      skipped: [],
+      renamed: [],
+      trashVersions: { [a.id]: 2, [b.id]: 2 },
+    });
     expect(blobs.blobs.has(copyKeyOf(b))).toBe(true);
   });
 
@@ -257,14 +296,21 @@ describe("media.restore when storage fails in the middle of a block", () => {
 
 describe("the trash and restore step descriptions", () => {
   it("say how to read a purge reason that a client does not know", () => {
-    const described = module.describe!(boundaryCast<Media>({ listLimits: () => ({ max: 200, fallback: 200 }), publicCopyEnabled: () => true }, "host"));
+    const described = module.describe!(
+      boundaryCast<Media>({ listLimits: () => ({ max: 200, fallback: 200 }), publicCopyEnabled: () => true }, "host"),
+    );
     expect(JSON.stringify(described.purge?.output)).toContain("a client treats one it does not know as delete-failed");
   });
 
   it("list copyFailed and failed as optional fields of the answer", () => {
-    const described = module.describe!(boundaryCast<Media>({ listLimits: () => ({ max: 200, fallback: 200 }), publicCopyEnabled: () => true }, "host"));
+    const described = module.describe!(
+      boundaryCast<Media>({ listLimits: () => ({ max: 200, fallback: 200 }), publicCopyEnabled: () => true }, "host"),
+    );
     for (const name of ["trash", "restore"] as const) {
-      const output = boundaryCast<{ properties: Record<string, unknown>; required: string[] }>(described[name]?.output, "host");
+      const output = boundaryCast<{ properties: Record<string, unknown>; required: string[] }>(
+        described[name]?.output,
+        "host",
+      );
       expect(Object.keys(output.properties)).toEqual(expect.arrayContaining(["copyFailed", "failed"]));
       expect(output.required).not.toContain("copyFailed");
       expect(output.required).not.toContain("failed");

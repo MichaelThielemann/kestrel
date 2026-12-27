@@ -26,10 +26,28 @@ function contextFor(project: LoadedProject, answers: ReadonlyMap<string, string>
   return { root: dir, scratch: dir, project, bootCheck: EMPTY_CHECK, readFile: readFileOrUndefined, answers };
 }
 
-async function projectWithModules(source: string, modules: Array<{ use: string; config?: Record<string, unknown> }>): Promise<LoadedProject> {
+async function projectWithModules(
+  source: string,
+  modules: Array<{ use: string; config?: Record<string, unknown> }>,
+): Promise<LoadedProject> {
   const configFile = join(dir, "kestrel.config.ts");
   await writeFile(configFile, source);
-  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: Object.fromEntries(modules.map((m) => m.use).filter((u) => u.startsWith("@")).map((u) => [u, "^5.8.0"])) }, null, 2));
+  await writeFile(
+    join(dir, "package.json"),
+    JSON.stringify(
+      {
+        name: "app",
+        dependencies: Object.fromEntries(
+          modules
+            .map((m) => m.use)
+            .filter((u) => u.startsWith("@"))
+            .map((u) => [u, "^5.8.0"]),
+        ),
+      },
+      null,
+      2,
+    ),
+  );
   return {
     input: { config: { modules, triggers: [] }, modules: {}, pipelines: [] },
     kind: "backend",
@@ -40,14 +58,22 @@ async function projectWithModules(source: string, modules: Array<{ use: string; 
 }
 
 async function projectWithConfig(source: string, moduleUses: string[]): Promise<LoadedProject> {
-  return projectWithModules(source, moduleUses.map((use) => ({ use, config: {} })));
+  return projectWithModules(
+    source,
+    moduleUses.map((use) => ({ use, config: {} })),
+  );
 }
 
 describe("deps/kestrel-range", () => {
   it("fires for a non-6.x kestrel dependency and sets it to ^6.0.0", async () => {
-    const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", ["@michaelthielemann/kestrel-events-inmemory"]);
+    const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", [
+      "@michaelthielemann/kestrel-events-inmemory",
+    ]);
     const findings = await kestrelRangeRule.check(contextFor(project));
-    expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-cli"]);
+    expect(findings.map((f) => f.where.module)).toEqual([
+      "@michaelthielemann/kestrel-events-inmemory",
+      "@michaelthielemann/kestrel-cli",
+    ]);
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
     const pkgSource = readFileOrUndefined(join(dir, "package.json"))!;
     const { text } = applyEdits(pkgSource, edits);
@@ -56,7 +82,16 @@ describe("deps/kestrel-range", () => {
 
   it("does not fire once the range is already 6.x", async () => {
     const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-cli": "^6.0.0", "@michaelthielemann/kestrel-events-inmemory": "^6.0.0" } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel-cli": "^6.0.0",
+          "@michaelthielemann/kestrel-events-inmemory": "^6.0.0",
+        },
+      }),
+    );
     expect(await kestrelRangeRule.check(contextFor(project))).toEqual([]);
   });
 
@@ -98,7 +133,11 @@ describe("deps/kestrel-range", () => {
     );
     const findings = await kestrelRangeRule.check(contextFor(project));
     const byModule = findings.filter((f) => f.where.module !== "@michaelthielemann/kestrel-cli");
-    expect(byModule.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-media-default"]);
+    expect(byModule.map((f) => f.where.module)).toEqual([
+      "@michaelthielemann/kestrel",
+      "@michaelthielemann/kestrel-events-inmemory",
+      "@michaelthielemann/kestrel-media-default",
+    ]);
     expect(byModule.every((f) => f.fix.kind === "manual")).toBe(true);
     expect(byModule[0]?.suggestion).toBe("point @michaelthielemann/kestrel at a 6.x release");
   });
@@ -123,21 +162,52 @@ describe("deps/kestrel-range", () => {
       }),
     );
     const findings = await kestrelRangeRule.check(contextFor(project));
-    expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-media-default", "@michaelthielemann/kestrel-authn-single"]);
+    expect(findings.map((f) => f.where.module)).toEqual([
+      "@michaelthielemann/kestrel",
+      "@michaelthielemann/kestrel-events-inmemory",
+      "@michaelthielemann/kestrel-media-default",
+      "@michaelthielemann/kestrel-authn-single",
+    ]);
     expect(findings.every((f) => f.fix.kind === "manual")).toBe(true);
   });
 
   it("treats a range with an upper bound below 6.0.0 as not 6.x", async () => {
     const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": "<6", "@michaelthielemann/kestrel-events-inmemory": "<6.0.0", "@michaelthielemann/kestrel-media-default": ">=6.0.0 <7", "@michaelthielemann/kestrel-authn-single": "< 6", "@michaelthielemann/kestrel-cli": "^6.0.0" } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel": "<6",
+          "@michaelthielemann/kestrel-events-inmemory": "<6.0.0",
+          "@michaelthielemann/kestrel-media-default": ">=6.0.0 <7",
+          "@michaelthielemann/kestrel-authn-single": "< 6",
+          "@michaelthielemann/kestrel-cli": "^6.0.0",
+        },
+      }),
+    );
     const findings = await kestrelRangeRule.check(contextFor(project));
-    expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-authn-single"]);
+    expect(findings.map((f) => f.where.module)).toEqual([
+      "@michaelthielemann/kestrel",
+      "@michaelthielemann/kestrel-events-inmemory",
+      "@michaelthielemann/kestrel-authn-single",
+    ]);
     expect(findings.every((f) => f.fix.kind === "auto")).toBe(true);
   });
 
   it("needs every alternative of a || range to be 6.x", async () => {
     const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": "^6.0.0 || ^5", "@michaelthielemann/kestrel-events-inmemory": "^6.0.0 || ^6.1.0", "@michaelthielemann/kestrel-cli": "^6.0.0" } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel": "^6.0.0 || ^5",
+          "@michaelthielemann/kestrel-events-inmemory": "^6.0.0 || ^6.1.0",
+          "@michaelthielemann/kestrel-cli": "^6.0.0",
+        },
+      }),
+    );
     const findings = await kestrelRangeRule.check(contextFor(project));
     expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel"]);
     expect(findings[0]?.fix.kind).toBe("auto");
@@ -145,8 +215,21 @@ describe("deps/kestrel-range", () => {
 
   it("still sets a 5.x range, short or full, to ^6.0.0", async () => {
     const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": "^5", "@michaelthielemann/kestrel-events-inmemory": "5.x", "@michaelthielemann/kestrel-cli": "^6.0.0" } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel": "^5",
+          "@michaelthielemann/kestrel-events-inmemory": "5.x",
+          "@michaelthielemann/kestrel-cli": "^6.0.0",
+        },
+      }),
+    );
     const findings = await kestrelRangeRule.check(contextFor(project));
-    expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-events-inmemory"]);
+    expect(findings.map((f) => f.where.module)).toEqual([
+      "@michaelthielemann/kestrel",
+      "@michaelthielemann/kestrel-events-inmemory",
+    ]);
   });
 });

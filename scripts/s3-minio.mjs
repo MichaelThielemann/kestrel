@@ -59,8 +59,7 @@ async function waitForHealth(timeoutMs) {
       const res = await fetch(`${ENDPOINT}/minio/health/live`);
       if (res.ok) return;
       // eslint-disable-next-line no-empty -- an unreachable endpoint means the container is not up yet
-    } catch {
-    }
+    } catch {}
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error(`MinIO did not become healthy within ${timeoutMs}ms`);
@@ -77,7 +76,9 @@ async function ensureBucket() {
     await client.send(new HeadBucketCommand({ Bucket: BUCKET }));
   } catch (error) {
     if (error.name !== "NotFound" && error.$metadata?.httpStatusCode !== 404) {
-      throw new Error(`HeadBucket failed for endpoint ${ENDPOINT}, bucket "${BUCKET}": ${error.message ?? error}`, { cause: error });
+      throw new Error(`HeadBucket failed for endpoint ${ENDPOINT}, bucket "${BUCKET}": ${error.message ?? error}`, {
+        cause: error,
+      });
     }
     await client.send(new CreateBucketCommand({ Bucket: BUCKET }));
   }
@@ -88,13 +89,20 @@ async function main() {
   ensureImage(image);
   console.log(`== starting MinIO container ${CONTAINER_NAME}`);
   run(RUNTIME, [
-    "run", "-d", "--rm",
-    "--name", CONTAINER_NAME,
-    "-p", `127.0.0.1:${PORT}:9000`,
-    "-e", `MINIO_ROOT_USER=${ROOT_USER}`,
-    "-e", `MINIO_ROOT_PASSWORD=${ROOT_PASSWORD}`,
+    "run",
+    "-d",
+    "--rm",
+    "--name",
+    CONTAINER_NAME,
+    "-p",
+    `127.0.0.1:${PORT}:9000`,
+    "-e",
+    `MINIO_ROOT_USER=${ROOT_USER}`,
+    "-e",
+    `MINIO_ROOT_PASSWORD=${ROOT_PASSWORD}`,
     image,
-    "server", "/data",
+    "server",
+    "/data",
   ]);
 
   try {

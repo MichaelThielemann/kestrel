@@ -31,10 +31,26 @@ const PATTERN_SENTENCE = /^must have the form its pattern allows \(rule pattern,
 const WHITE_SPACE = /\p{White_Space}/u;
 const NOT_WHITE_SPACE = /\P{White_Space}/u;
 
-const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+const EMAIL =
+  /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 
 const WHITE_SPACE_REFERENCES: ReadonlySet<string> = new Set([
-  "nbsp", "NonBreakingSpace", "ensp", "emsp", "emsp13", "emsp14", "numsp", "puncsp", "thinsp", "ThinSpace", "hairsp", "VeryThinSpace", "MediumSpace", "ThickSpace", "Tab", "NewLine",
+  "nbsp",
+  "NonBreakingSpace",
+  "ensp",
+  "emsp",
+  "emsp13",
+  "emsp14",
+  "numsp",
+  "puncsp",
+  "thinsp",
+  "ThinSpace",
+  "hairsp",
+  "VeryThinSpace",
+  "MediumSpace",
+  "ThickSpace",
+  "Tab",
+  "NewLine",
 ]);
 
 const NUMERIC_REFERENCE = /#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/y;
@@ -94,7 +110,10 @@ function holdsHtmlContent(html: string): boolean {
     const next = html.charAt(i + 1);
     if (char === "<" && html.startsWith("<!--", i)) {
       i = afterComment(html, i);
-    } else if (char === "<" && (next === "!" || next === "?" || (next === "/" && !ASCII_LETTER.test(html.charAt(i + 2))))) {
+    } else if (
+      char === "<" &&
+      (next === "!" || next === "?" || (next === "/" && !ASCII_LETTER.test(html.charAt(i + 2))))
+    ) {
       const end = html.indexOf(">", i + 2);
       i = end === -1 ? html.length : end + 1;
     } else if (char === "<" && (next === "/" || ASCII_LETTER.test(next))) {
@@ -135,9 +154,16 @@ const ALLOWS: Readonly<Record<ValueRuleName, (value: string, kind: ValueKind) =>
  * semicolon, and the numeric references 128 to 159 stand for Windows-1252 characters, none of them white space. `url`
  * refuses white space and control characters before the URL parser sees the value, since the parser drops them.
  */
-export function brokenValueRules(value: string, rules: readonly ValueRule[], kind: ValueKind, matches?: PatternMatcher): ValueRule[] {
+export function brokenValueRules(
+  value: string,
+  rules: readonly ValueRule[],
+  kind: ValueKind,
+  matches?: PatternMatcher,
+): ValueRule[] {
   if (isEmptyValue(value)) return [];
-  return rules.filter((rule) => (typeof rule === "string" ? !ALLOWS[rule](value, kind) : matches !== undefined && !matches(rule.pattern, value)));
+  return rules.filter((rule) =>
+    typeof rule === "string" ? !ALLOWS[rule](value, kind) : matches !== undefined && !matches(rule.pattern, value),
+  );
 }
 
 /** The English sentence of a broken built-in rule: it names the rule and says what is allowed. */

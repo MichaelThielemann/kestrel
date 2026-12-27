@@ -22,7 +22,12 @@ export function createCopies(rt: Runtime) {
     return `${config.prefix}${mediaId}/${size}.${ext}`;
   }
 
-  async function putCopy(mediaId: string, file: string, data: Uint8Array, contentType: string): Promise<Result<boolean, KestrelError>> {
+  async function putCopy(
+    mediaId: string,
+    file: string,
+    data: Uint8Array,
+    contentType: string,
+  ): Promise<Result<boolean, KestrelError>> {
     const key = copyKey(mediaId, file);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const hidden = await rt.store.isHidden(mediaId);
@@ -36,7 +41,12 @@ export function createCopies(rt: Runtime) {
       const withdrawn = await blobs.remove(key);
       if (isErr(withdrawn)) return withdrawn;
     }
-    return err(failure("TRANSIENT", `images: media/${mediaId} was hidden during each of 3 attempts to write its copy ${file}, so the copy was removed`));
+    return err(
+      failure(
+        "TRANSIENT",
+        `images: media/${mediaId} was hidden during each of 3 attempts to write its copy ${file}, so the copy was removed`,
+      ),
+    );
   }
 
   async function removeAllCopies(mediaId: string): Promise<Result<number, KestrelError>> {
@@ -53,14 +63,17 @@ export function createCopies(rt: Runtime) {
   async function loadOriginal(mediaId: string): Promise<Result<Original | null, KestrelError>> {
     const loaded = await library.load(mediaId);
     if (isErr(loaded)) return loaded;
-    return ok(loaded.value === null ? null : { data: loaded.value.data, publishedType: loaded.value.file.publishedType });
+    return ok(
+      loaded.value === null ? null : { data: loaded.value.data, publishedType: loaded.value.file.publishedType },
+    );
   }
 
   async function contentFor(item: MediaFile, row: Variant | null): Promise<Result<Content | null, KestrelError>> {
     if (row !== null && row.state !== "planned" && row.bytes > 0) {
       const rendered = await blobs.get(row.key);
       if (isErr(rendered)) return rendered;
-      if (rendered.value !== null) return ok({ data: rendered.value, contentType: publicTypeOf(contentTypeOf(row.format)), rendered: true });
+      if (rendered.value !== null)
+        return ok({ data: rendered.value, contentType: publicTypeOf(contentTypeOf(row.format)), rendered: true });
     }
     const original = await loadOriginal(item.id);
     if (isErr(original)) return original;
@@ -86,7 +99,12 @@ export function createCopies(rt: Runtime) {
     return isErr(undone) ? undone : ok(false);
   }
 
-  async function writeRowCopy(lease: Lease, item: MediaFile, row: Variant, heldSize?: number): Promise<Result<CopyOutcome, KestrelError>> {
+  async function writeRowCopy(
+    lease: Lease,
+    item: MediaFile,
+    row: Variant,
+    heldSize?: number,
+  ): Promise<Result<CopyOutcome, KestrelError>> {
     const content = await contentFor(item, row);
     if (isErr(content) || content.value === null) return isErr(content) ? content : ok("missing");
     const heldOther = heldSize !== undefined && heldSize !== content.value.data.byteLength;
@@ -109,7 +127,14 @@ export function createCopies(rt: Runtime) {
     const held = await blobs.get(row.key);
     if (isErr(held)) return held;
     if (held.value !== null && held.value.byteLength === row.bytes) return ok(false);
-    const requeued = await rt.leases.updateAsRead(row, { state: "pending", attempts: 0, error: null, errorCode: null, renders: (row.renders ?? 0) + 1, updatedAt: now() });
+    const requeued = await rt.leases.updateAsRead(row, {
+      state: "pending",
+      attempts: 0,
+      error: null,
+      errorCode: null,
+      renders: (row.renders ?? 0) + 1,
+      updatedAt: now(),
+    });
     if (isErr(requeued)) return requeued;
     if (requeued.value !== null) rt.store.raiseVariantsChanged([lease.mediaId]);
     return ok(requeued.value !== null);
@@ -122,7 +147,12 @@ export function createCopies(rt: Runtime) {
     return blobs.remove(`${config.prefix}${mediaId}/${file}`);
   }
 
-  async function writeOwnedCopy(lease: Lease, media: MediaFile, file: string, heldSize?: number): Promise<Result<CopyOutcome, KestrelError>> {
+  async function writeOwnedCopy(
+    lease: Lease,
+    media: MediaFile,
+    file: string,
+    heldSize?: number,
+  ): Promise<Result<CopyOutcome, KestrelError>> {
     const owner = await rt.store.ownerOf(media.id, file);
     if (isErr(owner)) return owner;
     if (owner.value.row !== null) return writeRowCopy(lease, media, owner.value.row, heldSize);
@@ -181,5 +211,18 @@ export function createCopies(rt: Runtime) {
     });
   }
 
-  return { publicTree, copyKey, variantKey, putCopy, removeAllCopies, loadOriginal, contentFor, requeueUnrecorded, removeRetiredRender, writeOwnedCopy, removeForeignCopy, writeCopiesOf };
+  return {
+    publicTree,
+    copyKey,
+    variantKey,
+    putCopy,
+    removeAllCopies,
+    loadOriginal,
+    contentFor,
+    requeueUnrecorded,
+    removeRetiredRender,
+    writeOwnedCopy,
+    removeForeignCopy,
+    writeCopiesOf,
+  };
 }

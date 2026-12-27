@@ -8,14 +8,30 @@ import type { RunOptions } from "./run.ts";
 const harbour = `${PREFIXES.media}m1/harbour.jpg`;
 const text = (data: Uint8Array | undefined): string => new TextDecoder().decode(data ?? new Uint8Array());
 
-async function restoreOverDamage(h: Harness, appBucket: MemoryBucket, backupBucket: MemoryBucket, extra: Partial<RunOptions> = {}): Promise<void> {
+async function restoreOverDamage(
+  h: Harness,
+  appBucket: MemoryBucket,
+  backupBucket: MemoryBucket,
+  extra: Partial<RunOptions> = {},
+): Promise<void> {
   await h.app.start();
   await h.app.seed();
   const backup = await h.run(["backup", "create", "--freeze", "--json"], extra);
   expect(backup.code).toBe(0);
   appBucket.tamper(harbour, new TextEncoder().encode("encrypted by someone else"));
 
-  const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"], extra);
+  const restored = await h.run(
+    [
+      "restore",
+      "--backup",
+      String(backup.json.id),
+      "--yes",
+      "--answers",
+      h.answers({ "access-changes": "accept" }),
+      "--json",
+    ],
+    extra,
+  );
   expect(restored.stderr).toContain(`${harbour} does not hash to the checksum of its media row`);
   expect(restored.code).toBe(0);
   expect(text(appBucket.objects.get(harbour)?.data)).toBe("harbour image bytes");
@@ -51,7 +67,9 @@ describe("a restore over an original that was overwritten outside the tool", () 
       prod.backups = { prefix: LOCATION, storage: { bucket: "damaged-original-backups" } };
     });
     try {
-      await restoreOverDamage(h, appBucket, backupBucket, { stores: (config: { bucket: string }) => (config.bucket === "damaged-original-backups" ? backups : app) });
+      await restoreOverDamage(h, appBucket, backupBucket, {
+        stores: (config: { bucket: string }) => (config.bucket === "damaged-original-backups" ? backups : app),
+      });
     } finally {
       await h.dispose();
     }
@@ -82,7 +100,8 @@ describe("a restore whose pre-restore backup fails", () => {
     const store = {
       ...inner,
       put: async (key: string, data: Uint8Array, options?: { contentType?: string }) => {
-        if (failManifest && key.includes("-pre-restore-") && key.endsWith("/manifest.json")) throw new Error(`connection reset writing ${key}`);
+        if (failManifest && key.includes("-pre-restore-") && key.endsWith("/manifest.json"))
+          throw new Error(`connection reset writing ${key}`);
         return inner.put(key, data, options);
       },
     };
@@ -95,7 +114,14 @@ describe("a restore whose pre-restore backup fails", () => {
       h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
       await h.app.sync();
       failManifest = true;
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+      ]);
       expect(restored.code).toBe(1);
       expect(restored.stderr).toContain("--no-safety-backup");
       expect((await h.app.status()).state).toBe("started");

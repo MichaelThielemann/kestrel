@@ -2,7 +2,14 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { bootMovedSite, letTimePass, linksOf, staticAnswer, type MovedSite, type MovedSiteOptions } from "./__fixtures__/movedSite.ts";
+import {
+  bootMovedSite,
+  letTimePass,
+  linksOf,
+  staticAnswer,
+  type MovedSite,
+  type MovedSiteOptions,
+} from "./__fixtures__/movedSite.ts";
 
 const PROCESS = fileURLToPath(new URL("./movedProcess.fixture.ts", import.meta.url));
 
@@ -16,12 +23,26 @@ const LONGER_THAN_EVERY_WINDOW_MS = 500;
 const LONGER_THAN_A_CLAIM_MS = 600_000;
 const settled = () => new Promise((resolve) => setTimeout(resolve, LONGER_THAN_EVERY_WINDOW_MS));
 
-describe.each([["direct", false], ["queue", true]] as const)("the links of the stored files while a render at a new address fails (%s)", (_mode, queued) => {
-  async function site(options: Partial<MovedSiteOptions> = {}): Promise<{ dir: string; site: MovedSite; leads: (links: Record<string, string[]>) => Promise<void> }> {
+describe.each([
+  ["direct", false],
+  ["queue", true],
+] as const)("the links of the stored files while a render at a new address fails (%s)", (_mode, queued) => {
+  async function site(
+    options: Partial<MovedSiteOptions> = {},
+  ): Promise<{ dir: string; site: MovedSite; leads: (links: Record<string, string[]>) => Promise<void> }> {
     const dir = options.dir ?? tempDir("kestrel-links-after-");
     const booted = await bootMovedSite({ dir, queued, ...options });
     running.push(booted);
-    return { dir, site: booted, leads: (links) => expect.poll(() => Object.fromEntries(Object.keys(links).map((path) => [path, linksOf(dir, path)])), { timeout: 10_000 }).toEqual(links) };
+    return {
+      dir,
+      site: booted,
+      leads: (links) =>
+        expect
+          .poll(() => Object.fromEntries(Object.keys(links).map((path) => [path, linksOf(dir, path)])), {
+            timeout: 10_000,
+          })
+          .toEqual(links),
+    };
   }
 
   it("lead to the old address until the page is delivered at the new one", async () => {
@@ -86,30 +107,38 @@ describe.each([["direct", false], ["queue", true]] as const)("the links of the s
     await leads({ "/linking": ["#"] });
   });
 
-  it.each(["render", "linking"])("lead to the new address after a restart when the process ended during the %s", async (at) => {
-    const first = await site();
-    const id = await first.site.create("old");
-    await first.site.create("linking", linkTo(id));
-    await first.leads({ "/linking": ["/old"] });
-    await settled();
-    await first.site.kestrel.stop();
-    running.splice(0);
+  it.each(["render", "linking"])(
+    "lead to the new address after a restart when the process ended during the %s",
+    async (at) => {
+      const first = await site();
+      const id = await first.site.create("old");
+      await first.site.create("linking", linkTo(id));
+      await first.leads({ "/linking": ["/old"] });
+      await settled();
+      await first.site.kestrel.stop();
+      running.splice(0);
 
-    const child = spawn(process.execPath, ["--no-warnings", PROCESS, first.dir, queued ? "queue" : "direct", id, "new", at], { stdio: "inherit" });
-    const signal = await new Promise<NodeJS.Signals | null>((resolve, reject) => {
-      child.on("error", reject);
-      child.on("close", (_code, ended) => resolve(ended));
-    });
-    expect(signal).toBe("SIGKILL");
-    expect(linksOf(first.dir, "/linking")).toEqual(["/old"]);
+      const child = spawn(
+        process.execPath,
+        ["--no-warnings", PROCESS, first.dir, queued ? "queue" : "direct", id, "new", at],
+        { stdio: "inherit" },
+      );
+      const signal = await new Promise<NodeJS.Signals | null>((resolve, reject) => {
+        child.on("error", reject);
+        child.on("close", (_code, ended) => resolve(ended));
+      });
+      expect(signal).toBe("SIGKILL");
+      expect(linksOf(first.dir, "/linking")).toEqual(["/old"]);
 
-    letTimePass(first.dir, LONGER_THAN_A_CLAIM_MS);
-    const { site: restarted, leads } = await site({ dir: first.dir });
-    await restarted.run("resumePaths");
-    await restarted.run("resumeStale");
-    await leads({ "/linking": ["/new"] });
-    expect(staticAnswer(first.dir, "/new").status).toBe(200);
-  }, 30_000);
+      letTimePass(first.dir, LONGER_THAN_A_CLAIM_MS);
+      const { site: restarted, leads } = await site({ dir: first.dir });
+      await restarted.run("resumePaths");
+      await restarted.run("resumeStale");
+      await leads({ "/linking": ["/new"] });
+      expect(staticAnswer(first.dir, "/new").status).toBe(200);
+    },
+    30_000,
+  );
 });
 
 describe.each([

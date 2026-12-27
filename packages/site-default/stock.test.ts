@@ -12,9 +12,25 @@ import { tempDir } from "../../test-fixtures/tempDir.ts";
 import { recordingEvents } from "./__fixtures__/routed.ts";
 import { createSitePaths, type SitePaths } from "./paths.ts";
 import { routeWith, routesConfig, type Mounts, type Move } from "./routes.ts";
-import { claimOf, derive, DOCS, META, PATHS, RUNS, type Base, type ClaimRow, type DocRow, type MetaRow, type RunRow } from "./table.ts";
+import {
+  claimOf,
+  derive,
+  DOCS,
+  META,
+  PATHS,
+  RUNS,
+  type Base,
+  type ClaimRow,
+  type DocRow,
+  type MetaRow,
+  type RunRow,
+} from "./table.ts";
 
-const FIELDS: ContentModel["types"][string]["fields"] = { slug: { type: "slug", localized: true }, title: { type: "text", localized: true }, status: { type: "enum", options: ["draft", "published"], localized: true } };
+const FIELDS: ContentModel["types"][string]["fields"] = {
+  slug: { type: "slug", localized: true },
+  title: { type: "text", localized: true },
+  status: { type: "enum", options: ["draft", "published"], localized: true },
+};
 const MODEL: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
@@ -26,7 +42,10 @@ const MODEL: ContentModel = {
 };
 const LOCALES = ["de", "en"];
 const CONFIG = routesConfig({
-  routes: { pages: routeWith({ home: "home", parentField: "parent", liveWhen: { status: "published" } }), posts: routeWith({ liveWhen: { status: "published" }, mount: true }) },
+  routes: {
+    pages: routeWith({ home: "home", parentField: "parent", liveWhen: { status: "published" } }),
+    posts: routeWith({ liveWhen: { status: "published" }, mount: true }),
+  },
   mounts: { type: "settings", field: "mounts" },
 });
 const FORMAT = { defaultLocale: "de", locales: LOCALES, config: CONFIG };
@@ -76,18 +95,29 @@ async function startProcess(seams: Seams = {}): Promise<Process> {
   const read = new Map<string, number>();
   const emitted: Move[][] = [];
   const stored = counting(db, read);
-  const paths = await createSitePaths(CONFIG, { content: raw, db: seams.wrap?.(stored) ?? stored, events: recordingEvents(emitted), logger: silentLogger, ...(seams.now === undefined ? {} : { now: seams.now }) });
+  const paths = await createSitePaths(CONFIG, {
+    content: raw,
+    db: seams.wrap?.(stored) ?? stored,
+    events: recordingEvents(emitted),
+    logger: silentLogger,
+    ...(seams.now === undefined ? {} : { now: seams.now }),
+  });
   return { db, raw, paths, emitted, readByCollection: read };
 }
 
 type Write = () => Promise<{ type: string; id: string; locale?: string }>;
 
-async function save(p: Process, write: Write, end: "commit" | "rollback" = "commit"): Promise<{ runId: string } | { code: string }> {
+async function save(
+  p: Process,
+  write: Write,
+  end: "commit" | "rollback" = "commit",
+): Promise<{ runId: string } | { code: string }> {
   const runId = randomUUID();
   let code: string | undefined;
   const outcome = await p.db.scope({ pipeline: "save", group: 1 }, async () => {
     const { type, id, locale } = await write();
-    const indexed = type === "settings" ? await p.paths.indexMounts(runId) : await p.paths.index(type, id, runId, locale);
+    const indexed =
+      type === "settings" ? await p.paths.indexMounts(runId) : await p.paths.index(type, id, runId, locale);
     if (isErr(indexed)) code = indexed.error.code;
     return code === undefined ? end : "rollback";
   });
@@ -110,7 +140,17 @@ async function basesFromContent(raw: Content): Promise<Base[]> {
       for (const doc of expectOk(await raw.list(type, {}, { locale, sort: { id: "asc" }, limit: 1000 })).items) {
         const own = typeof doc.slug === "string" && doc.slug !== "" ? doc.slug : null;
         const parent = typeof doc.parent === "string" ? doc.parent : null;
-        bases.push({ type, docId: doc.id, locale, own, slug: own, live: doc.status === "published", parent, createdAt: doc.createdAt, updatedAt: doc.updatedAt });
+        bases.push({
+          type,
+          docId: doc.id,
+          locale,
+          own,
+          slug: own,
+          live: doc.status === "published",
+          parent,
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+        });
       }
     }
   }
@@ -146,11 +186,18 @@ function generator(seed: number): (below: number) => number {
   };
 }
 
-const page = (p: Process, fields: Record<string, unknown>): Write => async () => ({ type: "pages", id: expectOk(await p.raw.create("pages", { title: "T", status: "published", ...fields })).id });
-const change = (p: Process, id: string, fields: Record<string, unknown>, locale = "de"): Write => async () => {
-  expectOk(await p.raw.update("pages", id, fields, { locale }));
-  return { type: "pages", id, locale };
-};
+const page =
+  (p: Process, fields: Record<string, unknown>): Write =>
+  async () => ({
+    type: "pages",
+    id: expectOk(await p.raw.create("pages", { title: "T", status: "published", ...fields })).id,
+  });
+const change =
+  (p: Process, id: string, fields: Record<string, unknown>, locale = "de"): Write =>
+  async () => {
+    expectOk(await p.raw.update("pages", id, fields, { locale }));
+    return { type: "pages", id, locale };
+  };
 
 describe("site/default path index: what a save reads", () => {
   it("reads the same number of stored rows with 50 and with 500 pages", async () => {
@@ -158,7 +205,8 @@ describe("site/default path index: what a save reads", () => {
       const p = await startProcess();
       const have = (await rows(p.db, "pages")).length;
       const outcome = await p.db.scope({ pipeline: "seed", group: 1 }, async () => {
-        for (let i = have; i < count; i++) expectOk(await p.raw.create("pages", { slug: `s-${i}`, title: "S", status: "published" }));
+        for (let i = have; i < count; i++)
+          expectOk(await p.raw.create("pages", { slug: `s-${i}`, title: "S", status: "published" }));
         return "commit";
       });
       expect(outcome).toEqual({ kind: "settled", verdict: "commit" });
@@ -168,7 +216,11 @@ describe("site/default path index: what a save reads", () => {
       const saved = await save(booted, page(booted, { slug: `new-${count}` }));
       if (!("runId" in saved)) throw new Error(saved.code);
       await booted.paths.announce(saved.runId);
-      return (booted.readByCollection.get(DOCS) ?? 0) + (booted.readByCollection.get(PATHS) ?? 0) + (booted.readByCollection.get(RUNS) ?? 0);
+      return (
+        (booted.readByCollection.get(DOCS) ?? 0) +
+        (booted.readByCollection.get(PATHS) ?? 0) +
+        (booted.readByCollection.get(RUNS) ?? 0)
+      );
     };
     const small = await readBy(50);
     expect(await readBy(500)).toBe(small);
@@ -180,7 +232,9 @@ describe("site/default path index: what a save reads", () => {
     const first = expectOk(await p.raw.create("pages", { slug: "a", title: "First", status: "published" }));
     await new Promise((resolve) => setTimeout(resolve, 2));
     const waiting = expectOk(await p.raw.create("pages", { slug: "a", title: "Waiting", status: "published" }));
-    const below = expectOk(await p.raw.create("pages", { slug: "b", title: "Below", status: "published", parent: waiting.id }));
+    const below = expectOk(
+      await p.raw.create("pages", { slug: "b", title: "Below", status: "published", parent: waiting.id }),
+    );
     const booted = await startProcess();
     expect(booted.paths.pathsOf("pages", waiting.id, "reachable").de).toBeNull();
     const before = await rows<DocRow>(booted.db, DOCS);
@@ -206,66 +260,83 @@ describe("site/default path index: below a document that lost its path", () => {
     const saved = await save(booted, page(booted, { slug: "c", parent: loser.id, status: "draft" }));
     if (!("runId" in saved)) throw new Error(saved.code);
     await expectStoredAsDerived(booted, before);
-    expect((await rows<DocRow>(booted.db, DOCS)).find((r) => r.own === "c")).toMatchObject({ tail: "a/c", valid: false });
+    expect((await rows<DocRow>(booted.db, DOCS)).find((r) => r.own === "c")).toMatchObject({
+      tail: "a/c",
+      valid: false,
+    });
   });
 });
 
 describe("site/default path index: memory plus newer runs equals a full read", () => {
-  it.each([1, 2, 3, 4])("for random saves of two processes on one file, rolled back and unannounced ones included (seed %i)", async (seed) => {
-    const next = generator(seed);
-    const written = await startProcess();
-    for (const slug of ["a", "a", "b", "b", "b"]) expectOk(await written.raw.create("pages", { slug, title: "T", status: "published" }));
-    const processes = [await startProcess(), await startProcess()];
-    const slugs = ["home", "a", "b", "c", "d", "en"];
-    const pending: Array<{ p: Process; runId: string }> = [];
-    let refused = 0;
-    for (let step = 0; step < 90; step++) {
-      const p = processes[next(2)]!;
-      const pages = await rows(p.db, "pages");
-      const posts = await rows(p.db, "posts");
-      const some = pages[next(Math.max(pages.length, 1))]?.id;
-      const other = next(3) === 0 ? (pages[next(Math.max(pages.length, 1))]?.id ?? null) : null;
-      const post = posts[next(Math.max(posts.length, 1))]?.id;
-      const slug = slugs[next(slugs.length)]!;
-      const status = next(4) === 0 ? "draft" : "published";
-      const locale = LOCALES[next(2)]!;
-      const kind = next(10);
-      const write: Write =
-        kind < 3 || some === undefined || post === undefined
-          ? async () => {
-              const type = kind === 2 || post === undefined ? "posts" : "pages";
-              return { type, id: expectOk(await p.raw.create(type, { slug, title: "T", status, ...(type === "pages" ? { parent: other } : {}) })).id };
-            }
-          : kind < 7
-            ? change(p, some, { slug, title: "T", status }, locale)
-            : kind === 7
-              ? change(p, some, { parent: other })
-              : kind === 8
-                ? async () => {
-                    expectOk(await p.raw.remove("pages", some));
-                    return { type: "pages", id: some };
-                  }
-                : async () => {
-                    expectOk(await p.raw.set("settings", { mounts: { posts: next(3) === 0 ? null : some } }));
-                    return { type: "settings", id: "settings" };
-                  };
-      const before = await rows<DocRow>(p.db, DOCS);
-      const saved = await save(p, write, next(6) === 0 ? "rollback" : "commit");
-      if ("code" in saved) refused++;
-      else pending.push({ p, runId: saved.runId });
-      await expectStoredAsDerived(p, before);
-      while (pending.length > next(4)) {
-        const due = pending.splice(next(pending.length), 1)[0]!;
-        await due.p.paths.announce(due.runId);
+  it.each([1, 2, 3, 4])(
+    "for random saves of two processes on one file, rolled back and unannounced ones included (seed %i)",
+    async (seed) => {
+      const next = generator(seed);
+      const written = await startProcess();
+      for (const slug of ["a", "a", "b", "b", "b"])
+        expectOk(await written.raw.create("pages", { slug, title: "T", status: "published" }));
+      const processes = [await startProcess(), await startProcess()];
+      const slugs = ["home", "a", "b", "c", "d", "en"];
+      const pending: Array<{ p: Process; runId: string }> = [];
+      let refused = 0;
+      for (let step = 0; step < 90; step++) {
+        const p = processes[next(2)]!;
+        const pages = await rows(p.db, "pages");
+        const posts = await rows(p.db, "posts");
+        const some = pages[next(Math.max(pages.length, 1))]?.id;
+        const other = next(3) === 0 ? (pages[next(Math.max(pages.length, 1))]?.id ?? null) : null;
+        const post = posts[next(Math.max(posts.length, 1))]?.id;
+        const slug = slugs[next(slugs.length)]!;
+        const status = next(4) === 0 ? "draft" : "published";
+        const locale = LOCALES[next(2)]!;
+        const kind = next(10);
+        const write: Write =
+          kind < 3 || some === undefined || post === undefined
+            ? async () => {
+                const type = kind === 2 || post === undefined ? "posts" : "pages";
+                return {
+                  type,
+                  id: expectOk(
+                    await p.raw.create(type, {
+                      slug,
+                      title: "T",
+                      status,
+                      ...(type === "pages" ? { parent: other } : {}),
+                    }),
+                  ).id,
+                };
+              }
+            : kind < 7
+              ? change(p, some, { slug, title: "T", status }, locale)
+              : kind === 7
+                ? change(p, some, { parent: other })
+                : kind === 8
+                  ? async () => {
+                      expectOk(await p.raw.remove("pages", some));
+                      return { type: "pages", id: some };
+                    }
+                  : async () => {
+                      expectOk(await p.raw.set("settings", { mounts: { posts: next(3) === 0 ? null : some } }));
+                      return { type: "settings", id: "settings" };
+                    };
+        const before = await rows<DocRow>(p.db, DOCS);
+        const saved = await save(p, write, next(6) === 0 ? "rollback" : "commit");
+        if ("code" in saved) refused++;
+        else pending.push({ p, runId: saved.runId });
+        await expectStoredAsDerived(p, before);
+        while (pending.length > next(4)) {
+          const due = pending.splice(next(pending.length), 1)[0]!;
+          await due.p.paths.announce(due.runId);
+        }
       }
-    }
-    expect(refused).toBeGreaterThan(5);
-    expect(refused).toBeLessThan(70);
-    for (const p of processes) {
-      expectOk(await p.paths.resume());
-      await expectMemoryAsStored(p);
-    }
-  });
+      expect(refused).toBeGreaterThan(5);
+      expect(refused).toBeLessThan(70);
+      for (const p of processes) {
+        expectOk(await p.paths.resume());
+        await expectMemoryAsStored(p);
+      }
+    },
+  );
 
   it("two saves right after each other see each other before either is announced", async () => {
     const p = await startProcess();
@@ -277,7 +348,12 @@ describe("site/default path index: memory plus newer runs equals a full read", (
     await expectMemoryAsStored(p);
     await p.paths.announce(first.runId);
     await expectMemoryAsStored(p);
-    expect(p.emitted.flat().map((m) => m.to).sort()).toEqual(["/a", "/b"]);
+    expect(
+      p.emitted
+        .flat()
+        .map((m) => m.to)
+        .sort(),
+    ).toEqual(["/a", "/b"]);
   });
 
   it("a process that was idle for longer than runs are kept reads every row again", async () => {

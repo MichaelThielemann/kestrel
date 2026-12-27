@@ -56,8 +56,13 @@ export interface CutDocument<D> {
  * parts the site no longer declares, see `Completeness.withoutUndeclared`. Without a provider, and in a field it does not
  * look into, everything is declared.
  */
-export function declaredCut(completeness: Completeness | undefined, type: string): <D extends Readonly<Record<string, unknown>>>(document: D) => CutDocument<D> {
-  const fields = (completeness?.targets() ?? []).flatMap((target) => (target.startsWith(`${type}.`) ? [target.slice(type.length + 1)] : []));
+export function declaredCut(
+  completeness: Completeness | undefined,
+  type: string,
+): <D extends Readonly<Record<string, unknown>>>(document: D) => CutDocument<D> {
+  const fields = (completeness?.targets() ?? []).flatMap((target) =>
+    target.startsWith(`${type}.`) ? [target.slice(type.length + 1)] : [],
+  );
   return (document) => {
     const changed: Record<string, unknown> = {};
     const unread: UnreadField[] = [];
@@ -82,7 +87,11 @@ export interface EntryRef {
 }
 
 /** What is wrong with an entry that cannot be given out, and what to do, in one sentence. `afterwards` is a step that has to follow the fix. */
-export function unreadSentence({ type, id }: EntryRef, { field, cause, fix }: UnreadField, afterwards?: string): string {
+export function unreadSentence(
+  { type, id }: EntryRef,
+  { field, cause, fix }: UnreadField,
+  afterwards?: string,
+): string {
   return `${type}${id === undefined ? "" : `/${id}`} is not given out because of its field "${field}": ${cause}; ${fix}${afterwards === undefined ? "" : `, ${afterwards}`}`;
 }
 
@@ -93,14 +102,22 @@ const REMEMBERED = 1000;
  * once in a process, not at each read; after a thousand entries what was logged is forgotten. `where` is the module
  * that leaves the entry out, `afterwards` a step that has to follow the fix there.
  */
-export function unreadReport(logger: Logger, where: string, afterwards?: string): (entry: EntryRef, unread: UnreadField, updatedAt: unknown) => void {
+export function unreadReport(
+  logger: Logger,
+  where: string,
+  afterwards?: string,
+): (entry: EntryRef, unread: UnreadField, updatedAt: unknown) => void {
   const logged = new Map<string, unknown>();
   return (entry, unread, updatedAt) => {
     const key = JSON.stringify([entry.type, entry.id, entry.locale]);
     if (logged.has(key) && logged.get(key) === updatedAt) return;
     if (logged.size >= REMEMBERED) logged.clear();
     logged.set(key, updatedAt);
-    logger.error(`${where}: ${unreadSentence(entry, unread, afterwards)}`, { reason: VALUE_TOO_LARGE, ...entry, field: unread.field });
+    logger.error(`${where}: ${unreadSentence(entry, unread, afterwards)}`, {
+      reason: VALUE_TOO_LARGE,
+      ...entry,
+      field: unread.field,
+    });
   };
 }
 
@@ -118,18 +135,38 @@ export interface UndeclaredRestored {
 export const UNDECLARED_ANSWER = "_undeclared";
 
 /** The parts of a restored entry in the fields the caller sees, or `undefined` when there is none. */
-export function undeclaredRestored(parts: RestoredParts | undefined, kept: KeptFields | undefined, locale: string | undefined): UndeclaredRestored | undefined {
-  const places = Object.entries(parts ?? {}).flatMap(([field, found]) => (isKept(kept, field) ? [] : found.map((part) => ({ ...part, path: `${pointerTo(field)}${part.path}` }))));
-  return places.length === 0 ? undefined : { ...(locale === undefined ? {} : { locale }), places: places.slice(0, GAP_LIMIT), total: places.length };
+export function undeclaredRestored(
+  parts: RestoredParts | undefined,
+  kept: KeptFields | undefined,
+  locale: string | undefined,
+): UndeclaredRestored | undefined {
+  const places = Object.entries(parts ?? {}).flatMap(([field, found]) =>
+    isKept(kept, field) ? [] : found.map((part) => ({ ...part, path: `${pointerTo(field)}${part.path}` })),
+  );
+  return places.length === 0
+    ? undefined
+    : { ...(locale === undefined ? {} : { locale }), places: places.slice(0, GAP_LIMIT), total: places.length };
 }
 
 /** The schema of an {@link UndeclaredRestored}. */
 export const UNDECLARED_RESTORED: JsonSchema = {
   type: "object",
-  description: "what the restored entry holds although the site no longer declares it: blocks of a type that is gone (kind type) and members that were taken out (kind member); visitors do not get it, a save that leaves it out asks first; missing when there is none",
+  description:
+    "what the restored entry holds although the site no longer declares it: blocks of a type that is gone (kind type) and members that were taken out (kind member); visitors do not get it, a save that leaves it out asks first; missing when there is none",
   properties: {
     locale: { type: "string" },
-    places: { type: "array", items: { type: "object", properties: { path: { type: "string", description: "JSON Pointer into the document, such as /body/2 or /body/0/props/old" }, kind: { type: "string", enum: ["type", "member"] }, name: { type: "string" } }, required: ["path", "kind", "name"] } },
+    places: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "JSON Pointer into the document, such as /body/2 or /body/0/props/old" },
+          kind: { type: "string", enum: ["type", "member"] },
+          name: { type: "string" },
+        },
+        required: ["path", "kind", "name"],
+      },
+    },
     total: { type: "number" },
   },
   required: ["places", "total"],

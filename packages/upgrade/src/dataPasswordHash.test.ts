@@ -29,9 +29,18 @@ const SCRYPT2 = hashPassword("a long enough password");
 const FURTHER_PARTS = `${THREE_PART}$extra$parts`;
 const NOT_HEX = `scrypt$not-hex$${THREE_PART.split("$")[2]}`;
 
-async function store(users: Array<{ id: string; username: string; passwordHash: string }>, target = file): Promise<void> {
+async function store(
+  users: Array<{ id: string; username: string; passwordHash: string }>,
+  target = file,
+): Promise<void> {
   const db = createPersistenceSqlite({ file: target });
-  await db.ensureCollection("authn_users", { username: "string", passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
+  await db.ensureCollection("authn_users", {
+    username: "string",
+    passwordHash: "string",
+    roles: "json",
+    active: "boolean",
+    createdAt: "number",
+  });
   for (const user of users) await db.createOne("authn_users", { ...user, roles: [], active: true, createdAt: 1 });
   db.close();
 }
@@ -67,9 +76,20 @@ describe("data/password-hash", () => {
   });
 
   it("gives the verdict of the check the authn modules use, so a hash it accepts is never listed", async () => {
-    const hashes = [THREE_PART, SCRYPT2, FURTHER_PARTS, NOT_HEX, "scrypt$ab$cd", "plain text", "", "scrypt2$1$2$3$ab$cd"];
+    const hashes = [
+      THREE_PART,
+      SCRYPT2,
+      FURTHER_PARTS,
+      NOT_HEX,
+      "scrypt$ab$cd",
+      "plain text",
+      "",
+      "scrypt2$1$2$3$ab$cd",
+    ];
     await store(hashes.map((passwordHash, index) => ({ id: `u${index}`, username: `user${index}`, passwordHash })));
-    const named = passwordHashFindings(file).map((f) => f.message).join("\n");
+    const named = passwordHashFindings(file)
+      .map((f) => f.message)
+      .join("\n");
     hashes.forEach((hash, index) => {
       const checked = checkPasswordHash(hash);
       expect(named.includes(`user${index} (`), hash).toBe(!checked.ok && checked.kind === "unusable");
@@ -103,7 +123,13 @@ describe("data/password-hash", () => {
   });
 
   it("counts the reasons and names at most twenty accounts", async () => {
-    await store(Array.from({ length: 25 }, (_, index) => ({ id: `id${index}`, username: `user${String(index).padStart(2, "0")}`, passwordHash: FURTHER_PARTS })));
+    await store(
+      Array.from({ length: 25 }, (_, index) => ({
+        id: `id${index}`,
+        username: `user${String(index).padStart(2, "0")}`,
+        passwordHash: FURTHER_PARTS,
+      })),
+    );
     const message = passwordHashFindings(file)[0]?.message ?? "";
     expect(message).toContain("25 account(s)");
     expect(message).toContain("a scrypt hash has three parts: 25");
@@ -127,7 +153,10 @@ describe("data/password-hash", () => {
     const root = tempDir(".tmp-password-hash-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-    await writeFile(join(root, "kestrel.config.ts"), 'export default { modules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: {} }], triggers: [] };\n');
+    await writeFile(
+      join(root, "kestrel.config.ts"),
+      'export default { modules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: {} }], triggers: [] };\n',
+    );
     await store([{ id: "u2", username: "bob", passwordHash: FURTHER_PARTS }]);
     const result = await runDataStep(file, root);
     const found = result.report?.findings.filter((f) => f.rule === "data/password-hash") ?? [];

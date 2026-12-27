@@ -25,8 +25,12 @@ const ERROR_SCHEMA: JsonSchema = {
   },
   required: ["error", "code", "retryable", "runId"],
 };
-const DEFAULT_ERRORS: Record<number, string> = { 500: "internal error", 503: "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header" };
-const NO_ROOM_FOR_BODY = 'details.reason "body-budget": the bodies of other requests use up the memory set aside for uploads (details.pot "files") or for JSON and form fields ("json"), and nothing has run';
+const DEFAULT_ERRORS: Record<number, string> = {
+  500: "internal error",
+  503: "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
+};
+const NO_ROOM_FOR_BODY =
+  'details.reason "body-budget": the bodies of other requests use up the memory set aside for uploads (details.pot "files") or for JSON and form fields ("json"), and nothing has run';
 const RETRY_AFTER_HEADER = {
   description: "seconds until the client may retry",
   schema: { type: "integer" },
@@ -47,8 +51,11 @@ function pathOf(route: Route, mountPath: string): { path: string; params: string
 function mergeObjects(schemas: JsonSchema[]): JsonSchema | undefined {
   if (schemas.length === 0) return undefined;
   if (schemas.length === 1) return schemas[0];
-  const propertiesOf = (s: JsonSchema): Record<string, unknown> => boundaryCast<Record<string, unknown>>(s.properties ?? {}, "json");
-  const closed = schemas.filter((s) => s.additionalProperties === false).map((s) => new Set(Object.keys(propertiesOf(s))));
+  const propertiesOf = (s: JsonSchema): Record<string, unknown> =>
+    boundaryCast<Record<string, unknown>>(s.properties ?? {}, "json");
+  const closed = schemas
+    .filter((s) => s.additionalProperties === false)
+    .map((s) => new Set(Object.keys(propertiesOf(s))));
   const allowed = (name: string): boolean => closed.every((names) => names.has(name));
   const properties: Record<string, unknown> = {};
   const required = new Set<string>();
@@ -68,7 +75,12 @@ function componentRef(name: string): { $ref: string } {
   return { $ref: `#/components/schemas/${name}` };
 }
 
-function answersResponse(pipeline: ResolvedPipeline, descriptions: readonly StepDescription[], output: JsonSchema | undefined, schemas: Record<string, JsonSchema>): Record<string, unknown> | undefined {
+function answersResponse(
+  pipeline: ResolvedPipeline,
+  descriptions: readonly StepDescription[],
+  output: JsonSchema | undefined,
+  schemas: Record<string, JsonSchema>,
+): Record<string, unknown> | undefined {
   const narrows = pipeline.steps.at(-1)?.description.narrows;
   if (narrows === undefined || narrows.shape === "file") return undefined;
   const fold = resolveOutputSchema(descriptions);
@@ -102,7 +114,10 @@ function isSchema(value: unknown): value is JsonSchema {
 
 function fileResponse(pipeline: ResolvedPipeline): Record<string, unknown> {
   const narrows = pipeline.steps.at(-1)?.description.narrows;
-  const response: Record<string, unknown> = { description: "the file", content: { "*/*": { schema: { type: "string", format: "binary" } } } };
+  const response: Record<string, unknown> = {
+    description: "the file",
+    content: { "*/*": { schema: { type: "string", format: "binary" } } },
+  };
   if (narrows?.shape !== "file") return response;
   const answers = Object.entries(narrows.answers)
     .filter(([label]) => COMPONENT_NAME.test(label))
@@ -112,11 +127,18 @@ function fileResponse(pipeline: ResolvedPipeline): Record<string, unknown> {
 
 function declaredErrors(descriptions: readonly StepDescription[]): Record<number, string> {
   const texts = new Map<string, Set<string>>();
-  for (const d of descriptions) for (const [status, text] of Object.entries(d.errors ?? {})) texts.set(status, (texts.get(status) ?? new Set()).add(text));
+  for (const d of descriptions)
+    for (const [status, text] of Object.entries(d.errors ?? {}))
+      texts.set(status, (texts.get(status) ?? new Set()).add(text));
   return Object.fromEntries([...texts].map(([status, distinct]) => [status, [...distinct].join("; ")]));
 }
 
-function operation(route: Route, pipeline: ResolvedPipeline, params: string[], schemas: Record<string, JsonSchema>): Record<string, unknown> {
+function operation(
+  route: Route,
+  pipeline: ResolvedPipeline,
+  params: string[],
+  schemas: Record<string, JsonSchema>,
+): Record<string, unknown> {
   const descriptions = pipeline.steps.map((s) => s.description).filter((d): d is StepDescription => d !== undefined);
   const inputs = descriptions.map((d) => d.input).filter((i): i is JsonSchema => i !== undefined);
   const output = resolveResultSchema(descriptions);
@@ -133,19 +155,39 @@ function operation(route: Route, pipeline: ResolvedPipeline, params: string[], s
   const requiredQuery = new Set(descriptions.flatMap((d) => d.requiredQuery ?? []));
 
   const parameters: unknown[] = [
-    ...params.map((name) => ({ name, in: "path", required: true, schema: { type: "string" }, ...(name === "path" ? { description: "rest of the path, may contain slashes" } : {}) })),
-    ...Object.entries(query).map(([name, schema]) => ({ name, in: "query", required: requiredQuery.has(name), schema })),
+    ...params.map((name) => ({
+      name,
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+      ...(name === "path" ? { description: "rest of the path, may contain slashes" } : {}),
+    })),
+    ...Object.entries(query).map(([name, schema]) => ({
+      name,
+      in: "query",
+      required: requiredQuery.has(name),
+      schema,
+    })),
   ];
 
   const op: Record<string, unknown> = {
     operationId: pipeline.name,
-    summary: descriptions.map((d) => d.summary).filter(Boolean).join(" → ") || pipeline.name,
+    summary:
+      descriptions
+        .map((d) => d.summary)
+        .filter(Boolean)
+        .join(" → ") || pipeline.name,
     tags: [route.segments[0]?.replace(/^[:*]/, "") ?? "root"],
     "x-kestrel-pipeline": pipeline.name,
     "x-kestrel-steps": pipeline.steps.map((s) => s.name),
     parameters,
     responses: {
-      "200": binary ? fileResponse(pipeline) : (answersResponse(pipeline, descriptions, output, schemas) ?? { description: "ok", content: { "application/json": { schema: output ?? {} } } }),
+      "200": binary
+        ? fileResponse(pipeline)
+        : (answersResponse(pipeline, descriptions, output, schemas) ?? {
+            description: "ok",
+            content: { "application/json": { schema: output ?? {} } },
+          }),
       ...Object.fromEntries(
         Object.entries(errors)
           .sort(([a], [b]) => Number(a) - Number(b))
@@ -161,8 +203,14 @@ function operation(route: Route, pipeline: ResolvedPipeline, params: string[], s
     },
   };
   if (multipart) {
-    const properties = { ...boundaryCast<Record<string, unknown>>(body?.properties ?? {}, "json"), file: { type: "string", format: "binary" } };
-    op.requestBody = { required: true, content: { "multipart/form-data": { schema: { type: "object", properties, required: ["file"] } } } };
+    const properties = {
+      ...boundaryCast<Record<string, unknown>>(body?.properties ?? {}, "json"),
+      file: { type: "string", format: "binary" },
+    };
+    op.requestBody = {
+      required: true,
+      content: { "multipart/form-data": { schema: { type: "object", properties, required: ["file"] } } },
+    };
   } else if (takesBody) {
     op.requestBody = { required: true, content: { "application/json": { schema: body } } };
   }
@@ -175,7 +223,9 @@ export function generateOpenApi(kestrel: Instance, info: OpenApiInfo): Record<st
   const mountPath = (info.mountPath ?? "").replace(/(?<!\/)\/+$/, "");
   const paths: Record<string, Record<string, unknown>> = {};
   const schemas: Record<string, JsonSchema> = { Error: ERROR_SCHEMA };
-  const routes = [...kestrel.triggers.http].sort((a, b) => a.segments.join("/").localeCompare(b.segments.join("/")) || a.method.localeCompare(b.method));
+  const routes = [...kestrel.triggers.http].sort(
+    (a, b) => a.segments.join("/").localeCompare(b.segments.join("/")) || a.method.localeCompare(b.method),
+  );
   for (const route of routes) {
     const pipeline = kestrel.pipelines.get(route.pipeline);
     if (!pipeline) throw new Error(`openapi: trigger references unknown pipeline "${route.pipeline}"`);
@@ -184,7 +234,11 @@ export function generateOpenApi(kestrel: Instance, info: OpenApiInfo): Record<st
   }
   const doc: Record<string, unknown> = {
     openapi: "3.1.0",
-    info: { title: info.title, version: info.version, ...(info.description === undefined ? {} : { description: info.description }) },
+    info: {
+      title: info.title,
+      version: info.version,
+      ...(info.description === undefined ? {} : { description: info.description }),
+    },
     paths,
     components: {
       schemas,

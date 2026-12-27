@@ -13,7 +13,15 @@ import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { replicaLag } from "./replicaLag.ts";
 import { rollbackCommand } from "./rollback.ts";
-import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type VerifyResult } from "./types.ts";
+import {
+  UPDATE_EXIT,
+  type MigrateInput,
+  type MigrateResult,
+  type UpdateContext,
+  type UpdatePlan,
+  type UpdateReceipt,
+  type VerifyResult,
+} from "./types.ts";
 
 useVirtualTime();
 
@@ -45,22 +53,46 @@ describe("whether the replica of a running release is current", () => {
     h.target.status = async () => ({ state: "started", instances: 1 });
     const place = (key: string, content: string | object, age: number): void => {
       at = NOW - age;
-      bucket.write(`${prefix}gen/${key}`, typeof content === "string" ? new TextEncoder().encode(content) : jsonBytes(content), "put");
+      bucket.write(
+        `${prefix}gen/${key}`,
+        typeof content === "string" ? new TextEncoder().encode(content) : jsonBytes(content),
+        "put",
+      );
       at = NOW;
     };
-    const segment = (seq: number, age: number, lineage = 1, content = "x".repeat(100)): void => place(`${OWN}/wal/${String(lineage).padStart(6, "0")}-${String(seq).padStart(6, "0")}-20260102T100100Z.wal`, content, age);
+    const segment = (seq: number, age: number, lineage = 1, content = "x".repeat(100)): void =>
+      place(
+        `${OWN}/wal/${String(lineage).padStart(6, "0")}-${String(seq).padStart(6, "0")}-20260102T100100Z.wal`,
+        content,
+        age,
+      );
     place(`${STARTED_ON.generation}/snapshot.db`, "snapshot", 120 * MINUTE);
     place(`${STARTED_ON.generation}/applied.json`, { ...STARTED_ON, restoredAt: 1 }, 119 * MINUTE);
     place(`${OWN}/snapshot.db`, "snapshot", 119 * MINUTE);
     segment(0, 119 * MINUTE);
-    const proof = (counts: object | string, age: number): void => place(`${OWN}/synced.json`, typeof counts === "string" ? counts : { lineage: 1, lastFrame: 4, segments: 1, at: NOW - age, durationMs: 200, ...counts }, age);
-    const lag = async (refuseSealed = true): Promise<string | null> => (await replicaLag({ ...ctx, app: store, clock: options.clock ?? (() => NOW) }, STARTED_ON, { wait: false, refuseSealed })).cause?.message ?? null;
+    const proof = (counts: object | string, age: number): void =>
+      place(
+        `${OWN}/synced.json`,
+        typeof counts === "string"
+          ? counts
+          : { lineage: 1, lastFrame: 4, segments: 1, at: NOW - age, durationMs: 200, ...counts },
+        age,
+      );
+    const lag = async (refuseSealed = true): Promise<string | null> =>
+      (
+        await replicaLag({ ...ctx, app: store, clock: options.clock ?? (() => NOW) }, STARTED_ON, {
+          wait: false,
+          refuseSealed,
+        })
+      ).cause?.message ?? null;
     return { bucket, place, segment, proof, lag };
   }
 
   it("is shown by the record of a sync within the window, though nothing was written for hours", async () => {
     const run = await replica();
-    expect(await run.lag()).toMatch(/^the newest object of the running release in the replica is from 2026-01-02T10:01:00\.000Z, more than 120 s ago/);
+    expect(await run.lag()).toMatch(
+      /^the newest object of the running release in the replica is from 2026-01-02T10:01:00\.000Z, more than 120 s ago/,
+    );
     run.proof({}, 30 * SECOND);
     expect(await run.lag()).toBeNull();
   });
@@ -71,14 +103,18 @@ describe("whether the replica of a running release is current", () => {
     run.proof({}, 10 * SECOND);
     expect(await run.lag()).toBeNull();
     run.place(`${OWN}/sealed.json`, { lineage: 1, lastFrame: 4, segments: 1, at: NOW - 5 * SECOND }, 5 * SECOND);
-    expect(await run.lag()).toBe(`the running release has shipped nothing yet since an instance of it stopped in order and sealed generation ${OWN}, so the replica does not show whether anything was saved since`);
+    expect(await run.lag()).toBe(
+      `the running release has shipped nothing yet since an instance of it stopped in order and sealed generation ${OWN}, so the replica does not show whether anything was saved since`,
+    );
     expect(await run.lag(false)).toBeNull();
   });
 
   it("is judged by when the store took the record, not by the time the app wrote into it", async () => {
     const run = await replica();
     run.proof({ at: NOW }, 10 * MINUTE);
-    expect(await run.lag()).toBe("the last complete sync of the running release that the replica shows is from 2026-01-02T11:49:59.800Z, more than 120 s ago (update.syncWindowSeconds), so the replica does not show whether anything was saved since");
+    expect(await run.lag()).toBe(
+      "the last complete sync of the running release that the replica shows is from 2026-01-02T11:49:59.800Z, more than 120 s ago (update.syncWindowSeconds), so the replica does not show whether anything was saved since",
+    );
     run.proof({ at: 1 }, 30 * SECOND);
     expect(await run.lag()).toBeNull();
   });
@@ -92,7 +128,7 @@ describe("whether the replica of a running release is current", () => {
   });
 
   it.each([
-    ["cut off", "{\"lineage\":1,"],
+    ["cut off", '{"lineage":1,'],
     ["of another kind", { segments: "one" }],
     ["with a count below zero", { segments: -1 }],
     ["with a fraction of a frame", { lastFrame: 0.5 }],
@@ -104,26 +140,38 @@ describe("whether the replica of a running release is current", () => {
     ["with a fraction of a millisecond", { durationMs: 0.5 }],
     ["with a longer sync than the time a release writes such records", { durationMs: 24 * 60 * MINUTE + 1 }],
     ["with a time the sync took that is no date before the store's", { durationMs: 9e15 }],
-    ["with an endless sync", JSON.stringify({ lineage: 1, lastFrame: 4, segments: 1, at: NOW, durationMs: 0 }).replace("\"durationMs\":0", "\"durationMs\":1e999")],
+    [
+      "with an endless sync",
+      JSON.stringify({ lineage: 1, lastFrame: 4, segments: 1, at: NOW, durationMs: 0 }).replace(
+        '"durationMs":0',
+        '"durationMs":1e999',
+      ),
+    ],
   ])("is not shown while the record is %s, even next to a recent segment", async (_what, content) => {
     const run = await replica();
     run.segment(0, 10 * SECOND);
     expect(await run.lag()).toBeNull();
     run.proof(content, 10 * SECOND);
-    expect(await run.lag()).toBe(`gen/${OWN}/synced.json cannot be read as the record of a sync, so the replica does not show whether it holds everything the running release saved`);
+    expect(await run.lag()).toBe(
+      `gen/${OWN}/synced.json cannot be read as the record of a sync, so the replica does not show whether it holds everything the running release saved`,
+    );
   });
 
   it("is not shown while the listing lacks a segment that the record counts, even next to a recent segment", async () => {
     const run = await replica();
     run.segment(0, 10 * SECOND);
     run.proof({ segments: 3, lastFrame: 9 }, 5 * SECOND);
-    expect(await run.lag()).toBe(`gen/${OWN}/synced.json counts 3 segment(s), the listing of the replica shows 1 of them, so the replica does not show everything the running release saved`);
+    expect(await run.lag()).toBe(
+      `gen/${OWN}/synced.json counts 3 segment(s), the listing of the replica shows 1 of them, so the replica does not show everything the running release saved`,
+    );
   });
 
   it("is not shown by a damaged record that counts more segments than anything could hold", async () => {
     const run = await replica();
     run.proof({ segments: Number.MAX_SAFE_INTEGER }, 5 * SECOND);
-    expect(await run.lag()).toContain(`counts ${Number.MAX_SAFE_INTEGER} segment(s), the listing of the replica shows 1 of them`);
+    expect(await run.lag()).toContain(
+      `counts ${Number.MAX_SAFE_INTEGER} segment(s), the listing of the replica shows 1 of them`,
+    );
   });
 
   it("is shown when the second listing has the segment that the first one lacked", async () => {
@@ -143,7 +191,9 @@ describe("whether the replica of a running release is current", () => {
     const run = await replica();
     run.segment(1, 10 * SECOND, lineage);
     run.proof(counts, 10 * SECOND);
-    expect(await run.lag()).toBe(`gen/${OWN}/synced.json contradicts the segments of its generation, so the replica does not show whether it holds everything the running release saved`);
+    expect(await run.lag()).toBe(
+      `gen/${OWN}/synced.json contradicts the segments of its generation, so the replica does not show whether it holds everything the running release saved`,
+    );
   });
 
   it("is judged by the start of the sync, since the record covers nothing that was saved while the sync ran", async () => {
@@ -151,7 +201,9 @@ describe("whether the replica of a running release is current", () => {
     run.proof({ durationMs: 90 * SECOND }, 25 * SECOND);
     expect(await run.lag()).toBeNull();
     run.proof({ durationMs: 90 * SECOND }, 35 * SECOND);
-    expect(await run.lag()).toContain("the last complete sync of the running release that the replica shows is from 2026-01-02T11:57:55.000Z, more than 120 s ago");
+    expect(await run.lag()).toContain(
+      "the last complete sync of the running release that the replica shows is from 2026-01-02T11:57:55.000Z, more than 120 s ago",
+    );
   });
 
   it("is not shown by a snapshot or a segment that a long sync wrote last, when the record counts them", async () => {
@@ -160,7 +212,9 @@ describe("whether the replica of a running release is current", () => {
     run.segment(0, 5 * SECOND);
     expect(await run.lag()).toBeNull();
     run.proof({ durationMs: 5 * MINUTE }, 5 * SECOND);
-    expect(await run.lag()).toContain("the last complete sync of the running release that the replica shows is from 2026-01-02T11:54:55.000Z");
+    expect(await run.lag()).toContain(
+      "the last complete sync of the running release that the replica shows is from 2026-01-02T11:54:55.000Z",
+    );
   });
 
   it("is shown when a segment came after the record, which counts only up to its own time", async () => {
@@ -174,7 +228,9 @@ describe("whether the replica of a running release is current", () => {
     const run = await replica();
     run.proof({}, 10 * SECOND);
     run.place(`${OWN.replace("T100100Z", "T110000Z")}/snapshot.db`, "snapshot", 60 * MINUTE);
-    expect(await run.lag()).toContain("the newest object of the running release in the replica is from 2026-01-02T11:00:00.000Z");
+    expect(await run.lag()).toContain(
+      "the newest object of the running release in the replica is from 2026-01-02T11:00:00.000Z",
+    );
   });
 
   it("is shown by a recent segment alone, as a release before 7 leaves it", async () => {
@@ -184,10 +240,17 @@ describe("whether the replica of a running release is current", () => {
   });
 });
 
-const FAILED: VerifyResult = { verdict: "failed", checks: [{ name: "ready", ok: false, hard: true, detail: "answers 503" }], ready: { outcome: "not-ready", status: 503 }, ownGeneration: null };
+const FAILED: VerifyResult = {
+  verdict: "failed",
+  checks: [{ name: "ready", ok: false, hard: true, detail: "answers 503" }],
+  ready: { outcome: "not-ready", status: 503 },
+  ownGeneration: null,
+};
 
 describe("an update whose release syncs while nobody saves anything", { timeout: 60_000 }, () => {
-  async function deploying(verify: (h: UpdateHarness) => Promise<void>): Promise<{ h: UpdateHarness; ctx: UpdateContext }> {
+  async function deploying(
+    verify: (h: UpdateHarness) => Promise<void>,
+  ): Promise<{ h: UpdateHarness; ctx: UpdateContext }> {
     const h = harness({ from: { renders: false }, to: { renders: false }, update: { syncWindowSeconds: 1 } });
     await h.target.start();
     await h.target.app?.seed();
@@ -208,14 +271,38 @@ describe("an update whose release syncs while nobody saves anything", { timeout:
         },
       },
     });
-    const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage: [], content: [], questions: [] };
+    const plan: UpdatePlan = {
+      versions: { from: null, to: versionSet(ctx.release.versions) },
+      storage: [],
+      content: [],
+      questions: [],
+    };
     const hash = planHash(plan);
-      const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
+    const receipt: UpdateReceipt = {
+      schema: "kestrel-ops/update-receipt@1",
+      env: "prod",
+      runId: "prep01",
+      createdAt: 1,
+      tool: ctx.tool,
+      versions: plan.versions,
+      planHash: hash,
+      plan,
+      rehearsal: {
+        ok: true,
+        checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }],
+        timings: {},
+        peakRssBytes: null,
+        fullMedia: false,
+      },
+    };
     await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
     return { h, ctx };
   }
 
-  const objects = async (h: UpdateHarness, ctx: UpdateContext): Promise<string[]> => (await listGenerations(h.store, ctx.env.app.replicaPrefix)).flatMap((g) => g.segments.map((segment) => segment.key));
+  const objects = async (h: UpdateHarness, ctx: UpdateContext): Promise<string[]> =>
+    (await listGenerations(h.store, ctx.env.app.replicaPrefix)).flatMap((g) =>
+      g.segments.map((segment) => segment.key),
+    );
 
   it("goes back on its own when the verification fails", async () => {
     let before: string[] = [];
@@ -242,7 +329,9 @@ describe("an update whose release syncs while nobody saves anything", { timeout:
     expect(waited).toBeGreaterThanOrEqual(1000);
     expect(waited).toBeLessThan(1500);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(outcome.message).toContain("could not be read: the last complete sync of the running release that the replica shows is from ");
+    expect(outcome.message).toContain(
+      "could not be read: the last complete sync of the running release that the replica shows is from ",
+    );
     expect((await h.target.status()).state).toBe("started");
     const run = await readUpdateRun(ctx, ctx.run.id);
     const refused = await rollbackCommand(await h.context({ run, answers: {} }), run);
@@ -261,6 +350,10 @@ describe("an update whose release syncs while nobody saves anything", { timeout:
     expect(outcome.message).toContain("pages (1 added)");
     expect((await h.target.status()).state).toBe("started");
     expect(JSON.stringify(h.target.app?.rows("pages"))).toContain("Saved after the last sync");
-    expect((await listBackups({ envName: "prod", backups: h.store, location: LOCATION })).filter((b) => b.kind === "pre-restore")).toEqual([]);
+    expect(
+      (await listBackups({ envName: "prod", backups: h.store, location: LOCATION })).filter(
+        (b) => b.kind === "pre-restore",
+      ),
+    ).toEqual([]);
   });
 });

@@ -21,7 +21,9 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
-async function scene(options: { start?: boolean; environment?: (prod: Record<string, unknown>) => void } = {}): Promise<Scene> {
+async function scene(
+  options: { start?: boolean; environment?: (prod: Record<string, unknown>) => void } = {},
+): Promise<Scene> {
   let offset = 0;
   const clock = (): number => Date.now() + offset;
   const bucket = new MemoryBucket("status", { clock });
@@ -32,7 +34,8 @@ async function scene(options: { start?: boolean; environment?: (prod: Record<str
     await h.app.seed();
     await h.app.sync();
   }
-  if (options.environment !== undefined) h.editEnvironments((file) => options.environment?.(file.environments.prod ?? {}));
+  if (options.environment !== undefined)
+    h.editEnvironments((file) => options.environment?.(file.environments.prod ?? {}));
   return {
     h,
     bucket,
@@ -44,23 +47,37 @@ async function scene(options: { start?: boolean; environment?: (prod: Record<str
   };
 }
 
-const problemsOf = (json: Record<string, unknown>): string[] => (Array.isArray(json.problems) ? json.problems.map(String) : []);
-const warningsOf = (json: Record<string, unknown>): string[] => (Array.isArray(json.warnings) ? json.warnings.map(String) : []);
+const problemsOf = (json: Record<string, unknown>): string[] =>
+  Array.isArray(json.problems) ? json.problems.map(String) : [];
+const warningsOf = (json: Record<string, unknown>): string[] =>
+  Array.isArray(json.warnings) ? json.warnings.map(String) : [];
 
 function writeLock(s: Scene, runId: string, command: string, beatsAgo: number[]): void {
   const write = (ago: number, what: "start" | "beat"): void => {
     s.shift(-ago);
     const at = s.clock();
-    s.bucket.write(LOCATION + keys.lock(runId, at, what), jsonBytes(what === "start" ? { runId, command, host: "ci-agent", pid: 4242, at } : { runId, at }), "put");
+    s.bucket.write(
+      LOCATION + keys.lock(runId, at, what),
+      jsonBytes(what === "start" ? { runId, command, host: "ci-agent", pid: 4242, at } : { runId, at }),
+      "put",
+    );
     s.shift(ago);
   };
   write(Math.max(...beatsAgo) + BEAT_MS, "start");
   for (const ago of beatsAgo) write(ago, "beat");
 }
 
-function writeJournal(s: Scene, runId: string, entries: Array<{ step: string; state: string; data?: Record<string, unknown> }>): void {
+function writeJournal(
+  s: Scene,
+  runId: string,
+  entries: Array<{ step: string; state: string; data?: Record<string, unknown> }>,
+): void {
   entries.forEach((entry, i) => {
-    s.bucket.write(LOCATION + keys.journal(runId, i + 1, entry.step, entry.state), jsonBytes({ runId, seq: i + 1, step: entry.step, state: entry.state, at: s.clock(), data: entry.data ?? {} }), "put");
+    s.bucket.write(
+      LOCATION + keys.journal(runId, i + 1, entry.step, entry.state),
+      jsonBytes({ runId, seq: i + 1, step: entry.step, state: entry.state, at: s.clock(), data: entry.data ?? {} }),
+      "put",
+    );
   });
 }
 
@@ -68,13 +85,26 @@ describe("status of the replica of a running app", () => {
   it("reports a replica with synced.json as it reports one without", async () => {
     const s = await scene();
     const before = await s.status();
-    const snapshot = [...s.bucket.objects.keys()].filter((key) => key.endsWith("/snapshot.db")).sort().at(-1);
+    const snapshot = [...s.bucket.objects.keys()]
+      .filter((key) => key.endsWith("/snapshot.db"))
+      .sort()
+      .at(-1);
     if (snapshot === undefined) throw new Error("the replica holds no snapshot");
-    s.bucket.write(snapshot.replace("snapshot.db", "synced.json"), jsonBytes({ lineage: 1, lastFrame: 1, segments: 1, at: s.clock() }), "put");
+    s.bucket.write(
+      snapshot.replace("snapshot.db", "synced.json"),
+      jsonBytes({ lineage: 1, lastFrame: 1, segments: 1, at: s.clock() }),
+      "put",
+    );
     const after = await s.status();
-    const shown = (json: Record<string, unknown>): string => JSON.stringify(json.replica).replace(/"ageMs":\d+/, '"ageMs":0');
+    const shown = (json: Record<string, unknown>): string =>
+      JSON.stringify(json.replica).replace(/"ageMs":\d+/, '"ageMs":0');
     expect(shown(after.json)).toBe(shown(before.json));
-    expect([after.code, after.json.problems, after.json.warnings, after.stderr]).toEqual([before.code, before.json.problems, before.json.warnings, before.stderr]);
+    expect([after.code, after.json.problems, after.json.warnings, after.stderr]).toEqual([
+      before.code,
+      before.json.problems,
+      before.json.warnings,
+      before.stderr,
+    ]);
   });
 
   it("warns without a configured limit, with exit 0 and the age in the JSON", async () => {
@@ -158,7 +188,11 @@ describe("status of backups, clock and locks", () => {
   it("does not take an unverified backup for a recent one", async () => {
     const s = await scene({ environment: (prod) => Reflect.set(Object(prod.backups), "maxAgeHours", 2) });
     const id = backupId("prod", s.clock(), "manual", "00aa");
-    s.bucket.write(LOCATION + keys.manifest(id), jsonBytes({ schema: "kestrel-ops/backup@1", id, versions: {} }), "put");
+    s.bucket.write(
+      LOCATION + keys.manifest(id),
+      jsonBytes({ schema: "kestrel-ops/backup@1", id, versions: {} }),
+      "put",
+    );
     s.bucket.write(LOCATION + keys.blobs(id), new Uint8Array(), "put");
     s.bucket.write(LOCATION + keys.site(id), new Uint8Array(), "put");
     expect((await s.status()).code).toBe(1);
@@ -188,26 +222,46 @@ describe("status of backups, clock and locks", () => {
     writeLock(s, "run-lost", "backup create", [4 * BEAT_MS]);
     const report = await s.status();
     expect(report.code).toBe(1);
-    expect(problemsOf(report.json)).toEqual([expect.stringContaining("run run-lost (backup create) on ci-agent holds a lock without a heartbeat for 40 min")]);
+    expect(problemsOf(report.json)).toEqual([
+      expect.stringContaining("run run-lost (backup create) on ci-agent holds a lock without a heartbeat for 40 min"),
+    ]);
   });
 });
 
 describe("status of update runs", () => {
-  const opened = (command: string, extra: Record<string, unknown> = {}): { step: string; state: string; data: Record<string, unknown> } => ({ step: "run", state: "started", data: { command, env: "prod", ...extra } });
+  const opened = (
+    command: string,
+    extra: Record<string, unknown> = {},
+  ): { step: string; state: string; data: Record<string, unknown> } => ({
+    step: "run",
+    state: "started",
+    data: { command, env: "prod", ...extra },
+  });
 
   it("names an open update run no live process continues, with the command it needs next", async () => {
     const s = await scene();
-    writeJournal(s, "update-halted", [opened("update deploy"), { step: "verify", state: "done", data: { verdict: "unverifiable" } }]);
+    writeJournal(s, "update-halted", [
+      opened("update deploy"),
+      { step: "verify", state: "done", data: { verdict: "unverifiable" } },
+    ]);
     const report = await s.status();
     expect(report.code).toBe(1);
-    expect(problemsOf(report.json)).toEqual([expect.stringContaining("update run update-halted is halted and no process of it is running; next: kestrel update resume --env prod --run update-halted")]);
+    expect(problemsOf(report.json)).toEqual([
+      expect.stringContaining(
+        "update run update-halted is halted and no process of it is running; next: kestrel update resume --env prod --run update-halted",
+      ),
+    ]);
   });
 
   it("is no problem while the run's own lock beats, or the lock of a resume process recorded in its journal", async () => {
     const s = await scene();
     writeJournal(s, "update-own", [opened("update deploy")]);
     writeLock(s, "update-own", "update deploy", [BEAT_MS]);
-    writeJournal(s, "update-resumed", [opened("update deploy"), { step: "verify", state: "done", data: { verdict: "unverifiable" } }, opened("update resume", { process: "resume-process" })]);
+    writeJournal(s, "update-resumed", [
+      opened("update deploy"),
+      { step: "verify", state: "done", data: { verdict: "unverifiable" } },
+      opened("update resume", { process: "resume-process" }),
+    ]);
     writeLock(s, "resume-process", "update resume", [BEAT_MS]);
     const report = await s.status();
     expect(report.code).toBe(0);
@@ -222,13 +276,22 @@ describe("status of update runs", () => {
     expect(report.code).toBe(1);
     const problems = problemsOf(report.json);
     expect(problems).toHaveLength(2);
-    expect(problems.join("\n")).toContain("update run update-dead is deploying and no process of it is running; next: kestrel update abort --env prod --run update-dead");
+    expect(problems.join("\n")).toContain(
+      "update run update-dead is deploying and no process of it is running; next: kestrel update abort --env prod --run update-dead",
+    );
   });
 
   it("ignores runs in a closed state and prepared runs", async () => {
     const s = await scene();
-    writeJournal(s, "update-done", [opened("update deploy"), { step: "verify", state: "done", data: { verdict: "passed" } }, { step: "accept", state: "done" }]);
-    writeJournal(s, "update-prepared", [opened("update prepare", { phase: "prepare" }), { step: "receipt", state: "done", data: { phase: "prepare" } }]);
+    writeJournal(s, "update-done", [
+      opened("update deploy"),
+      { step: "verify", state: "done", data: { verdict: "passed" } },
+      { step: "accept", state: "done" },
+    ]);
+    writeJournal(s, "update-prepared", [
+      opened("update prepare", { phase: "prepare" }),
+      { step: "receipt", state: "done", data: { phase: "prepare" } },
+    ]);
     expect((await s.status()).code).toBe(0);
   });
 });
@@ -250,10 +313,14 @@ describe("status of what a running app still builds", () => {
   }
 
   it("names the work and how far it is as a warning, and ends with exit 0", async () => {
-    const s = await answering(JSON.stringify({ ok: true, restartRequired: false, progress: [{ what: "reference index", percent: 48 }] }));
+    const s = await answering(
+      JSON.stringify({ ok: true, restartRequired: false, progress: [{ what: "reference index", percent: 48 }] }),
+    );
     const { code, json, stderr } = await s.status();
     expect(json.building).toEqual([{ what: "reference index", percent: 48 }]);
-    expect(warningsOf(json)).toContain("the app is still building its reference index (48 %) and refuses the requests that need it with 503 until it is complete; a scheduled run it refuses does its work at its next schedule");
+    expect(warningsOf(json)).toContain(
+      "the app is still building its reference index (48 %) and refuses the requests that need it with 503 until it is complete; a scheduled run it refuses does its work at its next schedule",
+    );
     expect(stderr).toContain("still building its reference index (48 %)");
     expect(code).toBe(0);
   });
@@ -274,7 +341,13 @@ describe("status of what a running app still builds", () => {
   it.each([
     ["text", "ready", null],
     ["a list", "[]", null],
-    ["entries of another shape", JSON.stringify({ progress: ["index", { what: "index" }, { what: "\u001b[2Jindex", percent: 5 }, { what: "index", percent: 500 }] }), []],
+    [
+      "entries of another shape",
+      JSON.stringify({
+        progress: ["index", { what: "index" }, { what: "\u001b[2Jindex", percent: 5 }, { what: "index", percent: 500 }],
+      }),
+      [],
+    ],
   ])("takes nothing from an answer with %s", async (_name, body, building) => {
     expect((await (await answering(body)).status()).json.building).toEqual(building);
   });

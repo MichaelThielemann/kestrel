@@ -5,7 +5,12 @@ import { createAuthnSingle, hashPassword } from "./impl.ts";
 
 vi.mock("node:crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof crypto>();
-  return { ...actual, scrypt: vi.fn(actual.scrypt), scryptSync: vi.fn(actual.scryptSync), timingSafeEqual: vi.fn(actual.timingSafeEqual) };
+  return {
+    ...actual,
+    scrypt: vi.fn(actual.scrypt),
+    scryptSync: vi.fn(actual.scryptSync),
+    timingSafeEqual: vi.fn(actual.timingSafeEqual),
+  };
 });
 
 const config = { username: "admin", passwordHash: hashPassword("secret"), sessionTtlSeconds: 60, roles: ["admin"] };
@@ -25,7 +30,12 @@ async function keyWorkOf(login: () => Promise<unknown>): Promise<KeyWork> {
   vi.mocked(crypto.timingSafeEqual).mockClear();
   await login();
   return {
-    derivations: vi.mocked(crypto.scrypt).mock.calls.map(([password, salt, keyBytes, options]) => ({ password, saltBytes: typeof salt === "string" ? Buffer.byteLength(salt) : salt.byteLength, keyBytes, options: typeof options === "function" ? undefined : options })),
+    derivations: vi.mocked(crypto.scrypt).mock.calls.map(([password, salt, keyBytes, options]) => ({
+      password,
+      saltBytes: typeof salt === "string" ? Buffer.byteLength(salt) : salt.byteLength,
+      keyBytes,
+      options: typeof options === "function" ? undefined : options,
+    })),
     comparisons: vi.mocked(crypto.timingSafeEqual).mock.calls.map(([a, b]) => [a.byteLength, b.byteLength]),
   };
 }

@@ -6,7 +6,16 @@ import type { Content, ContentDocument } from "../content.ts";
 import type { Filter, FindManyOptions, Persistence } from "../persistence2.ts";
 import { matchesFilter } from "../testing/fakePersistence.ts";
 import { expectErr, expectOk } from "../testing/result.ts";
-import { createBesideWork, createEntryTurns, createPacer, eachEntryPage, eachRowPage, progressText, runAtOnce, runPaced } from "./background-work.ts";
+import {
+  createBesideWork,
+  createEntryTurns,
+  createPacer,
+  eachEntryPage,
+  eachRowPage,
+  progressText,
+  runAtOnce,
+  runPaced,
+} from "./background-work.ts";
 
 const idOf = (n: number): string => String(n).padStart(4, "0");
 
@@ -14,7 +23,10 @@ function entries(count: number) {
   const ids = Array.from({ length: count }, (_, n) => idOf(n));
   const list: Content["list"] = async (_type, filter = {}, options = {}) => {
     const matching = [...ids].sort().filter((id) => matchesFilter({ id }, filter));
-    return ok({ items: matching.slice(0, options.limit).map((id): ContentDocument => ({ id, createdAt: 0, updatedAt: 0 })), total: matching.length });
+    return ok({
+      items: matching.slice(0, options.limit).map((id): ContentDocument => ({ id, createdAt: 0, updatedAt: 0 })),
+      total: matching.length,
+    });
   };
   return { ids, list };
 }
@@ -42,12 +54,26 @@ describe("eachEntryPage", () => {
       filters.push(status);
       return list(type, cursor, options);
     };
-    expectOk(await eachEntryPage({ list: watched }, "pages", { pace: createPacer(), filter: { status: "published" } }, async () => ok()));
+    expectOk(
+      await eachEntryPage(
+        { list: watched },
+        "pages",
+        { pace: createPacer(), filter: { status: "published" } },
+        async () => ok(),
+      ),
+    );
     expect(filters.length).toBeGreaterThan(1);
     expect(new Set(filters)).toEqual(new Set(["published"]));
     let visited = 0;
-    const refused = await eachEntryPage({ list }, "pages", { pace: createPacer(), filter: { id: { gt: "a" } } }, async () => ok(void visited++));
-    expect(expectErr(refused, "VALIDATION").message).toBe("eachEntryPage: the filter must not name id, which pages the walk");
+    const refused = await eachEntryPage(
+      { list },
+      "pages",
+      { pace: createPacer(), filter: { id: { gt: "a" } } },
+      async () => ok(void visited++),
+    );
+    expect(expectErr(refused, "VALIDATION").message).toBe(
+      "eachEntryPage: the filter must not name id, which pages the walk",
+    );
     expect(visited).toBe(0);
   });
 
@@ -62,7 +88,14 @@ describe("eachEntryPage", () => {
         return list(type, cursor, options);
       };
       let visited = 0;
-      expectOk(await eachEntryPage({ list: counting }, "pages", { pace: async () => undefined, filter: { status: "published" } }, async (page) => ok(void (visited += page.length))));
+      expectOk(
+        await eachEntryPage(
+          { list: counting },
+          "pages",
+          { pace: async () => undefined, filter: { status: "published" } },
+          async (page) => ok(void (visited += page.length)),
+        ),
+      );
       expect(visited).toBe(1000);
       expect(reads).toEqual(Array.from({ length: 11 }, () => ["published", 100]));
     } finally {
@@ -70,14 +103,25 @@ describe("eachEntryPage", () => {
     }
   });
 
-  it("ends early with \"stop\", and with an error of the store or of the visitor", async () => {
+  it('ends early with "stop", and with an error of the store or of the visitor', async () => {
     const { list } = entries(300);
     let pages = 0;
-    expectOk(await eachEntryPage({ list }, "pages", { pace: createPacer() }, async () => ok(++pages === 2 ? "stop" : undefined)));
+    expectOk(
+      await eachEntryPage({ list }, "pages", { pace: createPacer() }, async () =>
+        ok(++pages === 2 ? "stop" : undefined),
+      ),
+    );
     expect(pages).toBe(2);
     const busy = failure("TRANSIENT", "busy");
-    expect(expectErr(await eachEntryPage({ list }, "pages", { pace: createPacer() }, async () => err(busy)), "TRANSIENT")).toBe(busy);
-    expect(expectErr(await eachEntryPage({ list: async () => err(busy) }, "pages", { pace: createPacer() }, async () => ok()), "TRANSIENT")).toBe(busy);
+    expect(
+      expectErr(await eachEntryPage({ list }, "pages", { pace: createPacer() }, async () => err(busy)), "TRANSIENT"),
+    ).toBe(busy);
+    expect(
+      expectErr(
+        await eachEntryPage({ list: async () => err(busy) }, "pages", { pace: createPacer() }, async () => ok()),
+        "TRANSIENT",
+      ),
+    ).toBe(busy);
   });
 });
 
@@ -85,11 +129,20 @@ describe("eachRowPage", () => {
   const store = (count: number, readMs: number) => {
     const { ids } = entries(count);
     const limits: number[] = [];
-    const findMany = boundaryCast<Persistence["findMany"]>(async (_collection: string, filter: Filter, { limit = 0 }: FindManyOptions) => {
-      limits.push(limit);
-      vi.advanceTimersByTime(readMs);
-      return ok({ items: ids.filter((id) => matchesFilter({ id }, filter)).slice(0, limit).map((id) => ({ id })), total: count });
-    }, "host");
+    const findMany = boundaryCast<Persistence["findMany"]>(
+      async (_collection: string, filter: Filter, { limit = 0 }: FindManyOptions) => {
+        limits.push(limit);
+        vi.advanceTimersByTime(readMs);
+        return ok({
+          items: ids
+            .filter((id) => matchesFilter({ id }, filter))
+            .slice(0, limit)
+            .map((id) => ({ id })),
+          total: count,
+        });
+      },
+      "host",
+    );
     return { ids, limits, findMany };
   };
   const now = async (): Promise<void> => {};
@@ -100,7 +153,9 @@ describe("eachRowPage", () => {
   it("starts with ten rows and reads up to a hundred at a time while the reads are quick", async () => {
     const db = store(400, 1);
     const seen: string[] = [];
-    expectOk(await eachRowPage(db, "pages", { pace: now }, async (rows) => ok(void seen.push(...rows.map(({ id }) => id)))));
+    expectOk(
+      await eachRowPage(db, "pages", { pace: now }, async (rows) => ok(void seen.push(...rows.map(({ id }) => id)))),
+    );
     expect(seen).toEqual(db.ids);
     expect(db.limits).toEqual([10, 20, 40, 80, 100, 100, 100]);
   });
@@ -108,7 +163,9 @@ describe("eachRowPage", () => {
   it("reads half as many rows after a slow read, down to one", async () => {
     const db = store(22, 50);
     const seen: string[] = [];
-    expectOk(await eachRowPage(db, "pages", { pace: now }, async (rows) => ok(void seen.push(...rows.map(({ id }) => id)))));
+    expectOk(
+      await eachRowPage(db, "pages", { pace: now }, async (rows) => ok(void seen.push(...rows.map(({ id }) => id)))),
+    );
     expect(seen).toEqual(db.ids);
     expect(db.limits).toEqual([10, 5, 2, 1, 1, 1, 1, 1, 1]);
   });
@@ -137,7 +194,11 @@ describe("createEntryTurns", () => {
     const turns = createEntryTurns();
     const order: string[] = [];
     let finish = (): void => {};
-    const first = turns.saving("pages", "a", () => new Promise<void>((resolve) => (finish = () => resolve(void order.push("save")))));
+    const first = turns.saving(
+      "pages",
+      "a",
+      () => new Promise<void>((resolve) => (finish = () => resolve(void order.push("save")))),
+    );
     let writes = 0;
     const walk = turns.walking("pages", "a", async () => {
       writes += 1;
@@ -160,8 +221,15 @@ describe("createBesideWork", () => {
   const working = (again: () => Promise<Result<string, unknown>> = async () => ok("again")) => {
     const done: string[] = [];
     const waits: unknown[] = [];
-    const logger = { ...silentLogger, error: (_message: string, data?: Record<string, unknown>) => void waits.push(data?.retryInMs) };
-    return { done, waits, work: createBesideWork<string>({ again, done: (value) => void done.push(value), failed: "failed", logger }) };
+    const logger = {
+      ...silentLogger,
+      error: (_message: string, data?: Record<string, unknown>) => void waits.push(data?.retryInMs),
+    };
+    return {
+      done,
+      waits,
+      work: createBesideWork<string>({ again, done: (value) => void done.push(value), failed: "failed", logger }),
+    };
   };
   const refused = (): Error => new Error("refused");
 
@@ -171,7 +239,10 @@ describe("createBesideWork", () => {
     await work.start(async () => ok("short"), { late, refused });
     expect([done, late.mock.calls.length]).toEqual([["short"], 0]);
     let finish: (value: Result<string, never>) => void = () => {};
-    const started = work.start(() => new Promise<Result<string, never>>((resolve) => (finish = resolve)), { late, refused });
+    const started = work.start(() => new Promise<Result<string, never>>((resolve) => (finish = resolve)), {
+      late,
+      refused,
+    });
     await vi.advanceTimersByTimeAsync(1000);
     await started;
     expect([done, late.mock.calls.length]).toEqual([["short"], 1]);
@@ -187,7 +258,9 @@ describe("createBesideWork", () => {
 
   it("tries failed work again after a growing pause of at most five minutes, until it succeeds", async () => {
     let attempts = 0;
-    const { done, waits, work } = working(async () => (++attempts < 8 ? err(failure("TRANSIENT", "busy")) : ok("at last")));
+    const { done, waits, work } = working(async () =>
+      ++attempts < 8 ? err(failure("TRANSIENT", "busy")) : ok("at last"),
+    );
     work.follow(async () => err(failure("TRANSIENT", "busy")));
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(waits).toEqual([5000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000]);
@@ -196,7 +269,9 @@ describe("createBesideWork", () => {
 
   it("is settled once it succeeded, and rejects with the cause while a failed attempt waits for the next one, where idle resolves", async () => {
     let attempts = 0;
-    const { done, work } = working(async () => (++attempts < 2 ? err(failure("TRANSIENT", "still busy")) : ok("at last")));
+    const { done, work } = working(async () =>
+      ++attempts < 2 ? err(failure("TRANSIENT", "still busy")) : ok("at last"),
+    );
     await work.settled();
     work.follow(async () => err(failure("TRANSIENT", "busy")));
     await work.idle();
@@ -231,6 +306,10 @@ describe("createBesideWork", () => {
 
 it("progressText says how far a build is", () => {
   expect(progressText("the index", { done: 0, total: 0, failed: false })).toBe("the index is being built");
-  expect(progressText("the index", { done: 3, total: 9, failed: false })).toBe("the index is being built, 3 of 9 entries are done");
-  expect(progressText("the index", { done: 3, total: 9, failed: true })).toBe("the index could not be built, and the next attempt follows");
+  expect(progressText("the index", { done: 3, total: 9, failed: false })).toBe(
+    "the index is being built, 3 of 9 entries are done",
+  );
+  expect(progressText("the index", { done: 3, total: 9, failed: true })).toBe(
+    "the index could not be built, and the next attempt follows",
+  );
 });

@@ -37,45 +37,55 @@ export function createServing(rt: Runtime) {
     const base = resolvePath(dir);
     let written = 0;
     let skipped = 0;
-    const walked = await eachPage<Variant, KestrelError>(db, VARIANTS, { filter: { state: "done" }, pageSize: PAGE }, async (variants) => {
-      const hidden = await rt.store.hiddenAmong([...new Set(variants.map((variant) => variant.mediaId))]);
-      if (isErr(hidden)) return hidden;
-      for (const variant of variants) {
-        if (hidden.value.has(variant.mediaId)) {
-          skipped += 1;
-          continue;
+    const walked = await eachPage<Variant, KestrelError>(
+      db,
+      VARIANTS,
+      { filter: { state: "done" }, pageSize: PAGE },
+      async (variants) => {
+        const hidden = await rt.store.hiddenAmong([...new Set(variants.map((variant) => variant.mediaId))]);
+        if (isErr(hidden)) return hidden;
+        for (const variant of variants) {
+          if (hidden.value.has(variant.mediaId)) {
+            skipped += 1;
+            continue;
+          }
+          const media = await rt.store.readMedia(variant.mediaId);
+          if (isErr(media)) return media;
+          if (media.value === null) {
+            skipped += 1;
+            continue;
+          }
+          const target = resolvePath(
+            base,
+            media.value.folder,
+            `${media.value.filename}.${variant.size}${extname(variant.key)}`,
+          );
+          const rel = relative(base, target);
+          if (rel.startsWith(`..${sep}`) || rel === ".." || rel === "")
+            throw new Error(`images/default: export target ${target} escapes ${base}`);
+          const existing = await stat(target).catch((cause: NodeJS.ErrnoException) => {
+            if (cause.code === "ENOENT") return null;
+            throw cause;
+          });
+          if (existing && existing.size === variant.bytes && existing.mtimeMs >= variant.updatedAt) {
+            skipped += 1;
+            continue;
+          }
+          const blob = await blobs.get(variant.key);
+          if (isErr(blob)) return blob;
+          if (blob.value === null) {
+            skipped += 1;
+            continue;
+          }
+          await createDirectory(dirname(target));
+          await writeFile(target, blob.value);
+          const updated = new Date(variant.updatedAt);
+          await utimes(target, updated, updated);
+          written += 1;
         }
-        const media = await rt.store.readMedia(variant.mediaId);
-        if (isErr(media)) return media;
-        if (media.value === null) {
-          skipped += 1;
-          continue;
-        }
-        const target = resolvePath(base, media.value.folder, `${media.value.filename}.${variant.size}${extname(variant.key)}`);
-        const rel = relative(base, target);
-        if (rel.startsWith(`..${sep}`) || rel === ".." || rel === "") throw new Error(`images/default: export target ${target} escapes ${base}`);
-        const existing = await stat(target).catch((cause: NodeJS.ErrnoException) => {
-          if (cause.code === "ENOENT") return null;
-          throw cause;
-        });
-        if (existing && existing.size === variant.bytes && existing.mtimeMs >= variant.updatedAt) {
-          skipped += 1;
-          continue;
-        }
-        const blob = await blobs.get(variant.key);
-        if (isErr(blob)) return blob;
-        if (blob.value === null) {
-          skipped += 1;
-          continue;
-        }
-        await createDirectory(dirname(target));
-        await writeFile(target, blob.value);
-        const updated = new Date(variant.updatedAt);
-        await utimes(target, updated, updated);
-        written += 1;
-      }
-      return ok();
-    });
+        return ok();
+      },
+    );
     return isErr(walked) ? walked : ok({ written, skipped });
   };
 
@@ -97,18 +107,34 @@ export function createServing(rt: Runtime) {
     if (isErr(rows)) return err(unread(rows.error, "the sizes of pictures"));
     const framings = await rt.store.framingsOf(pictures, rows.value);
     if (isErr(framings)) return err(unread(framings.error, "the focus of pictures"));
-    return ok(pictures.flatMap((id): ImageView[] => {
-      const stored = { rows: rows.value.get(id) ?? [], framing: framings.value.get(id), hidden: hidden.value.has(id), eligible: true };
-      const { variants: attached, focus, framing } = attachedOf(stored, (row) => publicPath(id, row));
-      const variants = attached.filter(({ width, height }) => width > 0 && height > 0);
-      if (variants.length === 0) return [];
-      return [{
-        id,
-        focus,
-        framing: { width: framing.width, height: framing.height },
-        variants: variants.map(({ size, width, height, format, path, crop }) => ({ size, width, height, format, path, crop })),
-      }];
-    }));
+    return ok(
+      pictures.flatMap((id): ImageView[] => {
+        const stored = {
+          rows: rows.value.get(id) ?? [],
+          framing: framings.value.get(id),
+          hidden: hidden.value.has(id),
+          eligible: true,
+        };
+        const { variants: attached, focus, framing } = attachedOf(stored, (row) => publicPath(id, row));
+        const variants = attached.filter(({ width, height }) => width > 0 && height > 0);
+        if (variants.length === 0) return [];
+        return [
+          {
+            id,
+            focus,
+            framing: { width: framing.width, height: framing.height },
+            variants: variants.map(({ size, width, height, format, path, crop }) => ({
+              size,
+              width,
+              height,
+              format,
+              path,
+              crop,
+            })),
+          },
+        ];
+      }),
+    );
   };
 
   const publicCopyEnabled: Images["publicCopyEnabled"] = () => {

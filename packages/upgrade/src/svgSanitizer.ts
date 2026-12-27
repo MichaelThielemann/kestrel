@@ -12,7 +12,11 @@ const KEY = "svg";
 export const SANITIZE_SVG_STEP = `${PREFIX}.${KEY}`;
 
 /** Cleans the bytes of one stored SVG; `Err` holds the reason the step refuses the file. */
-export type SvgSanitizer = (file: { filename: string; contentType: string; data: Uint8Array }) => Promise<Result<Uint8Array, string>>;
+export type SvgSanitizer = (file: {
+  filename: string;
+  contentType: string;
+  data: Uint8Array;
+}) => Promise<Result<Uint8Array, string>>;
 
 /** One module entry of the project, with its effective config and a way to load its definition. */
 export interface ConfiguredModule {
@@ -51,7 +55,8 @@ const SVG_NAMESPACE = /\sxmlns[ \t\n\r]*=[ \t\n\r]*(["'])http:\/\/www\.w3\.org\/
 function rootInSvgNamespace(data: Uint8Array): boolean {
   const text = new TextDecoder("utf-8").decode(data);
   const start = text.indexOf("<svg");
-  if (start === -1 || /<[A-Za-z]/.test(text.slice(0, start)) || !/[ \t\n\r/>]/.test(text.charAt(start + 4))) return false;
+  if (start === -1 || /<[A-Za-z]/.test(text.slice(0, start)) || !/[ \t\n\r/>]/.test(text.charAt(start + 4)))
+    return false;
   const end = text.indexOf(">", start);
   return end !== -1 && SVG_NAMESPACE.test(text.slice(start, end));
 }
@@ -82,17 +87,29 @@ type SetUp = { step: Step | StepFactory | undefined } | { broken: string; unknow
 
 async function setUpOffline(root: string, entry: ConfiguredModule, definition: ModuleDefinition): Promise<SetUp> {
   const schemaProblem = zodSchemaProblem(definition.configSchema);
-  if (schemaProblem !== undefined) return { broken: `${schemaProblem}, so kestrel would not set the module up; install the project's 6.x dependencies first`, unknown: `has a config schema kestrel does not read (${schemaProblem})` };
+  if (schemaProblem !== undefined)
+    return {
+      broken: `${schemaProblem}, so kestrel would not set the module up; install the project's 6.x dependencies first`,
+      unknown: `has a config schema kestrel does not read (${schemaProblem})`,
+    };
   const parsed = definition.configSchema.safeParse(entry.config);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((issue) => `${issue.path.length === 0 ? "the config" : issue.path.join(".")}: ${issue.message}`).join("; ");
-    return { broken: `its config does not parse (${issues}), and kestrel would not set the module up with it either; correct the config of that module entry`, unknown: `has a config that does not parse (${issues})` };
+    const issues = parsed.error.issues
+      .map((issue) => `${issue.path.length === 0 ? "the config" : issue.path.join(".")}: ${issue.message}`)
+      .join("; ");
+    return {
+      broken: `its config does not parse (${issues}), and kestrel would not set the module up with it either; correct the config of that module entry`,
+      unknown: `has a config that does not parse (${issues})`,
+    };
   }
   try {
     const instance = await definition.setup(parsed.data, offlineDeps(root));
     return { step: definition.steps === undefined ? undefined : definition.steps(instance)[KEY] };
   } catch (thrown) {
-    return { broken: `it could not be set up offline: ${messageOf(thrown)}; migrate cleans the 5.x SVGs with that step, so make it set up without other modules`, unknown: `could not be set up offline: ${messageOf(thrown)}` };
+    return {
+      broken: `it could not be set up offline: ${messageOf(thrown)}; migrate cleans the 5.x SVGs with that step, so make it set up without other modules`,
+      unknown: `could not be set up offline: ${messageOf(thrown)}`,
+    };
   }
 }
 
@@ -107,7 +124,10 @@ async function setUpOffline(root: string, entry: ConfiguredModule, definition: M
  * `factory` and the search goes on. Without such an entry there is no sanitizer.
  * The sanitizer refuses a file the step answers with a root element outside the SVG namespace.
  */
-export async function projectSvgSanitizer(root: string, modules: readonly ConfiguredModule[]): Promise<ProjectSvgSanitizer> {
+export async function projectSvgSanitizer(
+  root: string,
+  modules: readonly ConfiguredModule[],
+): Promise<ProjectSvgSanitizer> {
   const problems: string[] = [];
   let factory: string | undefined;
   for (const entry of modules) {
@@ -128,7 +148,11 @@ export async function projectSvgSanitizer(root: string, modules: readonly Config
       continue;
     }
     const { step } = setUp;
-    if (step === undefined && registers === true) return { from: entry.use, broken: "its describe() lists svg but steps() does not return it; kestrel would refuse to start with it either" };
+    if (step === undefined && registers === true)
+      return {
+        from: entry.use,
+        broken: "its describe() lists svg but steps() does not return it; kestrel would refuse to start with it either",
+      };
     if (step === undefined) continue;
     if (isStepFactory(step)) {
       if (registers === true) factory ??= entry.use;
@@ -137,12 +161,19 @@ export async function projectSvgSanitizer(root: string, modules: readonly Config
     const run = step;
     const sanitize: SvgSanitizer = async (file) => {
       try {
-        const ctx = createContext({ trigger: { kind: "cron", name: "kestrel upgrade migrate" }, files: [{ field: "file", ...file }] });
+        const ctx = createContext({
+          trigger: { kind: "cron", name: "kestrel upgrade migrate" },
+          files: [{ field: "file", ...file }],
+        });
         const result = await run(ctx);
         if (isErr(result)) return err(result.error.message);
         const files = result.value.files;
-        if (files.length !== 1 || !isSvg(files[0]!.contentType)) return err(`${SANITIZE_SVG_STEP} did not answer one SVG`);
-        if (!rootInSvgNamespace(files[0]!.data)) return err(`${SANITIZE_SVG_STEP} answered an SVG whose root element is not in the SVG namespace (xmlns="http://www.w3.org/2000/svg"), which no browser shows as an image`);
+        if (files.length !== 1 || !isSvg(files[0]!.contentType))
+          return err(`${SANITIZE_SVG_STEP} did not answer one SVG`);
+        if (!rootInSvgNamespace(files[0]!.data))
+          return err(
+            `${SANITIZE_SVG_STEP} answered an SVG whose root element is not in the SVG namespace (xmlns="http://www.w3.org/2000/svg"), which no browser shows as an image`,
+          );
         return ok(files[0]!.data);
       } catch (thrown) {
         return err(`${SANITIZE_SVG_STEP} threw: ${messageOf(thrown)}`);
@@ -150,5 +181,8 @@ export async function projectSvgSanitizer(root: string, modules: readonly Config
     };
     return { sanitize, from: entry.use };
   }
-  return { ...(factory === undefined ? {} : { factory }), ...(problems.length === 0 ? {} : { unloaded: problems.join("; ") }) };
+  return {
+    ...(factory === undefined ? {} : { factory }),
+    ...(problems.length === 0 ? {} : { unloaded: problems.join("; ") }),
+  };
 }

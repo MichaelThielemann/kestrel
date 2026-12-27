@@ -22,7 +22,10 @@ function quantifierAt(source: string, at: number): { quantifier: Quantifier; end
   if (text.startsWith("*")) return { quantifier: { min: 0, max: Infinity }, end };
   if (text.startsWith("+")) return { quantifier: { min: 1, max: Infinity }, end };
   if (text.startsWith("?")) return { quantifier: { min: 0, max: 1 }, end };
-  return { quantifier: { min: Number(min), max: comma === undefined ? Number(min) : max ? Number(max) : Infinity }, end };
+  return {
+    quantifier: { min: Number(min), max: comma === undefined ? Number(min) : max ? Number(max) : Infinity },
+    end,
+  };
 }
 
 function escapeEnd(source: string, at: number): number {
@@ -55,7 +58,13 @@ function parse(source: string, from: number): { alternatives: Term[][]; end: num
     else i = source[i] === "\\" ? escapeEnd(source, i) : i + 1;
     const atomEnd = i;
     const { quantifier, end } = quantifierAt(source, i);
-    alternatives[alternatives.length - 1]!.push({ start, end, atomEnd, quantifier, ...(group !== undefined && { alternatives: group }) });
+    alternatives[alternatives.length - 1]!.push({
+      start,
+      end,
+      atomEnd,
+      quantifier,
+      ...(group !== undefined && { alternatives: group }),
+    });
     i = end;
   }
   return { alternatives, end: i };
@@ -64,7 +73,9 @@ function parse(source: string, from: number): { alternatives: Term[][]; end: num
 const varies = ({ min, max }: Quantifier): boolean => min !== max;
 
 function varying(alternatives: Term[][]): Term[] {
-  return alternatives.flat().flatMap((term) => [...(varies(term.quantifier) ? [term] : []), ...varying(term.alternatives ?? [])]);
+  return alternatives
+    .flat()
+    .flatMap((term) => [...(varies(term.quantifier) ? [term] : []), ...varying(term.alternatives ?? [])]);
 }
 
 function separated(source: string, alternatives: Term[][]): boolean {
@@ -73,15 +84,21 @@ function separated(source: string, alternatives: Term[][]): boolean {
   if (body === undefined || others.length > 0 || first === undefined || first.quantifier !== ONCE) return false;
   const separator = source.slice(first.start, first.end);
   const [repeated, ...more] = varying(alternatives);
-  if (repeated === undefined || more.length > 0 || !body.includes(repeated) || repeated.alternatives !== undefined) return false;
+  if (repeated === undefined || more.length > 0 || !body.includes(repeated) || repeated.alternatives !== undefined)
+    return false;
   const atom = source.slice(repeated.start, repeated.atomEnd);
-  return PUNCTUATION_LITERAL.test(separator) && !/^\\[1-9k]/.test(atom) && !new RegExp(`^(?:${atom})$`).test(separator.slice(-1));
+  return (
+    PUNCTUATION_LITERAL.test(separator) &&
+    !/^\\[1-9k]/.test(atom) &&
+    !new RegExp(`^(?:${atom})$`).test(separator.slice(-1))
+  );
 }
 
 function search(source: string, alternatives: Term[][]): string | undefined {
   for (const term of alternatives.flat()) {
     if (term.alternatives === undefined) continue;
-    if (term.quantifier.max > 1 && varying(term.alternatives).length > 0 && !separated(source, term.alternatives)) return source.slice(term.start, term.end);
+    if (term.quantifier.max > 1 && varying(term.alternatives).length > 0 && !separated(source, term.alternatives))
+      return source.slice(term.start, term.end);
     const inner = search(source, term.alternatives);
     if (inner !== undefined) return inner;
   }

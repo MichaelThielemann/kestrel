@@ -59,7 +59,9 @@ function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.byteLength })),
+      );
     },
   };
 }
@@ -97,9 +99,22 @@ async function started(config: Record<string, unknown> = {}) {
     app.exec("COMMIT");
   };
   const blobs = memoryBlobs();
-  const store = defineModule({ name: "blobstore/memory", provides: [BLOBSTORE], requires: [], configSchema: z.object({}).strict(), setup: async () => blobs });
+  const store = defineModule({
+    name: "blobstore/memory",
+    provides: [BLOBSTORE],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    setup: async () => blobs,
+  });
   kestrel = await boot({
-    config: { modules: [{ use: "./blobstore-memory", config: {} }, { use: "./replication-sqlite", config: { file, restoreOnStart: false, siteId: "test-site", ...config } }], triggers: [], http: null },
+    config: {
+      modules: [
+        { use: "./blobstore-memory", config: {} },
+        { use: "./replication-sqlite", config: { file, restoreOnStart: false, siteId: "test-site", ...config } },
+      ],
+      triggers: [],
+      http: null,
+    },
     modules: { "./blobstore-memory": store, "./replication-sqlite": replication },
     pipelines: [definePipeline({ name: "replicate", steps: ["replication.sync"] })],
     logger: silentLogger,
@@ -107,13 +122,22 @@ async function started(config: Record<string, unknown> = {}) {
   await kestrel.start();
   const k = kestrel;
   const sync = () => k.run("replicate", { trigger: { kind: "cron", name: "* * * * *" } });
-  const fingerprint = (db: DatabaseSync) => boundaryCast<{ n: number; s: number | null }>(db.prepare("SELECT count(*) AS n, sum(length(v) * id) AS s FROM t").get(), "host");
+  const fingerprint = (db: DatabaseSync) =>
+    boundaryCast<{ n: number; s: number | null }>(
+      db.prepare("SELECT count(*) AS n, sum(length(v) * id) AS s FROM t").get(),
+      "host",
+    );
   const restored = async () => {
     const out = join(dir, `restore-${Math.random().toString(36).slice(2)}.db`);
     const result = expectOk(await restoreFromBlobs(blobs, "replica/", {}, out));
     const db = new DatabaseSync(out);
     try {
-      return { ...result, ...fingerprint(db), check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host").integrity_check };
+      return {
+        ...result,
+        ...fingerprint(db),
+        check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host")
+          .integrity_check,
+      };
     } finally {
       db.close();
     }
@@ -217,7 +241,9 @@ describe("replication/sqlite stop during a snapshot", () => {
     kestrel = null;
     listings.restore();
     expect(keys("/snapshot.db")).toHaveLength(1);
-    expect(keys("/sealed.json")).toEqual(keys("/snapshot.db").map((key) => key.replace("/snapshot.db", "/sealed.json")));
+    expect(keys("/sealed.json")).toEqual(
+      keys("/snapshot.db").map((key) => key.replace("/snapshot.db", "/sealed.json")),
+    );
     expect(await restored()).toMatchObject({ ...live(), check: "ok" });
   }, 30_000);
 
@@ -233,7 +259,9 @@ describe("replication/sqlite stop during a snapshot", () => {
     expect((await running).status).toBe(200);
     kestrel = null;
     expect(keys("/snapshot.db")).toHaveLength(1);
-    expect(keys("/sealed.json")).toEqual(keys("/snapshot.db").map((key) => key.replace("/snapshot.db", "/sealed.json")));
+    expect(keys("/sealed.json")).toEqual(
+      keys("/snapshot.db").map((key) => key.replace("/snapshot.db", "/sealed.json")),
+    );
     expect(await restored()).toMatchObject({ ...live(), check: "ok" });
   }, 30_000);
 });

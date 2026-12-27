@@ -17,16 +17,40 @@ import { COLLECTION, createMediaDefault, keyFor, type Config, type Media } from 
 function memoryBlobs(): Blobstore {
   const blobs = new Map<string, Uint8Array>();
   return {
-    async put(key, data) { blobs.set(key, data); return ok(); },
-    async get(key) { return ok(blobs.get(key) ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move() { throw new Error("n/a"); },
-    async list(prefix) { return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))); },
+    async put(key, data) {
+      blobs.set(key, data);
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key) ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move() {
+      throw new Error("n/a");
+    },
+    async list(prefix) {
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
+    },
   };
 }
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
-const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 100_000, locales: ["en", "de"], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
+const CONFIG: Config = {
+  allowedTypes: ["*"],
+  deniedTypes: [],
+  maxBytes: 100_000,
+  locales: ["en", "de"],
+  prefix: "media/",
+  publicPath: "/media",
+  uploadStaleAfterMs: 900000,
+  unstrippableImages: "store",
+  anonymousList: "ids",
+};
 const FILE = { filename: "Notes to read.pdf", contentType: "application/pdf", data: new Uint8Array([1, 2, 3]) };
 
 const STORES: Array<[string, () => Persistence]> = [
@@ -47,25 +71,59 @@ for (const [label, makeStore] of STORES) {
         seed: {
           add: async ({ provenance, ...file }) => expectOk(await media.upload(file, "", provenance)).item.id,
           async describe(id, locale, { origin, ...texts }) {
-            const textOrigin = origin === undefined ? {} : { textOrigin: Object.fromEntries(Object.keys(texts).map((field) => [field, origin])) };
+            const textOrigin =
+              origin === undefined
+                ? {}
+                : { textOrigin: Object.fromEntries(Object.keys(texts).map((field) => [field, origin])) };
             expect(expectOk(await media.update(id, { ...texts, ...textOrigin }, locale))).not.toBeNull();
           },
           async pending({ filename, contentType, data }) {
             const id = `pending-${filename}`;
-            expectOk(await db.createOne<Document>(COLLECTION, { id, filename, folder: "", location: keyFor("", filename), contentType, size: data.byteLength, key: `media/${id}/${filename}`, checksum: null, status: "uploading", createdAt: 1, updatedAt: 1, provenance: { origin: "unknown" }, width: null, height: null, alt: {}, title: {}, description: {}, svgSanitized: false }));
+            expectOk(
+              await db.createOne<Document>(COLLECTION, {
+                id,
+                filename,
+                folder: "",
+                location: keyFor("", filename),
+                contentType,
+                size: data.byteLength,
+                key: `media/${id}/${filename}`,
+                checksum: null,
+                status: "uploading",
+                createdAt: 1,
+                updatedAt: 1,
+                provenance: { origin: "unknown" },
+                width: null,
+                height: null,
+                alt: {},
+                title: {},
+                description: {},
+                svgSanitized: false,
+              }),
+            );
             return id;
           },
-          async trash(id) { expect(expectOk(await media.trash([id])).ids).toEqual([id]); },
-          async restore(id) { expect(expectOk(await media.restore([id])).ids).toEqual([id]); },
-          async removing(id) { expectOk(await db.updateOne(COLLECTION, id, { status: "removing" })); },
-          async remove(id) { expectOk(await media.remove(id)); },
+          async trash(id) {
+            expect(expectOk(await media.trash([id])).ids).toEqual([id]);
+          },
+          async restore(id) {
+            expect(expectOk(await media.restore([id])).ids).toEqual([id]);
+          },
+          async removing(id) {
+            expectOk(await db.updateOne(COLLECTION, id, { status: "removing" }));
+          },
+          async remove(id) {
+            expectOk(await media.remove(id));
+          },
         },
       };
     });
   });
 }
 
-async function opened(config: Partial<Config> = {}): Promise<{ media: Media; db: ReturnType<typeof createFakePersistence> }> {
+async function opened(
+  config: Partial<Config> = {},
+): Promise<{ media: Media; db: ReturnType<typeof createFakePersistence> }> {
   const db = createFakePersistence();
   return { media: await createMediaDefault({ ...CONFIG, ...config }, memoryBlobs(), db, quiet), db };
 }
@@ -79,13 +137,33 @@ async function answeredByStep(media: Media, id: string, locale: string): Promise
 describe("media/default: what visitors see of a file", () => {
   it("is what media.get answers, member by member, without the tool, the model and the time behind a file or a text, and holds no key, checksum, status, folder or time", async () => {
     const { media } = await opened();
-    const id = expectOk(await media.upload(FILE, "internal", { origin: "ai", tool: "painter", model: "painter-2", at: 5 })).item.id;
-    expectOk(await media.update(id, { alt: "Ein See", textOrigin: { alt: { kind: "ai", tool: "captions", model: "captions-1" } } }, "de"));
+    const id = expectOk(
+      await media.upload(FILE, "internal", { origin: "ai", tool: "painter", model: "painter-2", at: 5 }),
+    ).item.id;
+    expectOk(
+      await media.update(
+        id,
+        { alt: "Ein See", textOrigin: { alt: { kind: "ai", tool: "captions", model: "captions-1" } } },
+        "de",
+      ),
+    );
     for (const locale of ["en", "de"]) {
       const view = expectOk(await media.viewsOf([id], { locale }))[0];
-      expect(Object.keys(view ?? {}).sort()).toEqual(["alt", "description", "id", "path", "provenance", "textOrigin", "title"]);
+      expect(Object.keys(view ?? {}).sort()).toEqual([
+        "alt",
+        "description",
+        "id",
+        "path",
+        "provenance",
+        "textOrigin",
+        "title",
+      ]);
       expect(view?.provenance).toEqual({ origin: "ai" });
-      expect(view?.textOrigin).toEqual({ alt: locale === "de" ? { kind: "ai" } : null, title: null, description: null });
+      expect(view?.textOrigin).toEqual({
+        alt: locale === "de" ? { kind: "ai" } : null,
+        title: null,
+        description: null,
+      });
       expect(await answeredByStep(media, id, locale)).toMatchObject({ ...view });
     }
   });

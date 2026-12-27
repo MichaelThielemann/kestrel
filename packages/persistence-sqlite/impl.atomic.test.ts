@@ -18,7 +18,10 @@ function tempFile(): { file: string; cleanup: () => void } {
   return { file: join(dir, "t.db"), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-async function withPatchedExec<T>(matches: readonly { sql: string; error: () => Error }[], fn: () => Promise<T>): Promise<T> {
+async function withPatchedExec<T>(
+  matches: readonly { sql: string; error: () => Error }[],
+  fn: () => Promise<T>,
+): Promise<T> {
   // eslint-disable-next-line @typescript-eslint/unbound-method -- captured to be re-invoked with an explicit `this` via `.call()` below
   const original = DatabaseSync.prototype.exec;
   const queue = [...matches];
@@ -65,7 +68,10 @@ describe("persistence/sqlite atomic scope", () => {
     expectOk(await db.ensureCollection("rows", { name: "string", note: "string" }));
     expectOk(await db.createOne("rows", { id: "a", name: "alpha", note: "before" }));
     expectOk(await db.ensureCollection("rows", { name: "string" }));
-    for (const [verdict, note] of [["rollback", "before"], ["commit", "after"]] as const) {
+    for (const [verdict, note] of [
+      ["rollback", "before"],
+      ["commit", "after"],
+    ] as const) {
       const outcome = await db.scope({ pipeline: "p", group: 1 }, async () => {
         expectOk(await db.writeUndeclared("rows", "a", { note: "after" }));
         expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note: "after" });
@@ -199,7 +205,9 @@ describe("persistence/sqlite atomic scope", () => {
   });
 
   it("setup() rejects acquireTimeoutMs equal to busyTimeoutMs, naming the key", () => {
-    expect(() => configSchema.parse({ file: ":memory:", busyTimeoutMs: 3000, acquireTimeoutMs: 3000 })).toThrow(/acquireTimeoutMs/);
+    expect(() => configSchema.parse({ file: ":memory:", busyTimeoutMs: 3000, acquireTimeoutMs: 3000 })).toThrow(
+      /acquireTimeoutMs/,
+    );
   });
 
   it("boots with neither key set; the effective acquireTimeoutMs is busyTimeoutMs + 10000", () => {
@@ -243,7 +251,11 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
     const result = await runPipeline(
       pipeline,
       { trigger: { kind: "http", name: "test" }, payload: {} },
-      { logger: silentLogger, atomicScope: (info, body) => db.scope(info, body), steps: { "test.noop": async (ctx: Context) => ok(ctx) } },
+      {
+        logger: silentLogger,
+        atomicScope: (info, body) => db.scope(info, body),
+        steps: { "test.noop": async (ctx: Context) => ok(ctx) },
+      },
     );
     expect(result.status).toBeGreaterThanOrEqual(500);
   });
@@ -263,7 +275,7 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
     );
     expect(outcome.kind).toBe("failed");
     if (outcome.kind === "failed") expect(outcome.phase).toBe("commit");
-    expect((expectOk(await db.findMany("rows", {}, { withTotal: true }))).total).toBe(0);
+    expect(expectOk(await db.findMany("rows", {}, { withTotal: true })).total).toBe(0);
     await new Promise((r) => setTimeout(r, 30));
     expect(await late).toBeInstanceOf(Error);
     expectOk(await db.createOne("rows", { id: "b", name: "beta" }));
@@ -293,7 +305,10 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
       expect(after.error.status).toBe(503);
       expect(after.error.retryable).toBe(true);
       expect(after.error.details?.retryAfterSeconds).toBeGreaterThan(1);
-      expect(after.error).toMatchObject({ message: expect.stringContaining("until the process restarts") as unknown, details: { reason: "store-unusable" } });
+      expect(after.error).toMatchObject({
+        message: expect.stringContaining("until the process restarts") as unknown,
+        details: { reason: "store-unusable" },
+      });
     }
     db.close();
   });
@@ -301,8 +316,9 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
   it("a ROLLBACK failure on its own (no prior commit attempt) also marks the store unusable", async () => {
     const db = createPersistenceSqlite({ file: ":memory:" });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
-    const outcome = await withPatchedExec([{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }], () =>
-      db.scope({ pipeline: "p", group: 1 }, async () => "rollback"),
+    const outcome = await withPatchedExec(
+      [{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }],
+      () => db.scope({ pipeline: "p", group: 1 }, async () => "rollback"),
     );
     expect(outcome.kind).toBe("failed");
     if (outcome.kind === "failed") expect(outcome.phase).toBe("rollback");
@@ -320,8 +336,9 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
     const db = createPersistenceSqlite({ file: ":memory:" });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
     expect(db.health()).toEqual({ ok: true });
-    const outcome = await withPatchedExec([{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }], () =>
-      db.scope({ pipeline: "p", group: 1 }, async () => "rollback"),
+    const outcome = await withPatchedExec(
+      [{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }],
+      () => db.scope({ pipeline: "p", group: 1 }, async () => "rollback"),
     );
     expect(outcome.kind).toBe("failed");
     const health = db.health();
@@ -419,7 +436,11 @@ describe("scope() fails at once while the store is unusable", () => {
   });
 });
 
-function spyLogger(): { logger: Logger; warnings: Array<{ message: string; data?: Record<string, unknown> }>; errors: Array<{ message: string; data?: Record<string, unknown> }> } {
+function spyLogger(): {
+  logger: Logger;
+  warnings: Array<{ message: string; data?: Record<string, unknown> }>;
+  errors: Array<{ message: string; data?: Record<string, unknown> }>;
+} {
   const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const errors: Array<{ message: string; data?: Record<string, unknown> }> = [];
   return {
@@ -457,7 +478,9 @@ describe("the late-call warning and the rollback-failure error go through the gi
     const { logger, errors } = spyLogger();
     const db = createPersistenceSqlite({ file: ":memory:" }, { logger });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
-    await withPatchedExec([{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }], () => db.scope({ pipeline: "p", group: 1 }, async () => "rollback"));
+    await withPatchedExec([{ sql: "ROLLBACK", error: () => new Error("simulated rollback failure") }], () =>
+      db.scope({ pipeline: "p", group: 1 }, async () => "rollback"),
+    );
     expect(errors.length).toBeGreaterThanOrEqual(1);
     expect(errors[0]?.message).toMatch(/rollback failed; the store refuses every call until the process restarts/);
     db.close();

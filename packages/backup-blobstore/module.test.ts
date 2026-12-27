@@ -73,7 +73,13 @@ async function boot(): Promise<Backup> {
   await writeFile(file, "hello");
   await writeFile(join(dir, "snapshot.db"), "hello");
   const blobs = fakeBlobstore();
-  const config = configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false, versions: 2 });
+  const config = configSchema.parse({
+    file,
+    source: join(dir, "snapshot.db"),
+    key: "backups/db",
+    restoreOnStart: false,
+    versions: 2,
+  });
   return boundaryCast<Backup>(await module.setup(config, moduleDeps(blobs, dir)), "host");
 }
 
@@ -117,7 +123,11 @@ describe("backup/blobstore module via runPipeline", () => {
   it("restore rejects an unknown body key as VALIDATION", async () => {
     const instance = await boot();
     const pipeline = definePipeline({ name: "restore-extra-key", steps: ["backup.restore"] });
-    const result = await runPipeline(pipeline, { body: { key: "backups/db", nope: true } }, { modules: [{ module, instance }] });
+    const result = await runPipeline(
+      pipeline,
+      { body: { key: "backups/db", nope: true } },
+      { modules: [{ module, instance }] },
+    );
     expect(result.status).toBe(400);
     expect(result.code).toBe("VALIDATION");
   });
@@ -137,7 +147,11 @@ describe("backup/blobstore run without a snapshot", () => {
     const blobs = fakeBlobstore();
     const config = configSchema.parse({ file, source: file, key: "backups/db", restoreOnStart: false, versions: 1 });
     const instance = boundaryCast<Backup>(await module.setup(config, moduleDeps(blobs, dir)), "host");
-    const result = await runPipeline(definePipeline({ name: "run", steps: ["backup.run"] }), {}, { modules: [{ module, instance }] });
+    const result = await runPipeline(
+      definePipeline({ name: "run", steps: ["backup.run"] }),
+      {},
+      { modules: [{ module, instance }] },
+    );
     expect(result).toMatchObject({ status: 500, code: "INTERNAL", retryable: false });
     expect(blobs.blobs.size).toBe(0);
   });
@@ -154,8 +168,17 @@ describe("backup/blobstore setup warnings", () => {
     const file = join(dir, "kestrel.db");
     await writeFile(file, "hello");
     const warnings: string[] = [];
-    const deps = { ...moduleDeps(fakeBlobstore(), dir), logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) } };
-    const config = configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false, ...extra });
+    const deps = {
+      ...moduleDeps(fakeBlobstore(), dir),
+      logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) },
+    };
+    const config = configSchema.parse({
+      file,
+      source: join(dir, "snapshot.db"),
+      key: "backups/db",
+      restoreOnStart: false,
+      ...extra,
+    });
     const instance = boundaryCast<Backup & { lock: { release(): void } }>(await module.setup(config, deps), "host");
     instance.lock.release();
     return warnings;
@@ -183,7 +206,11 @@ describe("backup/blobstore setup warnings", () => {
 
 describe("backup/blobstore checkRestored", () => {
   async function restoredAt(instance: Backup): Promise<unknown> {
-    const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["backup.checkRestored"] }), {}, { modules: [{ module, instance }] });
+    const run = await runPipeline(
+      definePipeline({ name: "checkRestored", steps: ["backup.checkRestored"] }),
+      {},
+      { modules: [{ module, instance }] },
+    );
     expect(run.status).toBe(200);
     return boundaryCast<Record<string, unknown>>(run.result, "host")._databaseRestoredAt;
   }
@@ -194,12 +221,18 @@ describe("backup/blobstore checkRestored", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("hello"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("hello")), contentType: "application/json" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("hello")),
+      contentType: "application/json",
+    });
     const config = configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" });
     const start = async (): Promise<{ instance: Backup; bootStartedAt: number }> => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       const bootStartedAt = Date.now();
-      return { instance: boundaryCast<Backup>(await module.setup(config, moduleDeps(blobs, dir, bootStartedAt)), "host"), bootStartedAt };
+      return {
+        instance: boundaryCast<Backup>(await module.setup(config, moduleDeps(blobs, dir, bootStartedAt)), "host"),
+        bootStartedAt,
+      };
     };
     const missing = await start();
     expect(await restoredAt(missing.instance)).toBe(missing.bootStartedAt);
@@ -221,7 +254,10 @@ describe("backup/blobstore checkRestored", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("hello"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("hello")), contentType: "application/json" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("hello")),
+      contentType: "application/json",
+    });
     const config = configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" });
     const unblockRecord = async (): Promise<void> => {
       await rm(`${file}.restored-at`, { recursive: true, force: true });
@@ -245,12 +281,22 @@ describe("backup/blobstore checkRestored", () => {
     expect(existsSync(`${file}.restore-marker`)).toBe(true);
     await unblockRecord();
     const applied = rebuilt + 2;
-    expect(await restoredAt(boundaryCast<Backup>(await module.setup(config, moduleDeps(blobs, dir, applied)), "host"))).toBe(applied);
+    expect(
+      await restoredAt(boundaryCast<Backup>(await module.setup(config, moduleDeps(blobs, dir, applied)), "host")),
+    ).toBe(applied);
   });
 
   it("keeps the other members of the result", async () => {
     const instance = await boot();
-    const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["test.earlier", "backup.checkRestored"] }), {}, { modules: [{ module, instance }], steps: { "test.earlier": writeResult({ kept: 1 }) }, writes: { "test.earlier": ["result"] } });
+    const run = await runPipeline(
+      definePipeline({ name: "checkRestored", steps: ["test.earlier", "backup.checkRestored"] }),
+      {},
+      {
+        modules: [{ module, instance }],
+        steps: { "test.earlier": writeResult({ kept: 1 }) },
+        writes: { "test.earlier": ["result"] },
+      },
+    );
     expect(run.result).toEqual({ kept: 1, _databaseRestoredAt: null });
   });
 });
@@ -262,7 +308,12 @@ function lockFileOf(file: string): string {
 }
 
 function checksums(paths: readonly string[]): Record<string, string | null> {
-  return Object.fromEntries(paths.map((path) => [path, existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null]));
+  return Object.fromEntries(
+    paths.map((path) => [
+      path,
+      existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null,
+    ]),
+  );
 }
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -307,13 +358,28 @@ describe("backup/blobstore instance lock", () => {
   it("refuses a file another process holds before it applies a pending restore, leaving every file next to the database unchanged", async () => {
     const dir = await freshDir();
     const file = join(dir, "kestrel.db");
-    for (const [suffix, content] of [["", "live"], ["-wal", "wal"], ["-shm", "shm"], [".restore-pending", "staged"], [".restore-marker", "backups/db"], [".restored-at", "{}"]] as const) await writeFile(`${file}${suffix}`, content);
+    for (const [suffix, content] of [
+      ["", "live"],
+      ["-wal", "wal"],
+      ["-shm", "shm"],
+      [".restore-pending", "staged"],
+      [".restore-marker", "backups/db"],
+      [".restored-at", "{}"],
+    ] as const)
+      await writeFile(`${file}${suffix}`, content);
     const holder = await holdForeignLock(file);
-    const files = ["", "-wal", "-shm", ".restore-pending", ".restore-marker", ".restored-at"].map((suffix) => `${file}${suffix}`);
+    const files = ["", "-wal", "-shm", ".restore-pending", ".restore-marker", ".restored-at"].map(
+      (suffix) => `${file}${suffix}`,
+    );
     const before = checksums(files);
     const blobs = readsOf(fakeBlobstore());
 
-    const error = await failureOf(module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }), moduleDeps(blobs, dir, Date.now())));
+    const error = await failureOf(
+      module.setup(
+        configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }),
+        moduleDeps(blobs, dir, Date.now()),
+      ),
+    );
 
     expect(error).toMatchObject({ code: "instance-locked", module: "backup/blobstore" });
     expect(String(error)).toContain(`host "${holder.host}", pid ${holder.pid}`);
@@ -321,7 +387,10 @@ describe("backup/blobstore instance lock", () => {
     expect(blobs.keys).toEqual([]);
 
     await holder.release();
-    const instance = await module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }), moduleDeps(blobs, dir, Date.now()));
+    const instance = await module.setup(
+      configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }),
+      moduleDeps(blobs, dir, Date.now()),
+    );
     expect(readFileSync(file, "utf8")).toBe("staged");
     await module.teardown!(instance);
   });
@@ -333,7 +402,14 @@ describe("backup/blobstore instance lock", () => {
     const blobs = readsOf(fakeBlobstore());
     await blobs.put("backups/db", new TextEncoder().encode("hello"));
 
-    expect(await failureOf(module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }), moduleDeps(blobs, dir, Date.now())))).toMatchObject({ code: "instance-locked" });
+    expect(
+      await failureOf(
+        module.setup(
+          configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }),
+          moduleDeps(blobs, dir, Date.now()),
+        ),
+      ),
+    ).toMatchObject({ code: "instance-locked" });
 
     expect(readdirSync(dir).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
     expect(blobs.keys).toEqual([]);
@@ -348,7 +424,10 @@ describe("backup/blobstore instance lock", () => {
     await blobs.put("backups/db", new TextEncoder().encode("hello"));
     await blobs.put(checksumKey("backups/db", "backups/db"), checksumDocument(new TextEncoder().encode("hello")));
 
-    const instance = await module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", allowConcurrentProcesses: true }), moduleDeps(blobs, dir, Date.now()));
+    const instance = await module.setup(
+      configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", allowConcurrentProcesses: true }),
+      moduleDeps(blobs, dir, Date.now()),
+    );
     expect(readFileSync(file, "utf8")).toBe("hello");
     await module.teardown!(instance);
 
@@ -359,14 +438,24 @@ describe("backup/blobstore instance lock", () => {
     const dir = await freshDir();
     const file = join(dir, "kestrel.db");
     await writeFile(file, "hello");
-    const instance = await module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false }), moduleDeps(fakeBlobstore(), dir, Date.now()));
+    const instance = await module.setup(
+      configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false }),
+      moduleDeps(fakeBlobstore(), dir, Date.now()),
+    );
     expect(existsSync(lockFileOf(file))).toBe(true);
     await module.teardown!(instance);
     expect(existsSync(lockFileOf(file))).toBe(false);
 
     await mkdir(join(`${file}.restore-marker`, "blocked"), { recursive: true });
     await writeFile(`${file}.restore-pending`, "staged");
-    expect(await failureOf(module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }), moduleDeps(fakeBlobstore(), dir, Date.now())))).toBeInstanceOf(Error);
+    expect(
+      await failureOf(
+        module.setup(
+          configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db" }),
+          moduleDeps(fakeBlobstore(), dir, Date.now()),
+        ),
+      ),
+    ).toBeInstanceOf(Error);
     expect(existsSync(lockFileOf(file))).toBe(false);
   });
 
@@ -376,7 +465,10 @@ describe("backup/blobstore instance lock", () => {
     const file = join(dir, "kestrel.db");
     await writeFile(file, "hello");
     shares.push(acquireInstanceLock(file, { module: "test" }));
-    const instance = await module.setup(configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false }), moduleDeps(fakeBlobstore(), dir, Date.now()));
+    const instance = await module.setup(
+      configSchema.parse({ file, source: join(dir, "snapshot.db"), key: "backups/db", restoreOnStart: false }),
+      moduleDeps(fakeBlobstore(), dir, Date.now()),
+    );
     expect(module.health!(instance)).toEqual({ ok: true });
 
     rmSync(lockFileOf(file));

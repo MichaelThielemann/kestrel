@@ -1,7 +1,15 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fileBirthMs, freshnessOf, markRestoredThisBoot, readRestoreSidecar, reportedRestoreAt, restoredThisBoot, restoreSidecar } from "./restore-sidecar.ts";
+import {
+  fileBirthMs,
+  freshnessOf,
+  markRestoredThisBoot,
+  readRestoreSidecar,
+  reportedRestoreAt,
+  restoredThisBoot,
+  restoreSidecar,
+} from "./restore-sidecar.ts";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const dirs: string[] = [];
@@ -26,9 +34,17 @@ describe("restore sidecar format", () => {
   it("writes the reported form and the placed form byte for byte", () => {
     const file = databaseFile();
     markRestoredThisBoot(file, 1700000000000, true);
-    expect(readFileSync(restoreSidecar(file), "utf8")).toBe('{"restoredAtBootStartedAt":1700000000000,"reported":true}');
-    markRestoredThisBoot(file, 1700000000000, true, { generation: "20260101T000000Z", nonce: null, origin: "origin-content" });
-    expect(readFileSync(restoreSidecar(file), "utf8")).toBe('{"restoredAtBootStartedAt":1700000000000,"reported":true,"placed":{"generation":"20260101T000000Z","nonce":null,"origin":"origin-content"}}');
+    expect(readFileSync(restoreSidecar(file), "utf8")).toBe(
+      '{"restoredAtBootStartedAt":1700000000000,"reported":true}',
+    );
+    markRestoredThisBoot(file, 1700000000000, true, {
+      generation: "20260101T000000Z",
+      nonce: null,
+      origin: "origin-content",
+    });
+    expect(readFileSync(restoreSidecar(file), "utf8")).toBe(
+      '{"restoredAtBootStartedAt":1700000000000,"reported":true,"placed":{"generation":"20260101T000000Z","nonce":null,"origin":"origin-content"}}',
+    );
   });
 
   it("drops placed from a restore that is not reported", () => {
@@ -56,7 +72,10 @@ describe("restore sidecar reading", () => {
     writeFileSync(restoreSidecar(file), '{"restoredAtBootStartedAt":42,"reported":true}');
     expect(reportedRestoreAt(file)).toBe(42);
 
-    writeFileSync(restoreSidecar(file), '{"restoredAtBootStartedAt":42,"reported":true,"placed":{"generation":"g","nonce":"n","origin":"o"}}');
+    writeFileSync(
+      restoreSidecar(file),
+      '{"restoredAtBootStartedAt":42,"reported":true,"placed":{"generation":"g","nonce":"n","origin":"o"}}',
+    );
     expect(reportedRestoreAt(file)).toBe(42);
     expect(readRestoreSidecar(file).placed).toEqual({ generation: "g", nonce: "n", origin: "o" });
   });

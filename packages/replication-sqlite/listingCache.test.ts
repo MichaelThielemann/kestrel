@@ -13,7 +13,10 @@ function slowStore() {
   const keys = new Set<string>();
   const waiting: Array<(outcome: Result<void, BlobstoreError> | Error) => void> = [];
   const state = { lists: 0 };
-  const settled = (): Promise<Result<void, BlobstoreError>> => new Promise((resolve, reject) => waiting.push((outcome) => (outcome instanceof Error ? reject(outcome) : resolve(outcome))));
+  const settled = (): Promise<Result<void, BlobstoreError>> =>
+    new Promise((resolve, reject) =>
+      waiting.push((outcome) => (outcome instanceof Error ? reject(outcome) : resolve(outcome))),
+    );
   const store: Blobstore = {
     put: async (key) => {
       const outcome = await settled();
@@ -37,9 +40,20 @@ function slowStore() {
       return ok([...keys].filter((key) => key.startsWith(prefix)).map((key) => ({ key, size: 1 })));
     },
   };
-  const cache = createListingCache(store, "replica/", () => 0, (blobs) => listReplica(blobs, "replica/"));
+  const cache = createListingCache(
+    store,
+    "replica/",
+    () => 0,
+    (blobs) => listReplica(blobs, "replica/"),
+  );
   const keysShown = async (): Promise<string[]> => expectOk(await cache.points()).map((point) => point.key);
-  return { keys, state, cache, keysShown, settle: (outcome: Result<void, BlobstoreError> | Error) => waiting.shift()?.(outcome) };
+  return {
+    keys,
+    state,
+    cache,
+    keysShown,
+    settle: (outcome: Result<void, BlobstoreError> | Error) => waiting.shift()?.(outcome),
+  };
 }
 
 const REFUSED = err(failure("TRANSIENT", "store answered 503 Slow Down"));
@@ -88,7 +102,10 @@ describe("the restore points after a write that was under way while the replica 
 
   it("no longer show a snapshot that was removed or moved away", async () => {
     const { keys, cache, keysShown, settle } = slowStore();
-    for (const write of [() => cache.blobs.remove(SNAPSHOT), () => cache.blobs.move(SNAPSHOT, "elsewhere/snapshot.db")]) {
+    for (const write of [
+      () => cache.blobs.remove(SNAPSHOT),
+      () => cache.blobs.move(SNAPSHOT, "elsewhere/snapshot.db"),
+    ]) {
       keys.add(SNAPSHOT);
       const under = write();
       expect(await keysShown()).toEqual([SNAPSHOT]);

@@ -22,9 +22,30 @@ describe("delivery/static keys", () => {
     expect(statusIdOf("pages", "p/1", "de")).toBe("pages/p%2F1/de");
     expect(statusIdOf("pages", "p1", "")).toBe("pages/p1/-");
     expect(setIdOf("pages", "p1", "en", "r1")).toBe("pages/p1/en/r1");
-    expect(dependencyRowId({ kind: "document", depType: "speakers", depId: "s1" }, { type: "pages", docId: "p1", locale: "de" }, "r1", 0)).toBe("speakers/s1/document/pages/p1/de/r1/0");
-    expect(dependencyRowId({ kind: "type", depType: "settings", depId: null }, { type: "pages", docId: "p1", locale: "" }, "r1", 3)).toBe("settings/*/type/pages/p1/-/r1/3");
-    expect(dependencyRowId({ kind: "query", depType: "speakers", depId: null }, { type: "pages", docId: "p1", locale: "de" }, "r1", 1)).toBe("speakers/?/query/pages/p1/de/r1/1");
+    expect(
+      dependencyRowId(
+        { kind: "document", depType: "speakers", depId: "s1" },
+        { type: "pages", docId: "p1", locale: "de" },
+        "r1",
+        0,
+      ),
+    ).toBe("speakers/s1/document/pages/p1/de/r1/0");
+    expect(
+      dependencyRowId(
+        { kind: "type", depType: "settings", depId: null },
+        { type: "pages", docId: "p1", locale: "" },
+        "r1",
+        3,
+      ),
+    ).toBe("settings/*/type/pages/p1/-/r1/3");
+    expect(
+      dependencyRowId(
+        { kind: "query", depType: "speakers", depId: null },
+        { type: "pages", docId: "p1", locale: "de" },
+        "r1",
+        1,
+      ),
+    ).toBe("speakers/?/query/pages/p1/de/r1/1");
   });
 });
 
@@ -41,10 +62,21 @@ describe("delivery/static scan", () => {
     for (const [name, db] of await stores()) {
       expectOk(await db.ensureCollection("deps", { note: "string" }));
       const ids = ["T/abc/1", "T/abc/2", "T/abcd/1", "T/abc-x/1", "T/ab/1", "T/abc0/1", "T/abc%2F/1", "U/abc/1"];
-      expectOk(await db.createMany<Document>("deps", ids.map((id) => ({ id, note: id }))));
+      expectOk(
+        await db.createMany<Document>(
+          "deps",
+          ids.map((id) => ({ id, note: id })),
+        ),
+      );
       const found = expectOk(await scan<Document>(db, "deps", "T/abc/"));
-      expect(found.map((r) => r.id), name).toEqual(["T/abc/1", "T/abc/2"]);
-      expect(expectOk(await scan<Document>(db, "deps", "T/abc-x/")).map((r) => r.id), name).toEqual(["T/abc-x/1"]);
+      expect(
+        found.map((r) => r.id),
+        name,
+      ).toEqual(["T/abc/1", "T/abc/2"]);
+      expect(
+        expectOk(await scan<Document>(db, "deps", "T/abc-x/")).map((r) => r.id),
+        name,
+      ).toEqual(["T/abc-x/1"]);
       expect(expectOk(await scan<Document>(db, "deps", "T/zzz/")), name).toEqual([]);
     }
   });
@@ -53,10 +85,18 @@ describe("delivery/static scan", () => {
     for (const [name, db] of await stores()) {
       expectOk(await db.ensureCollection("deps", { note: "string" }));
       const under = Array.from({ length: 450 }, (_, i) => `T/x/${String(i).padStart(4, "0")}`);
-      expectOk(await db.createMany<Document>("deps", [...under, "T/w/1", "T/y/1"].map((id) => ({ id, note: "" }))));
+      expectOk(
+        await db.createMany<Document>(
+          "deps",
+          [...under, "T/w/1", "T/y/1"].map((id) => ({ id, note: "" })),
+        ),
+      );
       const found = expectOk(await scan<Document>(db, "deps", "T/x/"));
       expect(found.length, name).toBe(450);
-      expect(found.map((r) => r.id), name).toEqual(under);
+      expect(
+        found.map((r) => r.id),
+        name,
+      ).toEqual(under);
     }
   });
 
@@ -65,7 +105,12 @@ describe("delivery/static scan", () => {
     expectOk(await db.ensureCollection("deps", { note: "string" }));
     const under = Array.from({ length: 201 }, (_, i) => `T/x/${String(i).padStart(3, "0")}`);
     const after = Array.from({ length: 400 }, (_, i) => `T/y/${String(i).padStart(3, "0")}`);
-    expectOk(await db.createMany<Document>("deps", [...under, ...after].map((id) => ({ id, note: "" }))));
+    expectOk(
+      await db.createMany<Document>(
+        "deps",
+        [...under, ...after].map((id) => ({ id, note: "" })),
+      ),
+    );
     const findMany = vi.spyOn(db, "findMany");
     expect(expectOk(await scan<Document>(db, "deps", "T/x/")).length).toBe(201);
     const filters = findMany.mock.calls.map(([, filter]) => filter);

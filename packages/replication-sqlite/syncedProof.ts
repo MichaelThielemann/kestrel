@@ -15,14 +15,20 @@ export interface SyncedProof extends Pick<Seal, "lineage" | "lastFrame" | "segme
 /** How long after its start a process writes `synced.json`, in milliseconds: 24 hours, long enough for the verification of an update. */
 export const SYNCED_PROOF_MS = 24 * 60 * 60_000;
 
-const UNWRITTEN = "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync itself succeeded, and an automatic rollback will be held when nothing else reached the replica lately";
+const UNWRITTEN =
+  "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync itself succeeded, and an automatic rollback will be held when nothing else reached the replica lately";
 
 /** Returns what writes a proof under a key, for a sync that began when `performance.now()` was `began`. A store that refuses it is logged once until it accepts one again, and fails nothing. */
-export function syncedProofWriter(blobs: Blobstore, logger: Logger): (key: string, counts: Omit<SyncedProof, "durationMs">, began: number) => Promise<void> {
+export function syncedProofWriter(
+  blobs: Blobstore,
+  logger: Logger,
+): (key: string, counts: Omit<SyncedProof, "durationMs">, began: number) => Promise<void> {
   let refused = false;
   return async (key, counts, began) => {
     const proof: SyncedProof = { ...counts, durationMs: Math.ceil(performance.now() - began) };
-    const put = await blobs.put(key, new TextEncoder().encode(JSON.stringify(proof)), { contentType: "application/json" });
+    const put = await blobs.put(key, new TextEncoder().encode(JSON.stringify(proof)), {
+      contentType: "application/json",
+    });
     if (isErr(put) && !refused) logWarn(logger, UNWRITTEN, { key, ...errorData(put.error) });
     refused = isErr(put);
   };

@@ -41,14 +41,22 @@ interface GitRun {
 }
 
 function run(repo: string, args: string[]): GitRun {
-  const result = spawnSync("git", args, { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } });
+  const result = spawnSync("git", args, {
+    cwd: repo,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, LC_ALL: "C" },
+  });
   if (result.error !== undefined) throw new Error(`git ${args.join(" ")} could not run: ${result.error.message}`);
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 function git(repo: string, args: string[]): string {
   const result = run(repo, args);
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${repo}: ${result.stderr.trim() || `exit ${String(result.status)}`}`);
+  if (result.status !== 0)
+    throw new Error(
+      `git ${args.join(" ")} failed in ${repo}: ${result.stderr.trim() || `exit ${String(result.status)}`}`,
+    );
   return result.stdout;
 }
 
@@ -60,8 +68,17 @@ function git(repo: string, args: string[]): string {
 export function lastTag(repo: string): string | null {
   git(repo, ["rev-parse", "--git-dir"]);
   if (run(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]).status !== 0) return null;
-  const atHead = git(repo, ["tag", "--points-at", "HEAD", "--list", "v[0-9]*"]).split("\n").filter((line) => line !== "");
-  const described = run(repo, ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", ...atHead.flatMap((tag) => ["--exclude", tag])]);
+  const atHead = git(repo, ["tag", "--points-at", "HEAD", "--list", "v[0-9]*"])
+    .split("\n")
+    .filter((line) => line !== "");
+  const described = run(repo, [
+    "describe",
+    "--tags",
+    "--abbrev=0",
+    "--match",
+    "v[0-9]*",
+    ...atHead.flatMap((tag) => ["--exclude", tag]),
+  ]);
   if (described.status === 0) return described.stdout.trim() === "" ? null : described.stdout.trim();
   if (/No names found|No tags can describe/.test(described.stderr)) return null;
   throw new Error(`git describe failed in ${repo}: ${described.stderr.trim()}`);
@@ -69,8 +86,15 @@ export function lastTag(repo: string): string | null {
 
 function tagSource(repo: string, tag: string): Source {
   return {
-    read: (path) => (git(repo, ["ls-tree", "--name-only", tag, "--", path]).trim() === "" ? null : git(repo, ["show", `${tag}:${path}`])),
-    list: (dir) => git(repo, ["ls-tree", "--name-only", tag, `${dir}/`]).split("\n").filter((line) => line !== "").map((line) => line.slice(dir.length + 1)),
+    read: (path) =>
+      git(repo, ["ls-tree", "--name-only", tag, "--", path]).trim() === ""
+        ? null
+        : git(repo, ["show", `${tag}:${path}`]),
+    list: (dir) =>
+      git(repo, ["ls-tree", "--name-only", tag, `${dir}/`])
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => line.slice(dir.length + 1)),
   };
 }
 
@@ -103,7 +127,12 @@ function named(items: unknown[]): items is Array<Record<string, unknown> & { nam
  * Flattens JSON to path-to-value entries. An array of objects with a `name` is keyed by that name; any other array is
  * a set of its elements. `skipLeaf` leaves out text that is not part of the surface.
  */
-export function flatten(value: unknown, skipLeaf: (path: string, key: string) => boolean = () => false, path = "", out: Map<string, string> = new Map()): Map<string, string> {
+export function flatten(
+  value: unknown,
+  skipLeaf: (path: string, key: string) => boolean = () => false,
+  path = "",
+  out: Map<string, string> = new Map(),
+): Map<string, string> {
   if (Array.isArray(value)) {
     const items: unknown[] = value;
     if (named(items)) {
@@ -144,7 +173,10 @@ function skipText(path: string, key: string): boolean {
 }
 
 function packageNames(source: Source): string[] {
-  return source.list("packages").filter((dir) => source.read(`packages/${dir}/package.json`) !== null).sort();
+  return source
+    .list("packages")
+    .filter((dir) => source.read(`packages/${dir}/package.json`) !== null)
+    .sort();
 }
 
 function exportsOf(source: Source): Map<string, string> {
@@ -167,7 +199,11 @@ function printed(file: string, text: string): string {
 }
 
 function isContractFile(file: string): boolean {
-  return file.endsWith(".ts") && !UNFROZEN_FILES.includes(file) && (file.endsWith(".contract.test.ts") || !file.endsWith(".test.ts"));
+  return (
+    file.endsWith(".ts") &&
+    !UNFROZEN_FILES.includes(file) &&
+    (file.endsWith(".contract.test.ts") || !file.endsWith(".test.ts"))
+  );
 }
 
 function contractsOf(source: Source): Map<string, string> {
@@ -209,7 +245,10 @@ function additions(change: SurfaceChange): string {
 
 function describeChange(change: SurfaceChange): string[] {
   const lines: string[] = [];
-  for (const [verb, keys] of [["removed", change.removed], ["changed", change.changed]] as const) {
+  for (const [verb, keys] of [
+    ["removed", change.removed],
+    ["changed", change.changed],
+  ] as const) {
     for (const key of keys) lines.push(`${change.area}: ${verb} ${key}`);
   }
   return lines;
@@ -232,34 +271,74 @@ export interface ApiSurfaceOptions {
 export function checkApiSurface(repo: string, options: ApiSurfaceOptions = {}): ApiSurfaceReport {
   const tag = lastTag(repo);
   if (tag === null) {
-    const line = "no release tag is reachable from HEAD (a tag on HEAD itself does not count); there is nothing to compare with";
-    return { tag: null, changes: [], incompatible: [], accepted: null, errors: options.allowNoTag === true ? [] : [`${line}; fetch the tags, or pass --allow-no-tag for a repository that has not been released yet`], notices: options.allowNoTag === true ? [line] : [] };
+    const line =
+      "no release tag is reachable from HEAD (a tag on HEAD itself does not count); there is nothing to compare with";
+    return {
+      tag: null,
+      changes: [],
+      incompatible: [],
+      accepted: null,
+      errors:
+        options.allowNoTag === true
+          ? []
+          : [`${line}; fetch the tags, or pass --allow-no-tag for a repository that has not been released yet`],
+      notices: options.allowNoTag === true ? [line] : [],
+    };
   }
   const before = tagSource(repo, tag);
   const after = treeSource(repo);
   const changes = [
     compare("package export maps", exportsOf(before), exportsOf(after)),
     compare("packages/contracts/src", contractsOf(before), contractsOf(after)),
-    compare("examples/minimal/manifest.json", jsonFile(before, "examples/minimal/manifest.json"), jsonFile(after, "examples/minimal/manifest.json")),
-    compare("examples/minimal/openapi.json", jsonFile(before, "examples/minimal/openapi.json"), jsonFile(after, "examples/minimal/openapi.json")),
+    compare(
+      "examples/minimal/manifest.json",
+      jsonFile(before, "examples/minimal/manifest.json"),
+      jsonFile(after, "examples/minimal/manifest.json"),
+    ),
+    compare(
+      "examples/minimal/openapi.json",
+      jsonFile(before, "examples/minimal/openapi.json"),
+      jsonFile(after, "examples/minimal/openapi.json"),
+    ),
   ].filter((change) => change.removed.length + change.changed.length + change.added.length > 0);
   const incompatible = changes.flatMap(describeChange);
   const notices = changes.filter((change) => change.added.length > 0).map(additions);
   const contractChange = changes.find((change) => change.area === "packages/contracts/src");
   const toolchain = [typescriptVersion(before), typescriptVersion(after)];
   if (contractChange !== undefined && toolchain[0] !== null && toolchain[1] !== null && toolchain[0] !== toolchain[1]) {
-    notices.push(`packages/contracts/surface.json moved from TypeScript ${toolchain[0] ?? ""} to ${toolchain[1] ?? ""} and packages/contracts/src changed too; contracts:freeze --toolchain cannot tell a real change from a different print, so review the contract diff since ${tag}`);
+    notices.push(
+      `packages/contracts/surface.json moved from TypeScript ${toolchain[0] ?? ""} to ${toolchain[1] ?? ""} and packages/contracts/src changed too; contracts:freeze --toolchain cannot tell a real change from a different print, so review the contract diff since ${tag}`,
+    );
   }
   if (incompatible.length === 0) return { tag, changes, incompatible, accepted: null, errors: [], notices };
   const versionWas = versionOf(before);
   const versionNow = versionOf(after);
   const was = majorOf(versionWas);
   const now = majorOf(versionNow);
-  if (was !== null && now !== null && now > was) return { tag, changes, incompatible, accepted: `the major version of packages/core is ${now}, the tag ${tag} has ${was}`, errors: [], notices };
+  if (was !== null && now !== null && now > was)
+    return {
+      tag,
+      changes,
+      incompatible,
+      accepted: `the major version of packages/core is ${now}, the tag ${tag} has ${was}`,
+      errors: [],
+      notices,
+    };
   const bumped = versionWas !== null && versionNow !== null && versionWas !== versionNow;
   const changelogPath = join(repo, "CHANGELOG.md");
-  const breaking = !bumped && existsSync(changelogPath) ? breakingEntries(unreleasedSection(readFileSync(changelogPath, "utf8"))) : null;
-  if (breaking !== null) return { tag, changes, incompatible, accepted: "## Unreleased in CHANGELOG.md has a ### Breaking entry", errors: [], notices };
+  const breaking =
+    !bumped && existsSync(changelogPath)
+      ? breakingEntries(unreleasedSection(readFileSync(changelogPath, "utf8")))
+      : null;
+  if (breaking !== null)
+    return {
+      tag,
+      changes,
+      incompatible,
+      accepted: "## Unreleased in CHANGELOG.md has a ### Breaking entry",
+      errors: [],
+      notices,
+    };
   return {
     tag,
     changes,

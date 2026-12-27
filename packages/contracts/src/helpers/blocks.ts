@@ -57,7 +57,12 @@ export function omitHiddenBlocks<T>(nodes: readonly T[]): T[] {
     let changed = false;
     for (const [name, children] of Object.entries(parent.slots)) {
       const kept = Array.isArray(children) ? visible<unknown>(children) : children;
-      if (Array.isArray(children) && Array.isArray(kept) && (kept.length !== children.length || kept.some((child, index) => child !== children[index]))) changed = true;
+      if (
+        Array.isArray(children) &&
+        Array.isArray(kept) &&
+        (kept.length !== children.length || kept.some((child, index) => child !== children[index]))
+      )
+        changed = true;
       slots[name] = kept;
     }
     if (changed) changedSlots.set(parent, slots);
@@ -91,7 +96,9 @@ export function blockFieldProblem(model: ContentModel, type: string, field: stri
   if (fields === undefined) return `the content model has no type "${type}"`;
   const definition = Object.hasOwn(fields, field) ? fields[field] : undefined;
   if (definition === undefined) return `"${type}" has no field "${field}"`;
-  return (typeof definition === "string" ? definition : definition.type) === "json" ? null : `"${type}.${field}" is not a json field`;
+  return (typeof definition === "string" ? definition : definition.type) === "json"
+    ? null
+    : `"${type}.${field}" is not a json field`;
 }
 
 /**
@@ -103,13 +110,18 @@ export function countHiddenBlocks(nodes: readonly unknown[]): number {
   let count = 0;
   for (const node of nodes) {
     if (isHiddenBlock(node)) count++;
-    else if (isObject(node) && isObject(node.slots)) for (const children of Object.values(node.slots)) if (Array.isArray(children)) count += countHiddenBlocks(children);
+    else if (isObject(node) && isObject(node.slots))
+      for (const children of Object.values(node.slots))
+        if (Array.isArray(children)) count += countHiddenBlocks(children);
   }
   return count;
 }
 
 /** The named fields of a document that hold hidden blocks, in the order named, each with its {@link countHiddenBlocks}; a field without any, or that holds no array, is left out. */
-export function hiddenBlockCounts(document: Record<string, unknown>, fields: readonly string[]): Array<{ field: string; count: number }> {
+export function hiddenBlockCounts(
+  document: Record<string, unknown>,
+  fields: readonly string[],
+): Array<{ field: string; count: number }> {
   const counts: Array<{ field: string; count: number }> = [];
   for (const field of new Set(fields)) {
     const value = Object.hasOwn(document, field) ? document[field] : undefined;
@@ -127,15 +139,23 @@ export const OMIT_HIDDEN_BLOCKS_STEP = "site.omitHiddenBlocks";
  * each once, in order. Answers why instead when a key other than `field` is given, `field` is given more than once, or
  * a name is empty. Whether the fields exist and are `json` is {@link blockFieldProblem}'s question.
  */
-export function hiddenBlockArgument(arg: string): { ok: true; type: string; fields: string[] } | { ok: false; problem: string } {
+export function hiddenBlockArgument(
+  arg: string,
+): { ok: true; type: string; fields: string[] } | { ok: false; problem: string } {
   const query = arg.indexOf("?");
   const type = query < 0 ? arg : arg.slice(0, query);
   const params = new URLSearchParams(query < 0 ? "" : arg.slice(query + 1));
   const unknown = [...new Set([...params.keys()].filter((key) => key !== "field"))];
-  if (unknown.length > 0) return { ok: false, problem: `unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; the step takes only field` };
+  if (unknown.length > 0)
+    return {
+      ok: false,
+      problem: `unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; the step takes only field`,
+    };
   const given = params.getAll("field");
-  if (given.length > 1) return { ok: false, problem: "field is given more than once; name every field in one, separated by commas" };
+  if (given.length > 1)
+    return { ok: false, problem: "field is given more than once; name every field in one, separated by commas" };
   const named = (given[0] ?? "").split(",").map((name) => name.trim());
-  if (named.some((name) => name === "")) return { ok: false, problem: `field must name one or more json fields of "${type}", separated by commas` };
+  if (named.some((name) => name === ""))
+    return { ok: false, problem: `field must name one or more json fields of "${type}", separated by commas` };
   return { ok: true, type, fields: [...new Set(named)] };
 }

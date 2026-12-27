@@ -110,9 +110,25 @@ describe("reads: observeReads", () => {
         await tick(1);
       }
     };
-    const [first, second] = await Promise.all([observeReads(render("one")), observeReads(render("two")), liveRequest()]);
-    expect(first.reads.map((r) => (r.kind === "document" ? r.id : ""))).toEqual(["one-0", "one-1", "one-2", "one-3", "one-4"]);
-    expect(second.reads.map((r) => (r.kind === "document" ? r.id : ""))).toEqual(["two-0", "two-1", "two-2", "two-3", "two-4"]);
+    const [first, second] = await Promise.all([
+      observeReads(render("one")),
+      observeReads(render("two")),
+      liveRequest(),
+    ]);
+    expect(first.reads.map((r) => (r.kind === "document" ? r.id : ""))).toEqual([
+      "one-0",
+      "one-1",
+      "one-2",
+      "one-3",
+      "one-4",
+    ]);
+    expect(second.reads.map((r) => (r.kind === "document" ? r.id : ""))).toEqual([
+      "two-0",
+      "two-1",
+      "two-2",
+      "two-3",
+      "two-4",
+    ]);
   });
 
   it("keeps one store per process on globalThis, so a second copy of the module shares it", async () => {

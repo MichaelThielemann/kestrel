@@ -30,7 +30,12 @@ export function refitFraming(framing: Framing, ow: number, oh: number): { framin
     }
     const left = Math.min(ow - width, Math.max(0, (rect.x + rect.w / 2) * ow - width / 2));
     const top = Math.min(oh - height, Math.max(0, (rect.y + rect.h / 2) * oh - height / 2));
-    crops[key] = { x: Math.max(0, left / ow), y: Math.max(0, top / oh), w: Math.min(1, width / ow), h: Math.min(1, height / oh) };
+    crops[key] = {
+      x: Math.max(0, left / ow),
+      y: Math.max(0, top / oh),
+      w: Math.min(1, width / ow),
+      h: Math.min(1, height / oh),
+    };
     refit.limited.push(key);
   }
   return { framing: { focus: framing.focus, crops }, refit };

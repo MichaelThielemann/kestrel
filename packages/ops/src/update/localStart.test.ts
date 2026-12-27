@@ -49,7 +49,11 @@ exec /bin/sh start.sh
 
 const COMMANDS = { "the release itself": ["node", "release.mjs"], "a start script": ["/bin/sh", "start.sh"] } as const;
 
-function release(env: Record<string, string> = {}, command: readonly string[] = COMMANDS["the release itself"], timeoutSeconds = 40) {
+function release(
+  env: Record<string, string> = {},
+  command: readonly string[] = COMMANDS["the release itself"],
+  timeoutSeconds = 40,
+) {
   const dir = tempDir("kestrel-ops-start-");
   dirs.push(dir);
   writeFileSync(join(dir, "release.mjs"), RELEASE);
@@ -57,17 +61,41 @@ function release(env: Record<string, string> = {}, command: readonly string[] = 
   writeFileSync(join(dir, "unreaped.sh"), UNREAPED);
   writeFileSync(join(dir, "start-unreaped.sh"), UNREAPED_SCRIPT);
   writeFileSync(join(dir, "tool.mjs"), TOOL);
-  const boot: LocalBootConfig = { command: [...command], dir: ".", env: { PORT: "{port}", NODE: process.execPath, ...env }, readyPath: "/", timeoutSeconds };
+  const boot: LocalBootConfig = {
+    command: [...command],
+    dir: ".",
+    env: { PORT: "{port}", NODE: process.execPath, ...env },
+    readyPath: "/",
+    timeoutSeconds,
+  };
   const input = { database: join(dir, "db.sqlite"), blobsDir: join(dir, "blobs"), element: "content-migrations" };
   const ctx = { release: { dir }, host: {}, update: {}, runId: "run-1" };
   const processes = (): Array<{ pid: number; parent: number }> =>
-    existsSync(join(dir, "pids.txt")) ? readFileSync(join(dir, "pids.txt"), "utf8").trim().split("\n").map((line) => ({ pid: Number(line.split(" ")[0]), parent: Number(line.split(" ")[1]) })) : [];
+    existsSync(join(dir, "pids.txt"))
+      ? readFileSync(join(dir, "pids.txt"), "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => ({ pid: Number(line.split(" ")[0]), parent: Number(line.split(" ")[1]) }))
+      : [];
   return {
     dir,
-    started: (count: number) => vi.waitFor(() => (expect(processes()).toHaveLength(count), processes()), { timeout: 20_000, interval: 20 }),
-    start: (interrupt?: Interrupt) => startLocally(boundaryCast<UpdateContext>({ ...ctx, redactor: new Redactor(), ...(interrupt === undefined ? {} : { interrupt }) }, "host"), boot, input),
+    started: (count: number) =>
+      vi.waitFor(() => (expect(processes()).toHaveLength(count), processes()), { timeout: 20_000, interval: 20 }),
+    start: (interrupt?: Interrupt) =>
+      startLocally(
+        boundaryCast<UpdateContext>(
+          { ...ctx, redactor: new Redactor(), ...(interrupt === undefined ? {} : { interrupt }) },
+          "host",
+        ),
+        boot,
+        input,
+      ),
     tool: () => {
-      const tool = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(dir, "tool.mjs"), JSON.stringify({ ctx, boot, input })], { stdio: "ignore", detached: true });
+      const tool = spawn(
+        process.execPath,
+        ["--disable-warning=ExperimentalWarning", join(dir, "tool.mjs"), JSON.stringify({ ctx, boot, input })],
+        { stdio: "ignore", detached: true },
+      );
       tools.push(tool);
       return tool;
     },
@@ -81,10 +109,15 @@ const alive = ({ pid }: { pid: number }): boolean => {
     return false;
   }
 };
-const gone = (processes: Array<{ pid: number }>, timeout: number): Promise<void> => vi.waitFor(() => expect(processes.filter(alive)).toEqual([]), { timeout, interval: 20 });
+const gone = (processes: Array<{ pid: number }>, timeout: number): Promise<void> =>
+  vi.waitFor(() => expect(processes.filter(alive)).toEqual([]), { timeout, interval: 20 });
 
 describe("a local start of the release", () => {
-  it.each([["the release itself", 1, "alone"], ["the release itself", 1, "with its process group"], ["a start script", 2, "alone"]] as const)("ends with the tool when that is killed (%s, %s processes, %s)", async (command, count, how) => {
+  it.each([
+    ["the release itself", 1, "alone"],
+    ["the release itself", 1, "with its process group"],
+    ["a start script", 2, "alone"],
+  ] as const)("ends with the tool when that is killed (%s, %s processes, %s)", async (command, count, how) => {
     const { tool, started } = release({}, COMMANDS[command]);
     const killed = tool();
     const processes = await started(count);
@@ -94,14 +127,20 @@ describe("a local start of the release", () => {
     await gone(processes, 5000);
   });
 
-  it.each([["the release itself", 1], ["a start script", 2]] as const)("leaves no process once it was ready (%s)", async (command, count) => {
+  it.each([
+    ["the release itself", 1],
+    ["a start script", 2],
+  ] as const)("leaves no process once it was ready (%s)", async (command, count) => {
     const { start, started } = release({ READY: "yes" }, COMMANDS[command]);
     expect((await start()).bootMs).toBeGreaterThan(0);
     expect((await started(count)).filter(alive)).toEqual([]);
   });
 
   it("leaves no release that ignores SIGTERM, neither once it was ready nor when the tool is killed", async () => {
-    const both = [["the release itself", 1], ["a start script", 2]] as const;
+    const both = [
+      ["the release itself", 1],
+      ["a start script", 2],
+    ] as const;
     const ready = both.map(async ([command, count]) => {
       const { start, started } = release({ ON_SIGTERM: "goes on", READY: "yes" }, COMMANDS[command]);
       await start();
@@ -117,20 +156,26 @@ describe("a local start of the release", () => {
     await Promise.all([...ready, ...waiting]);
   });
 
-  it.runIf(process.platform === "linux").each(["ends", "goes on"])("waits for no process of the release that ended and is not reaped, as in a container whose first process reaps nothing (the server %s at SIGTERM)", async (onSigterm) => {
-    const { dir, start, started } = release({ READY: "yes", ON_SIGTERM: onSigterm }, ["/bin/sh", "start-unreaped.sh"]);
-    const from = Date.now();
-    await start();
-    const took = Date.now() - from;
-    const [parent = 0, ended = 0] = readFileSync(join(dir, "unreaped.txt"), "utf8").split(" ").map(Number);
-    try {
-      expect(readFileSync(`/proc/${ended}/stat`, "utf8")).toMatch(/\) Z /);
-      expect((await started(2)).filter(alive)).toEqual([]);
-      if (onSigterm === "ends") expect(took).toBeLessThan(8000);
-    } finally {
-      process.kill(parent, "SIGKILL");
-    }
-  });
+  it.runIf(process.platform === "linux").each(["ends", "goes on"])(
+    "waits for no process of the release that ended and is not reaped, as in a container whose first process reaps nothing (the server %s at SIGTERM)",
+    async (onSigterm) => {
+      const { dir, start, started } = release({ READY: "yes", ON_SIGTERM: onSigterm }, [
+        "/bin/sh",
+        "start-unreaped.sh",
+      ]);
+      const from = Date.now();
+      await start();
+      const took = Date.now() - from;
+      const [parent = 0, ended = 0] = readFileSync(join(dir, "unreaped.txt"), "utf8").split(" ").map(Number);
+      try {
+        expect(readFileSync(`/proc/${ended}/stat`, "utf8")).toMatch(/\) Z /);
+        expect((await started(2)).filter(alive)).toEqual([]);
+        if (onSigterm === "ends") expect(took).toBeLessThan(8000);
+      } finally {
+        process.kill(parent, "SIGKILL");
+      }
+    },
+  );
 
   it("ends at once when the run is interrupted", async () => {
     const { start, started } = release({}, COMMANDS["the release itself"], 10);
@@ -148,12 +193,16 @@ describe("a local start of the release", () => {
     const [held] = await started(1);
     if (held === undefined || held.parent === process.pid) throw new Error("nothing holds the release");
     process.kill(held.parent, "SIGKILL");
-    expect(await run).toMatchObject({ message: "the local start of the release ended before it was ready (signal SIGKILL)" });
+    expect(await run).toMatchObject({
+      message: "the local start of the release ended before it was ready (signal SIGKILL)",
+    });
     await gone([held], 5000);
   });
 
   it("names a command that cannot be run", async () => {
     const { start, dir } = release({}, ["./missing"]);
-    await expect(start()).rejects.toThrow(`the local start of the release ended before it was ready (spawn ${join(dir, "missing")} ENOENT)`);
+    await expect(start()).rejects.toThrow(
+      `the local start of the release ended before it was ready (spawn ${join(dir, "missing")} ENOENT)`,
+    );
   });
 });

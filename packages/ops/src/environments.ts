@@ -9,7 +9,10 @@ import { isEnvName } from "./layout.ts";
 /** The file, in the project root, that describes each environment the tool works on. It holds no secret values. */
 export const ENVIRONMENTS_FILE = "kestrel.environments.json";
 
-const credential = z.union([z.object({ env: z.string().min(1) }).strict(), z.object({ command: z.array(z.string().min(1)).min(1) }).strict()]);
+const credential = z.union([
+  z.object({ env: z.string().min(1) }).strict(),
+  z.object({ command: z.array(z.string().min(1)).min(1) }).strict(),
+]);
 
 const storage = z
   .object({
@@ -23,10 +26,19 @@ const storage = z
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.endpoint !== undefined && value.region === undefined) ctx.addIssue({ code: "custom", path: ["region"], message: "is required next to an endpoint; an S3-compatible store takes the name its documentation gives, such as us-east-1 or auto" });
+    if (value.endpoint !== undefined && value.region === undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["region"],
+        message:
+          "is required next to an endpoint; an S3-compatible store takes the name its documentation gives, such as us-east-1 or auto",
+      });
   });
 
-const prefix = z.string().min(1).refine((p) => p.endsWith("/"), "must end with /");
+const prefix = z
+  .string()
+  .min(1)
+  .refine((p) => p.endsWith("/"), "must end with /");
 
 const seconds = (max: number) => z.number().int().min(1).max(max);
 
@@ -41,11 +53,21 @@ const localBoot = z
   .strict();
 
 /** The `update` block of an environment with every default applied. */
-export const UPDATE_DEFAULTS = { release: { dir: "." }, sealTimeoutSeconds: 60, syncWindowSeconds: 120, renderTimeoutSeconds: 600, readyTimeoutSeconds: 300, cleanupAfterDays: 14 } as const;
+export const UPDATE_DEFAULTS = {
+  release: { dir: "." },
+  sealTimeoutSeconds: 60,
+  syncWindowSeconds: 120,
+  renderTimeoutSeconds: 600,
+  readyTimeoutSeconds: 300,
+  cleanupAfterDays: 14,
+} as const;
 
 const update = z
   .object({
-    release: z.object({ dir: z.string().min(1).default(UPDATE_DEFAULTS.release.dir) }).strict().default({ dir: UPDATE_DEFAULTS.release.dir }),
+    release: z
+      .object({ dir: z.string().min(1).default(UPDATE_DEFAULTS.release.dir) })
+      .strict()
+      .default({ dir: UPDATE_DEFAULTS.release.dir }),
     localBoot: localBoot.optional(),
     sealTimeoutSeconds: seconds(3600).default(UPDATE_DEFAULTS.sealTimeoutSeconds),
     syncWindowSeconds: seconds(3600).default(UPDATE_DEFAULTS.syncWindowSeconds),
@@ -70,7 +92,14 @@ const environment = z
         deliveryPrefix: prefix.optional(),
         derivedPrefixes: z.array(prefix).optional(),
         foreignPrefixes: z.array(prefix).default([]),
-        media: z.object({ collection: z.string().default("media_items"), keyField: z.string().default("key"), checksumField: z.string().default("checksum") }).strict().default({ collection: "media_items", keyField: "key", checksumField: "checksum" }),
+        media: z
+          .object({
+            collection: z.string().default("media_items"),
+            keyField: z.string().default("key"),
+            checksumField: z.string().default("checksum"),
+          })
+          .strict()
+          .default({ collection: "media_items", keyField: "key", checksumField: "checksum" }),
         credentials: z.object({ accessKeyId: credential, secretAccessKey: credential }).strict().optional(),
         replicaSigningKey: credential.optional(),
       })
@@ -80,7 +109,17 @@ const environment = z
         storage: storage.optional(),
         prefix,
         maxAgeHours: z.number().int().min(1).optional(),
-        retention: z.object({ cutover: z.number().int().min(1).default(5), scheduled: z.number().int().min(1).default(14), manual: z.number().int().min(1).default(10), "pre-restore": z.number().int().min(1).default(5), maxAgeDays: z.number().int().min(1).optional(), runDays: z.number().int().min(1).optional() }).strict().default({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 }),
+        retention: z
+          .object({
+            cutover: z.number().int().min(1).default(5),
+            scheduled: z.number().int().min(1).default(14),
+            manual: z.number().int().min(1).default(10),
+            "pre-restore": z.number().int().min(1).default(5),
+            maxAgeDays: z.number().int().min(1).optional(),
+            runDays: z.number().int().min(1).optional(),
+          })
+          .strict()
+          .default({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 }),
       })
       .strict(),
     update: update.optional(),
@@ -116,7 +155,10 @@ export function updateSettings(env: Environment): UpdateSettings {
 /** Reads and validates `kestrel.environments.json` in `root`; a missing or invalid file is a configuration error (exit 2). */
 export function loadEnvironments(root: string): Record<string, Environment> {
   const path = join(root, ENVIRONMENTS_FILE);
-  if (!existsSync(path)) throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${root}`, 2, ENVIRONMENTS_FILE, { hint: fixedText`run the command in the project, or create the file; the README of kestrel-ops describes it` });
+  if (!existsSync(path))
+    throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${root}`, 2, ENVIRONMENTS_FILE, {
+      hint: fixedText`run the command in the project, or create the file; the README of kestrel-ops describes it`,
+    });
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
@@ -124,8 +166,19 @@ export function loadEnvironments(root: string): Record<string, Environment> {
     throw new OpsError(`${ENVIRONMENTS_FILE} is not valid JSON: ${messageOf(cause)}`, 2, ENVIRONMENTS_FILE);
   }
   const parsed = file.safeParse(raw);
-  if (!parsed.success) throw new OpsError(`${ENVIRONMENTS_FILE}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`, 2, ENVIRONMENTS_FILE);
-  for (const name of Object.keys(parsed.data.environments)) if (!isEnvName(name)) throw new OpsError(`${ENVIRONMENTS_FILE}: environment name "${name}" must use lowercase letters, digits and underscores`, 2, ENVIRONMENTS_FILE);
+  if (!parsed.success)
+    throw new OpsError(
+      `${ENVIRONMENTS_FILE}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+      2,
+      ENVIRONMENTS_FILE,
+    );
+  for (const name of Object.keys(parsed.data.environments))
+    if (!isEnvName(name))
+      throw new OpsError(
+        `${ENVIRONMENTS_FILE}: environment name "${name}" must use lowercase letters, digits and underscores`,
+        2,
+        ENVIRONMENTS_FILE,
+      );
   return parsed.data.environments;
 }
 
@@ -137,15 +190,31 @@ export function overlaps(a: string, b: string): boolean {
 type Places = Pick<SiteAreas, "replica" | "originals" | "delivery">;
 
 /** Problems with an environment that the schema cannot see: a backup location inside an app prefix, or app prefixes (the derived ones of its settings included) inside each other. `places` are the prefixes that apply, by default those of its settings. */
-export function environmentProblems(env: Environment, places: Places = { replica: env.app.replicaPrefix ?? null, originals: env.app.mediaPrefix ?? null, delivery: env.app.deliveryPrefix ?? null }): string[] {
+export function environmentProblems(
+  env: Environment,
+  places: Places = {
+    replica: env.app.replicaPrefix ?? null,
+    originals: env.app.mediaPrefix ?? null,
+    delivery: env.app.deliveryPrefix ?? null,
+  },
+): string[] {
   const problems: string[] = [];
   const backupStorage = env.backups.storage ?? env.storage;
   const sameBucket = backupStorage.bucket === env.storage.bucket && backupStorage.endpoint === env.storage.endpoint;
-  const applying: Array<[string, string | null]> = [["replica", places.replica], ["delivery", places.delivery], ["media", places.originals], ...(env.app.derivedPrefixes ?? []).map((p): [string, string] => ["derived", p])];
+  const applying: Array<[string, string | null]> = [
+    ["replica", places.replica],
+    ["delivery", places.delivery],
+    ["media", places.originals],
+    ...(env.app.derivedPrefixes ?? []).map((p): [string, string] => ["derived", p]),
+  ];
   const named = applying.flatMap(([name, p]): Array<[string, string]> => (p === null ? [] : [[name, p]]));
-  if (sameBucket) for (const [, p] of named) if (overlaps(backupStorage.prefix + env.backups.prefix, env.storage.prefix + p)) problems.push(`the backup location ${env.backups.prefix} overlaps the app prefix ${env.storage.prefix + p}`);
+  if (sameBucket)
+    for (const [, p] of named)
+      if (overlaps(backupStorage.prefix + env.backups.prefix, env.storage.prefix + p))
+        problems.push(`the backup location ${env.backups.prefix} overlaps the app prefix ${env.storage.prefix + p}`);
   named.forEach(([name, p], i) => {
-    for (const [otherName, other] of named.slice(i + 1)) if (overlaps(p, other)) problems.push(`the ${name} prefix ${p} overlaps the ${otherName} prefix ${other}`);
+    for (const [otherName, other] of named.slice(i + 1))
+      if (overlaps(p, other)) problems.push(`the ${name} prefix ${p} overlaps the ${otherName} prefix ${other}`);
   });
   return problems;
 }

@@ -28,9 +28,14 @@ export function createServedAt(rt: Runtime) {
 
   const answersAt = (row: StatusRow | null): string | null => (row?.state === "withheld" ? row.path : addressOf(row));
 
-  const isDelivered = ({ type, locale }: OutputRef): boolean => deliveredTypes.includes(type) && deliveredLocales.includes(locale);
+  const isDelivered = ({ type, locale }: OutputRef): boolean =>
+    deliveredTypes.includes(type) && deliveredLocales.includes(locale);
 
-  const isAwaited = async (output: OutputRef, linked: string | null, current: string): Promise<Result<boolean, DeliveryError>> => {
+  const isAwaited = async (
+    output: OutputRef,
+    linked: string | null,
+    current: string,
+  ): Promise<Result<boolean, DeliveryError>> => {
     if (!isDelivered(output)) return ok(false);
     const row = await readRow(output.type, output.docId, output.locale);
     if (isErr(row)) return row;
@@ -50,11 +55,21 @@ export function createServedAt(rt: Runtime) {
         if (isErr(walked)) return walked;
       }
     }
-    return ok(documents.map((document): DeliveredPath => (isDelivered(document) ? { delivered: true, path: found.get(statusIdOf(document.type, document.docId, document.locale)) ?? null } : { delivered: false })));
+    return ok(
+      documents.map((document): DeliveredPath =>
+        isDelivered(document)
+          ? { delivered: true, path: found.get(statusIdOf(document.type, document.docId, document.locale)) ?? null }
+          : { delivered: false },
+      ),
+    );
   };
 
   const othersAt = async (path: string, id: string): Promise<Result<StatusRow[], DeliveryError>> => {
-    const rows = await db.findMany<StatusRow>(STATUS, { path, state: { in: MARKABLE }, id: { ne: id } }, { limit: ROW_PAGE });
+    const rows = await db.findMany<StatusRow>(
+      STATUS,
+      { path, state: { in: MARKABLE }, id: { ne: id } },
+      { limit: ROW_PAGE },
+    );
     return isErr(rows) ? err(dbFailure(rows.error)) : ok(rows.value.items);
   };
 
@@ -70,7 +85,11 @@ export function createServedAt(rt: Runtime) {
 
   const takeOver = async (path: string, id: string): Promise<void> => {
     const others = await othersAt(path, id);
-    const failed = (cause: DeliveryError): void => logger.error("delivery/static: could not record that another page has replaced the files of a page whose render failed, so its status still names their address until its next render", { path, by: id, ...errorData(cause) });
+    const failed = (cause: DeliveryError): void =>
+      logger.error(
+        "delivery/static: could not record that another page has replaced the files of a page whose render failed, so its status still names their address until its next render",
+        { path, by: id, ...errorData(cause) },
+      );
     if (isErr(others)) return failed(others.error);
     for (const row of others.value.filter(({ state }) => state === "error")) {
       const linking = await rt.dependents.markLinking(row);
@@ -78,13 +97,22 @@ export function createServedAt(rt: Runtime) {
       const masked = await maskEarlierError(row);
       if (isErr(masked)) return failed(masked.error);
       const version = (row.version ?? 0) + 1;
-      const taken = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version, state: "error" }, { ...adoption(row), path: null, writtenKeys: {}, writtenHashes: null, version, sourceRowVersion: version });
+      const taken = await db.updateMany<StatusRow>(
+        STATUS,
+        { id: row.id, version: row.version, state: "error" },
+        { ...adoption(row), path: null, writtenKeys: {}, writtenHashes: null, version, sourceRowVersion: version },
+      );
       if (isErr(taken)) return failed(dbFailure(taken.error));
       if (taken.value === 1) await rt.datafiles.pageChanged(row.type, row.docId, path, null);
     }
   };
 
-  const leaves = async (output: OutputRef, before: StatusRow | null, path: string | null, note: RenderNote): Promise<Result<void, DeliveryError>> => {
+  const leaves = async (
+    output: OutputRef,
+    before: StatusRow | null,
+    path: string | null,
+    note: RenderNote,
+  ): Promise<Result<void, DeliveryError>> => {
     if (answersAt(before) === path) return ok();
     if (path !== null && !note.stored) {
       const noted = await rt.removal.noteUpload(note.id, { path, keys: [], hashes: {}, output });
@@ -101,17 +129,28 @@ export function createServedAt(rt: Runtime) {
     return answers === null ? ok() : rt.dependents.markLinking(output, answers);
   };
 
-  const settle = async (output: OutputRef, before: StatusRow | null, after: StatusRow | null, note: RenderNote): Promise<void> => {
+  const settle = async (
+    output: OutputRef,
+    before: StatusRow | null,
+    after: StatusRow | null,
+    note: RenderNote,
+  ): Promise<void> => {
     const answers = answersAt(after);
     if (answers !== null && answers !== answersAt(before)) {
       const looked = await rt.dependents.markLinking(output, answers);
       note.settled &&= !isErr(looked);
-      logged("could not look again for the pages that link to a page at its new address, so one that was rendered at the same time may lead elsewhere until a recovery pass looks again", { ...output, path: answers })(looked);
+      logged(
+        "could not look again for the pages that link to a page at its new address, so one that was rendered at the same time may lead elsewhere until a recovery pass looks again",
+        { ...output, path: answers },
+      )(looked);
     }
     const now = addressOf(after);
     if (after === null || now === addressOf(before)) return;
     if (now !== null && after.state === "live") await takeOver(now, after.id);
-    logged("could not announce that a page is served at another address, so a redirect to it waits for the next recovery pass", { ...output, path: now })(await rt.scheduler.announcePaths());
+    logged(
+      "could not announce that a page is served at another address, so a redirect to it waits for the next recovery pass",
+      { ...output, path: now },
+    )(await rt.scheduler.announcePaths());
   };
 
   return { deliveredPaths, isAwaited, isReplaced, leaves, settle, lookAgain };

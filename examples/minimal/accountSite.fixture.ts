@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterAll, afterEach, expect } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, silentLogger, type Kestrel, type Logger, type ModuleDefinition } from "@michaelthielemann/kestrel";
+import {
+  boot,
+  defineModule,
+  silentLogger,
+  type Kestrel,
+  type Logger,
+  type ModuleDefinition,
+} from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
@@ -41,7 +48,16 @@ export interface Site {
   kestrel: Kestrel;
   lines: string[];
   raised: Json[];
-  run(name: string, input?: { token?: string | undefined; id?: string; params?: Record<string, string>; body?: Json; kind?: "http" | "cron" }): Promise<{ status: number; code?: string; details: Json; result: Json }>;
+  run(
+    name: string,
+    input?: {
+      token?: string | undefined;
+      id?: string;
+      params?: Record<string, string>;
+      body?: Json;
+      kind?: "http" | "cron";
+    },
+  ): Promise<{ status: number; code?: string; details: Json; result: Json }>;
   login(username: string, password?: string): Promise<string | undefined>;
   add(token: string | undefined, username: string, roles: string[]): Promise<string>;
 }
@@ -61,7 +77,15 @@ export interface Options {
 }
 
 /** Boots accounts, roles and events over a store in `dir`, a directory of its own by default. `pipelines` adds to the ones every test needs, or stands in for one of the same name. */
-export async function site({ dir = tempDir("kestrel-accounts-"), authnConfig = { bootstrap: BOOTSTRAP }, pipelines = {}, paths = {}, roles = ROLES, rights, own }: Options = {}): Promise<Site> {
+export async function site({
+  dir = tempDir("kestrel-accounts-"),
+  authnConfig = { bootstrap: BOOTSTRAP },
+  pipelines = {},
+  paths = {},
+  roles = ROLES,
+  rights,
+  own,
+}: Options = {}): Promise<Site> {
   dirs.push(dir);
   const lines: string[] = [];
   const raised: Json[] = [];
@@ -74,7 +98,15 @@ export async function site({ dir = tempDir("kestrel-accounts-"), authnConfig = {
     configSchema: z.object({}).strict(),
     setup: async () => ({}),
     steps: () => ({ event: async (ctx: Context) => (raised.push(boundaryCast<Json>(ctx.payload, "json")), ok(ctx)) }),
-    describe: () => ({ event: { effect: "none", summary: "notes an event", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } } }),
+    describe: () => ({
+      event: {
+        effect: "none",
+        summary: "notes an event",
+        reads: ["payload"],
+        writes: [],
+        input: { type: "object", additionalProperties: true },
+      },
+    }),
   });
   const all = { ...PIPELINES, ...pipelines, record: ["custom.event"] };
   const routed = Object.keys(all).filter((name) => name !== "record" && !name.startsWith("site"));
@@ -82,22 +114,51 @@ export async function site({ dir = tempDir("kestrel-accounts-"), authnConfig = {
     ["store", persistence, { file: join(dir, "site.db") }],
     ["events", events, {}],
     ["direct", eventsDirect, {}],
-    rights ?? ["authz", authz, { roles, publicWrites: ["login", "signUp"], permissionlessPipelines: ["me"], anonymousFields: { signUps: ["id", "roles"] } }],
+    rights ?? [
+      "authz",
+      authz,
+      {
+        roles,
+        publicWrites: ["login", "signUp"],
+        permissionlessPipelines: ["me"],
+        anonymousFields: { signUps: ["id", "roles"] },
+      },
+    ],
     ["authn", authn, { minPasswordLength: 8, ...authnConfig }],
     ["recorder", recorder, {}],
     ...(own === undefined ? [] : [["own", own, {}] satisfies [string, ModuleDefinition, Json]]),
   ];
   const kestrel = await boot({
-    config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: [...routed.map((name) => ({ http: `POST ${paths[name] ?? `/${name}/:id`}`, pipeline: name })), ...["user.passwordSet", "user.rolesSet"].map((event) => ({ event, pipeline: "record" }))], http: null },
+    config: {
+      modules: modules.map(([use, , config]) => ({ use, config })),
+      triggers: [
+        ...routed.map((name) => ({ http: `POST ${paths[name] ?? `/${name}/:id`}`, pipeline: name })),
+        ...["user.passwordSet", "user.rolesSet"].map((event) => ({ event, pipeline: "record" })),
+      ],
+      http: null,
+    },
     modules: Object.fromEntries(modules.map(([use, module]) => [use, module])),
     pipelines: Object.entries(all).map(([name, steps]) => definePipeline({ name, steps })),
     logger,
   });
   running.push(kestrel);
   await kestrel.start();
-  const run: Site["run"] = async (name, { token, id, params = id === undefined ? {} : { id }, body, kind = "http" } = {}) => {
-    const answer = await kestrel.run(name, { trigger: { kind, name: "test" }, ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }), params, ...(body === undefined ? {} : { body, payload: body }) });
-    return { status: answer.status, ...(answer.code === undefined ? {} : { code: answer.code }), details: boundaryCast<Json>(answer.details ?? {}, "json"), result: boundaryCast<Json>(answer.result ?? {}, "json") };
+  const run: Site["run"] = async (
+    name,
+    { token, id, params = id === undefined ? {} : { id }, body, kind = "http" } = {},
+  ) => {
+    const answer = await kestrel.run(name, {
+      trigger: { kind, name: "test" },
+      ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }),
+      params,
+      ...(body === undefined ? {} : { body, payload: body }),
+    });
+    return {
+      status: answer.status,
+      ...(answer.code === undefined ? {} : { code: answer.code }),
+      details: boundaryCast<Json>(answer.details ?? {}, "json"),
+      result: boundaryCast<Json>(answer.result ?? {}, "json"),
+    };
   };
   return {
     kestrel,
@@ -117,7 +178,8 @@ export async function site({ dir = tempDir("kestrel-accounts-"), authnConfig = {
 }
 
 export const idOf = async (at: Site, token: string | undefined) => String((await at.run("me", { token })).result.id);
-export const found = (at: Site, check: string) => at.kestrel.warnings.flatMap((warning) => ("check" in warning && warning.check === check ? [warning] : []));
+export const found = (at: Site, check: string) =>
+  at.kestrel.warnings.flatMap((warning) => ("check" in warning && warning.check === check ? [warning] : []));
 
 /** Stops every booted site, so that another one can open the same store. */
 export async function stopSites(): Promise<void> {

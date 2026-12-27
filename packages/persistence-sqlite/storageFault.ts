@@ -1,6 +1,11 @@
 import { storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 
-const FAULTS: ReadonlySet<StorageReason> = new Set(["storage-full", "storage-read-only", "storage-io-failed", "storage-damaged"]);
+const FAULTS: ReadonlySet<StorageReason> = new Set([
+  "storage-full",
+  "storage-read-only",
+  "storage-io-failed",
+  "storage-damaged",
+]);
 
 /** The faults a restart can end where it rebuilds the database. */
 export const RESTART_REASONS: ReadonlySet<StorageReason> = new Set(["storage-io-failed", "storage-damaged"]);

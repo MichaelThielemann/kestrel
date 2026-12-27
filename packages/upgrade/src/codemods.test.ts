@@ -3,13 +3,23 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { applyEdits, combineEditParts, replaceModuleListEntry, scriptValues, verifiesAfterEdit, type Edit } from "./codemods.ts";
+import {
+  applyEdits,
+  combineEditParts,
+  replaceModuleListEntry,
+  scriptValues,
+  verifiesAfterEdit,
+  type Edit,
+} from "./codemods.ts";
 
 const PACKAGE_JSON = resolve(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
 
 describe("./codemods package export", () => {
   it("is published in both the dev and publishConfig exports maps", () => {
-    const pkg = boundaryCast<{ exports: Record<string, unknown>; publishConfig: { exports: Record<string, unknown> } }>(JSON.parse(readFileSync(PACKAGE_JSON, "utf8")), "json");
+    const pkg = boundaryCast<{ exports: Record<string, unknown>; publishConfig: { exports: Record<string, unknown> } }>(
+      JSON.parse(readFileSync(PACKAGE_JSON, "utf8")),
+      "json",
+    );
     expect(Object.keys(pkg.exports)).toContain("./codemods");
     expect(Object.keys(pkg.publishConfig.exports)).toContain("./codemods");
   });
@@ -17,7 +27,7 @@ describe("./codemods package export", () => {
 
 describe("the edit, verify and all-or-nothing combine primitives", () => {
   it("apply an edit and verify the result", () => {
-    const source = 'export default { a: 1, b: 2 };\n';
+    const source = "export default { a: 1, b: 2 };\n";
     const edit: Edit = { file: "config.ts", start: source.indexOf("1"), end: source.indexOf("1") + 1, text: "99" };
     const { text } = applyEdits(source, [edit]);
     expect(text).toContain("a: 99");
@@ -35,7 +45,8 @@ describe("the edit, verify and all-or-nothing combine primitives", () => {
   });
 
   it("passes YAML without parsing it as a TS source, unless a line is indented with a tab", () => {
-    const yaml = "packages:\n  - app\n\nauditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n\noverrides:\n  'left@1': ^2.0.0\n";
+    const yaml =
+      "packages:\n  - app\n\nauditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n\noverrides:\n  'left@1': ^2.0.0\n";
     expect(verifiesAfterEdit("pnpm-workspace.yaml", yaml)).toBe(true);
     expect(verifiesAfterEdit("ci/pipeline.yml", yaml)).toBe(true);
     expect(verifiesAfterEdit("pnpm-workspace.yaml", "overrides:\n\t'left@1': ^2.0.0\n")).toBe(false);
@@ -56,10 +67,14 @@ describe("the edit, verify and all-or-nothing combine primitives", () => {
 
 describe("the package.json script scanner", () => {
   it("reads script names with a colon and the position of each command", () => {
-    const source = '{\n  "name": "app",\n  "scripts": {\n    "build:api": "kestrel openapi --out a.json",\n    "upgrade:check": "kestrel upgrade check"\n  }\n}\n';
+    const source =
+      '{\n  "name": "app",\n  "scripts": {\n    "build:api": "kestrel openapi --out a.json",\n    "upgrade:check": "kestrel upgrade check"\n  }\n}\n';
     const values = scriptValues(source);
     expect(values.map((v) => v.name)).toEqual(["build:api", "upgrade:check"]);
-    expect(values.map((v) => source.slice(v.start, v.end))).toEqual(["kestrel openapi --out a.json", "kestrel upgrade check"]);
+    expect(values.map((v) => source.slice(v.start, v.end))).toEqual([
+      "kestrel openapi --out a.json",
+      "kestrel upgrade check",
+    ]);
   });
 
   it("is empty without a scripts block", () => {
@@ -69,8 +84,13 @@ describe("the package.json script scanner", () => {
 
 describe("the module-list replacement primitive", () => {
   it("replaces a module-list entry with a new use and config, so a plugin's own switchEdits can build its module-list switch", () => {
-    const source = 'export default defineConfig({ modules: [{ use: "@michaelthielemann/kestrel-events-direct" }], triggers: [] });\n';
-    const edit = replaceModuleListEntry("kestrel.config.ts", source, { use: "@michaelthielemann/kestrel-events-direct", newUse: "@michaelthielemann/kestrel-events-queue", config: '{ relayPipelines: ["publishPage"] }' });
+    const source =
+      'export default defineConfig({ modules: [{ use: "@michaelthielemann/kestrel-events-direct" }], triggers: [] });\n';
+    const edit = replaceModuleListEntry("kestrel.config.ts", source, {
+      use: "@michaelthielemann/kestrel-events-direct",
+      newUse: "@michaelthielemann/kestrel-events-queue",
+      config: '{ relayPipelines: ["publishPage"] }',
+    });
     expect(edit).toBeDefined();
     const { text } = applyEdits(source, [edit!]);
     expect(text).toContain('@michaelthielemann/kestrel-events-queue", config: { relayPipelines: ["publishPage"] }');
@@ -78,7 +98,12 @@ describe("the module-list replacement primitive", () => {
   });
 
   it("returns undefined when the entry is not found, so a plugin's switchEdits can report that part missing", () => {
-    const source = 'export default defineConfig({ modules: [], triggers: [] });\n';
-    expect(replaceModuleListEntry("kestrel.config.ts", source, { use: "@michaelthielemann/kestrel-events-direct", newUse: "@michaelthielemann/kestrel-events-queue" })).toBeUndefined();
+    const source = "export default defineConfig({ modules: [], triggers: [] });\n";
+    expect(
+      replaceModuleListEntry("kestrel.config.ts", source, {
+        use: "@michaelthielemann/kestrel-events-direct",
+        newUse: "@michaelthielemann/kestrel-events-queue",
+      }),
+    ).toBeUndefined();
   });
 });

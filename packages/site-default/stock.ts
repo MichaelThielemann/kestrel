@@ -48,7 +48,10 @@ export function createPathStock({ db, table, locales, readMounts, now }: PathSto
   const missesPrunedRuns = (): boolean => now() - checkedAt > RUN_RETENTION_MS / 2;
 
   async function stored(): Promise<{ seq: number; lock: LockState }> {
-    const rows = need(await db.findMany<MetaRow>(META, { id: { in: ["seq", LOCK_ID] } }, { limit: 2 }), "persistence@2").items;
+    const rows = need(
+      await db.findMany<MetaRow>(META, { id: { in: ["seq", LOCK_ID] } }, { limit: 2 }),
+      "persistence@2",
+    ).items;
     return { seq: rows.find(({ id }) => id === "seq")?.value ?? 0, lock: lockStateOf(rows) };
   }
 
@@ -62,7 +65,12 @@ export function createPathStock({ db, table, locales, readMounts, now }: PathSto
   }
 
   const touchedBy = (runs: readonly RunRow[]): Set<string> => new Set(runs.flatMap((run) => run.touched));
-  const rowsOf = (keys: ReadonlySet<string>): Promise<DocRow[]> => byIds<DocRow>(db, DOCS, [...keys].flatMap((key) => locales.map((locale) => `${key}/${locale}`)));
+  const rowsOf = (keys: ReadonlySet<string>): Promise<DocRow[]> =>
+    byIds<DocRow>(
+      db,
+      DOCS,
+      [...keys].flatMap((key) => locales.map((locale) => `${key}/${locale}`)),
+    );
 
   async function read(pace: Pace, isHolder = false): Promise<boolean> {
     for (;;) {
@@ -150,9 +158,15 @@ function withNewer(base: PathRows, newer: PathRows, keys: ReadonlySet<string>): 
     claim(locale, tail) {
       const old = base.claim(locale, tail);
       const now = newer.claim(locale, tail);
-      return { strong: now.strong ?? (kept(old.strong) ? old.strong : undefined), weak: [...old.weak.filter(kept), ...now.weak] };
+      return {
+        strong: now.strong ?? (kept(old.strong) ? old.strong : undefined),
+        weak: [...old.weak.filter(kept), ...now.weak],
+      };
     },
-    childrenOf: (type, parent) => [...base.childrenOf(type, parent).filter((id) => !keys.has(`${type}/${id}`)), ...newer.childrenOf(type, parent)],
+    childrenOf: (type, parent) => [
+      ...base.childrenOf(type, parent).filter((id) => !keys.has(`${type}/${id}`)),
+      ...newer.childrenOf(type, parent),
+    ],
     waiting: () => [...base.waiting().filter((key) => !keys.has(key)), ...newer.waiting()],
   };
 }

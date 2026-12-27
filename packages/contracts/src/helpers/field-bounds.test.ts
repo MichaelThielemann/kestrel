@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
-import { decimalsOfSentence, decimalsSentence, isDecimals, MAX_DECIMALS, textLength, withinDecimals } from "./field-bounds.ts";
+import {
+  decimalsOfSentence,
+  decimalsSentence,
+  isDecimals,
+  MAX_DECIMALS,
+  textLength,
+  withinDecimals,
+} from "./field-bounds.ts";
 
 describe("textLength", () => {
   it.each<[string, number]>([
@@ -50,7 +57,9 @@ describe("withinDecimals", () => {
   });
 
   it("allows every value written with two decimal places", () => {
-    const refused = Array.from({ length: 100_001 }, (_, cents) => Number((cents / 100).toFixed(2))).filter((value) => !withinDecimals(value, 2));
+    const refused = Array.from({ length: 100_001 }, (_, cents) => Number((cents / 100).toFixed(2))).filter(
+      (value) => !withinDecimals(value, 2),
+    );
     expect(refused).toEqual([]);
   });
 });
@@ -61,9 +70,12 @@ describe("isDecimals", () => {
     expect(() => withinDecimals(1.5, value)).not.toThrow();
   });
 
-  it.each([-1, 1.5, MAX_DECIMALS + 1, Number.NaN, Number.POSITIVE_INFINITY, "2", null, undefined, { max: 2 }])("refuses %j", (value) => {
-    expect(isDecimals(value)).toBe(false);
-  });
+  it.each([-1, 1.5, MAX_DECIMALS + 1, Number.NaN, Number.POSITIVE_INFINITY, "2", null, undefined, { max: 2 }])(
+    "refuses %j",
+    (value) => {
+      expect(isDecimals(value)).toBe(false);
+    },
+  );
 });
 
 describe("decimalsSentence", () => {
@@ -77,7 +89,16 @@ describe("decimalsSentence", () => {
     expect(decimalsOfSentence(sentence)).toBe(decimals);
   });
 
-  it.each(["must be number", "must have at most two decimal places", "must have at most 2 decimal places.", "must have at most 1 decimal places", "must have at most 2 decimal place", "must have at most 002 decimal places", "must have at most 999 decimal places", ""])("knows no number of places in %j", (sentence) => {
+  it.each([
+    "must be number",
+    "must have at most two decimal places",
+    "must have at most 2 decimal places.",
+    "must have at most 1 decimal places",
+    "must have at most 2 decimal place",
+    "must have at most 002 decimal places",
+    "must have at most 999 decimal places",
+    "",
+  ])("knows no number of places in %j", (sentence) => {
     expect(decimalsOfSentence(sentence)).toBeUndefined();
   });
 });

@@ -6,14 +6,25 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
 import { EntryWriter, type Origin } from "./entries.ts";
-import { contentMember, isFileMember, jsonFileSchema, firstIssue, MANIFEST_MEMBER, MEDIA_MEMBER, parseManifest, USERS_MEMBER, type Manifest } from "./format.ts";
+import {
+  contentMember,
+  isFileMember,
+  jsonFileSchema,
+  firstIssue,
+  MANIFEST_MEMBER,
+  MEDIA_MEMBER,
+  parseManifest,
+  USERS_MEMBER,
+  type Manifest,
+} from "./format.ts";
 import { readJson } from "./json.ts";
 import type { TransferFileReason } from "./reasons.ts";
 import type { Counts, Refusal } from "./store.ts";
 import { inflateMember, openArchive, type Budget, type ByteSource, type Member, type ReadFailure } from "./zip.ts";
 
 /** The outcome of staging a file: its manifest and counts, a refusal, or a store that failed. */
-export type StageOutcome = { ok: true; manifest: Manifest; counts: Counts } | { refused: Refusal } | { error: KestrelError };
+export type StageOutcome =
+  { ok: true; manifest: Manifest; counts: Counts } | { refused: Refusal } | { error: KestrelError };
 
 /** What staging needs: the module's store and blobstore, the job it stages for and the limits. */
 export interface StageInput {
@@ -45,12 +56,16 @@ export function stagedPrefix(prefix: string, jobId: string): string {
   return `${prefix}jobs/${jobId}/`;
 }
 
-const refusal = (reason: TransferFileReason, message: string, extra: Partial<Refusal> = {}): { refused: Refusal } => ({ refused: { reason, message, ...extra } });
+const refusal = (reason: TransferFileReason, message: string, extra: Partial<Refusal> = {}): { refused: Refusal } => ({
+  refused: { reason, message, ...extra },
+});
 
 function fromRead(failure: ReadFailure, member?: string): { refused: Refusal } | { error: KestrelError } {
   if ("error" in failure) return failure;
   const where = member === undefined ? {} : { member };
-  return failure.limit === undefined ? refusal("archive", failure.refused, where) : refusal("limit", failure.refused, { ...where, limit: failure.limit });
+  return failure.limit === undefined
+    ? refusal("archive", failure.refused, where)
+    : refusal("limit", failure.refused, { ...where, limit: failure.limit });
 }
 
 function decode(bytes: Uint8Array): string | null {
@@ -74,7 +89,14 @@ function concat(chunks: readonly Uint8Array[], length: number): Uint8Array {
 type Stop = { refused: Refusal } | { error: KestrelError };
 const STOP: ReadFailure = { refused: "stopped by the reader" };
 
-async function readLines(source: ByteSource, member: Member, budget: Budget, maxLine: number, expected: string, onLine: (text: string, origin: Origin) => Promise<Refusal | { error: KestrelError } | null>): Promise<Stop | null> {
+async function readLines(
+  source: ByteSource,
+  member: Member,
+  budget: Budget,
+  maxLine: number,
+  expected: string,
+  onLine: (text: string, origin: Origin) => Promise<Refusal | { error: KestrelError } | null>,
+): Promise<Stop | null> {
   const hash = createHash("sha256");
   let partial: Uint8Array[] = [];
   let partialLength = 0;
@@ -89,7 +111,12 @@ async function readLines(source: ByteSource, member: Member, budget: Budget, max
     if (outcome === null) return null;
     return "error" in outcome ? outcome : { refused: outcome };
   };
-  const tooLong = (): Stop => refusal("limit", `a line is longer than ${maxLine} bytes`, { member: member.name, line: line + 1, limit: "maxEntryBytes" });
+  const tooLong = (): Stop =>
+    refusal("limit", `a line is longer than ${maxLine} bytes`, {
+      member: member.name,
+      line: line + 1,
+      limit: "maxEntryBytes",
+    });
   const failed = await inflateMember(source, member, budget, async (chunk) => {
     hash.update(chunk);
     let start = 0;
@@ -119,11 +146,20 @@ async function readLines(source: ByteSource, member: Member, budget: Budget, max
     const last = await emit(concat(partial, partialLength));
     if (last !== null) return last;
   }
-  if (hash.digest("hex") !== expected) return refusal("checksum", `the member "${member.name}" does not match its SHA-256 in the manifest`, { member: member.name });
+  if (hash.digest("hex") !== expected)
+    return refusal("checksum", `the member "${member.name}" does not match its SHA-256 in the manifest`, {
+      member: member.name,
+    });
   return null;
 }
 
-async function stageFile(input: StageInput, source: ByteSource, member: Member, budget: Budget, sums: { manifest: string; entry: string }): Promise<{ refused: Refusal } | { error: KestrelError } | null> {
+async function stageFile(
+  input: StageInput,
+  source: ByteSource,
+  member: Member,
+  budget: Budget,
+  sums: { manifest: string; entry: string },
+): Promise<{ refused: Refusal } | { error: KestrelError } | null> {
   const keys = stagedFileKeys(input.config.prefix, input.jobId, member.name, member.size);
   const hash = createHash("sha256");
   let chunks: Uint8Array[] = [];
@@ -140,7 +176,7 @@ async function stageFile(input: StageInput, source: ByteSource, member: Member, 
   };
   const failed = await inflateMember(source, member, budget, async (chunk) => {
     hash.update(chunk);
-    for (let start = 0; start < chunk.length; ) {
+    for (let start = 0; start < chunk.length;) {
       const take = Math.min(STAGED_CHUNK_BYTES - length, chunk.length - start);
       chunks.push(chunk.slice(start, start + take));
       length += take;
@@ -158,8 +194,14 @@ async function stageFile(input: StageInput, source: ByteSource, member: Member, 
     if (problem !== null) return fromRead(problem, member.name);
   }
   const sum = hash.digest("hex");
-  if (sum !== sums.manifest) return refusal("checksum", `the member "${member.name}" does not match its SHA-256 in the manifest`, { member: member.name });
-  if (sum !== sums.entry) return refusal("checksum", `the member "${member.name}" does not match the checksum of its media entry`, { member: member.name });
+  if (sum !== sums.manifest)
+    return refusal("checksum", `the member "${member.name}" does not match its SHA-256 in the manifest`, {
+      member: member.name,
+    });
+  if (sum !== sums.entry)
+    return refusal("checksum", `the member "${member.name}" does not match the checksum of its media entry`, {
+      member: member.name,
+    });
   return null;
 }
 
@@ -170,8 +212,17 @@ function expectedMembers(manifest: Manifest): Set<string> {
   return names;
 }
 
-async function readManifestMember(input: StageInput, source: ByteSource, member: Member, budget: Budget): Promise<{ ok: true; manifest: Manifest } | { refused: Refusal } | { error: KestrelError }> {
-  if (member.size > input.config.maxEntryBytes) return refusal("limit", `${MANIFEST_MEMBER} is larger than ${input.config.maxEntryBytes} bytes`, { member: member.name, limit: "maxEntryBytes" });
+async function readManifestMember(
+  input: StageInput,
+  source: ByteSource,
+  member: Member,
+  budget: Budget,
+): Promise<{ ok: true; manifest: Manifest } | { refused: Refusal } | { error: KestrelError }> {
+  if (member.size > input.config.maxEntryBytes)
+    return refusal("limit", `${MANIFEST_MEMBER} is larger than ${input.config.maxEntryBytes} bytes`, {
+      member: member.name,
+      limit: "maxEntryBytes",
+    });
   const chunks: Uint8Array[] = [];
   const failed = await inflateMember(source, member, budget, async (chunk) => {
     chunks.push(chunk);
@@ -189,23 +240,33 @@ async function readManifestMember(input: StageInput, source: ByteSource, member:
 
 function membersProblem(manifest: Manifest, members: ReadonlyMap<string, Member>): { refused: Refusal } | null {
   const listed = manifest.members;
-  if (listed === undefined) return refusal("format", "the manifest of an archive must list the SHA-256 of every member");
+  if (listed === undefined)
+    return refusal("format", "the manifest of an archive must list the SHA-256 of every member");
   const expected = expectedMembers(manifest);
   for (const [name, member] of members) {
     if (name === MANIFEST_MEMBER) continue;
     const entry = listed[name];
-    if (entry === undefined) return refusal("archive", `the member "${name}" is not listed in the manifest`, { member: name });
-    if (!expected.has(name) && !isFileMember(name)) return refusal("format", `the member "${name}" has no place in the format`, { member: name });
-    if (entry.bytes !== member.size) return refusal("archive", `the member "${name}" is not the size the manifest lists`, { member: name });
+    if (entry === undefined)
+      return refusal("archive", `the member "${name}" is not listed in the manifest`, { member: name });
+    if (!expected.has(name) && !isFileMember(name))
+      return refusal("format", `the member "${name}" has no place in the format`, { member: name });
+    if (entry.bytes !== member.size)
+      return refusal("archive", `the member "${name}" is not the size the manifest lists`, { member: name });
   }
-  for (const name of Object.keys(listed)) if (!members.has(name)) return refusal("archive", `the member "${name}" is listed in the manifest but missing`, { member: name });
-  for (const name of expected) if (!members.has(name)) return refusal("archive", `the member "${name}" is missing`, { member: name });
+  for (const name of Object.keys(listed))
+    if (!members.has(name))
+      return refusal("archive", `the member "${name}" is listed in the manifest but missing`, { member: name });
+  for (const name of expected)
+    if (!members.has(name)) return refusal("archive", `the member "${name}" is missing`, { member: name });
   return null;
 }
 
 /** Stages a file in the archive shape: every check of the format, then one entry row per locale, media item, framing and user. */
 export async function stageArchive(input: StageInput, source: ByteSource): Promise<StageOutcome> {
-  const opened = await openArchive(source, { maxEntries: input.config.maxEntries, maxUncompressedBytes: input.config.maxUncompressedBytes });
+  const opened = await openArchive(source, {
+    maxEntries: input.config.maxEntries,
+    maxUncompressedBytes: input.config.maxUncompressedBytes,
+  });
   if (!("ok" in opened)) return fromRead(opened);
   const members = new Map(opened.members.map((member) => [member.name, member]));
   const manifestMember = members.get(MANIFEST_MEMBER);
@@ -222,18 +283,29 @@ export async function stageArchive(input: StageInput, source: ByteSource): Promi
   const each = async (name: string, onLine: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>) => {
     const member = members.get(name);
     if (member === undefined) return null;
-    return readLines(source, member, budget, input.config.maxEntryBytes, listed[name]?.sha256 ?? "", async (text, origin) => {
-      await pace();
-      const json = readJson(text);
-      if (!json.ok) return { reason: "invalid-entry", message: json.message, ...origin };
-      return onLine(json.value, origin);
-    });
+    return readLines(
+      source,
+      member,
+      budget,
+      input.config.maxEntryBytes,
+      listed[name]?.sha256 ?? "",
+      async (text, origin) => {
+        await pace();
+        const json = readJson(text);
+        if (!json.ok) return { reason: "invalid-entry", message: json.message, ...origin };
+        return onLine(json.value, origin);
+      },
+    );
   };
   for (const collection of Object.keys(manifest.areas.content ?? {})) {
     const failed = await each(contentMember(collection), (value, origin) => writer.content(collection, value, origin));
     if (failed !== null) return failed;
   }
-  const mediaFailed = await each(MEDIA_MEMBER, (value, origin) => writer.media(value, origin, (entry) => stagedFileKeys(input.config.prefix, input.jobId, entry.file, members.get(entry.file)?.size ?? 0)));
+  const mediaFailed = await each(MEDIA_MEMBER, (value, origin) =>
+    writer.media(value, origin, (entry) =>
+      stagedFileKeys(input.config.prefix, input.jobId, entry.file, members.get(entry.file)?.size ?? 0),
+    ),
+  );
   if (mediaFailed !== null) return mediaFailed;
   const usersFailed = await each(USERS_MEMBER, (value, origin) => writer.user(value, origin));
   if (usersFailed !== null) return usersFailed;
@@ -241,11 +313,17 @@ export async function stageArchive(input: StageInput, source: ByteSource): Promi
   if (flushed !== null) return "error" in flushed ? flushed : { refused: flushed };
   const counted = writer.countsProblem();
   if (counted !== null) return refusal("format", counted);
-  for (const name of members.keys()) if (isFileMember(name) && !writer.mediaFiles.has(name)) return refusal("format", `the member "${name}" belongs to no media entry`, { member: name });
+  for (const name of members.keys())
+    if (isFileMember(name) && !writer.mediaFiles.has(name))
+      return refusal("format", `the member "${name}" belongs to no media entry`, { member: name });
   for (const [file, checksum] of writer.mediaFiles) {
     const member = members.get(file);
-    if (member === undefined) return refusal("archive", `the member "${file}" named by a media entry is missing`, { member: file });
-    const failed = await stageFile(input, source, member, budget, { manifest: listed[file]?.sha256 ?? "", entry: checksum });
+    if (member === undefined)
+      return refusal("archive", `the member "${file}" named by a media entry is missing`, { member: file });
+    const failed = await stageFile(input, source, member, budget, {
+      manifest: listed[file]?.sha256 ?? "",
+      entry: checksum,
+    });
     if (failed !== null) return failed;
   }
   return { ok: true, manifest, counts: writer.counts };
@@ -253,11 +331,15 @@ export async function stageArchive(input: StageInput, source: ByteSource): Promi
 
 /** Stages a file in the JSON shape, at most `maxJsonBytes`: the same checks and rows as the archive shape, without media. */
 export async function stageJson(input: StageInput, source: ByteSource): Promise<StageOutcome> {
-  if (source.size > input.config.maxJsonBytes) return refusal("limit", `a file in the JSON shape may be at most ${input.config.maxJsonBytes} bytes`, { limit: "maxJsonBytes" });
+  if (source.size > input.config.maxJsonBytes)
+    return refusal("limit", `a file in the JSON shape may be at most ${input.config.maxJsonBytes} bytes`, {
+      limit: "maxJsonBytes",
+    });
   const whole = await source.read(0, source.size);
   if (!whole.ok) return { error: whole.error };
   const text = decode(whole.bytes);
-  if (text?.trimStart().startsWith("{") !== true) return refusal("unsupported", "the file is neither a ZIP archive nor a JSON object");
+  if (text?.trimStart().startsWith("{") !== true)
+    return refusal("unsupported", "the file is neither a ZIP archive nor a JSON object");
   const json = readJson(text);
   if (!json.ok) return refusal("format", json.message);
   const file = jsonFileSchema.safeParse(json.value);
@@ -265,21 +347,32 @@ export async function stageJson(input: StageInput, source: ByteSource): Promise<
   const parsed = parseManifest(file.data.manifest);
   if (!parsed.ok) return refusal(parsed.reason, parsed.message);
   const manifest = parsed.manifest;
-  if ((manifest.areas.media?.count ?? 0) > 0) return refusal("format", "media need the archive shape; the JSON shape carries no files");
+  if ((manifest.areas.media?.count ?? 0) > 0)
+    return refusal("format", "media need the archive shape; the JSON shape carries no files");
   const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries, input.defaultLocale);
   const pace = input.pace ?? createPacer();
-  const each = async (member: string, values: readonly unknown[], write: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>) => {
+  const each = async (
+    member: string,
+    values: readonly unknown[],
+    write: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>,
+  ) => {
     for (const [index, value] of values.entries()) {
       await pace();
       const origin = { member, line: index + 1 };
-      if (JSON.stringify(value).length > input.config.maxEntryBytes) return refusal("limit", `an entry is longer than ${input.config.maxEntryBytes} bytes`, { ...origin, limit: "maxEntryBytes" });
+      if (JSON.stringify(value).length > input.config.maxEntryBytes)
+        return refusal("limit", `an entry is longer than ${input.config.maxEntryBytes} bytes`, {
+          ...origin,
+          limit: "maxEntryBytes",
+        });
       const outcome = await write(value, origin);
       if (outcome !== null) return "error" in outcome ? outcome : { refused: outcome };
     }
     return null;
   };
   for (const [collection, values] of Object.entries(file.data.content ?? {})) {
-    const failed = await each(`content.${collection}`, values, (value, origin) => writer.content(collection, value, origin));
+    const failed = await each(`content.${collection}`, values, (value, origin) =>
+      writer.content(collection, value, origin),
+    );
     if (failed !== null) return failed;
   }
   const usersFailed = await each("users", file.data.users ?? [], (value, origin) => writer.user(value, origin));

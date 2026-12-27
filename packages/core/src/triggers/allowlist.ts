@@ -26,7 +26,8 @@ export function createAllowlist(entries: readonly string[]): Allowlist | null {
   const list = new BlockList();
   for (const entry of entries) {
     const [raw, prefixText, ...rest] = entry.trim().split("/");
-    if (raw === undefined || raw === "" || rest.length > 0) throw invalid(entry, "expected an IP address or a CIDR range");
+    if (raw === undefined || raw === "" || rest.length > 0)
+      throw invalid(entry, "expected an IP address or a CIDR range");
     const ip = normalizeIp(raw);
     if (ip === null) throw invalid(entry, "not an IPv4 or IPv6 address");
     if (prefixText === undefined) {

@@ -17,7 +17,19 @@ import mediaModule from "./module.ts";
 import { COLLECTION, createMediaDefault, type Config } from "./impl.ts";
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
-const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 100, locales: ["de", "en"], defaultLocale: "de", prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids", replaceOriginals: true, stripImageMetadata: false };
+const CONFIG: Config = {
+  allowedTypes: ["image/*"],
+  deniedTypes: [],
+  maxBytes: 100,
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  prefix: "media/",
+  publicPath: "/media",
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+  replaceOriginals: true,
+  stripImageMetadata: false,
+};
 const PNG = { filename: "lake.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) };
 const SUGGESTED = { kind: "ai", tool: "Caption helper", model: "vision-small-2" } as const;
 
@@ -34,10 +46,19 @@ describe("media/default texts written against the version that was read", () => 
   it("refuses a change from an outdated read, names the stored version and writes nothing", async () => {
     const { media, id, updatedAt } = await seeded();
     const theirs = expectOk(await media.update(id, { alt: "A lake at dawn" }, "en", { expectedUpdatedAt: updatedAt }));
-    const refused = expectErr(await media.update(id, { alt: "A pond", title: "Pond" }, "en", { expectedUpdatedAt: updatedAt }), "CONFLICT");
+    const refused = expectErr(
+      await media.update(id, { alt: "A pond", title: "Pond" }, "en", { expectedUpdatedAt: updatedAt }),
+      "CONFLICT",
+    );
     expect(refused.details).toEqual({ reason: "stale", updatedAt: theirs?.updatedAt });
-    expect(expectOk(await media.get(id, "en"))).toMatchObject({ alt: "A lake at dawn", title: null, updatedAt: theirs?.updatedAt });
-    expect(versionOf(expectOk(await media.update(id, { alt: "A pond" }, "en", { expectedUpdatedAt: versionOf(theirs) })))).toBeGreaterThan(versionOf(theirs));
+    expect(expectOk(await media.get(id, "en"))).toMatchObject({
+      alt: "A lake at dawn",
+      title: null,
+      updatedAt: theirs?.updatedAt,
+    });
+    expect(
+      versionOf(expectOk(await media.update(id, { alt: "A pond" }, "en", { expectedUpdatedAt: versionOf(theirs) }))),
+    ).toBeGreaterThan(versionOf(theirs));
   });
 
   it("gives two changes within one millisecond different versions, so the second reader is refused", async () => {
@@ -70,7 +91,11 @@ describe("media/default texts written against the version that was read", () => 
     let between: (() => Promise<unknown>) | null = null;
     const { media, id, updatedAt } = await seeded((db) => ({
       ...db,
-      async updateMany<T extends Document>(collection: string, filter: Parameters<Persistence["updateMany"]>[1], patch: Parameters<Persistence["updateMany"]>[2]) {
+      async updateMany<T extends Document>(
+        collection: string,
+        filter: Parameters<Persistence["updateMany"]>[1],
+        patch: Parameters<Persistence["updateMany"]>[2],
+      ) {
         const land = between;
         between = null;
         await land?.();
@@ -78,7 +103,10 @@ describe("media/default texts written against the version that was read", () => 
       },
     }));
     between = async () => expectOk(await media.update(id, { alt: "A lake at dawn" }, "en"));
-    const refused = expectErr(await media.update(id, { alt: "A pond" }, "en", { expectedUpdatedAt: updatedAt }), "CONFLICT");
+    const refused = expectErr(
+      await media.update(id, { alt: "A pond" }, "en", { expectedUpdatedAt: updatedAt }),
+      "CONFLICT",
+    );
     expect(refused.details).toMatchObject({ reason: "stale" });
     expect(expectOk(await media.get(id, "en"))?.alt).toBe("A lake at dawn");
   });
@@ -116,15 +144,34 @@ describe("media/default texts of an imported file", () => {
   it("fills what is empty, leaves equal texts alone and hands back every text the item holds otherwise", async () => {
     const { media, id } = await seeded();
     expectOk(await media.update(id, { alt: "A pond", title: "Lake" }, "en"));
-    const written = expectOk(await media.importTexts(id, { alt: "A lake at dawn", title: "Lake", description: "Mist", textOrigin: { alt: SUGGESTED, description: SUGGESTED } }, "en"));
+    const written = expectOk(
+      await media.importTexts(
+        id,
+        {
+          alt: "A lake at dawn",
+          title: "Lake",
+          description: "Mist",
+          textOrigin: { alt: SUGGESTED, description: SUGGESTED },
+        },
+        "en",
+      ),
+    );
     expect(written).toMatchObject({ written: ["description"], kept: ["alt"] });
-    expect(written?.item).toMatchObject({ alt: "A pond", title: "Lake", description: "Mist", textOrigin: { alt: null, title: null, description: SUGGESTED } });
+    expect(written?.item).toMatchObject({
+      alt: "A pond",
+      title: "Lake",
+      description: "Mist",
+      textOrigin: { alt: null, title: null, description: SUGGESTED },
+    });
   });
 
   it("writes nothing and keeps the version when every text is there or differs, and empties no text the file leaves out", async () => {
     const { media, id } = await seeded();
     const before = expectOk(await media.update(id, { alt: "A pond", title: "Lake" }, "en"));
-    expect(expectOk(await media.importTexts(id, { alt: "A lake", title: null, description: "" }, "en"))).toMatchObject({ written: [], kept: ["alt"] });
+    expect(expectOk(await media.importTexts(id, { alt: "A lake", title: null, description: "" }, "en"))).toMatchObject({
+      written: [],
+      kept: ["alt"],
+    });
     expect(versionOf(expectOk(await media.get(id, "en")))).toBe(versionOf(before));
     expect(expectOk(await media.get(id, "en"))).toMatchObject({ alt: "A pond", title: "Lake" });
   });
@@ -133,7 +180,11 @@ describe("media/default texts of an imported file", () => {
     let between: (() => Promise<unknown>) | null = null;
     const { media, id } = await seeded((db) => ({
       ...db,
-      async updateMany<T extends Document>(collection: string, filter: Parameters<Persistence["updateMany"]>[1], patch: Parameters<Persistence["updateMany"]>[2]) {
+      async updateMany<T extends Document>(
+        collection: string,
+        filter: Parameters<Persistence["updateMany"]>[1],
+        patch: Parameters<Persistence["updateMany"]>[2],
+      ) {
         const land = between;
         between = null;
         await land?.();
@@ -141,7 +192,11 @@ describe("media/default texts of an imported file", () => {
       },
     }));
     between = async () => expectOk(await media.update(id, { alt: "A pond" }, "en"));
-    expect(expectOk(await media.importTexts(id, { alt: "A lake", title: "Lake" }, "en"))).toMatchObject({ written: ["title"], kept: ["alt"], item: { alt: "A pond", title: "Lake" } });
+    expect(expectOk(await media.importTexts(id, { alt: "A lake", title: "Lake" }, "en"))).toMatchObject({
+      written: ["title"],
+      kept: ["alt"],
+      item: { alt: "A pond", title: "Lake" },
+    });
   });
 
   it("answers nothing for an unknown item and refuses a text it would not store", async () => {
@@ -172,12 +227,18 @@ const helpers = defineModule({
     return {};
   },
   steps: () => ({
-    job: async (ctx: Context) => ok({ ...ctx, transferJob: { mode: "import" as const, report: (line: TransferReportLine) => lines.push(line) } }),
+    job: async (ctx: Context) =>
+      ok({ ...ctx, transferJob: { mode: "import" as const, report: (line: TransferReportLine) => lines.push(line) } }),
     after: async (ctx: Context) => ok({ ...ctx, result: { after: ctx.result } }),
   }),
   describe: () => ({
     job: { summary: "a job whose report the test reads", reads: [], writes: ["transferJob"] },
-    after: { summary: "wraps the result, so a test sees that the run went on", reads: ["result"], writes: ["result"], output: { type: "object" } },
+    after: {
+      summary: "wraps the result, so a test sees that the run went on",
+      reads: ["result"],
+      writes: ["result"],
+      output: { type: "object" },
+    },
   }),
 });
 
@@ -200,7 +261,12 @@ async function boot(): Promise<{ kestrel: Kestrel; id: string; updatedAt: number
       triggers: [],
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-media-default": mediaModule, "./helpers.ts": helpers },
+    modules: {
+      "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule,
+      "./blobstore.ts": blobstore,
+      "@michaelthielemann/kestrel-media-default": mediaModule,
+      "./helpers.ts": helpers,
+    },
     pipelines: [
       definePipeline({ name: "uploadMedia", steps: ["media.upload"] }),
       definePipeline({ name: "getMedia", steps: ["media.get"] }),
@@ -218,29 +284,62 @@ async function boot(): Promise<{ kestrel: Kestrel; id: string; updatedAt: number
 
 const trigger = { kind: "http" as const, name: "test" };
 const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
-const change = (id: string, body: Record<string, unknown>, query: Record<string, unknown> = {}) => ({ trigger, params: { id }, body, query, payload: { ...query, ...body } });
+const change = (id: string, body: Record<string, unknown>, query: Record<string, unknown> = {}) => ({
+  trigger,
+  params: { id },
+  body,
+  query,
+  payload: { ...query, ...body },
+});
 
 describe("media/default text versions through the steps", () => {
   it("media.update compares ?expectedUpdatedAt= and answers 409 stale with the stored version, or 400 for no version", async () => {
     const { kestrel, id, updatedAt } = await boot();
-    const theirs = await kestrel.run("updateMedia", change(id, { locale: "en", alt: "A lake" }, { expectedUpdatedAt: String(updatedAt) }));
+    const theirs = await kestrel.run(
+      "updateMedia",
+      change(id, { locale: "en", alt: "A lake" }, { expectedUpdatedAt: String(updatedAt) }),
+    );
     expect(theirs.status).toBe(200);
-    const refused = await kestrel.run("updateMedia", change(id, { locale: "en", alt: "A pond" }, { expectedUpdatedAt: String(updatedAt) }));
-    expect(refused).toMatchObject({ status: 409, details: { reason: "stale", updatedAt: record(theirs.result).updatedAt } });
-    for (const expectedUpdatedAt of ["", "soon", "-1", "1.5"]) expect((await kestrel.run("updateMedia", change(id, { filename: "a.png" }, { expectedUpdatedAt }))).status, expectedUpdatedAt).toBe(400);
+    const refused = await kestrel.run(
+      "updateMedia",
+      change(id, { locale: "en", alt: "A pond" }, { expectedUpdatedAt: String(updatedAt) }),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      details: { reason: "stale", updatedAt: record(theirs.result).updatedAt },
+    });
+    for (const expectedUpdatedAt of ["", "soon", "-1", "1.5"])
+      expect(
+        (await kestrel.run("updateMedia", change(id, { filename: "a.png" }, { expectedUpdatedAt }))).status,
+        expectedUpdatedAt,
+      ).toBe(400);
     expect((await kestrel.run("updateMedia", change(id, { locale: "en", alt: "A pond" }))).status).toBe(200);
   });
 
   it("media.expectTexts refuses a request that names a text and no version, and lets a rename, a move and an origin of the file through", async () => {
     const { kestrel, id, updatedAt } = await boot();
-    for (const body of [{ alt: "A pond" }, { title: null }, { description: "" }, { filename: "b.png", alt: "A pond" }]) {
+    for (const body of [
+      { alt: "A pond" },
+      { title: null },
+      { description: "" },
+      { filename: "b.png", alt: "A pond" },
+    ]) {
       const refused = await kestrel.run("guardedUpdateMedia", change(id, { locale: "en", ...body }));
       expect(refused.status, JSON.stringify(body)).toBe(400);
       expect(refused.error).toContain("without expectedUpdatedAt");
     }
-    expect(record((await kestrel.run("getMedia", { trigger, params: { id }, query: { locale: "en" }, payload: { locale: "en" } })).result)).toMatchObject({ filename: "lake.png", alt: null });
-    for (const body of [{ filename: "b.png" }, { folder: "trips" }, { provenance: { origin: "human" } }]) expect((await kestrel.run("guardedUpdateMedia", change(id, body))).status, JSON.stringify(body)).toBe(200);
-    expect((await kestrel.run("guardedUpdateMedia", change(id, { alt: "A pond" }, { expectedUpdatedAt: String(updatedAt) }))).status).toBe(409);
+    expect(
+      record(
+        (await kestrel.run("getMedia", { trigger, params: { id }, query: { locale: "en" }, payload: { locale: "en" } }))
+          .result,
+      ),
+    ).toMatchObject({ filename: "lake.png", alt: null });
+    for (const body of [{ filename: "b.png" }, { folder: "trips" }, { provenance: { origin: "human" } }])
+      expect((await kestrel.run("guardedUpdateMedia", change(id, body))).status, JSON.stringify(body)).toBe(200);
+    expect(
+      (await kestrel.run("guardedUpdateMedia", change(id, { alt: "A pond" }, { expectedUpdatedAt: String(updatedAt) })))
+        .status,
+    ).toBe(409);
   });
 
   it("media.importTexts reports each text of the file it did not write with the one the item keeps and ends the run when it wrote none", async () => {
@@ -249,11 +348,17 @@ describe("media/default text versions through the steps", () => {
     expect(record(record(filled.result).after)).toMatchObject({ id, alt: "A lake" });
     expect(lines).toEqual([]);
     expect((await kestrel.run("importMediaDetails", change(id, { locale: "en", alt: "A lake" }))).result).toEqual({});
-    expect(lines).toEqual([{ reason: "text-kept", document: id, locale: "en", field: "alt", value: "A lake", written: "A lake" }]);
+    expect(lines).toEqual([
+      { reason: "text-kept", document: id, locale: "en", field: "alt", value: "A lake", written: "A lake" },
+    ]);
     lines.length = 0;
     const kept = await kestrel.run("importMediaDetails", change(id, { locale: "en", alt: "A pond" }));
     expect(kept).toMatchObject({ status: 200, result: {} });
-    expect(lines).toEqual([{ reason: "text-kept", document: id, locale: "en", field: "alt", value: "A pond", written: "A lake" }]);
-    expect((await kestrel.run("importMediaDetails", change("missing", { locale: "en", alt: "A lake" }))).status).toBe(404);
+    expect(lines).toEqual([
+      { reason: "text-kept", document: id, locale: "en", field: "alt", value: "A pond", written: "A lake" },
+    ]);
+    expect((await kestrel.run("importMediaDetails", change("missing", { locale: "en", alt: "A lake" }))).status).toBe(
+      404,
+    );
   });
 });

@@ -20,21 +20,48 @@ import type { StatusRow } from "./types.ts";
 const model: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
-  types: { pages: { kind: "multi", fields: { slug: { type: "slug", localized: true, required: true }, title: { type: "text", localized: true }, body: { type: "text", localized: true }, status: { type: "enum", options: ["draft", "published"], localized: true } } } },
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", localized: true, required: true },
+        title: { type: "text", localized: true },
+        body: { type: "text", localized: true },
+        status: { type: "enum", options: ["draft", "published"], localized: true },
+      },
+    },
+  },
 };
 
 function fakeContent() {
   const rows = new Map<string, Record<string, unknown>>();
   const resolve = (row: Record<string, unknown>, locale: string, fallback: boolean): ContentDocument => {
     const pick = (f: string) => row[`${f}__${locale}`] ?? (fallback ? row[`${f}__de`] : undefined) ?? null;
-    return { id: String(row.id), createdAt: 1, updatedAt: typeof row.updatedAt === "number" ? row.updatedAt : 1, slug: pick("slug"), title: pick("title"), status: pick("status") };
+    return {
+      id: String(row.id),
+      createdAt: 1,
+      updatedAt: typeof row.updatedAt === "number" ? row.updatedAt : 1,
+      slug: pick("slug"),
+      title: pick("title"),
+      status: pick("status"),
+    };
   };
   const content: Content = {
     model: () => model,
     validate: () => ({ ok: true, data: {} }),
-    async get(_t, id, o) { const r = id === undefined ? undefined : rows.get(id); return ok(r ? resolve(r, o?.locale ?? "de", o?.fallback ?? false) : null); },
-    async list(_t, filter = {}, o = {}) { const all = [...rows.values()].map((r) => resolve(r, o.locale ?? "de", false)).filter((d) => matchesFilter(d, filter)); return ok({ items: all.slice(o.offset ?? 0, (o.offset ?? 0) + (o.limit ?? all.length)), total: all.length }); },
-    async create() { throw new Error("use set()"); },
+    async get(_t, id, o) {
+      const r = id === undefined ? undefined : rows.get(id);
+      return ok(r ? resolve(r, o?.locale ?? "de", o?.fallback ?? false) : null);
+    },
+    async list(_t, filter = {}, o = {}) {
+      const all = [...rows.values()]
+        .map((r) => resolve(r, o.locale ?? "de", false))
+        .filter((d) => matchesFilter(d, filter));
+      return ok({ items: all.slice(o.offset ?? 0, (o.offset ?? 0) + (o.limit ?? all.length)), total: all.length });
+    },
+    async create() {
+      throw new Error("use set()");
+    },
     set: () => Promise.reject(new Error("n/a")),
     update: () => Promise.reject(new Error("n/a")),
     remove: () => Promise.reject(new Error("n/a")),
@@ -61,15 +88,33 @@ function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; conte
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(k, data, options) { blobs.set(k, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(k) { return ok(blobs.get(k)?.data ?? null); },
-    async remove(k) { blobs.delete(k); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) throw new Error(`${from} not found`); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(p) { return ok([...blobs].filter(([k]) => k.startsWith(p)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(k, data, options) {
+      blobs.set(k, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(k) {
+      return ok(blobs.get(k)?.data ?? null);
+    },
+    async remove(k) {
+      blobs.delete(k);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) throw new Error(`${from} not found`);
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(p) {
+      return ok([...blobs].filter(([k]) => k.startsWith(p)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
-function fakeRenderer(failFor: Set<string> = new Set()): Renderer & { calls: string[]; documents: Record<string, unknown>[] } {
+function fakeRenderer(
+  failFor: Set<string> = new Set(),
+): Renderer & { calls: string[]; documents: Record<string, unknown>[] } {
   const calls: string[] = [];
   const documents: Record<string, unknown>[] = [];
   return {
@@ -85,7 +130,10 @@ function fakeRenderer(failFor: Set<string> = new Set()): Renderer & { calls: str
         data: `<h1>${String(input.document.title)}</h1>`,
         contentType: input.format === "pdf" ? "application/pdf" : "text/html",
         extension: input.format,
-        assets: input.format === "html" ? [{ path: "/_app/app.js", data: "console.log(1)", contentType: "text/javascript" }] : [],
+        assets:
+          input.format === "html"
+            ? [{ path: "/_app/app.js", data: "console.log(1)", contentType: "text/javascript" }]
+            : [],
       });
     },
   };
@@ -114,10 +162,23 @@ describe("delivery/static", () => {
 
   it("validates config against model and renderer", async () => {
     const { content } = fakeContent();
-    const deps = { content, site, renderer: fakeRenderer(), blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() };
-    await expect(createDeliveryStatic({ ...config, types: { posts: pagesType } }, deps)).rejects.toThrow(/unknown content type/);
-    await expect(createDeliveryStatic({ ...config, types: { pages: { ...pagesType, statusField: "nope" } } }, deps)).rejects.toThrow(/does not exist/);
-    await expect(createDeliveryStatic({ ...config, formats: ["epub"] }, deps)).rejects.toThrow(/does not support format/);
+    const deps = {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs: fakeBlobs(),
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    };
+    await expect(createDeliveryStatic({ ...config, types: { posts: pagesType } }, deps)).rejects.toThrow(
+      /unknown content type/,
+    );
+    await expect(
+      createDeliveryStatic({ ...config, types: { pages: { ...pagesType, statusField: "nope" } } }, deps),
+    ).rejects.toThrow(/does not exist/);
+    await expect(createDeliveryStatic({ ...config, formats: ["epub"] }, deps)).rejects.toThrow(
+      /does not support format/,
+    );
   });
 
   it("publishes only locales that are published themselves, with the fields the fallback fills", async () => {
@@ -125,11 +186,22 @@ describe("delivery/static", () => {
     const blobs = fakeBlobs();
     const renderer = fakeRenderer();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, fallback: true }, { content, site, renderer, blobs, db, logger: fakeLogger() }, () => 42);
+    const delivery = await createDeliveryStatic(
+      { ...config, fallback: true },
+      { content, site, renderer, blobs, db, logger: fakeLogger() },
+      () => 42,
+    );
     put("p1", { slug__de: "kontakt", title__de: "Kontakt", status__de: "published", status__en: "published" });
     const result = expectOk(await delivery.publish("pages", "p1"));
-    expect(result.map((s) => [s.locale, s.state, s.path])).toEqual([["de", "live", "/kontakt"], ["en", "live", "/en/kontakt"]]);
-    expect([...blobs.blobs.keys()].sort()).toEqual(["site/_app/app.js", "site/en/kontakt/index.html", "site/kontakt/index.html"]);
+    expect(result.map((s) => [s.locale, s.state, s.path])).toEqual([
+      ["de", "live", "/kontakt"],
+      ["en", "live", "/en/kontakt"],
+    ]);
+    expect([...blobs.blobs.keys()].sort()).toEqual([
+      "site/_app/app.js",
+      "site/en/kontakt/index.html",
+      "site/kontakt/index.html",
+    ]);
     expect(renderer.calls.filter((c) => c.startsWith("html")).length).toBe(2);
     expect(new TextDecoder().decode(blobs.blobs.get("site/en/kontakt/index.html")?.data)).toBe("<h1>Kontakt</h1>");
     expect(renderer.documents.every((d) => d._links !== undefined)).toBe(true);
@@ -137,7 +209,10 @@ describe("delivery/static", () => {
 
     put("p1", { status__en: "draft" });
     const again = expectOk(await delivery.publish("pages", "p1"));
-    expect(again.map((s) => [s.locale, s.state])).toEqual([["de", "live"], ["en", "draft"]]);
+    expect(again.map((s) => [s.locale, s.state])).toEqual([
+      ["de", "live"],
+      ["en", "draft"],
+    ]);
     expect([...blobs.blobs.keys()].sort()).toEqual(["site/_app/app.js", "site/kontakt/index.html"]);
     expect(expectOk(await db.count(STATUS, {}))).toBe(2);
   });
@@ -146,10 +221,24 @@ describe("delivery/static", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const good = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const good = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs,
+      db,
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "team", title__de: "Team", status__de: "published" });
     expectOk(await good.publish("pages", "p1"));
-    const failing = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(new Set(["/team"])), blobs, db, logger: fakeLogger() });
+    const failing = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(new Set(["/team"])),
+      blobs,
+      db,
+      logger: fakeLogger(),
+    });
     const [de] = expectOk(await failing.publish("pages", "p1"));
     expect(de).toMatchObject({ state: "error", error: "boom at /team", path: "/team" });
     expect(blobs.blobs.has("site/team/index.html")).toBe(true);
@@ -160,13 +249,20 @@ describe("delivery/static", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "home", title__de: "Start", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expect([...blobs.blobs.keys()].sort()).toEqual(["site/_app/app.js", "site/index.html", "site/index.pdf"]);
     put("p1", { slug__de: "start" });
     expectOk(await delivery.publish("pages", "p1"));
-    expect([...blobs.blobs.keys()].sort()).toEqual(["site/_app/app.js", "site/start/index.html", "site/start/index.pdf"]);
+    expect([...blobs.blobs.keys()].sort()).toEqual([
+      "site/_app/app.js",
+      "site/start/index.html",
+      "site/start/index.pdf",
+    ]);
     expect(expectOk(await delivery.unpublish("pages", "p1"))).toBe(2);
     expect([...blobs.blobs.keys()]).toEqual(["site/_app/app.js"]);
     expect(expectOk(await delivery.status("pages", "p1"))).toEqual([]);
@@ -174,7 +270,14 @@ describe("delivery/static", () => {
 
   it("publishAll walks every document", async () => {
     const { content, put } = fakeContent();
-    const delivery = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(new Set(["/p2"])), blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(new Set(["/p2"])),
+      blobs: fakeBlobs(),
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "p1", title__de: "1", status__de: "published" });
     put("p2", { slug__de: "p2", title__de: "2", status__de: "published" });
     put("p3", { slug__de: "p3", title__de: "3", status__de: "draft" });
@@ -184,7 +287,14 @@ describe("delivery/static", () => {
   it("publishAll lets the server answer between two documents", async () => {
     const { content, put } = fakeContent();
     const renderer = fakeRenderer();
-    const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer,
+      blobs: fakeBlobs(),
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    });
     for (const id of ["p1", "p2", "p3", "p4"]) put(id, { slug__de: id, title__de: id, status__de: "published" });
     let clock = 0;
     const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
@@ -211,7 +321,14 @@ describe("delivery/static", () => {
   it("answers a transient persistence failure with a retryable TRANSIENT", async () => {
     const { content, put } = fakeContent();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(), blobs: fakeBlobs(), db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs: fakeBlobs(),
+      db,
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "p1", title__de: "1", status__de: "published" });
     db.failNext("TRANSIENT");
     const error = expectErr(await delivery.publish("pages", "p1"), "TRANSIENT");
@@ -222,7 +339,8 @@ describe("delivery/static", () => {
 
 describe("delivery/static: the source version of a status", () => {
   const published = { slug__de: "team", title__de: "Team", status__de: "published" };
-  const versions = (statuses: Array<{ locale: string; state: string; sourceUpdatedAt: number | null }>) => statuses.map((s) => [s.locale, s.state, s.sourceUpdatedAt]);
+  const versions = (statuses: Array<{ locale: string; state: string; sourceUpdatedAt: number | null }>) =>
+    statuses.map((s) => [s.locale, s.state, s.sourceUpdatedAt]);
 
   async function setup(renderer: Renderer = fakeRenderer()) {
     const { content, put } = fakeContent();
@@ -235,8 +353,14 @@ describe("delivery/static: the source version of a status", () => {
   it("names the updatedAt of the rendered document, and the same one after a re-render of an unchanged document", async () => {
     const { delivery, put } = await setup();
     put("p1", { ...published, updatedAt: 100 });
-    expect(versions(expectOk(await delivery.publish("pages", "p1")))).toEqual([["de", "live", 100], ["en", "draft", null]]);
-    expect(versions(expectOk(await delivery.publish("pages", "p1")))).toEqual([["de", "live", 100], ["en", "draft", null]]);
+    expect(versions(expectOk(await delivery.publish("pages", "p1")))).toEqual([
+      ["de", "live", 100],
+      ["en", "draft", null],
+    ]);
+    expect(versions(expectOk(await delivery.publish("pages", "p1")))).toEqual([
+      ["de", "live", 100],
+      ["en", "draft", null],
+    ]);
     put("p1", { title__de: "Crew", updatedAt: 200 });
     expectOk(await delivery.publish("pages", "p1"));
     expect(expectOk(await delivery.status("pages", "p1"))[0]?.sourceUpdatedAt).toBe(200);
@@ -273,13 +397,23 @@ describe("delivery/static: the source version of a status", () => {
     expectOk(await delivery.publish("pages", "p1"));
     expectOk(await delivery.unpublish("pages", "p1"));
     const failing = await withRenderer(fakeRenderer(new Set(["/team"])));
-    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({ state: "error", path: null, sourceUpdatedAt: null });
+    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({
+      state: "error",
+      path: null,
+      sourceUpdatedAt: null,
+    });
   });
 
   it("names the version the renderer answered as withheld", async () => {
-    const { delivery, put } = await setup({ formats: () => ["html", "pdf"], render: async () => ok({ kind: "withheld", reason: "gone" }) });
+    const { delivery, put } = await setup({
+      formats: () => ["html", "pdf"],
+      render: async () => ok({ kind: "withheld", reason: "gone" }),
+    });
     put("p1", { ...published, updatedAt: 100 });
-    expect(expectOk(await delivery.publish("pages", "p1"))[0]).toMatchObject({ state: "withheld", sourceUpdatedAt: 100 });
+    expect(expectOk(await delivery.publish("pages", "p1"))[0]).toMatchObject({
+      state: "withheld",
+      sourceUpdatedAt: 100,
+    });
   });
 
   it("names none once the locale is no longer published", async () => {
@@ -305,16 +439,50 @@ describe("delivery/static: the source version of a status", () => {
     const { delivery, put, withRenderer } = await setup();
     put("p1", { ...published, updatedAt: 100 });
     expectOk(await delivery.publish("pages", "p1"));
-    const withholding = await withRenderer({ formats: () => ["html", "pdf"], render: async () => ok({ kind: "withheld", reason: "redirected", target: "/elsewhere" }) });
+    const withholding = await withRenderer({
+      formats: () => ["html", "pdf"],
+      render: async () => ok({ kind: "withheld", reason: "redirected", target: "/elsewhere" }),
+    });
     put("p1", { updatedAt: 200 });
-    expect(expectOk(await withholding.publish("pages", "p1"))[0]).toMatchObject({ state: "withheld", withheld: { filesKept: true }, sourceUpdatedAt: 200 });
+    expect(expectOk(await withholding.publish("pages", "p1"))[0]).toMatchObject({
+      state: "withheld",
+      withheld: { filesKept: true },
+      sourceUpdatedAt: 200,
+    });
     const failing = await withRenderer(fakeRenderer(new Set(["/team"])));
-    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({ state: "error", path: "/team", sourceUpdatedAt: null });
+    expect(expectOk(await failing.publish("pages", "p1"))[0]).toMatchObject({
+      state: "error",
+      path: "/team",
+      sourceUpdatedAt: null,
+    });
   });
 
   it("answers null for a status stored without a source version", async () => {
     const { delivery, db } = await setup();
-    expectOk(await db.createOne(STATUS, { id: "stored", type: "pages", docId: "p1", locale: "de", state: "live", path: "/team", writtenKeys: {}, error: null, publishedAt: 1, updatedAt: 1, version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null }));
+    expectOk(
+      await db.createOne(STATUS, {
+        id: "stored",
+        type: "pages",
+        docId: "p1",
+        locale: "de",
+        state: "live",
+        path: "/team",
+        writtenKeys: {},
+        error: null,
+        publishedAt: 1,
+        updatedAt: 1,
+        version: 1,
+        depSet: null,
+        depCount: null,
+        staleAt: null,
+        staleToken: null,
+        staleRetryAt: null,
+        staleAttempts: 0,
+        staleError: null,
+        claimedBy: null,
+        claimedAt: null,
+      }),
+    );
     expect(expectOk(await delivery.status("pages", "p1"))[0]?.sourceUpdatedAt).toBeNull();
   });
 });
@@ -322,7 +490,14 @@ describe("delivery/static: the source version of a status", () => {
 describe("delivery/static steps", () => {
   async function steps(db = createFakePersistence()) {
     const { content } = fakeContent();
-    const delivery = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(), blobs: fakeBlobs(), db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs: fakeBlobs(),
+      db,
+      logger: fakeLogger(),
+    });
     return module.steps!(delivery);
   }
   const ctx = (params: Record<string, string> = {}) => createContext({ trigger: { kind: "http", name: "t" }, params });
@@ -352,13 +527,29 @@ describe("delivery/static against site/default", () => {
   async function publishInto(prefixPrimary: boolean) {
     const content = await createContentDefault(model, createFakePersistence());
     const home = expectOk(await content.create("pages", { slug: "home", title: "Start", status: "published" }));
-    expectOk(await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }));
+    expectOk(
+      await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }),
+    );
     const kontakt = expectOk(await content.create("pages", { slug: "kontakt", title: "Kontakt", status: "published" }));
-    expectOk(await content.update("pages", kontakt.id, { slug: "contact", title: "Contact", status: "published" }, { locale: "en" }));
+    expectOk(
+      await content.update(
+        "pages",
+        kontakt.id,
+        { slug: "contact", title: "Contact", status: "published" },
+        { locale: "en" },
+      ),
+    );
     const blobs = fakeBlobs();
     const delivery = await createDeliveryStatic(
       { ...config, prefixPrimary },
-      { content, site: createSiteDefault(content), renderer: fakeRenderer(), blobs, db: createFakePersistence(), logger: fakeLogger() },
+      {
+        content,
+        site: createSiteDefault(content),
+        renderer: fakeRenderer(),
+        blobs,
+        db: createFakePersistence(),
+        logger: fakeLogger(),
+      },
     );
     expectOk(await delivery.publish("pages", home.id));
     expectOk(await delivery.publish("pages", kontakt.id));
@@ -366,42 +557,104 @@ describe("delivery/static against site/default", () => {
   }
 
   it("writes the real site paths per locale", async () => {
-    expect(await publishInto(false)).toEqual(["site/en/contact/index.html", "site/en/index.html", "site/index.html", "site/kontakt/index.html"]);
+    expect(await publishInto(false)).toEqual([
+      "site/en/contact/index.html",
+      "site/en/index.html",
+      "site/index.html",
+      "site/kontakt/index.html",
+    ]);
   });
 
   it("prefixes every locale with prefixPrimary", async () => {
-    expect(await publishInto(true)).toEqual(["site/de/index.html", "site/de/kontakt/index.html", "site/en/contact/index.html", "site/en/index.html"]);
+    expect(await publishInto(true)).toEqual([
+      "site/de/index.html",
+      "site/de/kontakt/index.html",
+      "site/en/contact/index.html",
+      "site/en/index.html",
+    ]);
   });
 
   it("drops the static file of a removed translation on the next publish, also for the default locale", async () => {
     const content = await createContentDefault(model, createFakePersistence());
     const kontakt = expectOk(await content.create("pages", { slug: "kontakt", title: "Kontakt", status: "published" }));
-    expectOk(await content.update("pages", kontakt.id, { slug: "contact", title: "Contact", status: "published" }, { locale: "en" }));
+    expectOk(
+      await content.update(
+        "pages",
+        kontakt.id,
+        { slug: "contact", title: "Contact", status: "published" },
+        { locale: "en" },
+      ),
+    );
     const blobs = fakeBlobs();
     const site = createSiteDefault(content);
-    const delivery = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(), blobs, db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs,
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    });
     expectOk(await delivery.publish("pages", kontakt.id));
-    expect([...blobs.blobs.keys()].filter((k) => k.endsWith("index.html")).sort()).toEqual(["site/en/contact/index.html", "site/kontakt/index.html"]);
+    expect([...blobs.blobs.keys()].filter((k) => k.endsWith("index.html")).sort()).toEqual([
+      "site/en/contact/index.html",
+      "site/kontakt/index.html",
+    ]);
 
     expectOk(await content.removeTranslation("pages", kontakt.id, "de"));
     const status = expectOk(await delivery.publish("pages", kontakt.id));
-    expect(status.map((s) => [s.locale, s.state, s.path])).toEqual([["de", "draft", null], ["en", "live", "/en/contact"]]);
+    expect(status.map((s) => [s.locale, s.state, s.path])).toEqual([
+      ["de", "draft", null],
+      ["en", "live", "/en/contact"],
+    ]);
     expect([...blobs.blobs.keys()].filter((k) => k.endsWith("index.html"))).toEqual(["site/en/contact/index.html"]);
     expect(expectOk(await site.resolve("pages", "kontakt", { rules: { filter: { status: "published" } } }))).toBeNull();
-    expect(expectOk(await site.resolve("pages", "en/contact", { rules: { filter: { status: "published" } } }))).toMatchObject({ slug: "contact", _locale: "en", _translations: { de: false, en: true } });
-    expect(site.pathOf("pages", expectOk(await content.get("pages", kontakt.id, { locale: "en" }))!, { locale: "en" })).toBe("/en/contact");
+    expect(
+      expectOk(await site.resolve("pages", "en/contact", { rules: { filter: { status: "published" } } })),
+    ).toMatchObject({ slug: "contact", _locale: "en", _translations: { de: false, en: true } });
+    expect(
+      site.pathOf("pages", expectOk(await content.get("pages", kontakt.id, { locale: "en" }))!, { locale: "en" }),
+    ).toBe("/en/contact");
     expect(site.pathOf("pages", expectOk(await content.get("pages", kontakt.id))!, { locale: "de" })).toBeNull();
   });
 
   it("fills an empty field from the default locale with the fallback, and only when the default locale is itself published", async () => {
     const content = await createContentDefault(model, createFakePersistence());
-    const withDefault = expectOk(await content.create("pages", { slug: "erste", title: "Erste", status: "published", body: "Text DE" }));
-    expectOk(await content.update("pages", withDefault.id, { slug: "first", title: "First", status: "published" }, { locale: "en" }));
-    const draftDefault = expectOk(await content.create("pages", { slug: "zweite", title: "Zweite", status: "draft", body: "Text DE" }));
-    expectOk(await content.update("pages", draftDefault.id, { slug: "second", title: "Second", status: "published" }, { locale: "en" }));
+    const withDefault = expectOk(
+      await content.create("pages", { slug: "erste", title: "Erste", status: "published", body: "Text DE" }),
+    );
+    expectOk(
+      await content.update(
+        "pages",
+        withDefault.id,
+        { slug: "first", title: "First", status: "published" },
+        { locale: "en" },
+      ),
+    );
+    const draftDefault = expectOk(
+      await content.create("pages", { slug: "zweite", title: "Zweite", status: "draft", body: "Text DE" }),
+    );
+    expectOk(
+      await content.update(
+        "pages",
+        draftDefault.id,
+        { slug: "second", title: "Second", status: "published" },
+        { locale: "en" },
+      ),
+    );
 
     const renderer = fakeRenderer();
-    const delivery = await createDeliveryStatic({ ...config, fallback: true }, { content, site: createSiteDefault(content), renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, fallback: true },
+      {
+        content,
+        site: createSiteDefault(content),
+        renderer,
+        blobs: fakeBlobs(),
+        db: createFakePersistence(),
+        logger: fakeLogger(),
+      },
+    );
     expectOk(await delivery.publish("pages", withDefault.id));
     expectOk(await delivery.publish("pages", draftDefault.id));
 
@@ -413,12 +666,24 @@ describe("delivery/static against site/default", () => {
   it("keeps a locale that fails the filter out of _translations, even with complete fields", async () => {
     const content = await createContentDefault(model, createFakePersistence());
     const doc = expectOk(await content.create("pages", { slug: "dritte", title: "Dritte", status: "published" }));
-    expectOk(await content.update("pages", doc.id, { slug: "third", title: "Third", status: "draft" }, { locale: "en" }));
+    expectOk(
+      await content.update("pages", doc.id, { slug: "third", title: "Third", status: "draft" }, { locale: "en" }),
+    );
 
     const renderer = fakeRenderer();
-    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site: createSiteDefault(content),
+      renderer,
+      blobs: fakeBlobs(),
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    });
     const statuses = expectOk(await delivery.publish("pages", doc.id));
-    expect(statuses.map((s) => [s.locale, s.state])).toEqual([["de", "live"], ["en", "draft"]]);
+    expect(statuses.map((s) => [s.locale, s.state])).toEqual([
+      ["de", "live"],
+      ["en", "draft"],
+    ]);
     expect(renderer.documents.find((d) => d.slug === "dritte")?._translations).toEqual({ de: true, en: false });
   });
 
@@ -428,14 +693,27 @@ describe("delivery/static against site/default", () => {
     expectOk(await content.update("pages", doc.id, { status: "published" }, { locale: "en" }));
 
     const blobs = fakeBlobs();
-    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: fakeRenderer(), blobs, db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site: createSiteDefault(content),
+      renderer: fakeRenderer(),
+      blobs,
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    });
     const first = expectOk(await delivery.publish("pages", doc.id));
-    expect(first.map((s) => [s.locale, s.state, s.path])).toEqual([["de", "live", "/erste"], ["en", "error", null]]);
+    expect(first.map((s) => [s.locale, s.state, s.path])).toEqual([
+      ["de", "live", "/erste"],
+      ["en", "error", null],
+    ]);
     expect([...blobs.blobs.keys()].filter((k) => k.endsWith("index.html")).sort()).toEqual(["site/erste/index.html"]);
 
     expectOk(await content.update("pages", doc.id, { status: "draft" }));
     const second = expectOk(await delivery.publish("pages", doc.id));
-    expect(second.map((s) => [s.locale, s.state, s.path])).toEqual([["de", "draft", null], ["en", "error", null]]);
+    expect(second.map((s) => [s.locale, s.state, s.path])).toEqual([
+      ["de", "draft", null],
+      ["en", "error", null],
+    ]);
     expect([...blobs.blobs.keys()].filter((k) => k.endsWith("index.html"))).toEqual([]);
   });
 
@@ -445,15 +723,38 @@ describe("delivery/static against site/default", () => {
       defaultLocale: "de",
       types: {
         ...model.types,
-        posts: { kind: "multi", fields: { permalink: { type: "slug", localized: true, required: true }, title: { type: "text", localized: true, required: true } } },
+        posts: {
+          kind: "multi",
+          fields: {
+            permalink: { type: "slug", localized: true, required: true },
+            title: { type: "text", localized: true, required: true },
+          },
+        },
       },
     };
     const content = await createContentDefault(withPosts, createFakePersistence());
     const post = expectOk(await content.create("posts", { permalink: "ein-beitrag", title: "Ein Beitrag" }));
-    const doc = expectOk(await content.create("pages", { slug: "mit-fremdlink", title: "Mit Fremdlink", status: "published", body: `<a href="kestrel:posts:${post.id}">Beitrag</a>` }));
-    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: fakeRenderer(), blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    const doc = expectOk(
+      await content.create("pages", {
+        slug: "mit-fremdlink",
+        title: "Mit Fremdlink",
+        status: "published",
+        body: `<a href="kestrel:posts:${post.id}">Beitrag</a>`,
+      }),
+    );
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site: createSiteDefault(content),
+      renderer: fakeRenderer(),
+      blobs: fakeBlobs(),
+      db: createFakePersistence(),
+      logger: fakeLogger(),
+    });
     const status = expectOk(await delivery.publish("pages", doc.id));
-    expect(status.map((s) => [s.locale, s.state])).toEqual([["de", "live"], ["en", "draft"]]);
+    expect(status.map((s) => [s.locale, s.state])).toEqual([
+      ["de", "live"],
+      ["en", "draft"],
+    ]);
   });
 });
 
@@ -483,7 +784,10 @@ describe("delivery/static: reservedPaths", () => {
     expectOk(await delivery.publish("pages", "p1"));
     const before = renderer.calls.length;
     const status = expectOk(await delivery.publish("pages", "p2"));
-    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", error: "path /media is reserved (/media)" });
+    expect(status.find((s) => s.locale === "de")).toMatchObject({
+      state: "error",
+      error: "path /media is reserved (/media)",
+    });
     expect(renderer.calls.length).toBe(before);
   });
 
@@ -491,7 +795,14 @@ describe("delivery/static: reservedPaths", () => {
     const { content, put } = fakeContent();
     const db = createFakePersistence();
     const reserved = configSchema.parse({ ...config, reservedPaths: ["/media"] });
-    const delivery = await createDeliveryStatic(reserved, { content, site, renderer: fakeRenderer(), blobs: fakeBlobs(), db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(reserved, {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs: fakeBlobs(),
+      db,
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "mediax", title__de: "Mediax", status__de: "published" });
     const status = expectOk(await delivery.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "live", path: "/mediax" });
@@ -503,14 +814,30 @@ describe("delivery/static: reservedPaths", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ kind: "rendered", data: "<h1>x</h1>", contentType: "text/html", extension: "html", assets: [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] });
+        return ok({
+          kind: "rendered",
+          data: "<h1>x</h1>",
+          contentType: "text/html",
+          extension: "html",
+          assets: [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }],
+        });
       },
     };
     const reserved = configSchema.parse({ ...config, reservedPaths: ["/media"] });
-    const delivery = await createDeliveryStatic(reserved, { content, site, renderer, blobs: fakeBlobs(), db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(reserved, {
+      content,
+      site,
+      renderer,
+      blobs: fakeBlobs(),
+      db,
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     const status = expectOk(await delivery.publish("pages", "p1"));
-    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", error: "asset /media/x.js lies under the reserved path /media" });
+    expect(status.find((s) => s.locale === "de")).toMatchObject({
+      state: "error",
+      error: "asset /media/x.js lies under the reserved path /media",
+    });
   });
 
   it("a renderer asset under a reserved path leaves the live page as it was, not overwritten", async () => {
@@ -521,7 +848,13 @@ describe("delivery/static: reservedPaths", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ kind: "rendered", data: reservedAsset ? "<h1>new</h1>" : "<h1>old</h1>", contentType: "text/html", extension: "html", assets: reservedAsset ? [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] : [] });
+        return ok({
+          kind: "rendered",
+          data: reservedAsset ? "<h1>new</h1>" : "<h1>old</h1>",
+          contentType: "text/html",
+          extension: "html",
+          assets: reservedAsset ? [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] : [],
+        });
       },
     };
     const reserved = configSchema.parse({ ...config, reservedPaths: ["/media"] });
@@ -543,7 +876,13 @@ describe("delivery/static: reservedPaths", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ kind: "rendered", data: `<h1>build ${build}</h1>`, contentType: "text/html", extension: "html", assets: [{ path: `/_app/build-${build}.js`, data: "1", contentType: "text/javascript" }] });
+        return ok({
+          kind: "rendered",
+          data: `<h1>build ${build}</h1>`,
+          contentType: "text/html",
+          extension: "html",
+          assets: [{ path: `/_app/build-${build}.js`, data: "1", contentType: "text/javascript" }],
+        });
       },
     };
     const deps = { content, site, renderer, db, logger: fakeLogger() };
@@ -551,7 +890,10 @@ describe("delivery/static: reservedPaths", () => {
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await first.publish("pages", "p1"));
     build = 2;
-    const failing = await createDeliveryStatic(config, { ...deps, blobs: failingPutOnce(blobs, (key) => key === "site/_app/build-2.js") });
+    const failing = await createDeliveryStatic(config, {
+      ...deps,
+      blobs: failingPutOnce(blobs, (key) => key === "site/_app/build-2.js"),
+    });
     const status = expectOk(await failing.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/seite" });
     expect(status.find((s) => s.locale === "de")?.error).toMatch(/^could not write a file of the page: /);
@@ -583,7 +925,10 @@ describe("delivery/static: reservedPaths", () => {
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await first.publish("pages", "p1"));
     build = 2;
-    const failing = await createDeliveryStatic(wide, { ...deps, blobs: failingPutOnce(blobs, (key) => key === "site/_app/pdf-2.bin") });
+    const failing = await createDeliveryStatic(wide, {
+      ...deps,
+      blobs: failingPutOnce(blobs, (key) => key === "site/_app/pdf-2.bin"),
+    });
     const status = expectOk(await failing.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/seite" });
     expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.html")?.data)).toBe("html build 1");
@@ -614,7 +959,10 @@ describe("delivery/static: reservedPaths", () => {
         });
       },
     };
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer, blobs: recording, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer, blobs: recording, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     const pageKeys = ["site/seite/index.html", "site/seite/index.pdf"];
@@ -632,7 +980,14 @@ describe("delivery/static: rendered output is stored byte for byte, no media rew
     const db = createFakePersistence();
     const id = "11111111-1111-1111-1111-111111111111";
     const html = `<img src="/media/${id}/photo.jpg"><script>var u="\\u002Fmedia\\u002F${id}\\u002Fphoto.jpg";</script><a href="&#x2F;media&#x2F;${id}&#x2F;photo.jpg">x</a>`;
-    const delivery = await createDeliveryStatic(config, { content, site, renderer: fakeHtmlRenderer(html), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeHtmlRenderer(html),
+      blobs,
+      db,
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.html")?.data)).toBe(html);
@@ -643,7 +998,14 @@ describe("delivery/static: rendered output is stored byte for byte, no media rew
     const blobs = fakeBlobs();
     const db = createFakePersistence();
     const findManySpy = vi.spyOn(db, "findMany");
-    const delivery = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(config, {
+      content,
+      site,
+      renderer: fakeRenderer(),
+      blobs,
+      db,
+      logger: fakeLogger(),
+    });
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expectOk(await delivery.status("pages", "p1"));
@@ -664,7 +1026,14 @@ function failingPutOnce(blobs: ReturnType<typeof fakeBlobs>, matches: (key: stri
 }
 
 function refused(clock: { now: () => number }, how: "withdrawn" | "moved"): { since: number; error: unknown } {
-  return { since: clock.now(), error: expect.stringMatching(how === "withdrawn" ? /^the withdrawn page could not be deleted from the storage/ : /^an earlier file of the page could not be deleted from the storage/) };
+  return {
+    since: clock.now(),
+    error: expect.stringMatching(
+      how === "withdrawn"
+        ? /^the withdrawn page could not be deleted from the storage/
+        : /^an earlier file of the page could not be deleted from the storage/,
+    ),
+  };
 }
 
 function testClock(): { now: () => number; pass(): void } {
@@ -677,7 +1046,9 @@ function testClock(): { now: () => number; pass(): void } {
   };
 }
 
-function switchableRemove(blobs: ReturnType<typeof fakeBlobs>): Blobstore & { failFor(...keys: string[]): void; heal(): void } {
+function switchableRemove(
+  blobs: ReturnType<typeof fakeBlobs>,
+): Blobstore & { failFor(...keys: string[]): void; heal(): void } {
   const failing = new Set<string>();
   return {
     ...blobs,
@@ -694,7 +1065,12 @@ function switchableRemove(blobs: ReturnType<typeof fakeBlobs>): Blobstore & { fa
   };
 }
 
-type PendingRow = { id: string; state: string; pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean }> | null; writtenKeys: Record<string, string> | null };
+type PendingRow = {
+  id: string;
+  state: string;
+  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean }> | null;
+  writtenKeys: Record<string, string> | null;
+};
 
 async function rowOf(db: Persistence, docId: string, locale = "de"): Promise<PendingRow | null> {
   return expectOk(await db.findOne<PendingRow>(STATUS, { type: "pages", docId, locale }));
@@ -709,7 +1085,12 @@ function mismatchedRenderer(): Renderer {
     formats: () => ["html", "pdf"],
     async render(input) {
       const extension = input.format === "html" ? "htm" : "pdf-doc";
-      return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: input.format === "pdf" ? "application/pdf" : "text/html", extension });
+      return ok({
+        kind: "rendered",
+        data: `<h1>${String(input.document.title)}</h1>`,
+        contentType: input.format === "pdf" ? "application/pdf" : "text/html",
+        extension,
+      });
     },
   };
 }
@@ -719,10 +1100,25 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() });
-    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published", slug__en: "seite", title__en: "Page", status__en: "published" });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() },
+    );
+    put("p1", {
+      slug__de: "seite",
+      title__de: "Seite",
+      status__de: "published",
+      slug__en: "seite",
+      title__en: "Page",
+      status__en: "published",
+    });
     expectOk(await delivery.publish("pages", "p1"));
-    expect([...blobs.blobs.keys()].sort()).toEqual(["site/en/seite/index.htm", "site/en/seite/index.pdf-doc", "site/seite/index.htm", "site/seite/index.pdf-doc"]);
+    expect([...blobs.blobs.keys()].sort()).toEqual([
+      "site/en/seite/index.htm",
+      "site/en/seite/index.pdf-doc",
+      "site/seite/index.htm",
+      "site/seite/index.pdf-doc",
+    ]);
     expect(expectOk(await delivery.unpublish("pages", "p1"))).toBe(2);
     expect(blobs.blobs.size).toBe(0);
   });
@@ -731,7 +1127,10 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(blobs.blobs.has("site/alt/index.htm")).toBe(true);
@@ -745,8 +1144,18 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() });
-    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published", slug__en: "seite", title__en: "Page", status__en: "published" });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() },
+    );
+    put("p1", {
+      slug__de: "seite",
+      title__de: "Seite",
+      status__de: "published",
+      slug__en: "seite",
+      title__en: "Page",
+      status__en: "published",
+    });
     expectOk(await delivery.publish("pages", "p1"));
     expect(blobs.blobs.has("site/en/seite/index.htm")).toBe(true);
     put("p1", { status__en: "draft" });
@@ -759,11 +1168,21 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const wide = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const wide = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await wide.publish("pages", "p1"));
-    expect([...blobs.blobs.keys()].sort()).toEqual(["site/_app/app.js", "site/seite/index.html", "site/seite/index.pdf"]);
-    const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    expect([...blobs.blobs.keys()].sort()).toEqual([
+      "site/_app/app.js",
+      "site/seite/index.html",
+      "site/seite/index.pdf",
+    ]);
+    const narrow = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     expectOk(await narrow.publish("pages", "p1"));
     expect([...blobs.blobs.keys()].sort()).toEqual(["site/_app/app.js", "site/seite/index.html"]);
   });
@@ -772,12 +1191,18 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     const before = expectOk(await db.findOne<{ id: string }>(STATUS, { type: "pages", docId: "p1", locale: "de" }));
     expectOk(await db.updateMany(STATUS, { id: before!.id }, { writtenKeys: null }));
-    expect(expectOk(await db.findOne<{ id: string; writtenKeys: Record<string, string> | null }>(STATUS, { id: before!.id }))?.writtenKeys).toBeNull();
+    expect(
+      expectOk(await db.findOne<{ id: string; writtenKeys: Record<string, string> | null }>(STATUS, { id: before!.id }))
+        ?.writtenKeys,
+    ).toBeNull();
     expect(expectOk(await delivery.unpublish("pages", "p1"))).toBe(2);
     expect(blobs.blobs.has("site/seite/index.html")).toBe(false);
     expect(blobs.blobs.has("site/seite/index.pdf")).toBe(false);
@@ -787,13 +1212,19 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const wide = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const wide = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "seite", title__de: "Seite Eins", status__de: "published" });
     expectOk(await wide.publish("pages", "p1"));
     put("p2", { slug__de: "seite", title__de: "Seite Zwei", status__de: "published" });
     expectOk(await wide.publish("pages", "p2"));
     expect(blobs.blobs.has("site/seite/index.pdf")).toBe(true);
-    const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const narrow = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     expectOk(await narrow.publish("pages", "p1"));
     expect(blobs.blobs.has("site/seite/index.pdf")).toBe(true);
   });
@@ -802,7 +1233,10 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("a", { slug__de: "x", title__de: "A", status__de: "published" });
     expectOk(await delivery.publish("pages", "a"));
     expect(blobs.blobs.has("site/x/index.html")).toBe(true);
@@ -827,7 +1261,12 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ kind: "rendered", data: "<main>Rendered body text</main>", contentType: "text/html", extension: "htm" });
+        return ok({
+          kind: "rendered",
+          data: "<main>Rendered body text</main>",
+          contentType: "text/html",
+          extension: "htm",
+        });
       },
     };
     const withFull = configSchema.parse({ ...config, formats: ["html"], llms: { full: true } });
@@ -846,7 +1285,10 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const failingBlobs = failingPutOnce(blobs, (key) => key.endsWith(".pdf"));
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     const status = expectOk(await delivery.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error" });
@@ -857,14 +1299,20 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(blobs.blobs.has("site/alt/index.html")).toBe(true);
     expect(blobs.blobs.has("site/alt/index.pdf")).toBe(true);
 
     const failingBlobs = failingPutOnce(blobs, (key) => key === "site/neu/index.pdf");
-    const delivery2 = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() });
+    const delivery2 = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "neu" });
     const status = expectOk(await delivery2.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/alt" });
@@ -878,10 +1326,16 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const wide = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const wide = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await wide.publish("pages", "p1"));
-    const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const narrow = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     const status = expectOk(await narrow.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "live", stale: false });
   });
@@ -918,7 +1372,10 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("a", { slug__de: "x", title__de: "A", status__de: "published" });
     expectOk(await delivery.publish("pages", "a"));
     const rowA = expectOk(await db.findOne<{ id: string }>(STATUS, { type: "pages", docId: "a", locale: "de" }))!;
@@ -934,7 +1391,10 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("z", { slug__de: "z", title__de: "Z", status__de: "published" });
     expectOk(await delivery.publish("pages", "z"));
     expect(blobs.blobs.has("site/z/index.html")).toBe(true);
@@ -942,7 +1402,13 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     put("a", { slug__de: "x", title__de: "A", status__de: "published" });
     expectOk(await delivery.publish("pages", "a"));
     const rowA = expectOk(await db.findOne<{ id: string }>(STATUS, { type: "pages", docId: "a", locale: "de" }))!;
-    expectOk(await db.updateMany(STATUS, { id: rowA.id }, { writtenKeys: { html: "site/x/index.html", stray: "site/z/index.html" } }));
+    expectOk(
+      await db.updateMany(
+        STATUS,
+        { id: rowA.id },
+        { writtenKeys: { html: "site/x/index.html", stray: "site/z/index.html" } },
+      ),
+    );
 
     expect(expectOk(await delivery.unpublish("pages", "a"))).toBe(2);
     expect(blobs.blobs.has("site/x/index.html")).toBe(false);
@@ -964,12 +1430,18 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
         return fake.count(collection, filter);
       },
     };
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     put("p1", { slug__de: "neu" });
     const failingBlobs = failingPutOnce(blobs, (key) => key === "site/neu/index.pdf");
-    const delivery2 = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() });
+    const delivery2 = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() },
+    );
     failNextCount = true;
     const status = expectOk(await delivery2.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/alt" });
@@ -981,15 +1453,26 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/angebot/index.html");
     put("p1", { status__de: "draft" });
     const status = expectOk(await delivery.publish("pages", "p1"));
-    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/angebot", stale: true, error: refused(clock, "withdrawn").error });
+    expect(status.find((s) => s.locale === "de")).toMatchObject({
+      state: "error",
+      path: "/angebot",
+      stale: true,
+      error: refused(clock, "withdrawn").error,
+    });
     expect(blobs.blobs.has("site/angebot/index.html")).toBe(true);
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false, hashed: true, ...refused(clock, "withdrawn") }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([
+      { path: "/angebot", keys: ["site/angebot/index.html"], own: false, hashed: true, ...refused(clock, "withdrawn") },
+    ]);
 
     clock.pass();
     expectOk(await delivery.resumeStale());
@@ -1010,7 +1493,11 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/angebot/index.html");
@@ -1041,7 +1528,15 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/seite/index.html", "site/seite/index.pdf");
     put("p1", { status__de: "draft" });
     expectOk(await wide.publish("pages", "p1"));
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false, hashed: true, ...refused(clock, "withdrawn") }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([
+      {
+        path: "/seite",
+        keys: ["site/seite/index.html", "site/seite/index.pdf"],
+        own: false,
+        hashed: true,
+        ...refused(clock, "withdrawn"),
+      },
+    ]);
     store.heal();
 
     const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps, clock.now);
@@ -1057,12 +1552,22 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() }, clock.now);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     blobs.blobs.set("site/seite/index.pdf", { data: new TextEncoder().encode("%PDF"), contentType: "application/pdf" });
     const row = (await rowOf(db, "p1"))!;
-    expectOk(await db.updateMany(STATUS, { id: row.id }, { pendingRemoval: [{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false }] }));
+    expectOk(
+      await db.updateMany(
+        STATUS,
+        { id: row.id },
+        { pendingRemoval: [{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false }] },
+      ),
+    );
 
     clock.pass();
     expectOk(await delivery.resumeStale());
@@ -1075,7 +1580,10 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+    );
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     put("p1", { slug__de: "neu" });
@@ -1094,14 +1602,20 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/alt/index.html");
     put("p1", { slug__de: "neu" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(blobs.blobs.has("site/alt/index.html")).toBe(true);
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/alt", keys: ["site/alt/index.html"], own: false, hashed: true, ...refused(clock, "moved") }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([
+      { path: "/alt", keys: ["site/alt/index.html"], own: false, hashed: true, ...refused(clock, "moved") },
+    ]);
 
     store.heal();
     clock.pass();
@@ -1116,7 +1630,11 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() }, clock.now);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
 
@@ -1124,12 +1642,24 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/neu/index.html");
     const failingPut = failingPutOnce(blobs, (key) => key === "site/neu/index.pdf");
     const failingBlobs: Blobstore = { ...store, put: (key, data, options) => failingPut.put(key, data, options) };
-    const delivery2 = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() }, clock.now);
+    const delivery2 = await createDeliveryStatic(
+      { ...config, formats: ["html", "pdf"] },
+      { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "neu" });
     const status = expectOk(await delivery2.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/alt" });
     expect(blobs.blobs.has("site/neu/index.html")).toBe(true);
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/neu", keys: ["site/neu/index.html", "site/neu/index.pdf"], own: false, hashed: true, ...refused(clock, "moved") }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([
+      {
+        path: "/neu",
+        keys: ["site/neu/index.html", "site/neu/index.pdf"],
+        own: false,
+        hashed: true,
+        ...refused(clock, "moved"),
+      },
+    ]);
 
     store.heal();
     clock.pass();
@@ -1146,7 +1676,11 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() },
+      clock.now,
+    );
     put("p1", { slug__de: "angebot", title__de: "Eins", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/angebot/index.html");
@@ -1176,7 +1710,9 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/seite/index.pdf");
     const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps, clock.now);
     expectOk(await narrow.publish("pages", "p1"));
-    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.pdf"], own: true, ...refused(clock, "moved") }]);
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([
+      { path: "/seite", keys: ["site/seite/index.pdf"], own: true, ...refused(clock, "moved") },
+    ]);
     store.heal();
 
     expectOk(await wide.publish("pages", "p1"));
@@ -1185,7 +1721,13 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
 
     const row = (await rowOf(db, "p1"))!;
     expect(row.writtenKeys).toMatchObject({ pdf: "site/seite/index.pdf" });
-    expectOk(await db.updateMany(STATUS, { id: row.id }, { pendingRemoval: [{ path: "/seite", keys: ["site/seite/index.pdf"], own: true }] }));
+    expectOk(
+      await db.updateMany(
+        STATUS,
+        { id: row.id },
+        { pendingRemoval: [{ path: "/seite", keys: ["site/seite/index.pdf"], own: true }] },
+      ),
+    );
     clock.pass();
     expectOk(await wide.resumeStale());
     expect(blobs.blobs.has("site/seite/index.pdf")).toBe(true);
@@ -1198,14 +1740,21 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
     let clock = 1_000_000;
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, () => clock);
+    const delivery = await createDeliveryStatic(
+      { ...config, formats: ["html"] },
+      { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() },
+      () => clock,
+    );
     put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/angebot/index.html");
     put("p1", { status__de: "draft" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(expectOk(await delivery.unpublish("pages", "p1"))).toBe(2);
-    expect((await rowOf(db, "p1"))).toMatchObject({ state: "deleted", pendingRemoval: [{ path: "/angebot", keys: ["site/angebot/index.html"], own: false }] });
+    expect(await rowOf(db, "p1")).toMatchObject({
+      state: "deleted",
+      pendingRemoval: [{ path: "/angebot", keys: ["site/angebot/index.html"], own: false }],
+    });
 
     clock += 3_600_000;
     expectOk(await delivery.resumeStale());
@@ -1226,14 +1775,26 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const store = switchableRemove(blobs);
     const db = createPersistenceSqlite({ file: ":memory:" });
     try {
-      const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
+      const delivery = await createDeliveryStatic(
+        { ...config, formats: ["html"] },
+        { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() },
+        clock.now,
+      );
       put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
       expectOk(await delivery.publish("pages", "p1"));
       expect(await pendingCount(db)).toBe(0);
       store.failFor("site/angebot/index.html");
       put("p1", { status__de: "draft" });
       expectOk(await delivery.publish("pages", "p1"));
-      expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false, hashed: true, ...refused(clock, "withdrawn") }]);
+      expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([
+        {
+          path: "/angebot",
+          keys: ["site/angebot/index.html"],
+          own: false,
+          hashed: true,
+          ...refused(clock, "withdrawn"),
+        },
+      ]);
       expect(await pendingCount(db)).toBe(1);
       store.heal();
       clock.pass();
@@ -1256,4 +1817,3 @@ describe("rewriteMedia (pure), removed", () => {
     expect(Reflect.has(impl, "contentTypeByExtension")).toBe(false);
   });
 });
-

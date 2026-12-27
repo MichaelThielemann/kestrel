@@ -38,37 +38,57 @@ export const isWhole = (beyond: Beyond): beyond is UndeclaredPlace["kind"] => ty
 export function beyondEvery(a: Beyond, b: Beyond): Beyond {
   if (isWhole(a) || isWhole(b)) return isWhole(a) ? a : b;
   if (a.size === 0 || b.size === 0) return a.size === 0 ? b : a;
-  return new Map([...a, ...[...b].map(([key, inner]): [string | number, Beyond] => [key, beyondEvery(a.get(key) ?? DECLARED, inner)])]);
+  return new Map([
+    ...a,
+    ...[...b].map(([key, inner]): [string | number, Beyond] => [key, beyondEvery(a.get(key) ?? DECLARED, inner)]),
+  ]);
 }
 
 /** What two branches of a union leave undeclared together: each part neither of them declares. */
 export function beyondAny(a: Beyond, b: Beyond): Beyond {
   if (isWhole(a) || isWhole(b)) return isWhole(a) ? b : a;
-  return new Map([...a].map(([key, inner]): [string | number, Beyond] => [key, beyondAny(inner, b.get(key) ?? DECLARED)]).filter(([, beyond]) => isWhole(beyond) || beyond.size > 0));
+  return new Map(
+    [...a]
+      .map(([key, inner]): [string | number, Beyond] => [key, beyondAny(inner, b.get(key) ?? DECLARED)])
+      .filter(([, beyond]) => isWhole(beyond) || beyond.size > 0),
+  );
 }
 
 const LEFT_OUT = Symbol("a part that is left out as a whole");
 
 function losesItsHiddenMark(value: unknown, beyond: ReadonlyMap<string | number, Beyond>): boolean {
-  return isWhole(beyond.get(HIDDEN_BLOCK_KEY) ?? DECLARED) && isHiddenBlock(value) && isSchemaNode(value) && typeof value.type === "string";
+  return (
+    isWhole(beyond.get(HIDDEN_BLOCK_KEY) ?? DECLARED) &&
+    isHiddenBlock(value) &&
+    isSchemaNode(value) &&
+    typeof value.type === "string"
+  );
 }
 
 function without(value: unknown, beyond: Beyond, isGivenOut: boolean): unknown {
   if (isWhole(beyond) || (isGivenOut && losesItsHiddenMark(value, beyond))) return LEFT_OUT;
   if (beyond.size === 0 || typeof value !== "object" || value === null) return value;
   const kept = Object.entries(value)
-    .map(([name, part]: [string, unknown]): [string, unknown] => [name, without(part, beyond.get(Array.isArray(value) ? Number(name) : name) ?? DECLARED, isGivenOut)])
+    .map(([name, part]: [string, unknown]): [string, unknown] => [
+      name,
+      without(part, beyond.get(Array.isArray(value) ? Number(name) : name) ?? DECLARED, isGivenOut),
+    ])
     .filter(([, part]) => part !== LEFT_OUT);
   return Array.isArray(value) ? kept.map(([, part]) => part) : Object.fromEntries(kept);
 }
 
 function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPlace[] {
-  if (isWhole(beyond)) return [{ path, kind: beyond, name: beyond === "type" && isSchemaNode(value) ? String(value.type) : String(path.at(-1)) }];
+  if (isWhole(beyond))
+    return [
+      { path, kind: beyond, name: beyond === "type" && isSchemaNode(value) ? String(value.type) : String(path.at(-1)) },
+    ];
   if (beyond.size === 0 || typeof value !== "object" || value === null) return [];
   const isUnhidden = losesItsHiddenMark(value, beyond);
   return Object.entries(value).flatMap(([name, part]: [string, unknown]) => {
     const key = Array.isArray(value) ? Number(name) : name;
-    return placesOf(part, beyond.get(key) ?? DECLARED, [...path, key]).map((place) => (isUnhidden && key === HIDDEN_BLOCK_KEY ? { ...place, hides: true } : place));
+    return placesOf(part, beyond.get(key) ?? DECLARED, [...path, key]).map((place) =>
+      isUnhidden && key === HIDDEN_BLOCK_KEY ? { ...place, hides: true } : place,
+    );
   });
 }
 
@@ -77,7 +97,9 @@ function placeBefore(value: unknown, all: Beyond, path: ValuePath): ValuePath {
   return path.map((key) => {
     const inside = isWhole(beyond) ? new Map<string | number, Beyond>() : beyond;
     const isEntry = Array.isArray(within);
-    const gone = isEntry ? [...inside].flatMap(([index, part]) => (isWhole(part) ? [Number(index)] : [])).sort((a, b) => a - b) : [];
+    const gone = isEntry
+      ? [...inside].flatMap(([index, part]) => (isWhole(part) ? [Number(index)] : [])).sort((a, b) => a - b)
+      : [];
     const at = isEntry ? gone.reduce((index, left) => (left <= index ? index + 1 : index), Number(key)) : key;
     within = typeof within === "object" && within !== null ? Reflect.get(within, at) : undefined;
     beyond = inside.get(at) ?? DECLARED;
@@ -86,7 +108,9 @@ function placeBefore(value: unknown, all: Beyond, path: ValuePath): ValuePath {
 }
 
 /** The answers of a walk about what its schema does not declare; `beyondOf` finds that for a value. */
-export function declaredReader(beyondOf: (value: unknown) => Beyond): Pick<SchemaWalk, "undeclared" | "withoutUndeclared" | "declaredRest"> {
+export function declaredReader(
+  beyondOf: (value: unknown) => Beyond,
+): Pick<SchemaWalk, "undeclared" | "withoutUndeclared" | "declaredRest"> {
   return {
     undeclared: (value) => placesOf(value, beyondOf(value), []),
     withoutUndeclared(value) {
@@ -96,7 +120,11 @@ export function declaredReader(beyondOf: (value: unknown) => Beyond): Pick<Schem
     declaredRest(value) {
       const beyond = beyondOf(value);
       const rest = without(value, beyond, false);
-      return { rest: rest === LEFT_OUT ? null : rest, places: placesOf(value, beyond, []), placeOf: (path) => placeBefore(value, beyond, path) };
+      return {
+        rest: rest === LEFT_OUT ? null : rest,
+        places: placesOf(value, beyond, []),
+        placeOf: (path) => placeBefore(value, beyond, path),
+      };
     },
   };
 }

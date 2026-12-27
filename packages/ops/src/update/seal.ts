@@ -10,7 +10,12 @@ import type { UpdateContext } from "./types.ts";
  * are not read. The seal is looked for by listing only, never by reading a key before it exists. The seal of a
  * generation in `sealedBefore` was there before the stop: it ends no wait, and a stop that leaves no other is unsealed.
  */
-export async function waitForSeal(ctx: UpdateContext, stoppedAt: number, running: Readonly<Record<string, string>> | null = null, sealedBefore: readonly string[] = []): Promise<SealReport> {
+export async function waitForSeal(
+  ctx: UpdateContext,
+  stoppedAt: number,
+  running: Readonly<Record<string, string>> | null = null,
+  sealedBefore: readonly string[] = [],
+): Promise<SealReport> {
   const prefix = ctx.env.app.replicaPrefix;
   const sleep = ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const deadline = stoppedAt + ctx.update.sealTimeoutSeconds * 1000;

@@ -1,5 +1,9 @@
 import { isKestrelError } from "@michaelthielemann/kestrel/errors";
-import { STORAGE_REASONS, storageReasonOf, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import {
+  STORAGE_REASONS,
+  storageReasonOf,
+  type StorageReason,
+} from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { messageOf } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
 import type { PollOptions } from "./replica.ts";
@@ -61,7 +65,11 @@ export interface ObjectStore {
 function rootOf(cause: unknown): unknown {
   const seen = new Set<unknown>();
   let root = cause;
-  for (let next = cause; typeof next === "object" && next !== null && !seen.has(next); next = Reflect.get(next, "cause")) {
+  for (
+    let next = cause;
+    typeof next === "object" && next !== null && !seen.has(next);
+    next = Reflect.get(next, "cause")
+  ) {
     seen.add(next);
     root = next;
   }
@@ -73,16 +81,26 @@ function answerOf(root: unknown, withMessage: boolean): string {
   const name: unknown = Reflect.get(root, "name");
   const code: unknown = Reflect.get(root, "code");
   const metadata: unknown = Reflect.get(root, "$metadata");
-  const status: unknown = typeof metadata === "object" && metadata !== null ? Reflect.get(metadata, "httpStatusCode") : undefined;
-  const signs = [...(typeof name === "string" && name !== "Error" && name !== "AggregateError" ? [name] : []), ...(typeof code === "string" && code !== name ? [code] : []), ...(typeof status === "number" ? [`HTTP ${status}`] : [])];
+  const status: unknown =
+    typeof metadata === "object" && metadata !== null ? Reflect.get(metadata, "httpStatusCode") : undefined;
+  const signs = [
+    ...(typeof name === "string" && name !== "Error" && name !== "AggregateError" ? [name] : []),
+    ...(typeof code === "string" && code !== name ? [code] : []),
+    ...(typeof status === "number" ? [`HTTP ${status}`] : []),
+  ];
   const message = messageOf(root);
-  return [signs.join(", "), ...(withMessage && !signs.includes(message) ? [message] : [])].filter((part) => part !== "").join(": ");
+  return [signs.join(", "), ...(withMessage && !signs.includes(message) ? [message] : [])]
+    .filter((part) => part !== "")
+    .join(": ");
 }
 
 const HINTS: Partial<Record<StorageReason, string>> = {
-  "storage-access-denied": "give the access key of the environments file the right to read, write, list and delete there",
-  "storage-credentials-rejected": "correct the credentials the environments file names, and check the clock of this machine",
-  "storage-credentials-expired": "renew the credentials the environments file names, and check the clock of this machine",
+  "storage-access-denied":
+    "give the access key of the environments file the right to read, write, list and delete there",
+  "storage-credentials-rejected":
+    "correct the credentials the environments file names, and check the clock of this machine",
+  "storage-credentials-expired":
+    "renew the credentials the environments file names, and check the clock of this machine",
   "storage-missing": "create the bucket, or correct the bucket name in the environments file",
   "storage-misconfigured": "correct the region, the endpoint and the TLS setup of the storage in the environments file",
 };
@@ -109,7 +127,10 @@ export class StoreError extends Error {
     const root = rootOf(cause);
     const known = reason !== "storage-unknown";
     const timedOut = typeof root === "object" && root !== null && Reflect.get(root, "name") === "TimeoutError";
-    super(`could not ${call}: ${!known && isKestrelError(root) ? root.message : `${STORAGE_REASONS[reason].text} (${answerOf(root, !known || timedOut)})`}`, { cause });
+    super(
+      `could not ${call}: ${!known && isKestrelError(root) ? root.message : `${STORAGE_REASONS[reason].text} (${answerOf(root, !known || timedOut)})`}`,
+      { cause },
+    );
     this.reason = reason;
     this.hint = hintFor(reason);
   }
@@ -131,9 +152,20 @@ export class ObjectMissing extends Error {
  * read them, null after a server-side copy. `options.replace` marks a key that may hold an object already, see
  * {@link CopyOptions.replace}.
  */
-export async function transfer(from: ObjectStore, sourceKey: string, to: ObjectStore, key: string, ifMatch?: string, options: { replace?: boolean } = {}): Promise<Uint8Array | null> {
+export async function transfer(
+  from: ObjectStore,
+  sourceKey: string,
+  to: ObjectStore,
+  key: string,
+  ifMatch?: string,
+  options: { replace?: boolean } = {},
+): Promise<Uint8Array | null> {
   if (from.id === to.id) {
-    await to.copy(sourceKey, key, { from, ...(ifMatch === undefined ? {} : { ifMatch }), ...(options.replace === true ? { replace: true } : {}) });
+    await to.copy(sourceKey, key, {
+      from,
+      ...(ifMatch === undefined ? {} : { ifMatch }),
+      ...(options.replace === true ? { replace: true } : {}),
+    });
     return null;
   }
   const object = await from.read(sourceKey, ifMatch === undefined ? {} : { ifMatch });
@@ -153,7 +185,8 @@ export const READ_GROUP_SIZE = 8;
 /** Applies `read` to `items` in groups of {@link READ_GROUP_SIZE} at the same time and resolves to the results in the order of `items`. */
 export async function inGroups<T, R>(items: readonly T[], read: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
-  for (let at = 0; at < items.length; at += READ_GROUP_SIZE) results.push(...(await Promise.all(items.slice(at, at + READ_GROUP_SIZE).map(read))));
+  for (let at = 0; at < items.length; at += READ_GROUP_SIZE)
+    results.push(...(await Promise.all(items.slice(at, at + READ_GROUP_SIZE).map(read))));
   return results;
 }
 

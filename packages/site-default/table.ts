@@ -81,7 +81,20 @@ export interface PathFieldError {
 }
 
 /** The reason codes of a refused save that is not about a taken, reserved or locale-shadowed path. */
-export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "addressesLost" | "incomplete" | "translationFieldsEmpty" | "site-paths-building" | "unknown">;
+export type PathRefusalCode = Exclude<
+  SiteReason,
+  | "taken"
+  | "reserved"
+  | "locale"
+  | "claimed-concurrently"
+  | "child"
+  | "mount"
+  | "addressesLost"
+  | "incomplete"
+  | "translationFieldsEmpty"
+  | "site-paths-building"
+  | "unknown"
+>;
 
 /**
  * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`
@@ -129,14 +142,40 @@ export interface RebuildConflict {
   reservedPath?: string;
 }
 
-export const DOC_SCHEMA = { type: "string", docId: "string", locale: "string", parent: "string", own: "string", tail: "string", strong: "boolean", live: "boolean", valid: "boolean", createdAt: "number", updatedAt: "number" } as const;
-export const CLAIM_SCHEMA = { locale: "string", tail: "string", strength: "string", type: "string", docId: "string" } as const;
-export const RUN_SCHEMA = { runId: "string", seq: "number", touched: "json", moves: "json", announced: "boolean", at: "number" } as const;
+export const DOC_SCHEMA = {
+  type: "string",
+  docId: "string",
+  locale: "string",
+  parent: "string",
+  own: "string",
+  tail: "string",
+  strong: "boolean",
+  live: "boolean",
+  valid: "boolean",
+  createdAt: "number",
+  updatedAt: "number",
+} as const;
+export const CLAIM_SCHEMA = {
+  locale: "string",
+  tail: "string",
+  strength: "string",
+  type: "string",
+  docId: "string",
+} as const;
+export const RUN_SCHEMA = {
+  runId: "string",
+  seq: "number",
+  touched: "json",
+  moves: "json",
+  announced: "boolean",
+  at: "number",
+} as const;
 export const META_SCHEMA = { hash: "string", value: "number", ref: "string" } as const;
 
 export const docKey = (type: string, docId: string): string => `${type}/${docId}`;
 export const rowId = (type: string, docId: string, locale: string): string => `${type}/${docId}/${locale}`;
-export const claimId = (locale: string, tail: string, strength: "s" | "w", docId: string): string => (strength === "s" ? `${locale}/${tail}/s` : `${locale}/${tail}/w/${docId}`);
+export const claimId = (locale: string, tail: string, strength: "s" | "w", docId: string): string =>
+  strength === "s" ? `${locale}/${tail}/s` : `${locale}/${tail}/w/${docId}`;
 
 /** The type and document id of a `docKey`; a type name holds no slash. */
 export function splitKey(key: string): { type: string; id: string } {
@@ -149,15 +188,33 @@ const claimKey = (locale: string, tail: string): string => `${locale}\u0000${tai
 export function claimOf(row: DocRow): ClaimRow | null {
   if (row.tail === null) return null;
   const strength = row.strong ? "s" : "w";
-  return { id: claimId(row.locale, row.tail, strength, row.docId), locale: row.locale, tail: row.tail, strength, type: row.type, docId: row.docId };
+  return {
+    id: claimId(row.locale, row.tail, strength, row.docId),
+    locale: row.locale,
+    tail: row.tail,
+    strength,
+    type: row.type,
+    docId: row.docId,
+  };
 }
 
 export function sameRow(a: DocRow, b: DocRow): boolean {
-  return a.parent === b.parent && a.own === b.own && a.tail === b.tail && a.strong === b.strong && a.live === b.live && a.valid === b.valid && a.createdAt === b.createdAt && a.updatedAt === b.updatedAt;
+  return (
+    a.parent === b.parent &&
+    a.own === b.own &&
+    a.tail === b.tail &&
+    a.strong === b.strong &&
+    a.live === b.live &&
+    a.valid === b.valid &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  );
 }
 
 export function sameClaim(a: ClaimRow, b: ClaimRow): boolean {
-  return a.locale === b.locale && a.tail === b.tail && a.strength === b.strength && a.type === b.type && a.docId === b.docId;
+  return (
+    a.locale === b.locale && a.tail === b.tail && a.strength === b.strength && a.type === b.type && a.docId === b.docId
+  );
 }
 
 export interface Formatter {
@@ -177,12 +234,25 @@ export function reachablePath(f: Formatter, row: DocRow | undefined | null): str
 }
 
 /** Why a tail may not be claimed in a locale, or `null`. */
-export function violation(f: Formatter, tail: string, locale: string): { reason: "reserved"; message: string; reservedPath: string } | { reason: "locale"; message: string; segment: string } | null {
+export function violation(
+  f: Formatter,
+  tail: string,
+  locale: string,
+):
+  | { reason: "reserved"; message: string; reservedPath: string }
+  | { reason: "locale"; message: string; segment: string }
+  | null {
   const path = pathOfTail(f, tail, locale);
   const reserved = reservedMatch(path, f.config.reservedPaths);
-  if (reserved !== undefined) return { reason: "reserved", message: `the path ${path} lies under the reserved path ${reserved}`, reservedPath: reserved };
+  if (reserved !== undefined)
+    return {
+      reason: "reserved",
+      message: `the path ${path} lies under the reserved path ${reserved}`,
+      reservedPath: reserved,
+    };
   const first = tail.split("/")[0] ?? "";
-  if (first !== "" && f.locales.includes(first)) return { reason: "locale", message: `"${first}" is a locale code and cannot start a path`, segment: first };
+  if (first !== "" && f.locales.includes(first))
+    return { reason: "locale", message: `"${first}" is a locale code and cannot start a path`, segment: first };
   return null;
 }
 
@@ -194,7 +264,12 @@ export function prefixSource(f: Formatter, base: Pick<Base, "type" | "parent">, 
 }
 
 /** The document that is not stored although the place of `base` hangs on it: its parent, its type's mount page or one above; `undefined` when every one is there. */
-export function missingAbove(f: Formatter, base: Pick<Base, "type" | "parent">, rows: PathRows, mounts: Mounts): string | undefined {
+export function missingAbove(
+  f: Formatter,
+  base: Pick<Base, "type" | "parent">,
+  rows: PathRows,
+  mounts: Mounts,
+): string | undefined {
   const seen = new Set<string>();
   let source = prefixSource(f, base, mounts);
   while (source !== undefined && !seen.has(source)) {
@@ -209,7 +284,17 @@ export function missingAbove(f: Formatter, base: Pick<Base, "type" | "parent">, 
 
 /** The base a stored row stands for, so a save can recompute every other document without reading content. */
 export function baseOf(row: DocRow): Base {
-  return { type: row.type, docId: row.docId, locale: row.locale, own: row.own, slug: row.own, live: row.live, parent: row.parent, createdAt: row.createdAt, updatedAt: row.updatedAt };
+  return {
+    type: row.type,
+    docId: row.docId,
+    locale: row.locale,
+    own: row.own,
+    slug: row.own,
+    live: row.live,
+    parent: row.parent,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
 }
 
 interface Claim {
@@ -240,7 +325,8 @@ export function descendants(f: Formatter, rows: PathRows, mounts: Mounts, roots:
   for (const key of out) {
     const { type, id } = splitKey(key);
     for (const child of rows.childrenOf(type, id)) out.add(docKey(type, child));
-    for (const mount of mounted) if (mount.page === key) for (const child of rows.childrenOf(mount.type, null)) out.add(docKey(mount.type, child));
+    for (const mount of mounted)
+      if (mount.page === key) for (const child of rows.childrenOf(mount.type, null)) out.add(docKey(mount.type, child));
   }
   return out;
 }
@@ -280,12 +366,20 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
 }
 
 /** What `derive` gives, computed in parts small enough for a server to answer requests between them. */
-export function* deriveParts(f: Formatter, bases: readonly Base[], current: readonly DocRow[], mounts: Mounts): Generator<void, Derived, void> {
+export function* deriveParts(
+  f: Formatter,
+  bases: readonly Base[],
+  current: readonly DocRow[],
+  mounts: Mounts,
+): Generator<void, Derived, void> {
   const holders = new Map<string, string>();
   yield* eachInParts(current, (row) => {
     if (row.tail !== null) holders.set(`${claimKey(row.locale, row.tail)}\u0000${row.strong ? "s" : "w"}`, row.id);
   });
-  return yield* settle(f, bases, mounts, { holder: (locale, tail, strength) => holders.get(`${claimKey(locale, tail)}\u0000${strength}`), settled: () => undefined });
+  return yield* settle(f, bases, mounts, {
+    holder: (locale, tail, strength) => holders.get(`${claimKey(locale, tail)}\u0000${strength}`),
+    settled: () => undefined,
+  });
 }
 
 /**
@@ -293,7 +387,13 @@ export function* deriveParts(f: Formatter, bases: readonly Base[], current: read
  * whose base changed and be closed under `descendants`; `bases` are those of its documents that still exist. A
  * document outside it can change only when a tail becomes free that it waits for.
  */
-export function deriveWithin(f: Formatter, bases: readonly Base[], reach: ReadonlySet<string>, stored: PathRows, mounts: Mounts): Derived {
+export function deriveWithin(
+  f: Formatter,
+  bases: readonly Base[],
+  reach: ReadonlySet<string>,
+  stored: PathRows,
+  mounts: Mounts,
+): Derived {
   return runAtOnce(
     settle(f, bases, mounts, {
       holder(locale, tail, strength) {
@@ -339,12 +439,31 @@ function* settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Kn
   const conflicts: RebuildConflict[] = [];
   yield* eachInParts(byRow, ([id, base]) => {
     const tail = tailFor(id);
-    const row: DocRow = { id, type: base.type, docId: base.docId, locale: base.locale, parent: base.parent, own: base.own, tail, strong: tail !== null && base.own !== null, live: base.live, valid: false, createdAt: base.createdAt, updatedAt: base.updatedAt };
+    const row: DocRow = {
+      id,
+      type: base.type,
+      docId: base.docId,
+      locale: base.locale,
+      parent: base.parent,
+      own: base.own,
+      tail,
+      strong: tail !== null && base.own !== null,
+      live: base.live,
+      valid: false,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+    };
     rows.set(id, row);
     if (tail === null) return;
     const bad = violation(f, tail, row.locale);
     if (bad) {
-      conflicts.push({ path: pathOfTail(f, tail, row.locale), locale: row.locale, winner: null, losers: [{ type: row.type, id: row.docId }], ...bad });
+      conflicts.push({
+        path: pathOfTail(f, tail, row.locale),
+        locale: row.locale,
+        winner: null,
+        losers: [{ type: row.type, id: row.docId }],
+        ...bad,
+      });
       row.tail = null;
       row.strong = false;
       return;
@@ -359,10 +478,21 @@ function* settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Kn
     const first = claimants[0];
     if (first === undefined || first.tail === null) return undefined;
     const held = known.holder(first.locale, first.tail, strength);
-    const winner = claimants.find((r) => r.id === held) ?? (held === undefined ? undefined : known.settled(held)) ?? [...claimants].sort((a, b) => a.createdAt - b.createdAt || (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0))[0]!;
+    const winner =
+      claimants.find((r) => r.id === held) ??
+      (held === undefined ? undefined : known.settled(held)) ??
+      [...claimants].sort(
+        (a, b) => a.createdAt - b.createdAt || (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0),
+      )[0]!;
     const losers = claimants.filter((r) => r !== winner);
     if (losers.length > 0) {
-      conflicts.push({ path: pathOfTail(f, winner.tail ?? "", winner.locale), locale: winner.locale, winner: { type: winner.type, id: winner.docId }, losers: losers.map((r) => ({ type: r.type, id: r.docId })), reason: "taken" });
+      conflicts.push({
+        path: pathOfTail(f, winner.tail ?? "", winner.locale),
+        locale: winner.locale,
+        winner: { type: winner.type, id: winner.docId },
+        losers: losers.map((r) => ({ type: r.type, id: r.docId })),
+        reason: "taken",
+      });
       for (const loser of losers) {
         loser.tail = null;
         loser.strong = false;
@@ -455,7 +585,9 @@ export class PathTable implements PathRows {
   }
 
   rowsOf(type: string, docId: string): DocRow[] {
-    return [...(this.byDoc.get(docKey(type, docId)) ?? [])].map((id) => this.rows.get(id)).filter((r): r is DocRow => r !== undefined);
+    return [...(this.byDoc.get(docKey(type, docId)) ?? [])]
+      .map((id) => this.rows.get(id))
+      .filter((r): r is DocRow => r !== undefined);
   }
 
   claim(locale: string, tail: string): { strong: DocRow | undefined; weak: DocRow[] } {

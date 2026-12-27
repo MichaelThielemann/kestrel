@@ -1,6 +1,12 @@
 import sanitizeHtml from "sanitize-html";
 import { failure } from "@michaelthielemann/kestrel/errors";
-import { cutOffElement, nestingGuard, tallyMarkup, type MarkupPart, type MarkupTally } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import {
+  cutOffElement,
+  nestingGuard,
+  tallyMarkup,
+  type MarkupPart,
+  type MarkupTally,
+} from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { parseClassRules, parseStyleAttribute, type CssDeclaration } from "./css.ts";
 import type { SvgReason } from "./reasons.ts";
 import { SvgRefused } from "./refusal.ts";
@@ -246,10 +252,24 @@ function isExternalReference(name: string, value: string): boolean {
 }
 
 function dropExternalReferences(tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
-  return { tagName, attribs: Object.fromEntries(Object.entries(attribs).filter(([name, value]) => !isExternalReference(name, value))) };
+  return {
+    tagName,
+    attribs: Object.fromEntries(Object.entries(attribs).filter(([name, value]) => !isExternalReference(name, value))),
+  };
 }
 
-const STYLE_PROPERTIES = new Set([...PRESENTATION_ATTRIBUTES, "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry"]);
+const STYLE_PROPERTIES = new Set([
+  ...PRESENTATION_ATTRIBUTES,
+  "x",
+  "y",
+  "width",
+  "height",
+  "cx",
+  "cy",
+  "r",
+  "rx",
+  "ry",
+]);
 
 const UNSAFE_DECLARATION = /[\\&!]|expression[ \t\n\r\f]*\(|javascript[ \t\n\r\f]*:/i;
 
@@ -275,7 +295,9 @@ function sectionsAsText(svg: string): string {
     const end = svg.indexOf(isSection ? SECTION_END : COMMENT_END, inside);
     if (end === -1 && !isSection) break;
     const after = end === -1 ? svg.length : end + SECTION_END.length;
-    read += isSection ? svg.slice(at, start.index) + escaped(svg.slice(inside, end === -1 ? undefined : end)) : svg.slice(at, after);
+    read += isSection
+      ? svg.slice(at, start.index) + escaped(svg.slice(inside, end === -1 ? undefined : end))
+      : svg.slice(at, after);
     at = after;
     starts.lastIndex = after;
   }
@@ -303,12 +325,21 @@ function declared({ property, value, important }: CssDeclaration, order: number)
 
 function declare(declarations: Declarations, property: string, candidate: Declared): void {
   const current = declarations.get(property);
-  if (current !== undefined && (current.important !== candidate.important ? current.important : current.order > candidate.order)) return;
+  if (
+    current !== undefined &&
+    (current.important !== candidate.important ? current.important : current.order > candidate.order)
+  )
+    return;
   declarations.set(property, candidate);
 }
 
 function acceptable({ property, value }: CssDeclaration): boolean {
-  return STYLE_PROPERTIES.has(property) && value !== "" && !UNSAFE_DECLARATION.test(value) && !referencesOtherDocument(property, value);
+  return (
+    STYLE_PROPERTIES.has(property) &&
+    value !== "" &&
+    !UNSAFE_DECLARATION.test(value) &&
+    !referencesOtherDocument(property, value)
+  );
 }
 
 function isCss(type: string | undefined): boolean {
@@ -380,10 +411,14 @@ function styleCopies({ rulesOf }: StyleSheet, limit: number) {
           copied += candidate.bytes;
           if (copied > limit) {
             throw new SvgRefused(
-              failure("PAYLOAD_TOO_LARGE", `sanitize/svg: the file is refused, because its styles take more than ${limit} bytes once they are copied to the elements that use them; the file itself is not too large`, {
-                details: { reason: "copied-styles-too-large" satisfies SvgReason, limit },
-                hint: "set the style on a group instead of on each element in it, or raise maxBytes of sanitize/svg",
-              }),
+              failure(
+                "PAYLOAD_TOO_LARGE",
+                `sanitize/svg: the file is refused, because its styles take more than ${limit} bytes once they are copied to the elements that use them; the file itself is not too large`,
+                {
+                  details: { reason: "copied-styles-too-large" satisfies SvgReason, limit },
+                  hint: "set the style on a group instead of on each element in it, or raise maxBytes of sanitize/svg",
+                },
+              ),
             );
           }
           declare(declarations, property, candidate);
@@ -396,7 +431,11 @@ function styleCopies({ rulesOf }: StyleSheet, limit: number) {
 
 type StyleCopies = ReturnType<typeof styleCopies>;
 
-function withDeclaredStyles(attribs: sanitizeHtml.Attributes, sheet: StyleSheet, copies: StyleCopies): sanitizeHtml.Attributes {
+function withDeclaredStyles(
+  attribs: sanitizeHtml.Attributes,
+  sheet: StyleSheet,
+  copies: StyleCopies,
+): sanitizeHtml.Attributes {
   const { style, ...rest } = attribs;
   const declarations = copies.of(attribs["class"] ?? "");
   if (style !== undefined) {
@@ -415,7 +454,9 @@ function isCarriedOver(style: string): boolean {
 }
 
 function namesOf(attribs: sanitizeHtml.Attributes): string[] {
-  return Object.entries(attribs).flatMap(([name, value]) => ((name === "style" ? isCarriedOver(value) : value === "" && KEPT_ATTRIBUTES.has(name)) ? [] : [name]));
+  return Object.entries(attribs).flatMap(([name, value]) =>
+    (name === "style" ? isCarriedOver(value) : value === "" && KEPT_ATTRIBUTES.has(name)) ? [] : [name],
+  );
 }
 
 const READING = {
@@ -469,8 +510,13 @@ export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: str
   }).trim();
   const start = cleaned.indexOf("<svg");
   if (start === -1) throw new Error("sanitize/svg: no svg root element");
-  const cutOff = cutOffElement(svg, opened, (text, onOpenTag) => sanitizeHtml(text, { allowedTags: [], ...READING, onOpenTag }));
-  return { svg: cleaned.slice(start), removed: [...tally.parts(), ...(cutOff === undefined ? [] : [{ element: cutOff, count: 1 }])] };
+  const cutOff = cutOffElement(svg, opened, (text, onOpenTag) =>
+    sanitizeHtml(text, { allowedTags: [], ...READING, onOpenTag }),
+  );
+  return {
+    svg: cleaned.slice(start),
+    removed: [...tally.parts(), ...(cutOff === undefined ? [] : [{ element: cutOff, count: 1 }])],
+  };
 }
 
 export function sanitizeSvg(svg: string): string {

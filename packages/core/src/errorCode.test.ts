@@ -6,9 +6,12 @@ import { QUOTA_ERRNO, quotaError } from "../../../test-fixtures/quotaError.ts";
 const errorWith = (fields: Record<string, unknown>): Error => Object.assign(new Error("boom"), fields);
 
 describe("errorCodeOf", () => {
-  it.each(["UNKNOWN", "numbered"] as const)("answers the name of the system for an error number Node has none for (%s)", (kind) => {
-    expect(errorCodeOf(quotaError(kind))).toBe("EDQUOT");
-  });
+  it.each(["UNKNOWN", "numbered"] as const)(
+    "answers the name of the system for an error number Node has none for (%s)",
+    (kind) => {
+      expect(errorCodeOf(quotaError(kind))).toBe("EDQUOT");
+    },
+  );
 
   it("answers the code of every other error, whatever the number beside it is", () => {
     expect(errorCodeOf(errorWith({ code: "ENOSPC", errno: -constants.errno.ENOSPC }))).toBe("ENOSPC");

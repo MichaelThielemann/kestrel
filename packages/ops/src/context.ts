@@ -62,7 +62,10 @@ export interface UncheckedRebuild {
 }
 
 /** Reports a rebuild that applied objects without a checksum: one warning per generation and run, and an entry in {@link OpsContext.uncheckedRebuilds}. */
-export function reportUnchecked(ctx: Pick<OpsContext, "out" | "uncheckedRebuilds">, built: { generation: string; unverified: number }): void {
+export function reportUnchecked(
+  ctx: Pick<OpsContext, "out" | "uncheckedRebuilds">,
+  built: { generation: string; unverified: number },
+): void {
   if (built.unverified === 0) return;
   const known = ctx.uncheckedRebuilds?.find((entry) => entry.generation === built.generation);
   if (known !== undefined) {
@@ -70,7 +73,9 @@ export function reportUnchecked(ctx: Pick<OpsContext, "out" | "uncheckedRebuilds
     return;
   }
   ctx.uncheckedRebuilds?.push({ generation: built.generation, count: built.unverified });
-  ctx.out.warn(`generation ${built.generation} was rebuilt with at least ${built.unverified} object(s) that carry no checksum, as a release before 6.1 wrote them, so they were not checked`);
+  ctx.out.warn(
+    `generation ${built.generation} was rebuilt with at least ${built.unverified} object(s) that carry no checksum, as a release before 6.1 wrote them, so they were not checked`,
+  );
 }
 
 /** The replication runtime version a target reports, or null when it cannot tell. */
@@ -84,7 +89,10 @@ export async function startAfterFailure(ctx: OpsContext, hint?: string): Promise
     await startTarget(ctx);
   } catch (caught) {
     const cause = await failureOf(ctx, caught);
-    ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, { ...notesOf(cause), ...(hint === undefined ? {} : { hint }) });
+    ctx.out.error(fixedText`starting the app again failed: ${messageOf(cause)}; the app may be down`, {
+      ...notesOf(cause),
+      ...(hint === undefined ? {} : { hint }),
+    });
   }
 }
 
@@ -103,8 +111,20 @@ export async function failureOf(ctx: OpsContext, error: unknown): Promise<unknow
 }
 
 /** Records a journal entry, reporting a failure to write it as a warning instead of failing the step it describes. */
-export async function recordQuietly(ctx: OpsContext, step: string, state: "done" | "failed", data: Record<string, unknown>): Promise<void> {
-  await ctx.journal.record(step, state, data).catch((cause: unknown) => ctx.out.warn(fixedText`the journal entry ${step}-${state} could not be written, so the journal of the run lacks it: ${messageOf(cause)}`, notesOf(cause)));
+export async function recordQuietly(
+  ctx: OpsContext,
+  step: string,
+  state: "done" | "failed",
+  data: Record<string, unknown>,
+): Promise<void> {
+  await ctx.journal
+    .record(step, state, data)
+    .catch((cause: unknown) =>
+      ctx.out.warn(
+        fixedText`the journal entry ${step}-${state} could not be written, so the journal of the run lacks it: ${messageOf(cause)}`,
+        notesOf(cause),
+      ),
+    );
 }
 
 /** Starts the target and waits for its readiness check; `started` is called once the start resolved, before the wait. */
@@ -113,5 +133,11 @@ export async function startTarget(ctx: OpsContext, started?: () => void): Promis
   started?.();
   const ready = await ctx.target.waitReady(ctx.readyTimeoutMs);
   await recordQuietly(ctx, "start", ready ? "done" : "failed", { ready });
-  if (!ready) throw new OpsError(`the app did not become ready within ${Math.round(ctx.readyTimeoutMs / 1000)} s: its readiness check did not pass`, 1, "target", { hint: READY_HINT });
+  if (!ready)
+    throw new OpsError(
+      `the app did not become ready within ${Math.round(ctx.readyTimeoutMs / 1000)} s: its readiness check did not pass`,
+      1,
+      "target",
+      { hint: READY_HINT },
+    );
 }

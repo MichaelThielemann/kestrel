@@ -18,19 +18,30 @@ export interface RunResult {
 }
 
 /** Runs the CLI from source in a child process. */
-export function runCli(args: readonly string[], options: { cwd?: string; env?: Record<string, string>; nodeArgs?: readonly string[]; entry?: string } = {}): Promise<RunResult> {
+export function runCli(
+  args: readonly string[],
+  options: { cwd?: string; env?: Record<string, string>; nodeArgs?: readonly string[]; entry?: string } = {},
+): Promise<RunResult> {
   return new Promise((resolve) => {
-    execFile(process.execPath, ["--disable-warning=ExperimentalWarning", ...(options.nodeArgs ?? []), options.entry ?? CLI, ...args], { cwd: options.cwd ?? process.cwd(), env: { ...process.env, ...options.env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
-      resolve({ code, stdout, stderr });
-    });
+    execFile(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", ...(options.nodeArgs ?? []), options.entry ?? CLI, ...args],
+      { cwd: options.cwd ?? process.cwd(), env: { ...process.env, ...options.env }, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
+        resolve({ code, stdout, stderr });
+      },
+    );
   });
 }
 
 /** Runs the CLI from source in a child process with `input` on its standard input. */
 export function runWithInput(args: readonly string[], input: string, cwd: string): Promise<RunResult> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], {
+      cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
@@ -48,8 +59,15 @@ export function tempDir(label: string): string {
 /** Copies a project without its node_modules into a temp dir and links node_modules to the resolvable original. */
 export function copyProject(source: string, label: string, nodeModules = join(source, "node_modules")): string {
   const dir = tempDir(label);
-  cpSync(source, dir, { recursive: true, filter: (src) => basename(src) !== "node_modules" && src !== join(source, "data") });
-  symlinkSync(realpathSync(existsSync(nodeModules) ? nodeModules : join(CLI_DIR, "node_modules")), join(dir, "node_modules"), "dir");
+  cpSync(source, dir, {
+    recursive: true,
+    filter: (src) => basename(src) !== "node_modules" && src !== join(source, "data"),
+  });
+  symlinkSync(
+    realpathSync(existsSync(nodeModules) ? nodeModules : join(CLI_DIR, "node_modules")),
+    join(dir, "node_modules"),
+    "dir",
+  );
   return dir;
 }
 
@@ -74,7 +92,14 @@ export function loadTrace(dir: string): { nodeArgs: string[]; env: Record<string
   const trace = join(dir, "load-trace.txt");
   writeFileSync(hook, HOOK);
   writeFileSync(trace, "");
-  return { nodeArgs: ["--import", pathToFileURL(hook).href], env: { KESTREL_LOAD_TRACE: trace }, urls: () => readFileSync(trace, "utf8").split("\n").filter((line) => line !== "") };
+  return {
+    nodeArgs: ["--import", pathToFileURL(hook).href],
+    env: { KESTREL_LOAD_TRACE: trace },
+    urls: () =>
+      readFileSync(trace, "utf8")
+        .split("\n")
+        .filter((line) => line !== ""),
+  };
 }
 
 /** The configuration `config` of the example project with another port; 0 lets the system choose one when the server listens. */
@@ -88,7 +113,10 @@ export async function refusingAddress(): Promise<{ url: string; release: () => P
   const server = createServer();
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  const holder = createConnection({ host: "127.0.0.1", port: typeof address === "object" && address !== null ? address.port : 0 });
+  const holder = createConnection({
+    host: "127.0.0.1",
+    port: typeof address === "object" && address !== null ? address.port : 0,
+  });
   await new Promise<void>((resolve, reject) => holder.once("error", reject).once("connect", resolve));
   const release = async (): Promise<void> => {
     holder.destroy();
@@ -98,9 +126,23 @@ export async function refusingAddress(): Promise<{ url: string; release: () => P
 }
 
 /** Starts a long-running CLI process, waits for `marker` on stdout, sends SIGTERM and returns the exit code and output. */
-export function startAndStop(args: readonly string[], options: { cwd: string; env?: Record<string, string>; nodeArgs?: readonly string[]; entry?: string; marker?: string; timeoutMs?: number }): Promise<RunResult & { started: boolean }> {
+export function startAndStop(
+  args: readonly string[],
+  options: {
+    cwd: string;
+    env?: Record<string, string>;
+    nodeArgs?: readonly string[];
+    entry?: string;
+    marker?: string;
+    timeoutMs?: number;
+  },
+): Promise<RunResult & { started: boolean }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", ...(options.nodeArgs ?? []), options.entry ?? CLI, ...args], { cwd: options.cwd, env: { ...process.env, ...options.env } });
+    const child = spawn(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", ...(options.nodeArgs ?? []), options.entry ?? CLI, ...args],
+      { cwd: options.cwd, env: { ...process.env, ...options.env } },
+    );
     let stdout = "";
     let stderr = "";
     let started = false;

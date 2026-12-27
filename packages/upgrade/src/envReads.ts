@@ -109,7 +109,9 @@ function uninstall(): void {
 }
 
 function toReads(reads: ReadonlyMap<string, ReadonlySet<string>>): UnsetEnvRead[] {
-  return [...reads.entries()].map(([name, files]) => ({ name, files: [...files].sort() })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return [...reads.entries()]
+    .map(([name, files]) => ({ name, files: [...files].sort() }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /**
@@ -136,7 +138,10 @@ export function startEnvRecording(root: string): EnvRecording {
 }
 
 /** Runs `body` under a recording rooted at `root`; the recording ends, and `process.env` is restored, also when `body` throws. */
-export async function recordEnvReads<T>(root: string, body: () => Promise<T>): Promise<{ value: T; unset: UnsetEnvRead[] }> {
+export async function recordEnvReads<T>(
+  root: string,
+  body: () => Promise<T>,
+): Promise<{ value: T; unset: UnsetEnvRead[] }> {
   const recording = startEnvRecording(root);
   try {
     const value = await body();

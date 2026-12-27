@@ -1,7 +1,14 @@
 import { open, type FileHandle } from "node:fs/promises";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { headOf, sameChecksum, type WalHead, type WalPosition } from "./logTail.ts";
-import { FRAME_HEADER_SIZE, frameSize, parseFrameHeader, WAL_HEADER_SIZE, walChecksum, type WalChecksum } from "./wal.ts";
+import {
+  FRAME_HEADER_SIZE,
+  frameSize,
+  parseFrameHeader,
+  WAL_HEADER_SIZE,
+  walChecksum,
+  type WalChecksum,
+} from "./wal.ts";
 import type { CommittedLog, WalIndexFault } from "./walIndex.ts";
 
 /** The answer of `PRAGMA wal_checkpoint(PASSIVE)`. */
@@ -67,7 +74,11 @@ async function openExisting(path: string): Promise<FileHandle | null> {
   }
 }
 
-async function frameAt(wal: FileHandle, head: WalHead, frame: number): Promise<{ commitSize: number; checksum: WalChecksum } | null> {
+async function frameAt(
+  wal: FileHandle,
+  head: WalHead,
+  frame: number,
+): Promise<{ commitSize: number; checksum: WalChecksum } | null> {
   const bytes = await readAt(wal, WAL_HEADER_SIZE + (frame - 1) * frameSize(head.header.pageSize), FRAME_HEADER_SIZE);
   if (bytes === null) return null;
   const info = parseFrameHeader(bytes, 0);
@@ -75,7 +86,12 @@ async function frameAt(wal: FileHandle, head: WalHead, frame: number): Promise<{
   return { commitSize: info.commitSize, checksum: [u32(bytes, 16), u32(bytes, 20)] };
 }
 
-async function copyFile(db: FileHandle, image: Uint8Array, bytes: number, source: SnapshotSource): Promise<"done" | "stopped" | "moved"> {
+async function copyFile(
+  db: FileHandle,
+  image: Uint8Array,
+  bytes: number,
+  source: SnapshotSource,
+): Promise<"done" | "stopped" | "moved"> {
   for (let offset = 0; offset < bytes; offset += CHUNK_BYTES) {
     const length = Math.min(CHUNK_BYTES, bytes - offset);
     const { bytesRead } = await db.read(image, offset, length, offset);
@@ -85,7 +101,12 @@ async function copyFile(db: FileHandle, image: Uint8Array, bytes: number, source
   return "done";
 }
 
-async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle | null, attempt: number): Promise<SnapshotRead | "stopped" | "moved" | WalIndexFault> {
+async function readImage(
+  source: SnapshotSource,
+  db: FileHandle,
+  wal: FileHandle | null,
+  attempt: number,
+): Promise<SnapshotRead | "stopped" | "moved" | WalIndexFault> {
   const before = wal ? await readAt(wal, 0, WAL_HEADER_SIZE) : null;
   if (source.stopped()) return "stopped";
   const state = source.probe();
@@ -130,17 +151,28 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
   const perChunk = Math.max(1, Math.floor(CHUNK_BYTES / size));
   const chunk = new Uint8Array(perChunk * size);
   const view = new DataView(chunk.buffer);
-  for (let frame = from; frame < frames; ) {
+  for (let frame = from; frame < frames;) {
     const count = Math.min(perChunk, frames - frame);
     const bytes = count * size;
     const { bytesRead } = await wal.read(chunk, 0, bytes, WAL_HEADER_SIZE + frame * size);
     if (bytesRead < bytes) return "moved";
     for (let offset = 0; offset < bytes; offset += size) {
       const info = parseFrameHeader(chunk, offset);
-      running = walChecksum(magic, chunk.subarray(offset + FRAME_HEADER_SIZE, offset + size), walChecksum(magic, chunk.subarray(offset, offset + 8), running));
-      if (info.salt1 !== head.header.salt1 || info.salt2 !== head.header.salt2 || running[0] !== view.getUint32(offset + 16) || running[1] !== view.getUint32(offset + 20)) return "moved";
+      running = walChecksum(
+        magic,
+        chunk.subarray(offset + FRAME_HEADER_SIZE, offset + size),
+        walChecksum(magic, chunk.subarray(offset, offset + 8), running),
+      );
+      if (
+        info.salt1 !== head.header.salt1 ||
+        info.salt2 !== head.header.salt2 ||
+        running[0] !== view.getUint32(offset + 16) ||
+        running[1] !== view.getUint32(offset + 20)
+      )
+        return "moved";
       const to = (info.pageNumber - 1) * pageSize;
-      if (info.pageNumber >= 1 && to + pageSize <= finalLength) image.set(chunk.subarray(offset + FRAME_HEADER_SIZE, offset + size), to);
+      if (info.pageNumber >= 1 && to + pageSize <= finalLength)
+        image.set(chunk.subarray(offset + FRAME_HEADER_SIZE, offset + size), to);
       if (info.commitSize > 0) {
         const committed = info.commitSize * pageSize;
         if (committed < length) image.fill(0, committed, Math.min(length, finalLength));
@@ -165,7 +197,9 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
  * `"unsettled"` when the WAL kept starting over while it was read, and the fault of the WAL index when the last try
  * could not read from it how far the WAL is committed.
  */
-export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead | "stopped" | "unsettled" | WalIndexFault> {
+export async function readSnapshot(
+  source: SnapshotSource,
+): Promise<SnapshotRead | "stopped" | "unsettled" | WalIndexFault> {
   let last: "moved" | WalIndexFault = "moved";
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (source.stopped()) return "stopped";

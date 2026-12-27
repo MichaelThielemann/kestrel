@@ -27,8 +27,15 @@ function depsWith(db: ReturnType<typeof createFakePersistence>): Deps {
 }
 
 async function setup(config: Record<string, unknown> = {}) {
-  const instance = await module.setup(configSchema.parse({ types: ["transfer.finished", "account.updated"], ...config }), depsWith(createFakePersistence()));
-  return { instance, run: (pipeline: Parameters<typeof runPipeline>[0], input: Partial<Parameters<typeof runPipeline>[1]>) => runPipeline(pipeline, input, { modules: [{ module, instance }], steps: AS, writes: WRITES }) };
+  const instance = await module.setup(
+    configSchema.parse({ types: ["transfer.finished", "account.updated"], ...config }),
+    depsWith(createFakePersistence()),
+  );
+  return {
+    instance,
+    run: (pipeline: Parameters<typeof runPipeline>[0], input: Partial<Parameters<typeof runPipeline>[1]>) =>
+      runPipeline(pipeline, input, { modules: [{ module, instance }], steps: AS, writes: WRITES }),
+  };
 }
 
 const AS: Record<string, Step | StepFactory> = {
@@ -45,7 +52,10 @@ const markRead = definePipeline({ name: "markRead", steps: ["test.as", "inbox.ma
 const remove = definePipeline({ name: "remove", steps: ["test.as", "inbox.remove"] });
 const removeUser = definePipeline({ name: "removeUser", steps: ["inbox.removeUser"] });
 const prune = definePipeline({ name: "prune", steps: ["inbox.prune"] });
-const finished = definePipeline({ name: "finished", steps: ["inbox.deliver:transfer.finished?to=userId&params=kind,jobId,failed"] });
+const finished = definePipeline({
+  name: "finished",
+  steps: ["inbox.deliver:transfer.finished?to=userId&params=kind,jobId,failed"],
+});
 const updated = definePipeline({ name: "updated", steps: ["inbox.deliver:account.updated?to=id&unlessActor=true"] });
 
 function as(user: string, payload: Record<string, unknown> = {}) {
@@ -56,10 +66,22 @@ function event(name: string, payload: Record<string, unknown>) {
   return { trigger: { kind: "event" as const, name }, payload };
 }
 
-async function messagesOf(run: Awaited<ReturnType<typeof setup>>["run"], user: string): Promise<Array<{ id: string; type: string; params: Record<string, unknown>; read: boolean }>> {
+async function messagesOf(
+  run: Awaited<ReturnType<typeof setup>>["run"],
+  user: string,
+): Promise<Array<{ id: string; type: string; params: Record<string, unknown>; read: boolean }>> {
   const result = await run(list, as(user));
-  if (typeof result.result !== "object" || result.result === null || !("items" in result.result) || !Array.isArray(result.result.items)) throw new Error("no list");
-  return boundaryCast<Array<{ id: string; type: string; params: Record<string, unknown>; read: boolean }>>(result.result.items, "json");
+  if (
+    typeof result.result !== "object" ||
+    result.result === null ||
+    !("items" in result.result) ||
+    !Array.isArray(result.result.items)
+  )
+    throw new Error("no list");
+  return boundaryCast<Array<{ id: string; type: string; params: Record<string, unknown>; read: boolean }>>(
+    result.result.items,
+    "json",
+  );
 }
 
 afterEach(() => {
@@ -69,7 +91,19 @@ afterEach(() => {
 describe("inbox/default deliver", () => {
   it("stores the type and only the listed parameters for the recipient", async () => {
     const { run } = await setup();
-    const sent = await run(finished, event("transfer.finished", { eventId: "e1", jobId: "j1", userId: "u1", kind: "import", failed: 2, counts: { content: { created: 4 } }, identity: { id: "someone" }, ip: "10.0.0.1" }));
+    const sent = await run(
+      finished,
+      event("transfer.finished", {
+        eventId: "e1",
+        jobId: "j1",
+        userId: "u1",
+        kind: "import",
+        failed: 2,
+        counts: { content: { created: 4 } },
+        identity: { id: "someone" },
+        ip: "10.0.0.1",
+      }),
+    );
     expect(sent).toMatchObject({ status: 200, result: { delivered: "stored" } });
     const [message] = await messagesOf(run, "u1");
     expect(message).toMatchObject({ type: "transfer.finished", read: false });
@@ -80,7 +114,10 @@ describe("inbox/default deliver", () => {
 
   it("leaves out a parameter that is nested, too long, or missing", async () => {
     const { run } = await setup();
-    await run(finished, event("transfer.finished", { eventId: "e1", userId: "u1", kind: { nested: true }, jobId: "x".repeat(257) }));
+    await run(
+      finished,
+      event("transfer.finished", { eventId: "e1", userId: "u1", kind: { nested: true }, jobId: "x".repeat(257) }),
+    );
     const [message] = await messagesOf(run, "u1");
     expect(message?.params).toEqual({});
   });
@@ -94,14 +131,19 @@ describe("inbox/default deliver", () => {
 
   it("reads a parameter through a dotted path", async () => {
     const { run } = await setup();
-    const nested = definePipeline({ name: "nested", steps: ["inbox.deliver:account.updated?to=id&params=counts.failed"] });
+    const nested = definePipeline({
+      name: "nested",
+      steps: ["inbox.deliver:account.updated?to=id&params=counts.failed"],
+    });
     await run(nested, event("user.updated", { eventId: "e1", id: "u1", counts: { failed: 3 } }));
     expect((await messagesOf(run, "u1"))[0]?.params).toEqual({ "counts.failed": 3 });
   });
 
   it("stores nothing when the actor is the recipient, and stores it for another actor or none", async () => {
     const { run } = await setup();
-    expect(await run(updated, event("user.updated", { eventId: "e1", id: "u1", identity: { id: "u1", claims: {} } }))).toMatchObject({ result: { delivered: "skipped", reason: "actor" } });
+    expect(
+      await run(updated, event("user.updated", { eventId: "e1", id: "u1", identity: { id: "u1", claims: {} } })),
+    ).toMatchObject({ result: { delivered: "skipped", reason: "actor" } });
     expect(await messagesOf(run, "u1")).toEqual([]);
     await run(updated, event("user.updated", { eventId: "e2", id: "u1", identity: { id: "admin", claims: {} } }));
     await run(updated, event("user.updated", { eventId: "e3", id: "u1", identity: null }));
@@ -110,23 +152,34 @@ describe("inbox/default deliver", () => {
 
   it("refuses a run no event started and names that in describe().errors", async () => {
     const { run, instance } = await setup();
-    expect(await run(finished, { params: { userId: "u1" }, payload: { userId: "u1", eventId: "e1", kind: "import" } })).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(
+      await run(finished, { params: { userId: "u1" }, payload: { userId: "u1", eventId: "e1", kind: "import" } }),
+    ).toMatchObject({ status: 400, code: "VALIDATION" });
     expect(await messagesOf(run, "u1")).toEqual([]);
     const deliver = module.describe?.(instance).deliver;
-    expect(typeof deliver === "function" ? deliver("transfer.finished?to=userId").errors?.[400] : undefined).toContain("a run no event started");
+    expect(typeof deliver === "function" ? deliver("transfer.finished?to=userId").errors?.[400] : undefined).toContain(
+      "a run no event started",
+    );
   });
 
   it("skips an event without a recipient and refuses one without an event id", async () => {
     const { run } = await setup();
-    expect(await run(finished, event("transfer.finished", { eventId: "e1", kind: "import" }))).toMatchObject({ result: { delivered: "skipped", reason: "no-recipient" } });
-    expect(await run(finished, event("transfer.finished", { userId: "u1" }))).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(await run(finished, event("transfer.finished", { eventId: "e1", kind: "import" }))).toMatchObject({
+      result: { delivered: "skipped", reason: "no-recipient" },
+    });
+    expect(await run(finished, event("transfer.finished", { userId: "u1" }))).toMatchObject({
+      status: 400,
+      code: "VALIDATION",
+    });
   });
 
   it("stores a redelivered event once", async () => {
     const { run } = await setup();
     const payload = { eventId: "e1", userId: "u1", kind: "export", jobId: "j1" };
     expect(await run(finished, event("transfer.finished", payload))).toMatchObject({ result: { delivered: "stored" } });
-    expect(await run(finished, event("transfer.finished", payload))).toMatchObject({ result: { delivered: "duplicate" } });
+    expect(await run(finished, event("transfer.finished", payload))).toMatchObject({
+      result: { delivered: "duplicate" },
+    });
     expect(await messagesOf(run, "u1")).toHaveLength(1);
   });
 
@@ -185,7 +238,14 @@ describe("inbox/default wiring", () => {
   });
   const bootWith = (steps: string[]) =>
     bootKestrel({
-      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-inbox-default", config: { types: ["account.updated"] } }], triggers: [], http: null },
+      config: {
+        modules: [
+          { use: "./persistence-fake.ts" },
+          { use: "@michaelthielemann/kestrel-inbox-default", config: { types: ["account.updated"] } },
+        ],
+        triggers: [],
+        http: null,
+      },
       modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-inbox-default": module },
       pipelines: [definePipeline({ name: "wired", steps })],
       logger: silentLogger,
@@ -212,7 +272,12 @@ describe("inbox/default wiring", () => {
 describe("inbox/default reading and removing", () => {
   async function seeded() {
     const { run } = await setup();
-    for (const user of ["u1", "u2"]) for (const n of [1, 2]) await run(finished, event("transfer.finished", { eventId: `${user}:${n}`, userId: user, jobId: `${user}:${n}` }));
+    for (const user of ["u1", "u2"])
+      for (const n of [1, 2])
+        await run(
+          finished,
+          event("transfer.finished", { eventId: `${user}:${n}`, userId: user, jobId: `${user}:${n}` }),
+        );
     return run;
   }
 
@@ -225,22 +290,33 @@ describe("inbox/default reading and removing", () => {
 
   it("never takes a user id from the request", async () => {
     const run = await seeded();
-    const spoofed = await run(list, { ...as("u1", { userId: "u2", id: "u2" }), params: { id: "u2" }, query: { userId: "u2" } });
+    const spoofed = await run(list, {
+      ...as("u1", { userId: "u2", id: "u2" }),
+      params: { id: "u2" },
+      query: { userId: "u2" },
+    });
     expect(spoofed.status).toBe(200);
-    expect((await messagesOf(run, "u1")).map((message) => message.params.jobId)).toEqual(expect.arrayContaining(["u1:1", "u1:2"]));
+    expect((await messagesOf(run, "u1")).map((message) => message.params.jobId)).toEqual(
+      expect.arrayContaining(["u1:1", "u1:2"]),
+    );
     expect(JSON.stringify(spoofed.result)).not.toContain("u2:");
   });
 
   it("pages with limit and offset and caps the page size", async () => {
     const run = await seeded();
-    expect(await run(list, as("u1", { limit: "1", offset: "1" }))).toMatchObject({ result: { total: 2, items: [expect.anything()] } });
+    expect(await run(list, as("u1", { limit: "1", offset: "1" }))).toMatchObject({
+      result: { total: 2, items: [expect.anything()] },
+    });
     expect(await run(list, as("u1", { limit: "100000" }))).toMatchObject({ status: 200, result: { total: 2 } });
   });
 
   it("marks the named messages read and counts what is still unread", async () => {
     const run = await seeded();
     const [first] = await messagesOf(run, "u1");
-    expect(await run(markRead, as("u1", { ids: [first?.id] }))).toMatchObject({ status: 200, result: { changed: 1, unread: 1 } });
+    expect(await run(markRead, as("u1", { ids: [first?.id] }))).toMatchObject({
+      status: 200,
+      result: { changed: 1, unread: 1 },
+    });
     expect(await run(markRead, as("u1", { all: true }))).toMatchObject({ result: { changed: 1, unread: 0 } });
     expect((await messagesOf(run, "u1")).every((message) => message.read)).toBe(true);
   });
@@ -279,14 +355,20 @@ describe("inbox/default reading and removing", () => {
 
   it("refuses a caller without an identity with 401", async () => {
     const run = await seeded();
-    for (const pipeline of [list, unread, markRead, remove]) expect(await run(pipeline, { payload: { all: true } })).toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+    for (const pipeline of [list, unread, markRead, remove])
+      expect(await run(pipeline, { payload: { all: true } })).toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
   });
 
   it("deletes the messages of a removed account only in a run its event started", async () => {
     const run = await seeded();
-    expect(await run(removeUser, { params: { id: "u2" }, payload: { id: "u2" } })).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(await run(removeUser, { params: { id: "u2" }, payload: { id: "u2" } })).toMatchObject({
+      status: 400,
+      code: "VALIDATION",
+    });
     expect(await run(removeUser, event("user.deleted", {}))).toMatchObject({ status: 400, code: "VALIDATION" });
-    expect(await run(removeUser, event("user.deleted", { eventId: "d1", id: "u1" }))).toMatchObject({ result: { removed: 2 } });
+    expect(await run(removeUser, event("user.deleted", { eventId: "d1", id: "u1" }))).toMatchObject({
+      result: { removed: 2 },
+    });
     expect(await messagesOf(run, "u2")).toHaveLength(2);
   });
 });

@@ -23,28 +23,61 @@ type Verdict = Pick<EntryCheck, "status" | "existingId" | "matches" | "reason" |
  * languages share would change, else `changed`. Without `contentLocales` nothing tells whether the language was stored, and
  * the same values are `unchanged`.
  */
-export async function comparedWith({ content, contentLocales }: { content: Pick<Content, "model" | "validate">; contentLocales?: ContentLocales | undefined }, collection: string, locale: string | null, data: Record<string, unknown>, document: ContentDocument): Promise<Result<"new" | "unchanged" | "changed", KestrelError>> {
+export async function comparedWith(
+  {
+    content,
+    contentLocales,
+  }: { content: Pick<Content, "model" | "validate">; contentLocales?: ContentLocales | undefined },
+  collection: string,
+  locale: string | null,
+  data: Record<string, unknown>,
+  document: ContentDocument,
+): Promise<Result<"new" | "unchanged" | "changed", KestrelError>> {
   const valid = content.validate(collection, data, "update", locale === null ? {} : { locale });
   const given = valid.ok ? valid.data : data;
   const differing = Object.keys(given).filter((field) => !deepEqual(given[field] ?? null, document[field] ?? null));
-  const definitions = Object.entries(content.model().types[collection]?.fields ?? {}).map(([field, raw]) => ({ field, ...contentFieldDefinition(raw) }));
+  const definitions = Object.entries(content.model().types[collection]?.fields ?? {}).map(([field, raw]) => ({
+    field,
+    ...contentFieldDefinition(raw),
+  }));
   const localized = definitions.flatMap(({ field, localized }) => (localized === true ? [field] : []));
   const empty = localized.every((field) => isEmptyValue(document[field]));
-  if (differing.length > 0) return ok(empty && differing.every((field) => localized.includes(field)) ? "new" : "changed");
-  const mayStoreFirst = empty && locale !== null && document._translations?.[locale] === false && definitions.some(({ field, type, localized }) => localized === true && type !== "enum" && Object.hasOwn(given, field));
+  if (differing.length > 0)
+    return ok(empty && differing.every((field) => localized.includes(field)) ? "new" : "changed");
+  const mayStoreFirst =
+    empty &&
+    locale !== null &&
+    document._translations?.[locale] === false &&
+    definitions.some(
+      ({ field, type, localized }) => localized === true && type !== "enum" && Object.hasOwn(given, field),
+    );
   if (!mayStoreFirst || contentLocales === undefined) return ok("unchanged");
   const stored = await contentLocales.storedLocales(collection, document.id);
   return isErr(stored) ? stored : ok(stored.value?.includes(locale) === true ? "unchanged" : "new");
 }
 
-function rejudged({ path, refs, incomplete, undeclaredInFile }: EntryCheck, verdict: Verdict, existingId?: string, inFile: UndeclaredLoss | null = undeclaredInFile ?? null): EntryCheck {
+function rejudged(
+  { path, refs, incomplete, undeclaredInFile }: EntryCheck,
+  verdict: Verdict,
+  existingId?: string,
+  inFile: UndeclaredLoss | null = undeclaredInFile ?? null,
+): EntryCheck {
   const free = existingId !== undefined && path?.conflict?.id === existingId ? { ...path, conflict: null } : path;
   return {
-    ...(existingId !== undefined && free !== undefined && free.conflict !== null ? { status: "conflict", existingId, reason: "path", ...(verdict.undeclared === undefined ? {} : { undeclared: verdict.undeclared }) } : verdict),
+    ...(existingId !== undefined && free !== undefined && free.conflict !== null
+      ? {
+          status: "conflict",
+          existingId,
+          reason: "path",
+          ...(verdict.undeclared === undefined ? {} : { undeclared: verdict.undeclared }),
+        }
+      : verdict),
     ...(free === undefined ? {} : { path: free }),
     ...(refs === undefined ? {} : { refs }),
     ...(inFile === null ? {} : { undeclaredInFile: inFile }),
-    ...(incomplete === undefined || verdict.status === "unchanged" || verdict.matches !== undefined ? {} : { incomplete }),
+    ...(incomplete === undefined || verdict.status === "unchanged" || verdict.matches !== undefined
+      ? {}
+      : { incomplete }),
   };
 }
 
@@ -56,22 +89,41 @@ function rejudged({ path, refs, incomplete, undeclaredInFile }: EntryCheck, verd
  * unique value or the path belongs to yet another document, else `changed`. Where the first entry matches several
  * documents, the other languages are a `conflict` with the same ones. The new verdicts are stored with the entries.
  */
-export async function judgedRows(db: Persistence, { content, contentLocales, completeness }: { content?: Content; contentLocales?: ContentLocales; completeness?: Completeness }, job: JobRow, now: () => number, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
+export async function judgedRows(
+  db: Persistence,
+  {
+    content,
+    contentLocales,
+    completeness,
+  }: { content?: Content; contentLocales?: ContentLocales; completeness?: Completeness },
+  job: JobRow,
+  now: () => number,
+  pace: Pace = createPacer(),
+): Promise<Result<CompactRow[], KestrelError>> {
   const read = await compactRows(db, job, false, pace);
   if (isErr(read) || content === undefined) return read;
   const firsts = primaries(read.value);
   const judge = async (row: CompactRow): Promise<Result<Pick<EntryRow, "check" | "storedAt"> | null, KestrelError>> => {
     const first = row.area === "content" ? firsts.get(targetKey(row) ?? "") : undefined;
     const { collection, check, locale } = row;
-    if (first === undefined || first === row || collection === null || check === null || check.status === "invalid") return ok(null);
+    if (first === undefined || first === row || collection === null || check === null || check.status === "invalid")
+      return ok(null);
     const { existingId, matches } = first.check ?? {};
-    if (matches !== undefined) return ok({ check: rejudged(check, { status: "conflict", matches, reason: "unique" }), storedAt: null });
+    if (matches !== undefined)
+      return ok({ check: rejudged(check, { status: "conflict", matches, reason: "unique" }), storedAt: null });
     if (existingId === undefined || check.existingId === existingId) return ok(null);
     const stored = await content.get(collection, existingId, locale === null ? {} : { locale });
-    if (isErr(stored)) return causedOutsideEntry(stored.error) ? stored : ok({ check: rejudged(check, { status: "changed", existingId, reason: "differs" }, existingId), storedAt: null });
+    if (isErr(stored))
+      return causedOutsideEntry(stored.error)
+        ? stored
+        : ok({
+            check: rejudged(check, { status: "changed", existingId, reason: "differs" }, existingId),
+            storedAt: null,
+          });
     if (stored.value === null) return ok(null);
     const storedAt = stored.value.updatedAt;
-    if (check.existingId !== undefined || check.matches !== undefined) return ok({ check: rejudged(check, { status: "conflict", existingId, reason: "unique" }, existingId), storedAt });
+    if (check.existingId !== undefined || check.matches !== undefined)
+      return ok({ check: rejudged(check, { status: "conflict", existingId, reason: "unique" }, existingId), storedAt });
     const entry = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
     if (isErr(entry)) return entry;
     if (entry.value === null) return ok(null);
@@ -80,7 +132,12 @@ export async function judgedRows(db: Persistence, { content, contentLocales, com
     if (isErr(compared)) return compared;
     const status = compared.value;
     const loss = status === "changed" ? undeclaredLoss(completeness, collection, stored.value, data) : null;
-    const verdict: Verdict = status === "changed" ? { status, existingId, reason: "differs", ...(loss === null ? {} : { undeclared: loss }) } : status === "unchanged" ? { status, existingId } : { status };
+    const verdict: Verdict =
+      status === "changed"
+        ? { status, existingId, reason: "differs", ...(loss === null ? {} : { undeclared: loss }) }
+        : status === "unchanged"
+          ? { status, existingId }
+          : { status };
     return ok({ check: rejudged(check, verdict, existingId, inFile ?? null), storedAt });
   };
   const rows: CompactRow[] = [];

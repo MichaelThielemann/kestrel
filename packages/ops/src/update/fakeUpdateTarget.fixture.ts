@@ -7,7 +7,19 @@ import { OpsError } from "../errors.ts";
 import { hex } from "../layout.ts";
 import type { ObjectStore } from "../store.ts";
 import type { TargetFacts, TargetStatus } from "../target.ts";
-import type { ConfigurationRestore, CrashEvent, DropletInfo, ReadyProbe, RecordedConfiguration, ReleaseSource, RevisionInfo, SecretComparison, StagedDroplet, TargetPreflight, UpdateTarget } from "./target.ts";
+import type {
+  ConfigurationRestore,
+  CrashEvent,
+  DropletInfo,
+  ReadyProbe,
+  RecordedConfiguration,
+  ReleaseSource,
+  RevisionInfo,
+  SecretComparison,
+  StagedDroplet,
+  TargetPreflight,
+  UpdateTarget,
+} from "./target.ts";
 
 /** How a release of the stand-in app behaves once started. */
 export interface FakeRelease {
@@ -58,9 +70,19 @@ export interface FakeUpdateTargetOptions {
 /** A release with every field given a default: runtime 6.0.0, ready, no crash, renders and records, syncs and seals, no environment change. */
 export function fakeRelease(overrides: Partial<FakeRelease> = {}): FakeRelease {
   const runtime = overrides.runtime ?? "6.0.0";
-  return { runtime, versions: { "@michaelthielemann/kestrel": runtime, "@michaelthielemann/kestrel-replication-sqlite": runtime }, ready: "ready", crashes: false, renders: true, records: true, syncs: Number.POSITIVE_INFINITY, seals: true, env: {}, ...overrides };
+  return {
+    runtime,
+    versions: { "@michaelthielemann/kestrel": runtime, "@michaelthielemann/kestrel-replication-sqlite": runtime },
+    ready: "ready",
+    crashes: false,
+    renders: true,
+    records: true,
+    syncs: Number.POSITIVE_INFINITY,
+    seals: true,
+    env: {},
+    ...overrides,
+  };
 }
-
 
 /**
  * An {@link UpdateTarget} over the in-process stand-in app: each droplet is a {@link FakeRelease}, and a start runs a
@@ -109,7 +131,14 @@ export class FakeUpdateTarget implements UpdateTarget {
     this.droplets.set(guid, { release: options.current, createdAt: Date.now() });
     this.current = guid;
     this.releases = new Map(Object.entries(options.releases));
-    this.configuration = { env: {}, healthCheck: { type: "http", endpoint: "/ready", timeoutSeconds: 180, invocationTimeoutSeconds: null }, memoryMb: 1024, diskMb: 2048, command: null, ...options.configuration };
+    this.configuration = {
+      env: {},
+      healthCheck: { type: "http", endpoint: "/ready", timeoutSeconds: 180, invocationTimeoutSeconds: null },
+      memoryMb: 1024,
+      diskMb: 2048,
+      command: null,
+      ...options.configuration,
+    };
   }
 
   /** The release of the current droplet. */
@@ -124,17 +153,32 @@ export class FakeUpdateTarget implements UpdateTarget {
   }
 
   async describe(): Promise<TargetFacts> {
-    const packages = this.reported ?? { ...this.release.versions, "@michaelthielemann/kestrel-replication-sqlite": this.release.runtime };
-    return { kind: "fake-update", packages: { ...packages }, droplet: this.current, ...(this.packagesFrom === undefined ? {} : { packagesFrom: this.packagesFrom }) };
+    const packages = this.reported ?? {
+      ...this.release.versions,
+      "@michaelthielemann/kestrel-replication-sqlite": this.release.runtime,
+    };
+    return {
+      kind: "fake-update",
+      packages: { ...packages },
+      droplet: this.current,
+      ...(this.packagesFrom === undefined ? {} : { packagesFrom: this.packagesFrom }),
+    };
   }
 
   async status(): Promise<TargetStatus> {
-    return this.#state === "stopped" ? { state: "stopped", instances: 0 } : { state: "started", instances: this.#crashed ? 0 : this.instances };
+    return this.#state === "stopped"
+      ? { state: "stopped", instances: 0 }
+      : { state: "started", instances: this.#crashed ? 0 : this.instances };
   }
 
   async preflight(): Promise<TargetPreflight> {
     const running = this.#state === "started" && !this.#crashed ? this.instances : 0;
-    return { instances: this.instances, running, activeDeployment: this.activeDeployment, healthCheck: this.configuration.healthCheck.type };
+    return {
+      instances: this.instances,
+      running,
+      activeDeployment: this.activeDeployment,
+      healthCheck: this.configuration.healthCheck.type,
+    };
   }
 
   async stop(): Promise<{ stoppedAt: number }> {
@@ -191,10 +235,20 @@ export class FakeUpdateTarget implements UpdateTarget {
     const release = this.release;
     this.#state = "started";
     const last = this.revisions.at(-1);
-    if (last?.droplet !== this.current) this.revisions.push({ guid: randomUUID(), version: (last?.version ?? 0) + 1, droplet: this.current, createdAt: Date.now() });
+    if (last?.droplet !== this.current)
+      this.revisions.push({
+        guid: randomUUID(),
+        version: (last?.version ?? 0) + 1,
+        droplet: this.current,
+        createdAt: Date.now(),
+      });
     if (release.crashes) {
       this.#crashed = true;
-      this.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 1" });
+      this.crashes.push({
+        at: Date.now(),
+        type: "audit.app.process.crash",
+        reason: "APP/PROC/WEB: Exited with status 1",
+      });
       return;
     }
     await this.boot();
@@ -202,7 +256,17 @@ export class FakeUpdateTarget implements UpdateTarget {
 
   private async boot(): Promise<void> {
     const { release } = this;
-    const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime) : release.kestrelVersion, syncs: release.syncs });
+    const app = new FakeApp({
+      store: this.options.store,
+      dir: this.options.dir,
+      prefixes: this.options.prefixes,
+      runtime: release.runtime,
+      kestrelVersion:
+        release.kestrelVersion === undefined
+          ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime)
+          : release.kestrelVersion,
+      syncs: release.syncs,
+    });
     app.failNextBoot = this.failNextBoot;
     this.failNextBoot = false;
     await app.start();
@@ -214,11 +278,16 @@ export class FakeUpdateTarget implements UpdateTarget {
   }
 
   async waitReady(): Promise<boolean> {
-    return this.#state === "started" && !this.#crashed && (this.release.ready === "ready" || this.release.ready === "ready-unparsed");
+    return (
+      this.#state === "started" &&
+      !this.#crashed &&
+      (this.release.ready === "ready" || this.release.ready === "ready-unparsed")
+    );
   }
 
   async probeReady(): Promise<ReadyProbe> {
-    if (this.#state !== "started" || this.#crashed) return { outcome: "unverifiable", status: null, reason: "no instance answers" };
+    if (this.#state !== "started" || this.#crashed)
+      return { outcome: "unverifiable", status: null, reason: "no instance answers" };
     switch (this.release.ready) {
       case "ready":
         return { outcome: "ready", status: 200 };
@@ -267,15 +336,38 @@ export class FakeUpdateTarget implements UpdateTarget {
   async readConfiguration(secretNames: ReadonlySet<string>): Promise<RecordedConfiguration> {
     const salt = hex(16);
     const env: RecordedConfiguration["env"] = {};
-    for (const [name, value] of Object.entries(this.configuration.env)) env[name] = secretNames.has(name) || this.vaultNames.has(name) ? { fingerprint: fingerprint(salt, value) } : { value };
+    for (const [name, value] of Object.entries(this.configuration.env))
+      env[name] =
+        secretNames.has(name) || this.vaultNames.has(name) ? { fingerprint: fingerprint(salt, value) } : { value };
     const revision = this.revisions.at(-1);
-    return { schema: "kestrel-ops/configuration@1", recordedAt: Date.now(), droplet: await this.currentDroplet(), revision: revision === undefined ? null : { guid: revision.guid, version: revision.version }, salt, env, healthCheck: { ...this.configuration.healthCheck }, memoryMb: this.configuration.memoryMb, diskMb: this.configuration.diskMb, command: this.configuration.command, instances: this.instances };
+    return {
+      schema: "kestrel-ops/configuration@1",
+      recordedAt: Date.now(),
+      droplet: await this.currentDroplet(),
+      revision: revision === undefined ? null : { guid: revision.guid, version: revision.version },
+      salt,
+      env,
+      healthCheck: { ...this.configuration.healthCheck },
+      memoryMb: this.configuration.memoryMb,
+      diskMb: this.configuration.diskMb,
+      command: this.configuration.command,
+      instances: this.instances,
+    };
   }
 
-  async checkReleaseConfiguration(release: ReleaseSource): Promise<{ fingerprint: string | null; env?: Record<string, boolean> }> {
+  async checkReleaseConfiguration(
+    release: ReleaseSource,
+  ): Promise<{ fingerprint: string | null; env?: Record<string, boolean> }> {
     if (this.configurationProblem !== null) throw new OpsError(this.configurationProblem, 2, "target");
     const found = this.releases.get(release.dir);
-    return { fingerprint: createHash("sha256").update(JSON.stringify(found?.env ?? {})).digest("hex"), env: Object.fromEntries(Object.entries(found?.env ?? {}).map(([name, value]) => [name, value !== null && value !== ""])) };
+    return {
+      fingerprint: createHash("sha256")
+        .update(JSON.stringify(found?.env ?? {}))
+        .digest("hex"),
+      env: Object.fromEntries(
+        Object.entries(found?.env ?? {}).map(([name, value]) => [name, value !== null && value !== ""]),
+      ),
+    };
   }
 
   async applyReleaseConfiguration(release: ReleaseSource): Promise<void> {
@@ -312,19 +404,32 @@ export class FakeUpdateTarget implements UpdateTarget {
         result.set.push(name);
       } else {
         const now = this.configuration.env[name];
-        (now !== undefined && fingerprint(recorded.salt, now) === value.fingerprint ? result.unchanged : result.unrestorable).push(name);
+        (now !== undefined && fingerprint(recorded.salt, now) === value.fingerprint
+          ? result.unchanged
+          : result.unrestorable
+        ).push(name);
       }
     }
-    Object.assign(this.configuration, { healthCheck: { ...recorded.healthCheck }, command: recorded.command, ...(recorded.memoryMb === null ? {} : { memoryMb: recorded.memoryMb }), ...(recorded.diskMb === null ? {} : { diskMb: recorded.diskMb }) });
+    Object.assign(this.configuration, {
+      healthCheck: { ...recorded.healthCheck },
+      command: recorded.command,
+      ...(recorded.memoryMb === null ? {} : { memoryMb: recorded.memoryMb }),
+      ...(recorded.diskMb === null ? {} : { diskMb: recorded.diskMb }),
+    });
     return result;
   }
 
   async listDroplets(): Promise<DropletInfo[]> {
-    return [...this.droplets].map(([guid, d]) => ({ guid, createdAt: d.createdAt, current: guid === this.current })).sort((a, b) => a.createdAt - b.createdAt);
+    return [...this.droplets]
+      .map(([guid, d]) => ({ guid, createdAt: d.createdAt, current: guid === this.current }))
+      .sort((a, b) => a.createdAt - b.createdAt);
   }
 
   async listRevisions(): Promise<RevisionInfo[]> {
-    return this.revisions.map((revision) => ({ ...revision, droplet: revision.droplet !== null && this.droplets.has(revision.droplet) ? revision.droplet : null }));
+    return this.revisions.map((revision) => ({
+      ...revision,
+      droplet: revision.droplet !== null && this.droplets.has(revision.droplet) ? revision.droplet : null,
+    }));
   }
 
   async deleteDroplet(guid: string): Promise<void> {

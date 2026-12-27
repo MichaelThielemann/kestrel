@@ -60,11 +60,23 @@ describe("instanceLockFile", () => {
     mkdirSync(join(dir, "app", "releases", "7"), { recursive: true });
     symlinkSync(join("releases", "7"), join(dir, "app", "current"));
     vi.spyOn(process, "cwd").mockReturnValue(join(dir, "app"));
-    expect(lockFile("current/../shared/db.sqlite")).toBe(`${join(dir, "app", "releases", "shared", "db.sqlite")}.instance-lock`);
+    expect(lockFile("current/../shared/db.sqlite")).toBe(
+      `${join(dir, "app", "releases", "shared", "db.sqlite")}.instance-lock`,
+    );
   });
 
   it("names no lock file for an in-memory or temporary database, which takes no lock", () => {
-    for (const name of [":memory:", "", "file::memory:", "file::memory:?cache=shared", "file:memdb1?mode=memory&cache=shared", "file:", "file:?mode=ro", "file:/scratch?vfs=memdb", "file:/var/lib/app/app.db?vfs=memdb"]) {
+    for (const name of [
+      ":memory:",
+      "",
+      "file::memory:",
+      "file::memory:?cache=shared",
+      "file:memdb1?mode=memory&cache=shared",
+      "file:",
+      "file:?mode=ro",
+      "file:/scratch?vfs=memdb",
+      "file:/var/lib/app/app.db?vfs=memdb",
+    ]) {
       expect(instanceLockFile(name)).toBeUndefined();
     }
   });
@@ -85,7 +97,9 @@ describe("instanceLockFile", () => {
     } finally {
       if (platform !== undefined) Object.defineProperty(process, "platform", platform);
     }
-    expect(process.platform === "win32" || lockFile("file:///C:/data/app.db") === "/C:/data/app.db.instance-lock").toBe(true);
+    expect(process.platform === "win32" || lockFile("file:///C:/data/app.db") === "/C:/data/app.db.instance-lock").toBe(
+      true,
+    );
   });
 
   it("follows a symlinked directory whose target does not exist yet", () => {
@@ -103,7 +117,8 @@ describe("heartbeatLockFile", () => {
   });
 
   it("names no file for an in-memory or temporary database", () => {
-    for (const name of [":memory:", "", "file::memory:", "file:app.db?mode=memory"]) expect(heartbeatLockFile(name)).toBeUndefined();
+    for (const name of [":memory:", "", "file::memory:", "file:app.db?mode=memory"])
+      expect(heartbeatLockFile(name)).toBeUndefined();
   });
 });
 
@@ -129,8 +144,17 @@ describe("instanceLockFile on Windows", () => {
         `process.stdout.write(JSON.stringify(${JSON.stringify(names)}.map((name) => instanceLockFile(name))));`,
       ].join("\n"),
     );
-    const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", script], { encoding: "utf8", timeout: 30_000 });
+    const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", script], {
+      encoding: "utf8",
+      timeout: 30_000,
+    });
     expect(run.stderr).toBe("");
-    expect(JSON.parse(run.stdout)).toEqual(["C:\\Users\\me\\data\\app.db.instance-lock", "C:\\x\\y\\other.db.instance-lock", "C:\\x\\y\\other.db.instance-lock", "E:\\real\\a\\b\\app.db.instance-lock", "E:\\real\\a\\b\\app.db.instance-lock"]);
+    expect(JSON.parse(run.stdout)).toEqual([
+      "C:\\Users\\me\\data\\app.db.instance-lock",
+      "C:\\x\\y\\other.db.instance-lock",
+      "C:\\x\\y\\other.db.instance-lock",
+      "E:\\real\\a\\b\\app.db.instance-lock",
+      "E:\\real\\a\\b\\app.db.instance-lock",
+    ]);
   }, 30_000);
 });

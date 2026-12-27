@@ -33,16 +33,30 @@ const outside = defineModule({
   configSchema: z.object({}),
   setup: async () => ({}),
   steps: () => ({
-    mail: delivered(() => new Promise((done, fail) => connect({ host: "192.0.2.10", port: 25 }).once("error", fail).once("connect", done))),
+    mail: delivered(
+      () =>
+        new Promise((done, fail) =>
+          connect({ host: "192.0.2.10", port: 25 }).once("error", fail).once("connect", done),
+        ),
+    ),
     call: delivered(() => fetch("http://192.0.2.20/converted", { method: "POST" })),
   }),
-  describe: () => ({ mail: { summary: "sends a mail", reads: [], writes: [] }, call: { summary: "calls a webhook", reads: [], writes: [] } }),
+  describe: () => ({
+    mail: { summary: "sends a mail", reads: [], writes: [] },
+    call: { summary: "calls a webhook", reads: [], writes: [] },
+  }),
 });
 
 const added: Added = {
   modules: { outside },
-  pipelines: [definePipeline({ name: "mailEditors", steps: ["outside.mail"] }), definePipeline({ name: "callWebhook", steps: ["outside.call"] })],
-  triggers: [{ event: CONVERTED_EVENT, pipeline: "mailEditors" }, { event: CONVERTED_EVENT, pipeline: "callWebhook" }],
+  pipelines: [
+    definePipeline({ name: "mailEditors", steps: ["outside.mail"] }),
+    definePipeline({ name: "callWebhook", steps: ["outside.call"] }),
+  ],
+  triggers: [
+    { event: CONVERTED_EVENT, pipeline: "mailEditors" },
+    { event: CONVERTED_EVENT, pipeline: "callWebhook" },
+  ],
 };
 
 interface Night {
@@ -57,7 +71,10 @@ function trapNetwork(seen: string[]): () => void {
     seen.push(host);
     return Promise.reject(new Error("no network"));
   });
-  const connected = vi.spyOn(Socket.prototype, "connect").mockImplementation(function (this: Socket, ...args: unknown[]) {
+  const connected = vi.spyOn(Socket.prototype, "connect").mockImplementation(function (
+    this: Socket,
+    ...args: unknown[]
+  ) {
     const [first] = args;
     const target: unknown = Array.isArray(first) ? first[0] : first;
     seen.push(`${String(Reflect.get(Object(target), "host"))}:${String(Reflect.get(Object(target), "port"))}`);
@@ -82,7 +99,12 @@ function recorded(blobs: Blobstore, writes: string[]): Blobstore {
 }
 
 async function night(source: { db: string; blobs: string }, localStart: boolean): Promise<Night> {
-  const found: Night = { network: [], writes: [], runs: [], db: join(tempDir("kestrel-leaves-nothing-"), "kestrel.db") };
+  const found: Night = {
+    network: [],
+    writes: [],
+    runs: [],
+    db: join(tempDir("kestrel-leaves-nothing-"), "kestrel.db"),
+  };
   copyFileSync(source.db, found.db);
   const store = memoryStore(new MemoryBucket("live"));
   for (const entry of readdirSync(source.blobs, { recursive: true, withFileTypes: true })) {
@@ -91,9 +113,17 @@ async function night(source: { db: string; blobs: string }, localStart: boolean)
     await store.put(relative(source.blobs, file), new Uint8Array(readFileSync(file)));
   }
   const release = trapNetwork(found.network);
-  vi.useFakeTimers({ now: BEFORE_THE_NIGHTLY_CHECK, shouldAdvanceTime: true, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({
+    now: BEFORE_THE_NIGHTLY_CHECK,
+    shouldAdvanceTime: true,
+    toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+  });
   try {
-    const kestrel = await bootExample(found.db, recorded(blobstoreOf(store), found.writes), { localStart, beside: "converts", added });
+    const kestrel = await bootExample(found.db, recorded(blobstoreOf(store), found.writes), {
+      localStart,
+      beside: "converts",
+      added,
+    });
     kestrel.observe({ runStart: (run) => void found.runs.push(run) });
     await kestrel.start();
     await vi.advanceTimersByTimeAsync(NIGHT_MS);
@@ -106,8 +136,15 @@ async function night(source: { db: string; blobs: string }, localStart: boolean)
   return found;
 }
 
-const byTrigger = (kind: string) => ({ runs }: Night): string[] => [...new Set(runs.filter(({ trigger }) => trigger.kind === kind).map(({ pipeline }) => pipeline))];
-const dueNews = ({ db }: Night): string[] => query(db, `SELECT "status__de" AS status FROM news WHERE "id" = '${DUE}'`).map(({ status }) => String(status)).filter((status) => status !== "draft");
+const byTrigger =
+  (kind: string) =>
+  ({ runs }: Night): string[] => [
+    ...new Set(runs.filter(({ trigger }) => trigger.kind === kind).map(({ pipeline }) => pipeline)),
+  ];
+const dueNews = ({ db }: Night): string[] =>
+  query(db, `SELECT "status__de" AS status FROM news WHERE "id" = '${DUE}'`)
+    .map(({ status }) => String(status))
+    .filter((status) => status !== "draft");
 
 describe("a start of the release on a copy, with work of its own and a night of scheduled runs before it", () => {
   let local: Night;
@@ -115,9 +152,14 @@ describe("a start of the release on a copy, with work of its own and a night of 
 
   beforeAll(async () => {
     const copy = copyFixture("6.1.0", tempDir("kestrel-leaves-nothing-source-"));
-    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--json"])).code).toBe(0);
+    expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--json"])).code).toBe(
+      0,
+    );
     const db = new DatabaseSync(copy.db);
-    db.prepare(`UPDATE workflow_schedules SET "at" = ? WHERE "documentId" = ?`).run(BEFORE_THE_NIGHTLY_CHECK - 1000, DUE);
+    db.prepare(`UPDATE workflow_schedules SET "at" = ? WHERE "documentId" = ?`).run(
+      BEFORE_THE_NIGHTLY_CHECK - 1000,
+      DUE,
+    );
     db.exec(`UPDATE links_index SET "checkedAt" = NULL`);
     db.close();
     local = await night(copy, true);
@@ -128,19 +170,27 @@ describe("a start of the release on a copy, with work of its own and a night of 
   it.each([
     ["sends no mail", ({ network }) => network.filter((to) => to === MAIL)],
     ["calls no webhook", ({ network }) => network.filter((to) => to === HOOK)],
-    ["sends no request of a module, such as the check of the links to other sites", ({ network }) => network.filter((to) => to === "example.com")],
+    [
+      "sends no request of a module, such as the check of the links to other sites",
+      ({ network }) => network.filter((to) => to === "example.com"),
+    ],
     ["writes nothing into the store of the live app", ({ writes }) => writes],
     ["runs nothing that is scheduled", byTrigger("cron")],
     ["delivers no event", byTrigger("event")],
     ["publishes nothing whose time has come", dueNews],
-  ] satisfies ReadonlyArray<[string, (night: Night) => string[]]>)("%s, which the live start does", (_what, evidence) => {
-    expect(evidence(live)).not.toEqual([]);
-    expect(evidence(local)).toEqual([]);
-  });
+  ] satisfies ReadonlyArray<[string, (night: Night) => string[]]>)(
+    "%s, which the live start does",
+    (_what, evidence) => {
+      expect(evidence(live)).not.toEqual([]);
+      expect(evidence(local)).toEqual([]);
+    },
+  );
 
   it("connects to no other address either, and leaves the schedule as it was", () => {
     expect(local.network).toEqual([]);
-    expect(query(local.db, `SELECT "state", "claimedUntil" FROM workflow_schedules WHERE "documentId" = '${DUE}'`)).toEqual([{ state: "pending", claimedUntil: 0 }]);
+    expect(
+      query(local.db, `SELECT "state", "claimedUntil" FROM workflow_schedules WHERE "documentId" = '${DUE}'`),
+    ).toEqual([{ state: "pending", claimedUntil: 0 }]);
     expect(query(local.db, "SELECT text FROM notices")).toEqual([{ text: "converted" }]);
   });
 });

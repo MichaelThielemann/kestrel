@@ -37,10 +37,33 @@ function list(places: Listed, found: readonly string[], total = found.length): v
 }
 
 const TEXTS_BESIDE_THE_MODEL: Readonly<Record<string, readonly TextColumn[]>> = {
-  media_items: ["alt", "title", "description", "provenance"].map((column) => ({ column, named: `field "${column}"`, json: true, text: false })),
+  media_items: ["alt", "title", "description", "provenance"].map((column) => ({
+    column,
+    named: `field "${column}"`,
+    json: true,
+    text: false,
+  })),
   revisions_entries: [{ column: "label", named: 'field "label"', json: false, text: true }],
-  workflow_history: [{ column: "comment", named: 'field "comment"', json: false, text: true, suggestion: "nothing has to be done: no save writes a comment of the history again, so the column keeps the whole text, although every read of it ends there; copy the stored text from here when it is still needed" }],
-  authn_users: [{ column: "username", named: 'field "username"', json: false, text: true, suggestion: "the account signs in with the name as it is read, before the update and after it; rename it when it should have another one, and tell the person" }],
+  workflow_history: [
+    {
+      column: "comment",
+      named: 'field "comment"',
+      json: false,
+      text: true,
+      suggestion:
+        "nothing has to be done: no save writes a comment of the history again, so the column keeps the whole text, although every read of it ends there; copy the stored text from here when it is still needed",
+    },
+  ],
+  authn_users: [
+    {
+      column: "username",
+      named: 'field "username"',
+      json: false,
+      text: true,
+      suggestion:
+        "the account signs in with the name as it is read, before the update and after it; rename it when it should have another one, and tell the person",
+    },
+  ],
 };
 
 function columnsOf(model: DataContentModel, typeName: string): TextColumn[] {
@@ -48,7 +71,11 @@ function columnsOf(model: DataContentModel, typeName: string): TextColumn[] {
     const kinds = { json: type === undefined || type === "json", text: type === undefined || type === "string" };
     if (!kinds.json && !kinds.text) return [];
     if (localized !== true) return [{ column: field, named: `field "${field}"`, ...kinds }];
-    return (model.locales ?? []).map((locale) => ({ column: localizedColumn(field, locale), named: `field "${field}" in "${locale}"`, ...kinds }));
+    return (model.locales ?? []).map((locale) => ({
+      column: localizedColumn(field, locale),
+      named: `field "${field}" in "${locale}"`,
+      ...kinds,
+    }));
   });
 }
 
@@ -73,7 +100,9 @@ function cutFinding(table: string, id: string, { column, named, suggestion }: Te
     tier: "data",
     where: { path: `${table}.${column}` },
     message: `"${table}/${printable(id)}", ${named}: the stored text holds U+0000, where every read of the column ends; it reads as ${quoted(stored.slice(0, stored.indexOf("\0")))}, and stored is ${quoted(stored)}`,
-    suggestion: suggestion ?? "the next save writes only what is read today; before it, enter the stored text again by hand without \\u0000 (it is written as a JSON string, so \\n stands for a line break)",
+    suggestion:
+      suggestion ??
+      "the next save writes only what is read today; before it, enter the stored text again by hand without \\u0000 (it is written as a JSON string, so \\n stands for a line break)",
     fix: { kind: "manual" },
     docs: upgradingDocs("data-unstorable-characters"),
   };
@@ -82,7 +111,9 @@ function cutFinding(table: string, id: string, { column, named, suggestion }: Te
 function read(db: DatabaseSync, table: string, column: TextColumn, places: Places): void {
   const at = `"${column.column}"`;
   const rows = db
-    .prepare(`SELECT id, CAST(${at} AS BLOB) AS bytes FROM "${table}" WHERE typeof(${at}) = 'text' AND (instr(${at}, char(0)) > 0 OR instr(${at}, char(65533)) > 0 OR instr(${at}, '\\u0000') > 0 OR instr(lower(${at}), '\\ud') > 0) ORDER BY id`)
+    .prepare(
+      `SELECT id, CAST(${at} AS BLOB) AS bytes FROM "${table}" WHERE typeof(${at}) = 'text' AND (instr(${at}, char(0)) > 0 OR instr(${at}, char(65533)) > 0 OR instr(${at}, '\\u0000') > 0 OR instr(lower(${at}), '\\ud') > 0) ORDER BY id`,
+    )
     .all();
   for (const row of boundaryCast<Array<{ id: unknown; bytes: Uint8Array }>>(rows, "host")) {
     const id = String(row.id);
@@ -91,13 +122,23 @@ function read(db: DatabaseSync, table: string, column: TextColumn, places: Place
     const value = column.json ? parsed(stored) : undefined;
     if (value !== undefined) {
       const { corrected } = correctTexts(value, "");
-      list(places.inJson, corrected.slice(0, SHOWN).map(({ path }) => `${place}, ${printable(boundedPointer(path))})`), corrected.length);
+      list(
+        places.inJson,
+        corrected.slice(0, SHOWN).map(({ path }) => `${place}, ${printable(boundedPointer(path))})`),
+        corrected.length,
+      );
     } else if (column.text && stored.includes("\0")) places.cut.push(cutFinding(table, id, column, stored));
     else if (column.text && stored.includes(REPLACEMENT)) list(places.replaced, [`${place})`]);
   }
 }
 
-function listFinding(id: string, table: string, { first, total }: Listed, message: string, suggestion: string): Finding[] {
+function listFinding(
+  id: string,
+  table: string,
+  { first, total }: Listed,
+  message: string,
+  suggestion: string,
+): Finding[] {
   if (total === 0) return [];
   return [
     {
@@ -121,7 +162,12 @@ function listFinding(id: string, table: string, { first, total }: Listed, messag
  * collection, as are the texts with U+FFFD, which a text column holds in place of such a surrogate.
  */
 export function unstorableCharacterFindings(file: string, model: DataContentModel | undefined): Finding[] {
-  const tables = { ...(model === undefined ? {} : Object.fromEntries(Object.keys(model.types).map((type) => [type, columnsOf(model, type)]))), ...TEXTS_BESIDE_THE_MODEL };
+  const tables = {
+    ...(model === undefined
+      ? {}
+      : Object.fromEntries(Object.keys(model.types).map((type) => [type, columnsOf(model, type)]))),
+    ...TEXTS_BESIDE_THE_MODEL,
+  };
   const findings: Finding[] = [];
   for (const [table, columns] of Object.entries(tables)) {
     const existing = existingColumns(file, table);
@@ -129,14 +175,27 @@ export function unstorableCharacterFindings(file: string, model: DataContentMode
     const places: Places = { cut: [], inJson: { first: [], total: 0 }, replaced: { first: [], total: 0 } };
     const db = new DatabaseSync(file, { readOnly: true });
     try {
-      for (const column of columns.filter((one) => IDENTIFIER.test(one.column) && existing.has(one.column))) read(db, table, column, places);
+      for (const column of columns.filter((one) => IDENTIFIER.test(one.column) && existing.has(one.column)))
+        read(db, table, column, places);
     } finally {
       db.close();
     }
     for (const finding of places.cut) findings.push(finding);
     findings.push(
-      ...listFinding("json", table, places.inJson, "in JSON fields hold U+0000 or a surrogate without its partner", "nothing is lost and nothing has to be done: the text reads in full, and the next save takes these characters out and names the text in its answer"),
-      ...listFinding("replaced", table, places.replaced, "hold U+FFFD, the character a text column keeps in place of a surrogate without its partner", "read the text at that place and correct it by hand where a character is missing; the original character is not stored, and a U+FFFD that was entered as such is no mistake"),
+      ...listFinding(
+        "json",
+        table,
+        places.inJson,
+        "in JSON fields hold U+0000 or a surrogate without its partner",
+        "nothing is lost and nothing has to be done: the text reads in full, and the next save takes these characters out and names the text in its answer",
+      ),
+      ...listFinding(
+        "replaced",
+        table,
+        places.replaced,
+        "hold U+FFFD, the character a text column keeps in place of a surrogate without its partner",
+        "read the text at that place and correct it by hand where a character is missing; the original character is not stored, and a U+FFFD that was entered as such is no mistake",
+      ),
     );
   }
   return findings;

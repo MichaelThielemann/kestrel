@@ -6,7 +6,16 @@ export default definePipeline({
     "authn.requireUser",
     "authz.requireRole",
     "authz.require:pages.delete",
-    { atomic: ["references.guard:pages", "content.remove:pages", "revisions.remove:pages", "references.unindex:pages", "links.unextract:pages", "site.indexPath:pages"] },
+    {
+      atomic: [
+        "references.guard:pages",
+        "content.remove:pages",
+        "revisions.remove:pages",
+        "references.unindex:pages",
+        "links.unextract:pages",
+        "site.indexPath:pages",
+      ],
+    },
     "site.announcePaths",
     "events.emit:page.deleted",
     "events.relay",

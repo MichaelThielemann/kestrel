@@ -7,7 +7,16 @@ import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/di
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, StripStoredOutcome } from "./types.ts";
-import { COLLECTION, LEGACY_KEYS, PUBLIC_COPY_HINT, READY, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES } from "./constants.ts";
+import {
+  COLLECTION,
+  LEGACY_KEYS,
+  PUBLIC_COPY_HINT,
+  READY,
+  SCAN_PAGE,
+  STRIP_STORED_PAGE,
+  STRIPPABLE_TYPES,
+  UNSTRIPPABLE_TYPES,
+} from "./constants.ts";
 import { exportTargetPath, isReady } from "./helpers.ts";
 import { canonicalIdOf, publicTreeOf, publishedFileOf } from "./publicNames.ts";
 
@@ -16,8 +25,21 @@ export function createMaintenance(rt: Runtime) {
   const { sanitizedRuns } = rt.state;
 
   const stripStored: Media["stripStored"] = async (options = {}) => {
-    if (config.stripImageMetadata === false) return err(failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply", { details: { reason: "strip-disabled" }, hint: "set stripImageMetadata to true first" }));
-    const outcome: StripStoredOutcome = { ids: [], unchanged: [], failed: [], counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 }, pending: 0, next: null };
+    if (config.stripImageMetadata === false)
+      return err(
+        failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply", {
+          details: { reason: "strip-disabled" },
+          hint: "set stripImageMetadata to true first",
+        }),
+      );
+    const outcome: StripStoredOutcome = {
+      ids: [],
+      unchanged: [],
+      failed: [],
+      counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 },
+      pending: 0,
+      next: null,
+    };
     let cursor = options.after ?? null;
     let remaining = options.limit ?? STRIP_STORED_PAGE;
     while (remaining > 0) {
@@ -33,19 +55,36 @@ export function createMaintenance(rt: Runtime) {
         const stripped = await rt.uploads.stripOne(item);
         if (isErr(stripped)) {
           if (stripped.error.code === "UNSUPPORTED") {
-            const marked = await rt.rows.updateUnclaimed({ id: item.id, ...READY, key: item.key }, { metadataState: "uncleanable" });
+            const marked = await rt.rows.updateUnclaimed(
+              { id: item.id, ...READY, key: item.key },
+              { metadataState: "uncleanable" },
+            );
             if (isErr(marked)) return marked;
           }
           const why = stripped.error.details?.reason;
-          outcome.failed.push({ id: item.id, message: stripped.error.message, reason: why === "missing" || why === "unreadable" ? why : "unknown" });
+          outcome.failed.push({
+            id: item.id,
+            message: stripped.error.message,
+            reason: why === "missing" || why === "unreadable" ? why : "unknown",
+          });
           outcome.counts.failed += 1;
-          logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, { id: item.id, ...errorData(stripped.error) });
+          logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, {
+            id: item.id,
+            ...errorData(stripped.error),
+          });
         } else if (stripped.value.changed) {
           outcome.ids.push(item.id);
           outcome.counts.changed += 1;
           if (stripped.value.copyError !== null) {
-            (outcome.copyFailed ??= []).push({ id: item.id, message: stripped.value.copyError.message, reason: "copy-write" });
-            logger.error(`media/default: could not write the public copy of ${item.id} after its metadata was removed: ${stripped.value.copyError.message}`, { id: item.id, ...errorData(stripped.value.copyError) });
+            (outcome.copyFailed ??= []).push({
+              id: item.id,
+              message: stripped.value.copyError.message,
+              reason: "copy-write",
+            });
+            logger.error(
+              `media/default: could not write the public copy of ${item.id} after its metadata was removed: ${stripped.value.copyError.message}`,
+              { id: item.id, ...errorData(stripped.value.copyError) },
+            );
           }
         } else {
           outcome.unchanged.push(item.id);
@@ -88,7 +127,10 @@ export function createMaintenance(rt: Runtime) {
       const handled = await files.handle(key, async () => {
         const removed = await blobs.remove(key);
         if (!isErr(removed)) return removed;
-        logger.error("media/default: could not delete a file without a media item", { key, ...errorData(removed.error) });
+        logger.error("media/default: could not delete a file without a media item", {
+          key,
+          ...errorData(removed.error),
+        });
         refused.push(key);
         cause ??= removed.error;
         return removed;
@@ -131,10 +173,17 @@ export function createMaintenance(rt: Runtime) {
       return ok();
     });
     if (isErr(walked)) return walked;
-    const blobsWithoutRow = [...present].filter(([, id]) => !storedIds.has(id)).map(([key]) => key).sort();
+    const blobsWithoutRow = [...present]
+      .filter(([, id]) => !storedIds.has(id))
+      .map(([key]) => key)
+      .sort();
     const dropped = options.delete === true ? await removeOrphans(blobsWithoutRow) : { deleted: 0, failure: null };
     if (blobsWithoutRow.length > 0 || rowsWithoutBlob.length > 0) {
-      logger.info("media/default: blobstore and media_items disagree", { blobsWithoutRow: blobsWithoutRow.length, rowsWithoutBlob: rowsWithoutBlob.length, deleted: dropped.deleted });
+      logger.info("media/default: blobstore and media_items disagree", {
+        blobsWithoutRow: blobsWithoutRow.length,
+        rowsWithoutBlob: rowsWithoutBlob.length,
+        deleted: dropped.deleted,
+      });
     }
     if (dropped.failure !== null) return err(dropped.failure);
     return ok({ blobsWithoutRow, rowsWithoutBlob: rowsWithoutBlob.sort(), legacyKeys: legacyKeys.sort() });
@@ -171,73 +220,82 @@ export function createMaintenance(rt: Runtime) {
       if (depth1.delete(key)) removed += 1;
       return blobs.remove(key);
     };
-    const processed = await rt.rows.eachItem({}, (visited) => files.handle(visited.id, async () => {
-      let item = visited;
-      let status = item.status;
-      if (status === "uploading") {
-        if (now() - item.updatedAt < config.uploadStaleAfterMs) {
+    const processed = await rt.rows.eachItem({}, (visited) =>
+      files.handle(visited.id, async () => {
+        let item = visited;
+        let status = item.status;
+        if (status === "uploading") {
+          if (now() - item.updatedAt < config.uploadStaleAfterMs) {
+            protect.add(item.id);
+            return ok();
+          }
+          const marked = await db.updateMany<MediaItem>(
+            COLLECTION,
+            { id: item.id, status: "uploading" },
+            { status: "failed", updatedAt: now() },
+          );
+          if (isErr(marked)) return marked;
+          if (marked.value === 1) status = "failed";
+          else {
+            const current = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
+            if (isErr(current)) return current;
+            if (current.value === null) return ok();
+            item = current.value;
+            status = item.status;
+          }
+        }
+        if (status === "removing") {
+          const finished = await rt.removal.removeItem(item.id);
+          if (isErr(finished)) return finished;
+          if (depth1.delete(rt.locations.copyKey(item.id, publishedFileOf(item).name))) removed += 1;
+          return ok();
+        }
+        if (status === "failed") {
+          const droppedCopy = await removeCopyIfListed(rt.locations.copyKey(item.id, publishedFileOf(item).name));
+          if (isErr(droppedCopy)) return droppedCopy;
+          const droppedBlob = await blobs.remove(item.key);
+          if (isErr(droppedBlob)) return droppedBlob;
+          return ok();
+        }
+        if (!isReady({ status })) return ok();
+        const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
+        expected.add(key);
+        if (rt.rows.claimed(item)) {
           protect.add(item.id);
           return ok();
         }
-        const marked = await db.updateMany<MediaItem>(COLLECTION, { id: item.id, status: "uploading" }, { status: "failed", updatedAt: now() });
-        if (isErr(marked)) return marked;
-        if (marked.value === 1) status = "failed";
-        else {
-          const current = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-          if (isErr(current)) return current;
-          if (current.value === null) return ok();
-          item = current.value;
-          status = item.status;
+        const entry = depth1.get(key);
+        if (entry !== undefined && entry.size === item.size) return ok();
+        const original = await blobs.get(item.key);
+        if (isErr(original)) return original;
+        if (original.value === null) {
+          const still = await rt.rows.readyRow(item.id);
+          if (isErr(still)) return still;
+          if (still.value === null) {
+            expected.delete(key);
+            return ok();
+          }
+          missing += 1;
+          logger.error(
+            `media/default: the original of ${item.id} is missing at ${item.key}, so its public copy was not written`,
+            { id: item.id, key: item.key, hint: PUBLIC_COPY_HINT },
+          );
+          return ok();
         }
-      }
-      if (status === "removing") {
-        const finished = await rt.removal.removeItem(item.id);
-        if (isErr(finished)) return finished;
-        if (depth1.delete(rt.locations.copyKey(item.id, publishedFileOf(item).name))) removed += 1;
-        return ok();
-      }
-      if (status === "failed") {
-        const droppedCopy = await removeCopyIfListed(rt.locations.copyKey(item.id, publishedFileOf(item).name));
-        if (isErr(droppedCopy)) return droppedCopy;
-        const droppedBlob = await blobs.remove(item.key);
-        if (isErr(droppedBlob)) return droppedBlob;
-        return ok();
-      }
-      if (!isReady({ status })) return ok();
-      const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
-      expected.add(key);
-      if (rt.rows.claimed(item)) {
-        protect.add(item.id);
-        return ok();
-      }
-      const entry = depth1.get(key);
-      if (entry !== undefined && entry.size === item.size) return ok();
-      const original = await blobs.get(item.key);
-      if (isErr(original)) return original;
-      if (original.value === null) {
-        const still = await rt.rows.readyRow(item.id);
-        if (isErr(still)) return still;
-        if (still.value === null) {
+        const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
+        if (isErr(put)) return put;
+        const reread = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
+        if (isErr(reread)) return reread;
+        if (reread.value === null || !isReady(reread.value)) {
+          const undone = await blobs.remove(key);
+          if (isErr(undone)) return undone;
           expected.delete(key);
           return ok();
         }
-        missing += 1;
-        logger.error(`media/default: the original of ${item.id} is missing at ${item.key}, so its public copy was not written`, { id: item.id, key: item.key, hint: PUBLIC_COPY_HINT });
+        written += 1;
         return ok();
-      }
-      const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
-      if (isErr(put)) return put;
-      const reread = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-      if (isErr(reread)) return reread;
-      if (reread.value === null || !isReady(reread.value)) {
-        const undone = await blobs.remove(key);
-        if (isErr(undone)) return undone;
-        expected.delete(key);
-        return ok();
-      }
-      written += 1;
-      return ok();
-    }));
+      }),
+    );
     if (isErr(processed)) return processed;
     for (const [key, { id }] of depth1) {
       if (protect.has(id) || expected.has(key)) continue;
@@ -288,13 +346,18 @@ export function createMaintenance(rt: Runtime) {
     if (isErr(walked)) return walked;
     const ids = found.sort((a, b) => a.createdAt - b.createdAt).map(({ id }) => id);
     for (let at = 0; at < ids.length; at += SCAN_PAGE) {
-      const page = await db.findMany<MediaItem>(COLLECTION, { id: { in: ids.slice(at, at + SCAN_PAGE) }, ...READY }, { sort: { createdAt: "asc", id: "asc" } });
+      const page = await db.findMany<MediaItem>(
+        COLLECTION,
+        { id: { in: ids.slice(at, at + SCAN_PAGE) }, ...READY },
+        { sort: { createdAt: "asc", id: "asc" } },
+      );
       if (isErr(page)) return page;
       for (const item of page.value.items) {
         const { path: target, conflict } = exportTargetPath(base, item.folder, item.filename, used);
         if (conflict) conflicts += 1;
         const rel = relative(base, target);
-        if (rel.startsWith(`..${sep}`) || rel === ".." || rel === "") throw new Error(`media/default: export target ${target} escapes ${base}`);
+        if (rel.startsWith(`..${sep}`) || rel === ".." || rel === "")
+          throw new Error(`media/default: export target ${target} escapes ${base}`);
         const existing = await stat(target).catch((error: NodeJS.ErrnoException) => {
           if (error.code === "ENOENT") return null;
           throw error;

@@ -14,7 +14,11 @@ for (let n = Number(first); n < Number(first) + Number(count); n++) {
   if (!isConverted(dataDir)) savedMeanwhile += 1;
   const path = `/pages/00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   for (;;) {
-    const { status, json } = await site.request("PATCH", path, { title: `${name} ${n}`, slug: `${name}-${n}`, seo: { title: name, description: "" } });
+    const { status, json } = await site.request("PATCH", path, {
+      title: `${name} ${n}`,
+      slug: `${name}-${n}`,
+      seo: { title: name, description: "" },
+    });
     if (status === 200) break;
     if (status !== 409 && status !== 503) throw new Error(`${path} answered ${status}: ${JSON.stringify(json)}`);
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));

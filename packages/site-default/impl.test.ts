@@ -18,7 +18,9 @@ siteContractTests(() => make());
 
 describe("routed", () => {
   siteContractTests(async () => {
-    const { site, content } = await routedSite({ routes: { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) } });
+    const { site, content } = await routedSite({
+      routes: { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) },
+    });
     return { site, content };
   });
 });
@@ -51,7 +53,9 @@ describe("site/default", () => {
   });
 
   it("works without locales at all", async () => {
-    const { site, content } = await make({ types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: "text" } } } });
+    const { site, content } = await make({
+      types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: "text" } } },
+    });
     expectOk(await content.create("pages", { slug: "home", title: "Start" }));
     const home = expectOk(await site.resolve("pages", ""));
     expect(home).toMatchObject({ slug: "home" });
@@ -76,22 +80,41 @@ describe("site/default", () => {
         },
       },
     });
-    const impressum = expectOk(await content.create("pages", { slug: "impressum", title: "Impressum", status: "published" }));
+    const impressum = expectOk(
+      await content.create("pages", { slug: "impressum", title: "Impressum", status: "published" }),
+    );
     const home = expectOk(await content.create("pages", { slug: "home", title: "Start", status: "published" }));
     const page = expectOk(
       await content.create("pages", {
         slug: "kontakt",
         title: "Kontakt",
         status: "published",
-        body: [{ type: "link", target: { type: "internal", collection: "pages", id: impressum.id }, plain: `kestrel:pages:${home.id}` }],
+        body: [
+          {
+            type: "link",
+            target: { type: "internal", collection: "pages", id: impressum.id },
+            plain: `kestrel:pages:${home.id}`,
+          },
+        ],
       }),
     );
     const rules = { home: "home", fallback: true, filter: { status: "published" } };
     const de = expectOk(await site.resolveLinks("pages", page, { locale: "de", rules }));
-    expect(de.body).toEqual([{ type: "link", target: { type: "internal", collection: "pages", id: impressum.id, path: "/impressum" }, plain: "/" }]);
-    expect(de._links).toEqual({ [home.id]: { path: "/", locale: "de" }, [impressum.id]: { path: "/impressum", locale: "de" } });
+    expect(de.body).toEqual([
+      {
+        type: "link",
+        target: { type: "internal", collection: "pages", id: impressum.id, path: "/impressum" },
+        plain: "/",
+      },
+    ]);
+    expect(de._links).toEqual({
+      [home.id]: { path: "/", locale: "de" },
+      [impressum.id]: { path: "/impressum", locale: "de" },
+    });
 
-    expectOk(await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }));
+    expectOk(
+      await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }),
+    );
     const en = expectOk(await site.resolveLinks("pages", page, { locale: "en", rules }));
     expect(en._links).toEqual({ [home.id]: { path: "/en", locale: "en" }, [impressum.id]: { broken: true } });
     expect(boundaryCast<Array<{ target: { broken?: boolean } }>>(en.body, "json")[0]?.target.broken).toBe(true);
@@ -127,10 +150,15 @@ describe("site/default: the filter may mix localized and non-localized fields", 
 
   it("applies a non-localized status field identically at every locale", async () => {
     const { site, content } = await make(nonLocalizedStatusModel);
-    const doc = expectOk(await content.create("pages", { slug: "geteilt", title: "Geteilt", status: "published", body: "Text DE" }));
+    const doc = expectOk(
+      await content.create("pages", { slug: "geteilt", title: "Geteilt", status: "published", body: "Text DE" }),
+    );
     expectOk(await content.update("pages", doc.id, { slug: "shared", title: "Shared EN" }, { locale: "en" }));
     const rules = { home: "home", fallback: true, filter: { status: "published" } };
-    expect(expectOk(await site.resolve("pages", "en/shared", { rules }))).toMatchObject({ title: "Shared EN", body: "Text DE" });
+    expect(expectOk(await site.resolve("pages", "en/shared", { rules }))).toMatchObject({
+      title: "Shared EN",
+      body: "Text DE",
+    });
     expect(expectOk(await site.resolve("pages", "geteilt", { rules }))).toMatchObject({ title: "Geteilt" });
 
     expectOk(await content.update("pages", doc.id, { status: "draft" }));
@@ -156,8 +184,12 @@ describe("site/default: the filter may mix localized and non-localized fields", 
 
   it("applies a filter mixing a localized and a non-localized entry", async () => {
     const { site, content } = await make(mixedFilterModel);
-    const doc = expectOk(await content.create("pages", { slug: "mix", title: "Mix DE", status: "published", archived: false }));
-    expectOk(await content.update("pages", doc.id, { slug: "mix-en", title: "Mix EN", status: "published" }, { locale: "en" }));
+    const doc = expectOk(
+      await content.create("pages", { slug: "mix", title: "Mix DE", status: "published", archived: false }),
+    );
+    expectOk(
+      await content.update("pages", doc.id, { slug: "mix-en", title: "Mix EN", status: "published" }, { locale: "en" }),
+    );
     const rules = { home: "home", filter: { status: "published", archived: false } };
     expect(expectOk(await site.resolve("pages", "en/mix-en", { rules }))).toMatchObject({ title: "Mix EN" });
     expect(expectOk(await site.resolve("pages", "mix", { rules }))).toMatchObject({ title: "Mix DE" });

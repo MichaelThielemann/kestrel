@@ -47,14 +47,20 @@ export interface DeclaredOptions {
  * document with a value too large to be read for that has `null` in its place, and {@link unreadOf} tells it from the
  * others; it stays in the lists, so that one can be paged through.
  */
-export function declaredContent(content: Content, completeness: Completeness | undefined, options: DeclaredOptions): Content {
+export function declaredContent(
+  content: Content,
+  completeness: Completeness | undefined,
+  options: DeclaredOptions,
+): Content {
   const { seoField } = options;
   const cuts = new Map(Object.keys(content.model().types).map((type) => [type, declaredCut(completeness, type)]));
   const shown = (type: string, stored: ContentDocument): ContentDocument => {
     const visible = omitHiddenBlocksIn(stored, options.hiddenIn(type) ?? []);
     const { document, unread } = cuts.get(type)?.(visible) ?? { document: visible, unread: [] };
     const isKept = isNoindex(stored, seoField) === true && isNoindex(document, seoField) !== true;
-    return unread.length === 0 && !isKept ? document : { ...document, ...(unread.length === 0 ? {} : { [UNREAD]: unread }), ...(isKept ? { [NOINDEX]: true } : {}) };
+    return unread.length === 0 && !isKept
+      ? document
+      : { ...document, ...(unread.length === 0 ? {} : { [UNREAD]: unread }), ...(isKept ? { [NOINDEX]: true } : {}) };
   };
   return {
     model: () => content.model(),
@@ -65,7 +71,9 @@ export function declaredContent(content: Content, completeness: Completeness | u
     },
     async list(type, filter, reading) {
       const read = await content.list(type, filter, reading);
-      return isErr(read) ? read : ok({ ...read.value, items: read.value.items.map((document) => shown(type, document)) });
+      return isErr(read)
+        ? read
+        : ok({ ...read.value, items: read.value.items.map((document) => shown(type, document)) });
     },
     create: (type, data, options) => content.create(type, data, options),
     set: (type, data, options) => content.set(type, data, options),

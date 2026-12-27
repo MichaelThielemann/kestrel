@@ -10,7 +10,15 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { clientKey, createRateLimitMemory, usernameKey } from "./impl.ts";
 import module from "./module.ts";
 
-const deps: Deps = { get: () => { throw new Error("not needed"); }, find: () => undefined, logger: silentLogger, root: process.cwd(), eventTriggers: [] };
+const deps: Deps = {
+  get: () => {
+    throw new Error("not needed");
+  },
+  find: () => undefined,
+  logger: silentLogger,
+  root: process.cwd(),
+  eventTriggers: [],
+};
 
 const buckets = {
   login: { limit: 5, windowSeconds: 60 },
@@ -24,8 +32,13 @@ async function boot() {
 
 const login = definePipeline({ name: "login", steps: ["ratelimit.check:login", "ratelimit.check:loginAccount"] });
 const accountOnly = definePipeline({ name: "loginAccount", steps: ["ratelimit.check:loginAccount"] });
-const IDENTIFY: Record<string, Step> = { "test.identify": async (ctx: Context) => ok({ ...ctx, identity: { id: "victim", claims: {} } }) };
-const changePassword = definePipeline({ name: "changePassword", steps: ["test.identify", "ratelimit.check:changePassword"] });
+const IDENTIFY: Record<string, Step> = {
+  "test.identify": async (ctx: Context) => ok({ ...ctx, identity: { id: "victim", claims: {} } }),
+};
+const changePassword = definePipeline({
+  name: "changePassword",
+  steps: ["test.identify", "ratelimit.check:changePassword"],
+});
 
 describe("ratelimit/memory keys", () => {
   it("counts every address of one IPv6 /64 as one client", () => {
@@ -42,7 +55,10 @@ describe("ratelimit/memory keys", () => {
     const statuses: number[] = [];
     for (let i = 0; i < 1000; i++) {
       const ip = `2001:db8:5:6:${(i % 65536).toString(16)}:${(i >> 4).toString(16)}::1`;
-      statuses.push((await runPipeline(accountOnly, { ip, body: { username: "Victim" } }, { modules: [{ module, instance }] })).status);
+      statuses.push(
+        (await runPipeline(accountOnly, { ip, body: { username: "Victim" } }, { modules: [{ module, instance }] }))
+          .status,
+      );
     }
     expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
     expect(statuses.slice(10).every((status) => status === 429)).toBe(true);
@@ -51,7 +67,16 @@ describe("ratelimit/memory keys", () => {
   it("limits a whole IPv6 /64 as one client, whichever accounts it tries", async () => {
     const instance = await boot();
     const statuses: number[] = [];
-    for (let i = 0; i < 7; i++) statuses.push((await runPipeline(login, { ip: `2001:db8:7:8::${(i + 1).toString(16)}`, body: { username: `user-${i}` } }, { modules: [{ module, instance }] })).status);
+    for (let i = 0; i < 7; i++)
+      statuses.push(
+        (
+          await runPipeline(
+            login,
+            { ip: `2001:db8:7:8::${(i + 1).toString(16)}`, body: { username: `user-${i}` } },
+            { modules: [{ module, instance }] },
+          )
+        ).status,
+      );
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429, 429]);
   });
 
@@ -60,23 +85,46 @@ describe("ratelimit/memory keys", () => {
     const statuses: number[] = [];
     for (let i = 0; i < 40; i++) {
       const username = i % 2 === 0 ? "victim" : "  VICTIM ";
-      statuses.push((await runPipeline(login, { ip: `198.51.100.${i}`, body: { username } }, { modules: [{ module, instance }] })).status);
+      statuses.push(
+        (await runPipeline(login, { ip: `198.51.100.${i}`, body: { username } }, { modules: [{ module, instance }] }))
+          .status,
+      );
     }
     expect(statuses.filter((status) => status === 200)).toHaveLength(10);
     expect(statuses.slice(10).every((status) => status === 429)).toBe(true);
-    expect((await runPipeline(login, { ip: "198.51.100.200", body: { username: "someone-else" } }, { modules: [{ module, instance }] })).status).toBe(200);
+    expect(
+      (
+        await runPipeline(
+          login,
+          { ip: "198.51.100.200", body: { username: "someone-else" } },
+          { modules: [{ module, instance }] },
+        )
+      ).status,
+    ).toBe(200);
   });
 
   it("limits password checks per signed-in identity, whatever address they come from", async () => {
     const instance = await boot();
     const statuses: number[] = [];
-    for (let i = 0; i < 8; i++) statuses.push((await runPipeline(changePassword, { ip: `203.0.113.${i}` }, { modules: [{ module, instance }], steps: IDENTIFY, writes: { "test.identify": ["identity"] } })).status);
+    for (let i = 0; i < 8; i++)
+      statuses.push(
+        (
+          await runPipeline(
+            changePassword,
+            { ip: `203.0.113.${i}` },
+            { modules: [{ module, instance }], steps: IDENTIFY, writes: { "test.identify": ["identity"] } },
+          )
+        ).status,
+      );
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429, 429, 429]);
   });
 
   it("blocks an account for a growing time after each exceeded window, but never longer than maxBlockSeconds", () => {
     let t = 0;
-    const rl = createRateLimitMemory({ buckets: { account: { limit: 2, windowSeconds: 60, key: "username", maxBlockSeconds: 300 } } }, () => t);
+    const rl = createRateLimitMemory(
+      { buckets: { account: { limit: 2, windowSeconds: 60, key: "username", maxBlockSeconds: 300 } } },
+      () => t,
+    );
     const exhaust = () => {
       rl.hit("account", "victim");
       rl.hit("account", "victim");
@@ -100,7 +148,10 @@ describe("ratelimit/memory keys", () => {
 
 describe("ratelimit/memory account keys", () => {
   async function bootWith(bucket: Record<string, unknown>) {
-    return module.setup(module.configSchema.parse({ buckets: { account: { limit: 3, windowSeconds: 300, key: "username", ...bucket } } }), deps);
+    return module.setup(
+      module.configSchema.parse({ buckets: { account: { limit: 3, windowSeconds: 300, key: "username", ...bucket } } }),
+      deps,
+    );
   }
   const check = definePipeline({ name: "login", steps: ["ratelimit.check:account"] });
 
@@ -109,14 +160,27 @@ describe("ratelimit/memory account keys", () => {
       const instance = await bootWith({ field });
       const decoy = field === "username" ? "email" : "username";
       const statuses: number[] = [];
-      for (let i = 0; i < 6; i++) statuses.push((await runPipeline(check, { ip: `192.0.2.${i}`, body: { [field]: "Victim@Example.org", [decoy]: `decoy-${i}` } }, { modules: [{ module, instance }] })).status);
+      for (let i = 0; i < 6; i++)
+        statuses.push(
+          (
+            await runPipeline(
+              check,
+              { ip: `192.0.2.${i}`, body: { [field]: "Victim@Example.org", [decoy]: `decoy-${i}` } },
+              { modules: [{ module, instance }] },
+            )
+          ).status,
+        );
       expect(statuses).toEqual([200, 200, 200, 429, 429, 429]);
     });
   }
 
   it("refuses a name longer than 320 characters before counting it", async () => {
     const instance = await bootWith({});
-    const run = await runPipeline(check, { ip: "192.0.2.9", body: { username: "a".repeat(321) } }, { modules: [{ module, instance }] });
+    const run = await runPipeline(
+      check,
+      { ip: "192.0.2.9", body: { username: "a".repeat(321) } },
+      { modules: [{ module, instance }] },
+    );
     expect(run).toMatchObject({ status: 400, code: "VALIDATION" });
     expect(usernameKey("a".repeat(320)).length).toBeLessThanOrEqual(64);
   });
@@ -131,12 +195,30 @@ describe("ratelimit/memory account keys", () => {
       async setup() {
         return {};
       },
-      steps: () => ({ decide: async (ctx: Context) => (outcome === "fail" ? ctx.fail("UNAUTHENTICATED", "invalid credentials") : ok({ ...ctx, result: { ok: true } })) }),
-      describe: () => ({ decide: { summary: "Passes or fails as the test says", reads: [], writes: ["result?"], output: { type: "object" } } }),
+      steps: () => ({
+        decide: async (ctx: Context) =>
+          outcome === "fail"
+            ? ctx.fail("UNAUTHENTICATED", "invalid credentials")
+            : ok({ ...ctx, result: { ok: true } }),
+      }),
+      describe: () => ({
+        decide: {
+          summary: "Passes or fails as the test says",
+          reads: [],
+          writes: ["result?"],
+          output: { type: "object" },
+        },
+      }),
     });
     const kestrel = await bootKestrel({
       config: {
-        modules: [{ use: "./verdict.ts", config: {} }, { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } } }],
+        modules: [
+          { use: "./verdict.ts", config: {} },
+          {
+            use: "@michaelthielemann/kestrel-ratelimit-memory",
+            config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } },
+          },
+        ],
         triggers: [],
         http: null,
       },
@@ -144,7 +226,14 @@ describe("ratelimit/memory account keys", () => {
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", "verdict.decide"] })],
       logger: silentLogger,
     });
-    const run = async () => (await kestrel.run("login", { trigger: { kind: "http", name: "POST /login" }, ip: "192.0.2.1", body: { username: "victim" } })).status;
+    const run = async () =>
+      (
+        await kestrel.run("login", {
+          trigger: { kind: "http", name: "POST /login" },
+          ip: "192.0.2.1",
+          body: { username: "victim" },
+        })
+      ).status;
     outcome = "pass";
     for (let i = 0; i < 5; i++) expect(await run()).toBe(200);
     outcome = "fail";
@@ -171,14 +260,24 @@ describe("ratelimit/memory account keys", () => {
       steps: () => ({
         decide: async (ctx: Context) => {
           await new Promise((resolve) => setTimeout(resolve, 20));
-          return outcome === "fail" ? ctx.fail("UNAUTHENTICATED", "invalid credentials") : ok({ ...ctx, result: { ok: true } });
+          return outcome === "fail"
+            ? ctx.fail("UNAUTHENTICATED", "invalid credentials")
+            : ok({ ...ctx, result: { ok: true } });
         },
       }),
-      describe: () => ({ decide: { summary: "Answers after a while", reads: [], writes: ["result?"], output: { type: "object" } } }),
+      describe: () => ({
+        decide: { summary: "Answers after a while", reads: [], writes: ["result?"], output: { type: "object" } },
+      }),
     });
     const kestrel = await bootKestrel({
       config: {
-        modules: [{ use: "./slow.ts", config: {} }, { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } } }],
+        modules: [
+          { use: "./slow.ts", config: {} },
+          {
+            use: "@michaelthielemann/kestrel-ratelimit-memory",
+            config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } },
+          },
+        ],
         triggers: [],
         http: null,
       },
@@ -186,7 +285,14 @@ describe("ratelimit/memory account keys", () => {
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", "slow.decide"] })],
       logger: silentLogger,
     });
-    const run = (i: number) => kestrel.run("login", { trigger: { kind: "http", name: "POST /login" }, ip: `192.0.2.${i}`, body: { username: "victim" } }).then((r) => r.status);
+    const run = (i: number) =>
+      kestrel
+        .run("login", {
+          trigger: { kind: "http", name: "POST /login" },
+          ip: `192.0.2.${i}`,
+          body: { username: "victim" },
+        })
+        .then((r) => r.status);
     const wave = await Promise.all(Array.from({ length: 50 }, (_, i) => run(i)));
     expect(wave.filter((status) => status === 401)).toHaveLength(3);
     expect(wave.filter((status) => status === 429)).toHaveLength(47);
@@ -208,18 +314,35 @@ describe("ratelimit/memory account keys", () => {
       steps: () => ({
         decide: async (ctx: Context) => {
           await new Promise((resolve) => setTimeout(resolve, 20));
-          return outcome === "fail" ? ctx.fail("UNAUTHENTICATED", "invalid credentials") : ok({ ...ctx, result: { ok: true } });
+          return outcome === "fail"
+            ? ctx.fail("UNAUTHENTICATED", "invalid credentials")
+            : ok({ ...ctx, result: { ok: true } });
         },
       }),
-      describe: () => ({ decide: { summary: "Answers after a while", reads: [], writes: ["result?"], output: { type: "object" } } }),
+      describe: () => ({
+        decide: { summary: "Answers after a while", reads: [], writes: ["result?"], output: { type: "object" } },
+      }),
     });
     const kestrel = await bootKestrel({
-      config: { modules: [{ use: "./slow.ts", config: {} }, { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } } }], triggers: [], http: null },
+      config: {
+        modules: [
+          { use: "./slow.ts", config: {} },
+          {
+            use: "@michaelthielemann/kestrel-ratelimit-memory",
+            config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } },
+          },
+        ],
+        triggers: [],
+        http: null,
+      },
       modules: { "./slow.ts": slow, "@michaelthielemann/kestrel-ratelimit-memory": module },
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", "slow.decide"] })],
       logger: silentLogger,
     });
-    const run = () => kestrel.run("login", { trigger: { kind: "http", name: "POST /login" }, ip: "192.0.2.1", body: { username: "owner" } }).then((r) => r.status);
+    const run = () =>
+      kestrel
+        .run("login", { trigger: { kind: "http", name: "POST /login" }, ip: "192.0.2.1", body: { username: "owner" } })
+        .then((r) => r.status);
     for (let round = 0; round < 3; round++) expect(await Promise.all([run(), run(), run()])).toEqual([200, 200, 200]);
     outcome = "fail";
     expect(await Promise.all([run(), run(), run()])).toEqual([401, 401, 401]);
@@ -227,4 +350,3 @@ describe("ratelimit/memory account keys", () => {
     await kestrel.stop();
   });
 });
-

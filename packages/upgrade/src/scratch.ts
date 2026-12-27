@@ -10,7 +10,12 @@ const run = promisify(execFile);
 
 const EXCLUDED_DIRS = new Set(["node_modules", "dist"]);
 const MAX_BYTES = 10 * 1024 * 1024;
-const EXCLUDED_FILE_PATTERNS = [/^\.env(\..*)?$/, /\.db(-wal|-shm)?$/i, /\.sqlite3?(-wal|-shm)?$/i, /\.instance(-lock)?(\..*)?$/];
+const EXCLUDED_FILE_PATTERNS = [
+  /^\.env(\..*)?$/,
+  /\.db(-wal|-shm)?$/i,
+  /\.sqlite3?(-wal|-shm)?$/i,
+  /\.instance(-lock)?(\..*)?$/,
+];
 
 function isExcludedFile(name: string): boolean {
   return EXCLUDED_FILE_PATTERNS.some((pattern) => pattern.test(name));
@@ -18,7 +23,10 @@ function isExcludedFile(name: string): boolean {
 
 async function gitTrackedFiles(root: string): Promise<string[] | undefined> {
   try {
-    const { stdout } = await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, maxBuffer: 256 * 1024 * 1024 });
+    const { stdout } = await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      cwd: root,
+      maxBuffer: 256 * 1024 * 1024,
+    });
     return stdout.split("\0").filter((line) => line !== "");
   } catch {
     return undefined;
@@ -66,7 +74,7 @@ async function projectFiles(root: string): Promise<string[]> {
 }
 
 async function nearestNodeModules(dir: string): Promise<string | undefined> {
-  for (let current = resolve(dir); ; ) {
+  for (let current = resolve(dir); ;) {
     const candidate = join(current, "node_modules");
     try {
       await stat(candidate);

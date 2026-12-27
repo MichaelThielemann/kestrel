@@ -10,7 +10,19 @@ import { namedRoles } from "./roleNames.ts";
 import { restrictedReads } from "./reading.ts";
 import { keptBefore } from "./restricted.ts";
 import { restrictedWrites } from "./writing.ts";
-import { answerShape, declaredPath, expectedShape, fieldTree, isBareList, itemSchemas, parseFieldsArgument, shapeFits, uncoveredMember, type AnswerShape, type FieldTree } from "./fields.ts";
+import {
+  answerShape,
+  declaredPath,
+  expectedShape,
+  fieldTree,
+  isBareList,
+  itemSchemas,
+  parseFieldsArgument,
+  shapeFits,
+  uncoveredMember,
+  type AnswerShape,
+  type FieldTree,
+} from "./fields.ts";
 export { anonymousCan, matches, requiredPermissions } from "./permissions.ts";
 export { AUTHZ_REASONS, type AuthzReason } from "./reasons.ts";
 
@@ -51,13 +63,17 @@ export function roleGateProblems(config: Config, manifest: Pick<Manifest, "pipel
   const problems: string[] = [];
   for (const pipeline of manifest.pipelines) {
     if (open.has(pipeline.name)) continue;
-    const signIn = pipeline.steps.findIndex((step) => step.description.security === "required" && !step.name.startsWith("authz."));
+    const signIn = pipeline.steps.findIndex(
+      (step) => step.description.security === "required" && !step.name.startsWith("authz."),
+    );
     if (signIn === -1) continue;
     const after = pipeline.steps.slice(signIn + 1);
     const firstWork = after.findIndex((step) => !GATE_PREFIXES.some((prefix) => step.name.startsWith(prefix)));
     const gate = after.findIndex((step) => step.name === "authz.requireRole");
     if (gate !== -1 && (firstWork === -1 || gate < firstWork)) continue;
-    problems.push(`authz/roles: pipeline "${pipeline.name}" needs a signed-in caller (${pipeline.steps[signIn]!.spec}) but does not run authz.requireRole after it and before its first step outside authn, authz and ratelimit – add the step there, so that an account without a configured role is refused, or name the pipeline in rolelessPipelines`);
+    problems.push(
+      `authz/roles: pipeline "${pipeline.name}" needs a signed-in caller (${pipeline.steps[signIn]!.spec}) but does not run authz.requireRole after it and before its first step outside authn, authz and ratelimit – add the step there, so that an account without a configured role is refused, or name the pipeline in rolelessPipelines`,
+    );
   }
   return problems;
 }
@@ -89,17 +105,25 @@ export function assertAnonymousAccess(config: Config, manifest: Pick<Manifest, "
   for (const pipeline of manifest.pipelines) {
     const flagged = pipeline.steps.find((step) => step.description.anonymous === "required");
     if (!flagged) continue;
-    const authnGate = pipeline.steps.find((step) => step.description.security === "required" && step.name !== "authz.require");
+    const authnGate = pipeline.steps.find(
+      (step) => step.description.security === "required" && step.name !== "authz.require",
+    );
     if (authnGate) {
-      throw new Error(`authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but ${authnGate.name} requires a signed-in caller`);
+      throw new Error(
+        `authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but ${authnGate.name} requires a signed-in caller`,
+      );
     }
     const required = requiredPermissions(pipeline);
     if (required.length === 0) {
-      throw new Error(`authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but has no authz.require step – gate it with authz.require:<permission> so that boot can check anonymous callers hold that permission`);
+      throw new Error(
+        `authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but has no authz.require step – gate it with authz.require:<permission> so that boot can check anonymous callers hold that permission`,
+      );
     }
     const missing = required.find((permission) => !anonymousCan(config, permission));
     if (missing !== undefined) {
-      throw new Error(`authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but anonymous callers lack "${missing}" – grant it in "anonymous" or stop publishing that step's output`);
+      throw new Error(
+        `authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but anonymous callers lack "${missing}" – grant it in "anonymous" or stop publishing that step's output`,
+      );
     }
   }
 }
@@ -110,7 +134,11 @@ export function assertAnonymousAccess(config: Config, manifest: Pick<Manifest, "
  * otherwise the union of its roles' grants and the anonymous one. An identity without a configured role is an
  * anonymous caller here: it keeps the anonymous grant, and nothing where there is none.
  */
-export function fieldSet(config: Config, identity: Identity | undefined, resource: string): "all" | readonly string[] | undefined {
+export function fieldSet(
+  config: Config,
+  identity: Identity | undefined,
+  resource: string,
+): "all" | readonly string[] | undefined {
   const anonymous = own(config.anonymousFields, resource);
   if (identity === undefined) return anonymous;
   const roles = [...new Set(rolesOf(identity, config.roleClaim))].filter((role) => Object.hasOwn(config.roles, role));
@@ -141,11 +169,15 @@ function writesResult(step: PipelineManifest["steps"][number]): boolean {
  * some step writes `result`, and no step up to the first one that does writes `identity` unconditionally
  * (a login answers the caller it signs in).
  */
-export function anonymousPipelines(config: Config, manifest: Pick<Manifest, "pipelines" | "triggers">): PipelineManifest[] {
+export function anonymousPipelines(
+  config: Config,
+  manifest: Pick<Manifest, "pipelines" | "triggers">,
+): PipelineManifest[] {
   const routed = new Set(manifest.triggers.http.map((route) => route.pipeline));
   return manifest.pipelines.filter((pipeline) => {
     if (!routed.has(pipeline.name)) return false;
-    if (pipeline.steps.some((step) => step.description.security === "required" && step.name !== "authz.require")) return false;
+    if (pipeline.steps.some((step) => step.description.security === "required" && step.name !== "authz.require"))
+      return false;
     if (!requiredPermissions(pipeline).every((permission) => anonymousCan(config, permission))) return false;
     const firstWrite = pipeline.steps.findIndex(writesResult);
     if (firstWrite === -1) return false;
@@ -162,15 +194,24 @@ interface FieldCut {
   terminals: Array<PipelineManifest["steps"][number]>;
 }
 
-const SHAPE_WORDS: Record<AnswerShape, string> = { item: "one item", list: "a list ({ items, total })", array: "an array", file: "a file" };
+const SHAPE_WORDS: Record<AnswerShape, string> = {
+  item: "one item",
+  list: "a list ({ items, total })",
+  array: "an array",
+  file: "a file",
+};
 
 function cutOf(pipeline: PipelineManifest, problems: string[]): FieldCut | undefined {
   const last = pipeline.steps.findIndex((step) => step.name === "authz.fields");
   if (last === -1) return undefined;
   const step = pipeline.steps[last]!;
-  const writer = pipeline.steps.slice(last + 1).find((after) => after.name === "authz.fields" || after.description.writes.length > 0);
+  const writer = pipeline.steps
+    .slice(last + 1)
+    .find((after) => after.name === "authz.fields" || after.description.writes.length > 0);
   if (writer !== undefined) {
-    problems.push(`authz/roles: pipeline "${pipeline.name}" runs ${writer.spec} after ${step.spec} – authz.fields must be the last step`);
+    problems.push(
+      `authz/roles: pipeline "${pipeline.name}" runs ${writer.spec} after ${step.spec} – authz.fields must be the last step`,
+    );
     return undefined;
   }
   const target = parseFieldsArgument(step.spec.slice("authz.fields:".length));
@@ -180,10 +221,22 @@ function cutOf(pipeline: PipelineManifest, problems: string[]): FieldCut | undef
   const binary = before.some((s) => s.description.binary === true);
   if (!shapeFits(fold, binary, target.shape)) {
     const declared = answerShape(fold, binary);
-    const hint = declared === undefined || declared === target.shape ? "" : ` – write authz.fields:${target.resource}?shape=${declared}`;
-    problems.push(`authz/roles: pipeline "${pipeline.name}" ends with ${step.spec}, but its declared output is not ${SHAPE_WORDS[target.shape]}${hint}`);
+    const hint =
+      declared === undefined || declared === target.shape
+        ? ""
+        : ` – write authz.fields:${target.resource}?shape=${declared}`;
+    problems.push(
+      `authz/roles: pipeline "${pipeline.name}" ends with ${step.spec}, but its declared output is not ${SHAPE_WORDS[target.shape]}${hint}`,
+    );
   }
-  return { pipeline, spec: step.spec, resource: target.resource, shape: target.shape, fold, terminals: before.filter((s) => s.description.terminalOutput !== undefined) };
+  return {
+    pipeline,
+    spec: step.spec,
+    resource: target.resource,
+    shape: target.shape,
+    fold,
+    terminals: before.filter((s) => s.description.terminalOutput !== undefined),
+  };
 }
 
 function grantPathProblem(cuts: readonly FieldCut[], path: string): string | undefined {
@@ -203,7 +256,10 @@ function grantPathProblem(cuts: readonly FieldCut[], path: string): string | und
 }
 
 function grantEntries(config: Config): Array<[string, FieldGrants]> {
-  return [["anonymousFields", config.anonymousFields ?? {}], ...Object.entries(config.fields ?? {}).map(([role, grant]): [string, FieldGrants] => [`fields.${role}`, grant])];
+  return [
+    ["anonymousFields", config.anonymousFields ?? {}],
+    ...Object.entries(config.fields ?? {}).map(([role, grant]): [string, FieldGrants] => [`fields.${role}`, grant]),
+  ];
 }
 
 function listCutAsItemProblem(config: Config, cut: FieldCut): string | undefined {
@@ -215,7 +271,8 @@ function listCutAsItemProblem(config: Config, cut: FieldCut): string | undefined
   const elements = itemSchemas(cut.fold, "list");
   for (const [label, byResource] of grantEntries(config)) {
     for (const path of own(byResource, cut.resource) ?? []) {
-      if (!declaredPath(objects, path).declared && declaredPath(elements, path).declared) return `${head} reads as a list ({ items, total }) and ${label}.${cut.resource} names "${path}", which only its items declare${hint}`;
+      if (!declaredPath(objects, path).declared && declaredPath(elements, path).declared)
+        return `${head} reads as a list ({ items, total }) and ${label}.${cut.resource} names "${path}", which only its items declare${hint}`;
     }
   }
   return undefined;
@@ -224,7 +281,9 @@ function listCutAsItemProblem(config: Config, cut: FieldCut): string | undefined
 function grantLabel(config: Config, audience: string, resource: string): string {
   if (audience === "anonymous") return `anonymousFields.${resource} does not grant`;
   const role = `fields.${audience.slice("role:".length)}.${resource}`;
-  return own(config.anonymousFields, resource) === undefined ? `${role} does not grant` : `${role} and anonymousFields.${resource} do not grant`;
+  return own(config.anonymousFields, resource) === undefined
+    ? `${role} does not grant`
+    : `${role} and anonymousFields.${resource} do not grant`;
 }
 
 const CUTS_ITS_EARLY_ANSWER: ReadonlySet<string> = new Set(["media.upload", "media.uploadWithId", "media.replace"]);
@@ -235,12 +294,18 @@ function terminalProblems(config: Config, cut: FieldCut): string[] {
   for (const step of cut.terminals) {
     const cutsItself = CUTS_ITS_EARLY_ANSWER.has(step.name);
     if (cutsItself && keptBefore(cut.pipeline, step).includes(cut.resource)) continue;
-    const fix = cutsItself ? ` – run authz.keepFields:${cut.resource} before ${step.spec}, which then leaves it out itself` : "";
+    const fix = cutsItself
+      ? ` – run authz.keepFields:${cut.resource} before ${step.spec}, which then leaves it out itself`
+      : "";
     const head = `authz/roles: pipeline "${cut.pipeline.name}" can end at ${step.spec} before authz.fields:${cut.resource}, and that answer`;
     for (const [audience, paths] of audiences) {
       const uncovered = uncoveredMember(step.description.terminalOutput!, fieldTree(paths));
       if (uncovered === undefined) continue;
-      problems.push(uncovered.kind === "ungranted" ? `${head} carries "${uncovered.path}", which ${grantLabel(config, audience, cut.resource)}${fix}` : `${head} is an open object at ${uncovered.path === "" ? "the root" : uncovered.path}, which no grant can bound${fix}`);
+      problems.push(
+        uncovered.kind === "ungranted"
+          ? `${head} carries "${uncovered.path}", which ${grantLabel(config, audience, cut.resource)}${fix}`
+          : `${head} is an open object at ${uncovered.path === "" ? "the root" : uncovered.path}, which no grant can bound${fix}`,
+      );
       if (uncovered.kind === "open") break;
     }
   }
@@ -266,12 +331,16 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
     const cut = [...cuts.values()].flat().find((c) => c.pipeline === pipeline);
     if (cut === undefined) {
       if (pipeline.steps.every((step) => step.name !== "authz.fields")) {
-        problems.push(`authz/roles: pipeline "${pipeline.name}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${expectedShape(pipeline.steps)} – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in`);
+        problems.push(
+          `authz/roles: pipeline "${pipeline.name}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${expectedShape(pipeline.steps)} – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in`,
+        );
       }
       continue;
     }
     if (own(config.anonymousFields, cut.resource) === undefined) {
-      problems.push(`authz/roles: pipeline "${pipeline.name}" answers anonymous callers and ends with authz.fields:${cut.resource}, but anonymousFields grants nothing for "${cut.resource}"`);
+      problems.push(
+        `authz/roles: pipeline "${pipeline.name}" answers anonymous callers and ends with authz.fields:${cut.resource}, but anonymousFields grants nothing for "${cut.resource}"`,
+      );
     }
   }
   for (const cut of [...cuts.values()].flat()) {
@@ -283,13 +352,17 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
     for (const [resource, paths] of Object.entries(byResource)) {
       const resourceCuts = cuts.get(resource);
       if (resourceCuts === undefined) {
-        problems.push(`authz/roles: ${label} grants fields of "${resource}", but no pipeline ends with authz.fields:${resource}`);
+        problems.push(
+          `authz/roles: ${label} grants fields of "${resource}", but no pipeline ends with authz.fields:${resource}`,
+        );
         continue;
       }
       for (const path of paths) {
         const hint = grantPathProblem(resourceCuts, path);
         if (hint === undefined) continue;
-        problems.push(`authz/roles: ${label}.${resource} names "${path}", which no pipeline ending with authz.fields:${resource} declares${hint === "" ? "" : ` – ${hint}`}`);
+        problems.push(
+          `authz/roles: ${label}.${resource} names "${path}", which no pipeline ending with authz.fields:${resource} declares${hint === "" ? "" : ` – ${hint}`}`,
+        );
       }
     }
   }
@@ -309,7 +382,8 @@ export interface GateWarning {
 function routesOf(manifest: Pick<Manifest, "triggers">, wanted: (method: string) => boolean): Map<string, string[]> {
   const routes = new Map<string, string[]>();
   for (const route of manifest.triggers.http) {
-    if (wanted(route.method.toUpperCase())) routes.set(route.pipeline, [...(routes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
+    if (wanted(route.method.toUpperCase()))
+      routes.set(route.pipeline, [...(routes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
   }
   return routes;
 }
@@ -356,7 +430,9 @@ export function publicWriteProblems(config: Config, manifest: Pick<Manifest, "pi
     const step = anonymousWrite(config, pipeline);
     if (step === undefined) continue;
     const effect = step.description.effect === undefined ? "declares no effect, which counts as a write" : "writes";
-    problems.push(`authz/roles: pipeline "${pipeline.name}" (${routes.join(", ")}) lets a caller without an identity reach ${step.spec}, which ${effect} – run authn.requireUser and authz.requireRole before that step, or name the pipeline in publicWrites when it is meant to be reachable without signing in`);
+    problems.push(
+      `authz/roles: pipeline "${pipeline.name}" (${routes.join(", ")}) lets a caller without an identity reach ${step.spec}, which ${effect} – run authn.requireUser and authz.requireRole before that step, or name the pipeline in publicWrites when it is meant to be reachable without signing in`,
+    );
   }
   return problems;
 }
@@ -373,7 +449,12 @@ export function leadingRateLimitChecks(steps: ReadonlyArray<{ name: string }>): 
 
 /** Whether `steps` run `ratelimit.check` before their first step outside `ratelimit.*`. */
 export function rateLimitedUpFront(steps: ReadonlyArray<{ name: string }>): boolean {
-  return steps.slice(0, leadingRun(steps, (name) => name.startsWith("ratelimit."))).some((step) => step.name === "ratelimit.check");
+  return steps
+    .slice(
+      0,
+      leadingRun(steps, (name) => name.startsWith("ratelimit.")),
+    )
+    .some((step) => step.name === "ratelimit.check");
 }
 
 /**
@@ -381,14 +462,19 @@ export function rateLimitedUpFront(steps: ReadonlyArray<{ name: string }>): bool
  * `publicWrites` that does not run it before its first step outside `ratelimit.*` ({@link rateLimitedUpFront}),
  * unless config names it in `unlimitedPublicWrites`. Without such a module nothing is reported.
  */
-export function publicWriteRateLimitProblems(config: Config, manifest: Pick<Manifest, "pipelines" | "steps">): string[] {
+export function publicWriteRateLimitProblems(
+  config: Config,
+  manifest: Pick<Manifest, "pipelines" | "steps">,
+): string[] {
   if (!manifest.steps.some((step) => step.name === "ratelimit.check")) return [];
   const listed = new Set(config.publicWrites ?? []);
   const unlimited = new Set(config.unlimitedPublicWrites ?? []);
   const problems: string[] = [];
   for (const pipeline of manifest.pipelines) {
     if (!listed.has(pipeline.name) || unlimited.has(pipeline.name) || rateLimitedUpFront(pipeline.steps)) continue;
-    problems.push(`authz/roles: pipeline "${pipeline.name}" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it`);
+    problems.push(
+      `authz/roles: pipeline "${pipeline.name}" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it`,
+    );
   }
   return problems;
 }
@@ -410,13 +496,23 @@ export function unknownPipelineWarnings(config: Config, manifest: Pick<Manifest,
   for (const [list, names, defaults] of lists) {
     for (const name of new Set(names)) {
       if (booted.has(name) || defaults.includes(name)) continue;
-      warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: ${list} names "${name}", which is no booted pipeline, so the entry has no effect`, hint: `correct the name in ${list}, or remove the entry` });
+      warnings.push({
+        check: "unknown-pipeline",
+        pipeline: name,
+        message: `authz/roles: ${list} names "${name}", which is no booted pipeline, so the entry has no effect`,
+        hint: `correct the name in ${list}, or remove the entry`,
+      });
     }
   }
   const listed = new Set(config.publicWrites ?? []);
   for (const name of new Set(config.unlimitedPublicWrites ?? [])) {
     if (!booted.has(name) || listed.has(name)) continue;
-    warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: unlimitedPublicWrites names "${name}", which publicWrites does not name, so the entry has no effect`, hint: "remove the entry, or, when the pipeline is meant to write for callers without an identity, name it in publicWrites too" });
+    warnings.push({
+      check: "unknown-pipeline",
+      pipeline: name,
+      message: `authz/roles: unlimitedPublicWrites names "${name}", which publicWrites does not name, so the entry has no effect`,
+      hint: "remove the entry, or, when the pipeline is meant to write for callers without an identity, name it in publicWrites too",
+    });
   }
   return warnings;
 }
@@ -427,16 +523,26 @@ export function unknownPipelineWarnings(config: Config, manifest: Pick<Manifest,
  * `permissionlessPipelines`. `authz.requireRole` only refuses an account without a configured role, so every account
  * with one may call such a pipeline.
  */
-export function missingPermissionWarnings(config: Config, manifest: Pick<Manifest, "pipelines" | "triggers">): GateWarning[] {
+export function missingPermissionWarnings(
+  config: Config,
+  manifest: Pick<Manifest, "pipelines" | "triggers">,
+): GateWarning[] {
   const exempt = new Set(config.permissionlessPipelines ?? DEFAULT_ROLELESS_PIPELINES);
   const routed = routesOf(manifest, () => true);
   const warnings: GateWarning[] = [];
   for (const pipeline of manifest.pipelines) {
     const routes = routed.get(pipeline.name);
     if (routes === undefined || exempt.has(pipeline.name)) continue;
-    const signIn = pipeline.steps.find((step) => step.description.security === "required" && !step.name.startsWith("authz."));
+    const signIn = pipeline.steps.find(
+      (step) => step.description.security === "required" && !step.name.startsWith("authz."),
+    );
     if (signIn === undefined || requiredPermissions(pipeline).length > 0) continue;
-    warnings.push({ check: "missing-permission", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" on ${routes.join(", ")} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it`, hint: "add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it" });
+    warnings.push({
+      check: "missing-permission",
+      pipeline: pipeline.name,
+      message: `authz/roles: pipeline "${pipeline.name}" on ${routes.join(", ")} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it`,
+      hint: "add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it",
+    });
   }
   return warnings;
 }
@@ -470,13 +576,31 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
 
   const holderOf = (role: string): Identity => ({ id: "", claims: { [config.roleClaim]: [role] } });
   const named = (identity: Identity): Identity =>
-    aliases.size === 0 ? identity : { ...identity, claims: { ...identity.claims, [config.roleClaim]: rolesOf(identity, config.roleClaim).map((role) => aliases.get(role) ?? role) } };
+    aliases.size === 0
+      ? identity
+      : {
+          ...identity,
+          claims: {
+            ...identity.claims,
+            [config.roleClaim]: rolesOf(identity, config.roleClaim).map((role) => aliases.get(role) ?? role),
+          },
+        };
 
   function holds(identity: Identity, permission: string): boolean {
-    return anonymousCan(config, permission) || rolesOf(named(identity), config.roleClaim).some((role) => (roles.get(role) ?? []).some((granted) => matches(granted, permission)));
+    return (
+      anonymousCan(config, permission) ||
+      rolesOf(named(identity), config.roleClaim).some((role) =>
+        (roles.get(role) ?? []).some((granted) => matches(granted, permission)),
+      )
+    );
   }
 
-  const grantedTo = (identity: Identity | undefined): string[] => [...config.anonymous, ...(identity === undefined ? [] : rolesOf(named(identity), config.roleClaim).flatMap((role) => roles.get(role) ?? []))];
+  const grantedTo = (identity: Identity | undefined): string[] => [
+    ...config.anonymous,
+    ...(identity === undefined
+      ? []
+      : rolesOf(named(identity), config.roleClaim).flatMap((role) => roles.get(role) ?? [])),
+  ];
 
   function fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined {
     const paths = fieldSet(config, identity === undefined ? undefined : named(identity), resource);
@@ -491,14 +615,28 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
   }
 
   function narrowedResources(granted: readonly string[]): string[] {
-    if (reach === undefined) return [...new Set([config.anonymousFields ?? {}, ...Object.values(config.fields ?? {})].flatMap((grants) => Object.keys(grants)))];
-    return [...reach].flatMap(([resource, ways]) => (ways.some((required) => coversPermissions(granted, required)) ? [resource] : []));
+    if (reach === undefined)
+      return [
+        ...new Set(
+          [config.anonymousFields ?? {}, ...Object.values(config.fields ?? {})].flatMap((grants) =>
+            Object.keys(grants),
+          ),
+        ),
+      ];
+    return [...reach].flatMap(([resource, ways]) =>
+      ways.some((required) => coversPermissions(granted, required)) ? [resource] : [],
+    );
   }
 
   function coversAll(identity: Identity | undefined, other: Identity): boolean {
     const undeclared = rolesOf(named(other), config.roleClaim).some((role) => !roles.has(role));
     const wanted = undeclared ? ["*", ...grantedTo(other)] : grantedTo(other);
-    return coversPermissions(grantedTo(identity), wanted) && narrowedResources(wanted).every((resource) => coversFields(fieldsFor(identity, resource), fieldsFor(other, resource)));
+    return (
+      coversPermissions(grantedTo(identity), wanted) &&
+      narrowedResources(wanted).every((resource) =>
+        coversFields(fieldsFor(identity, resource), fieldsFor(other, resource)),
+      )
+    );
   }
 
   return {
@@ -524,9 +662,21 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
     attach(kestrel) {
       const booted = kestrel.describe();
       const restricted = [restrictedWrites(config, booted), restrictedReads(config, booted)];
-      for (const warning of [...warnings, ...missingPermissionWarnings(config, booted), ...unknownPipelineWarnings(config, booted), ...restricted.flatMap((found) => found.warnings)]) kestrel.warn?.(warning);
+      for (const warning of [
+        ...warnings,
+        ...missingPermissionWarnings(config, booted),
+        ...unknownPipelineWarnings(config, booted),
+        ...restricted.flatMap((found) => found.warnings),
+      ])
+        kestrel.warn?.(warning);
       assertAnonymousAccess(config, booted);
-      const problems = [...publicWriteProblems(config, booted), ...publicWriteRateLimitProblems(config, booted), ...roleGateProblems(config, booted), ...fieldGrantProblems(config, booted), ...restricted.flatMap((found) => found.problems)];
+      const problems = [
+        ...publicWriteProblems(config, booted),
+        ...publicWriteRateLimitProblems(config, booted),
+        ...roleGateProblems(config, booted),
+        ...fieldGrantProblems(config, booted),
+        ...restricted.flatMap((found) => found.problems),
+      ];
       if (problems.length > 0) throw new Error(problems.join("\n"));
       gates = new Map(booted.pipelines.map((p): [string, readonly string[]] => [p.name, requiredPermissions(p)]));
       reach = fieldReach(booted);
@@ -540,7 +690,9 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
       return Object.fromEntries(
         [...gates].map(([name, required]): [string, PipelineVerdict] => {
           if (required.length === 0) return [name, "unknown"];
-          const passes = identity ? required.every((permission) => holds(identity, permission)) : required.every((permission) => anonymousCan(config, permission));
+          const passes = identity
+            ? required.every((permission) => holds(identity, permission))
+            : required.every((permission) => anonymousCan(config, permission));
           return [name, passes ? "granted" : "denied"];
         }),
       );
@@ -548,6 +700,7 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
     listRoles(): string[] {
       return [...roles.keys()];
     },
-    rolesWith: (permissions) => [...roles.keys()].filter((role) => permissions.every((permission) => holds(holderOf(role), permission))),
+    rolesWith: (permissions) =>
+      [...roles.keys()].filter((role) => permissions.every((permission) => holds(holderOf(role), permission))),
   };
 }

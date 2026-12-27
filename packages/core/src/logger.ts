@@ -128,18 +128,27 @@ function plainList(list: readonly unknown[], line: LineState): unknown[] {
 
 function firstMembers(data: object, line: LineState): ReadonlyMap<string, unknown> {
   const first = new Map<string, unknown>();
-  for (const key of FIRST_KEYS) if (Object.prototype.propertyIsEnumerable.call(data, key)) first.set(key, plain(readMember(data, key), line));
+  for (const key of FIRST_KEYS)
+    if (Object.prototype.propertyIsEnumerable.call(data, key)) first.set(key, plain(readMember(data, key), line));
   return first;
 }
 
-function plainMembers(value: object, line: LineState, reserved?: ReadonlySet<string>, first?: ReadonlyMap<string, unknown>): Record<string, unknown> {
+function plainMembers(
+  value: object,
+  line: LineState,
+  reserved?: ReadonlySet<string>,
+  first?: ReadonlyMap<string, unknown>,
+): Record<string, unknown> {
   const copy: Record<string, unknown> = {};
   let missing = 0;
   for (const key of Object.keys(value)) {
     if (first?.has(key) === true) copy[key] = first.get(key);
     else if (line.left > 0) {
       const name = plainText(key, line, KEY_LIMIT);
-      copy[name === "__proto__" || reserved?.has(name) === true ? `data.${name}` : name] = plain(readMember(value, key), line);
+      copy[name === "__proto__" || reserved?.has(name) === true ? `data.${name}` : name] = plain(
+        readMember(value, key),
+        line,
+      );
     } else {
       missing += 1;
       copy[CUT] = missing;
@@ -162,7 +171,9 @@ function plainObject(value: object, line: LineState): unknown {
   const toJson: unknown = Reflect.get(value, "toJSON");
   if (typeof toJson !== "function") return plainCopy(value, line);
   const json: unknown = Reflect.apply(toJson, value, [""]);
-  return typeof json === "object" && json !== null && !isError(json) && !isKestrelError(json) ? plainCopy(json, line) : plain(json, line);
+  return typeof json === "object" && json !== null && !isError(json) && !isKestrelError(json)
+    ? plainCopy(json, line)
+    : plain(json, line);
 }
 
 function plain(value: unknown, line: LineState): unknown {

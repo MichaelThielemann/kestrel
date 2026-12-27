@@ -13,12 +13,29 @@ import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
-import { continueRun, createScenario, deployUntil, runOf, scenarioContinue, type Scenario } from "./scenario.fixture.ts";
-import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type UpdateContext, type UpdatePlan, type UpdateReceipt } from "./types.ts";
+import {
+  continueRun,
+  createScenario,
+  deployUntil,
+  runOf,
+  scenarioContinue,
+  type Scenario,
+} from "./scenario.fixture.ts";
+import {
+  UPDATE_EXIT,
+  type MigrateInput,
+  type MigrateResult,
+  type UpdateContext,
+  type UpdatePlan,
+  type UpdateReceipt,
+} from "./types.ts";
 import type * as Storages from "./storages.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
-vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
+vi.mock("./storages.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Storages>()),
+  releaseStorages: async () => storages.list,
+}));
 
 const harnesses: UpdateHarness[] = [];
 const scenarios: Scenario[] = [];
@@ -28,9 +45,30 @@ afterEach(async () => {
 });
 
 async function receiptFor(ctx: UpdateContext): Promise<void> {
-  const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage: [], content: [], questions: [] };
+  const plan: UpdatePlan = {
+    versions: { from: null, to: versionSet(ctx.release.versions) },
+    storage: [],
+    content: [],
+    questions: [],
+  };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = {
+    schema: "kestrel-ops/update-receipt@1",
+    env: "prod",
+    runId: "prep01",
+    createdAt: 1,
+    tool: ctx.tool,
+    versions: plan.versions,
+    planHash: hash,
+    plan,
+    rehearsal: {
+      ok: true,
+      checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }],
+      timings: {},
+      peakRssBytes: null,
+      fullMedia: false,
+    },
+  };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
 }
 
@@ -56,7 +94,10 @@ const skewed = (ctx: UpdateContext, ms: number): UpdateContext => ({ ...ctx, clo
 describe("the store's clock, checked before an update stops the app", { timeout: 60_000 }, () => {
   it("refuses a deploy from a machine whose clock is more than 30 s off the store's at the gate, with the old release serving", async () => {
     const h = await running();
-    const base = await h.context({ answers: { "unsealed-stop": "accept" }, steps: { migrateCopy: copyingMigration() } });
+    const base = await h.context({
+      answers: { "unsealed-stop": "accept" },
+      steps: { migrateCopy: copyingMigration() },
+    });
     await receiptFor(base);
     const outcome = await deploy(skewed(base, 60_000));
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "untouched" });
@@ -77,7 +118,10 @@ describe("the store's clock, checked before an update stops the app", { timeout:
       skew = 60_000;
       return stopped;
     };
-    const base = await h.context({ answers: { "unsealed-stop": "accept" }, steps: { migrateCopy: copyingMigration() } });
+    const base = await h.context({
+      answers: { "unsealed-stop": "accept" },
+      steps: { migrateCopy: copyingMigration() },
+    });
     await receiptFor(base);
     const outcome = await deploy({ ...base, clock: () => Date.now() + skew });
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.refused);
@@ -99,14 +143,18 @@ describe("the store's clock, checked before an update stops the app", { timeout:
     const s = await createScenario({ from: { renders: false } });
     scenarios.push(s);
     const deployed = await deployUntil(s, "retire");
-    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
+    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", {
+      answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" },
+    });
     const refused = await rollbackCommand(skewed(ctx, -45_000), run);
     expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "verified" });
     expect(refused.message).toContain("45 s off the store's");
     expect((await s.h.target.status()).state).toBe("started");
     expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
-    expect((await runOf(s, deployed.runId)).records.some((r) => r.phase === "rollback" && r.step === "stop")).toBe(false);
+    expect((await runOf(s, deployed.runId)).records.some((r) => r.phase === "rollback" && r.step === "stop")).toBe(
+      false,
+    );
   });
 
   for (const command of ["update rollback", "update abort"] as const) {
@@ -117,14 +165,19 @@ describe("the store's clock, checked before an update stops the app", { timeout:
       const first = await continueRun(s, deployed.runId, command);
       expect(first.run.state).toBe("down");
       const off = skewed(first.ctx, 60_000);
-      const refused = command === "update rollback" ? await rollbackCommand(off, first.run) : await abort(off, first.run);
+      const refused =
+        command === "update rollback" ? await rollbackCommand(off, first.run) : await abort(off, first.run);
       expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
       expect(refused.message).toContain("60 s off the store's");
       expect(refused.message).toContain("update resume");
       expect((await s.h.target.status()).state).toBe("stopped");
-      expect((await runOf(s, deployed.runId)).records.some((r) => r.phase === "rollback" && r.step === "re-promote")).toBe(false);
+      expect(
+        (await runOf(s, deployed.runId)).records.some((r) => r.phase === "rollback" && r.step === "re-promote"),
+      ).toBe(false);
 
-      const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { steps: { continueDeploy: scenarioContinue(s) } });
+      const { ctx, run } = await continueRun(s, deployed.runId, "update resume", {
+        steps: { continueDeploy: scenarioContinue(s) },
+      });
       const resumed = await resume(ctx, run);
       expect(resumed, resumed.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
       expect(s.h.target.release.runtime).toBe("6.0.0");

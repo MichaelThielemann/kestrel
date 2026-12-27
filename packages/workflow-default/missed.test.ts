@@ -60,8 +60,34 @@ describe("a schedule that is missed", () => {
     const { page, plan, at } = await emptyPlanned(s);
     pass(2 * MINUTE);
     expect(await s.cron()).toEqual({ emitted: 1, late: 0, failed: [], missed: { emitted: 1, failed: [] } });
-    expect(s.missed).toEqual([{ eventId: plan, id: page, locale: "de", collection: "pages", transition: "publish", scheduleId: plan, plannedAt: at, blocked: INCOMPLETE, params: { id: page, locale: "de" } }]);
-    expect(await s.inbox("edda")).toMatchObject([{ type: "workflow.missed", params: { collection: "pages", id: page, locale: "de", transition: "publish", plannedAt: at, "blocked.code": "incomplete", "blocked.details.locale": "de", "blocked.details.total": 1 } }]);
+    expect(s.missed).toEqual([
+      {
+        eventId: plan,
+        id: page,
+        locale: "de",
+        collection: "pages",
+        transition: "publish",
+        scheduleId: plan,
+        plannedAt: at,
+        blocked: INCOMPLETE,
+        params: { id: page, locale: "de" },
+      },
+    ]);
+    expect(await s.inbox("edda")).toMatchObject([
+      {
+        type: "workflow.missed",
+        params: {
+          collection: "pages",
+          id: page,
+          locale: "de",
+          transition: "publish",
+          plannedAt: at,
+          "blocked.code": "incomplete",
+          "blocked.details.locale": "de",
+          "blocked.details.total": 1,
+        },
+      },
+    ]);
     pass(DAY);
     expect(await s.cron()).toEqual({ emitted: 0, late: 0, failed: [], missed: { emitted: 0, failed: [] } });
     expect(s.missed).toHaveLength(1);
@@ -125,8 +151,13 @@ describe("a schedule that is missed", () => {
     pass(2 * MINUTE);
     held = DAY;
     expect(await s.cron()).toEqual({ emitted: 1, late: 0, failed: [], missed: { emitted: 1, failed: [] } });
-    expect(s.missed.map(({ eventId, blocked }) => [eventId, blocked])).toEqual([claimedLate, arrivesLate].map((id) => [id, { code: "late", details: { latenessSeconds: DAY / 1000 } }]));
-    expect((await s.inbox("edda")).map(({ params }) => params["blocked.details.latenessSeconds"])).toEqual([DAY / 1000, DAY / 1000]);
+    expect(s.missed.map(({ eventId, blocked }) => [eventId, blocked])).toEqual(
+      [claimedLate, arrivesLate].map((id) => [id, { code: "late", details: { latenessSeconds: DAY / 1000 } }]),
+    );
+    expect((await s.inbox("edda")).map(({ params }) => params["blocked.details.latenessSeconds"])).toEqual([
+      DAY / 1000,
+      DAY / 1000,
+    ]);
   });
 
   it("raises it for a page that no longer exists and for one that went online by hand", async () => {
@@ -140,7 +171,10 @@ describe("a schedule that is missed", () => {
     expect((await s.run("publishPage", "edda", { params: { id: live } })).status).toBe(200);
     pass(2 * MINUTE);
     await s.cron();
-    expect(s.missed.map(({ id, blocked }) => [id, blocked])).toEqual([[gone, { code: "gone", details: {} }], [live, { code: "state", details: {} }]]);
+    expect(s.missed.map(({ id, blocked }) => [id, blocked])).toEqual([
+      [gone, { code: "gone", details: {} }],
+      [live, { code: "state", details: {} }],
+    ]);
     expect(await s.inbox("edda")).toHaveLength(2);
   });
 
@@ -155,7 +189,9 @@ describe("a schedule that is missed", () => {
     refused = false;
     expect(await s.cron()).toMatchObject({ emitted: 0, missed: { emitted: 0 } });
     expect(s.missed).toEqual([]);
-    expect((await s.run("pageWorkflow", "edda", { params: { id: page } })).result).toMatchObject({ schedules: [{ id: plan, state: "pending", blocked: null }] });
+    expect((await s.run("pageWorkflow", "edda", { params: { id: page } })).result).toMatchObject({
+      schedules: [{ id: plan, state: "pending", blocked: null }],
+    });
     pass(CLAIM + 1);
     expect(await s.cron()).toMatchObject({ emitted: 1, missed: { emitted: 1 } });
     expect(s.missed.map(({ eventId }) => eventId)).toEqual([plan]);
@@ -178,7 +214,9 @@ describe("a schedule that is missed", () => {
     await s.addUser("edda", ["editor"]);
     const { plan } = await emptyPlanned(s);
     pass(2 * MINUTE);
-    expect(await s.cron()).toMatchObject({ missed: { emitted: 0, failed: [{ scheduleId: plan, message: "bus down" }] } });
+    expect(await s.cron()).toMatchObject({
+      missed: { emitted: 0, failed: [{ scheduleId: plan, message: "bus down" }] },
+    });
     down = false;
     expect(await s.cron()).toMatchObject({ missed: { emitted: 0, failed: [] } });
     pass(CLAIM + 1);
@@ -263,16 +301,24 @@ describe("who hears of a missed schedule", () => {
   it("is nobody while the planner is deactivated or may not open the entry", async () => {
     const deactivated = await raised();
     expect((await deactivated.s.run("deactivateUser", "owner", { params: { id: deactivated.edda } })).status).toBe(200);
-    expect(await deactivated.s.notify(deactivated.event)).toMatchObject({ status: 200, result: { skipped: "no-account" } });
+    expect(await deactivated.s.notify(deactivated.event)).toMatchObject({
+      status: 200,
+      result: { skipped: "no-account" },
+    });
     const refused = await raised();
-    expect((await refused.s.run("updateUser", "owner", { params: { id: refused.edda }, body: { roles: ["publisher"] } })).status).toBe(200);
+    expect(
+      (await refused.s.run("updateUser", "owner", { params: { id: refused.edda }, body: { roles: ["publisher"] } }))
+        .status,
+    ).toBe(200);
     expect(await refused.s.notify(refused.event)).toMatchObject({ status: 200, result: { skipped: "no-permission" } });
     expect(await refused.s.inbox("edda")).toEqual([]);
   });
 
   it("is nobody when the plan was removed, made anew or deleted with its page before the event arrives", async () => {
     const removed = await raised();
-    expect((await removed.s.run("unplanPagePublish", "edda", { params: { id: removed.page } })).result).toEqual({ removed: true });
+    expect((await removed.s.run("unplanPagePublish", "edda", { params: { id: removed.page } })).result).toEqual({
+      removed: true,
+    });
     expect(await removed.s.notify(removed.event)).toMatchObject({ status: 200, result: { skipped: "gone" } });
 
     const anew = await raised();
@@ -287,7 +333,10 @@ describe("who hears of a missed schedule", () => {
 
   it("is nobody through the pipeline of another collection", async () => {
     const { s, event } = await raised();
-    expect(await s.notify({ ...event, collection: "news" })).toMatchObject({ status: 200, result: { skipped: "collection" } });
+    expect(await s.notify({ ...event, collection: "news" })).toMatchObject({
+      status: 200,
+      result: { skipped: "collection" },
+    });
     expect(await s.notify({ collection: "pages" })).toMatchObject({ status: 400, code: "VALIDATION" });
   });
 
@@ -307,24 +356,42 @@ describe("who hears of a missed schedule", () => {
 
 describe("a missed schedule while something is down", () => {
   const OUTAGES: Array<[what: string, tampering: (down: () => boolean) => NonNullable<SiteOptions["tampering"]>]> = [
-    ["the accounts cannot be read", (down) => ({
-      persistence: (db) => {
-        const findOne = db.findOne.bind(db);
-        db.findOne = async (collection, filter) => (down() && collection === "authn_users" ? err(failure("TRANSIENT", "database is locked")) : findOne(collection, filter));
-      },
-    })],
-    ["the permission check cannot answer", (down) => ({
-      authz: (authz) => {
-        const can = authz.can.bind(authz);
-        authz.can = async (identity, permission) => (down() && permission === "pages.manage" ? err(failure("TRANSIENT", "the directory is unreachable")) : can(identity, permission));
-      },
-    })],
-    ["the plans cannot be read", (down) => ({
-      persistence: (db) => {
-        const findOne = db.findOne.bind(db);
-        db.findOne = async (collection, filter) => (down() && collection === "workflow_schedules" ? err(failure("TRANSIENT", "database is locked")) : findOne(collection, filter));
-      },
-    })],
+    [
+      "the accounts cannot be read",
+      (down) => ({
+        persistence: (db) => {
+          const findOne = db.findOne.bind(db);
+          db.findOne = async (collection, filter) =>
+            down() && collection === "authn_users"
+              ? err(failure("TRANSIENT", "database is locked"))
+              : findOne(collection, filter);
+        },
+      }),
+    ],
+    [
+      "the permission check cannot answer",
+      (down) => ({
+        authz: (authz) => {
+          const can = authz.can.bind(authz);
+          authz.can = async (identity, permission) =>
+            down() && permission === "pages.manage"
+              ? err(failure("TRANSIENT", "the directory is unreachable"))
+              : can(identity, permission);
+        },
+      }),
+    ],
+    [
+      "the plans cannot be read",
+      (down) => ({
+        persistence: (db) => {
+          const findOne = db.findOne.bind(db);
+          db.findOne = async (collection, filter) =>
+            down() && collection === "workflow_schedules"
+              ? err(failure("TRANSIENT", "database is locked"))
+              : findOne(collection, filter);
+        },
+      }),
+    ],
   ];
 
   it.each(OUTAGES)("loses no message when %s: the queue repeats the run until it can", async (_what, tampering) => {
@@ -354,7 +421,9 @@ describe("a site that reports missed schedules later", () => {
     const { page, plan } = await emptyPlanned(before);
     pass(2 * MINUTE);
     expect(await before.cron()).toEqual({ emitted: 1, late: 0, failed: [] });
-    expect((await before.run("pageWorkflow", "edda", { params: { id: page } })).result).toMatchObject({ schedules: [{ id: plan, state: "missed", blocked: { code: "incomplete" } }] });
+    expect((await before.run("pageWorkflow", "edda", { params: { id: page } })).result).toMatchObject({
+      schedules: [{ id: plan, state: "missed", blocked: { code: "incomplete" } }],
+    });
     await before.kestrel.stop();
 
     const s = await site({ file });
@@ -369,17 +438,36 @@ describe("a site that reports missed schedules later", () => {
 });
 
 describe("a site that wires only one half of the report", () => {
-  const warned = async (options: SiteOptions) => (await site(options)).kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" ? [[warning.module, warning.check, warning.pipeline]] : []));
+  const warned = async (options: SiteOptions) =>
+    (await site(options)).kestrel.warnings.flatMap((warning) =>
+      warning.code === "module-warning" ? [[warning.module, warning.check, warning.pipeline]] : [],
+    );
 
   it("is warned at boot, a complete one is not", async () => {
     expect(await warned({})).toEqual([]);
-    expect(await warned({ notify: false })).toEqual([["workflow/default", "schedule-event-without-trigger", "emitDueTransitions"]]);
-    expect(await warned({ report: false })).toEqual([["workflow/default", "missed-schedules-not-reported", "notifyMissedPages"]]);
+    expect(await warned({ notify: false })).toEqual([
+      ["workflow/default", "schedule-event-without-trigger", "emitDueTransitions"],
+    ]);
+    expect(await warned({ report: false })).toEqual([
+      ["workflow/default", "missed-schedules-not-reported", "notifyMissedPages"],
+    ]);
   });
 });
 
 describe("schedules from before the update", () => {
-  const BEFORE = { collection: "string", documentId: "string", locale: "string", transition: "string", at: "number", byId: "string", byName: "string", createdAt: "number", state: "string", blocked: "json", claimedUntil: "number" } as const;
+  const BEFORE = {
+    collection: "string",
+    documentId: "string",
+    locale: "string",
+    transition: "string",
+    at: "number",
+    byId: "string",
+    byName: "string",
+    createdAt: "number",
+    state: "string",
+    blocked: "json",
+    claimedUntil: "number",
+  } as const;
 
   it("stay silent when they were missed by then, and report when they are missed afterwards", async () => {
     const file = databaseFile();
@@ -393,9 +481,35 @@ describe("schedules from before the update", () => {
     raw.close();
     const db = createPersistenceSqlite({ file });
     expectOk(await db.ensureCollection("workflow_schedules", BEFORE));
-    const row = { collection: "pages", locale: "de", transition: "publish", at: START - MINUTE, byId: edda, byName: "edda", createdAt: START - DAY, claimedUntil: 0 };
-    expectOk(await db.createOne("workflow_schedules", { ...row, id: "s-old", documentId: silent, state: "missed", blocked: { code: "incomplete" } }));
-    expectOk(await db.createOne("workflow_schedules", { ...row, id: "s-planned", documentId: reported, state: "pending", blocked: null, at: START - 2 * DAY }));
+    const row = {
+      collection: "pages",
+      locale: "de",
+      transition: "publish",
+      at: START - MINUTE,
+      byId: edda,
+      byName: "edda",
+      createdAt: START - DAY,
+      claimedUntil: 0,
+    };
+    expectOk(
+      await db.createOne("workflow_schedules", {
+        ...row,
+        id: "s-old",
+        documentId: silent,
+        state: "missed",
+        blocked: { code: "incomplete" },
+      }),
+    );
+    expectOk(
+      await db.createOne("workflow_schedules", {
+        ...row,
+        id: "s-planned",
+        documentId: reported,
+        state: "pending",
+        blocked: null,
+        at: START - 2 * DAY,
+      }),
+    );
     db.close();
 
     const s = await site({ file });

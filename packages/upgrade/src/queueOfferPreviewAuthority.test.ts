@@ -61,7 +61,8 @@ type ModuleListStyle = "literal" | "backtick" | "helper" | "helper-with-comment"
 
 function configSource(style: ModuleListStyle): string {
   if (style === "helper" || style === "helper-with-comment") {
-    const comment = style === "helper-with-comment" ? `// uses "@michaelthielemann/kestrel-events-direct" under the hood\n` : "";
+    const comment =
+      style === "helper-with-comment" ? `// uses "@michaelthielemann/kestrel-events-direct" under the hood\n` : "";
     return `import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";
 import { baseModules } from "./modulesHelper.ts";
 ${comment}export default defineConfig({
@@ -123,7 +124,8 @@ async function buildProject(dir: string, style: ModuleListStyle): Promise<void> 
     ),
   );
   await writeFile(join(dir, "kestrel.config.ts"), configSource(style));
-  if (style === "helper" || style === "helper-with-comment") await writeFile(join(dir, "modulesHelper.ts"), MODULES_HELPER);
+  if (style === "helper" || style === "helper-with-comment")
+    await writeFile(join(dir, "modulesHelper.ts"), MODULES_HELPER);
   await writeFile(join(dir, "notes.ts"), NOTES_MODULE);
   await mkdir(join(dir, "pipelines"), { recursive: true });
   await writeFile(join(dir, "pipelines", "createNote.ts"), CREATE_NOTE_PIPELINE);
@@ -141,7 +143,12 @@ async function buildProject(dir: string, style: ModuleListStyle): Promise<void> 
 
 async function runJson(dir: string, plugins: readonly UpgradePlugin[] = []): Promise<UpgradeReport> {
   const lines: string[] = [];
-  await runCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, forceInstalledMajor: 6, plugins });
+  await runCli(["check", "--root", dir, "--json"], {
+    stdout: (l) => lines.push(l),
+    stderr: () => undefined,
+    forceInstalledMajor: 6,
+    plugins,
+  });
   return boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
 }
 
@@ -173,7 +180,12 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
       load: (_root, scratchDir) => loadBackendProject(scratchDir),
       switchEdits: async (ctx) => {
         const markerFile = join(dirname(ctx.project.configFile), "shared-marker.ts");
-        return { parts: { "an edit that never touches the config": [{ file: markerFile, start: 0, end: 0, text: "// switched\n" }] }, blockers: [] };
+        return {
+          parts: {
+            "an edit that never touches the config": [{ file: markerFile, start: 0, end: 0, text: "// switched\n" }],
+          },
+          blockers: [],
+        };
       },
     };
     const report = await runJson(dir, [plugin]);
@@ -198,7 +210,12 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
         const literal = '"@michaelthielemann/kestrel-events-direct"';
         const index = source?.indexOf(literal) ?? -1;
         if (index === -1) return { parts: { "helper module swap": undefined }, blockers: [] };
-        const edit = { file: helperFile, start: index, end: index + literal.length, text: '"@michaelthielemann/kestrel-events-queue"' };
+        const edit = {
+          file: helperFile,
+          start: index,
+          end: index + literal.length,
+          text: '"@michaelthielemann/kestrel-events-queue"',
+        };
         return { parts: { "helper module swap": [edit] }, blockers: [] };
       },
     };
@@ -228,12 +245,24 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
       load: (_root, scratchDir) => loadBackendProject(scratchDir),
       switchEdits: async (ctx) => {
         const target = join(dirname(ctx.project.configFile), "does-not-exist", "new-file.ts");
-        return { parts: { "a create edit into a missing directory": [{ file: target, start: 0, end: 0, text: "export {};\n", create: true }] }, blockers: [] };
+        return {
+          parts: {
+            "a create edit into a missing directory": [
+              { file: target, start: 0, end: 0, text: "export {};\n", create: true },
+            ],
+          },
+          blockers: [],
+        };
       },
     };
     const lines: string[] = [];
     const errLines: string[] = [];
-    const exitCode = await runCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: (l) => errLines.push(l), forceInstalledMajor: 6, plugins: [plugin] });
+    const exitCode = await runCli(["check", "--root", dir, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: (l) => errLines.push(l),
+      forceInstalledMajor: 6,
+      plugins: [plugin],
+    });
     expect(exitCode).not.toBe(2);
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     const offer = report.findings.find((f) => f.rule === "offer/event-queue");
@@ -247,7 +276,10 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
     cleanupDirs.push(dir);
     await buildProject(dir, "literal");
     const modulesTsFile = join(dir, "modules.ts");
-    await writeFile(modulesTsFile, 'import * as eventsDirect from "@michaelthielemann/kestrel-events-direct";\n\nexport default eventsDirect;\n');
+    await writeFile(
+      modulesTsFile,
+      'import * as eventsDirect from "@michaelthielemann/kestrel-events-direct";\n\nexport default eventsDirect;\n',
+    );
     const plugin: UpgradePlugin = {
       kind: "test-host",
       detect: (root) => root === dir,
@@ -256,7 +288,12 @@ describe("offer/event-queue: the preview boot is the authority, with or without 
         const source = ctx.readFile(ctx.project.configFile) ?? "";
         const literal = '"@michaelthielemann/kestrel-events-direct"';
         const index = source.indexOf(literal);
-        const edit = { file: ctx.project.configFile, start: index, end: index + literal.length, text: '"@michaelthielemann/kestrel-events-queue"' };
+        const edit = {
+          file: ctx.project.configFile,
+          start: index,
+          end: index + literal.length,
+          text: '"@michaelthielemann/kestrel-events-queue"',
+        };
         return { parts: { "config module swap": [edit] }, blockers: [] };
       },
     };

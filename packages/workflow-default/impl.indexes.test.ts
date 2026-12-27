@@ -19,7 +19,11 @@ async function harness() {
   probe = probePlans();
   const content = await createContentDefault(WORKFLOW_TEST_MODEL, probe.db, () => AT);
   const parsed = configSchema.parse({ collections: { notes: "default", articles: "review" } });
-  const workflow = await createWorkflowDefault(parsed, expandWorkflows(parsed, WORKFLOW_TEST_MODEL), { db: probe.db, content, now: () => AT });
+  const workflow = await createWorkflowDefault(parsed, expandWorkflows(parsed, WORKFLOW_TEST_MODEL), {
+    db: probe.db,
+    content,
+    now: () => AT,
+  });
   const doc = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
   const target = { collection: "articles", documentId: doc.id, locale: "de" };
   return { workflow, target };
@@ -31,7 +35,14 @@ describe("workflow/default indexes", () => {
     expectOk(await workflow.run({ target, transition: "reject", actor: ALICE, comment: "again" }));
     probe.reset();
     expectOk(await workflow.history(target, { limit: 5, offset: 0 }));
-    for (const statement of probe.serving(HISTORY, '"collection" = ?', '"documentId" = ?', '"locale" = ?', 'ORDER BY "at" DESC')) expect(statement.indexes).toContain(HISTORY_INDEX);
+    for (const statement of probe.serving(
+      HISTORY,
+      '"collection" = ?',
+      '"documentId" = ?',
+      '"locale" = ?',
+      'ORDER BY "at" DESC',
+    ))
+      expect(statement.indexes).toContain(HISTORY_INDEX);
   });
 
   it("finds the latest entry of given transitions through the same index", async () => {
@@ -41,21 +52,27 @@ describe("workflow/default indexes", () => {
     probe.reset();
     await workflow.status(target, ALICE);
     await workflow.run({ target, transition: "approve", actor: { id: "u-bob", name: "Bob" } });
-    for (const statement of probe.serving(HISTORY, '"transition" IN', 'ORDER BY "at" DESC')) expect(statement.indexes).toContain(HISTORY_INDEX);
+    for (const statement of probe.serving(HISTORY, '"transition" IN', 'ORDER BY "at" DESC'))
+      expect(statement.indexes).toContain(HISTORY_INDEX);
   });
 
   it("selects due schedules through the state and time index", async () => {
     const { workflow } = await harness();
     probe.reset();
     expectOk(await workflow.runDue());
-    for (const statement of probe.serving(SCHEDULES, '"state" IN', '"at" <=', 'ORDER BY "at" ASC')) expect(statement.indexes).toContain(SCHEDULES_INDEX);
+    for (const statement of probe.serving(SCHEDULES, '"state" IN', '"at" <=', 'ORDER BY "at" ASC'))
+      expect(statement.indexes).toContain(SCHEDULES_INDEX);
   });
 
   it("selects the missed schedules to report through the state and time index", async () => {
     await harness();
-    const missed = createMissedSchedules(configSchema.parse({ collections: { notes: "default" } }), { db: probe.db, now: () => AT });
+    const missed = createMissedSchedules(configSchema.parse({ collections: { notes: "default" } }), {
+      db: probe.db,
+      now: () => AT,
+    });
     probe.reset();
     expectOk(await missed.claim());
-    for (const statement of probe.serving(SCHEDULES, '"announced" = ?', 'ORDER BY "at" ASC')) expect(statement.indexes).toContain(SCHEDULES_INDEX);
+    for (const statement of probe.serving(SCHEDULES, '"announced" = ?', 'ORDER BY "at" ASC'))
+      expect(statement.indexes).toContain(SCHEDULES_INDEX);
   });
 });

@@ -17,7 +17,16 @@ import { configSchema } from "./module.ts";
 const model: ContentModel = {
   locales: ["de"],
   defaultLocale: "de",
-  types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, localized: true }, title: { type: "text", localized: true }, status: { type: "enum", options: ["draft", "published"], localized: true } } } },
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, localized: true },
+        title: { type: "text", localized: true },
+        status: { type: "enum", options: ["draft", "published"], localized: true },
+      },
+    },
+  },
 };
 
 const instances: Delivery[] = [];
@@ -38,7 +47,8 @@ function store(): Store {
   const ops: string[] = [];
   const failPut = new Set<string>();
   const failRemove = { on: false };
-  const raw = (data: Uint8Array | string): Uint8Array => (typeof data === "string" ? new TextEncoder().encode(data) : data);
+  const raw = (data: Uint8Array | string): Uint8Array =>
+    typeof data === "string" ? new TextEncoder().encode(data) : data;
   return {
     files,
     ops,
@@ -66,7 +76,9 @@ function store(): Store {
       return ok();
     },
     async list(prefix) {
-      return ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.length })));
+      return ok(
+        [...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.length })),
+      );
     },
   };
 }
@@ -107,10 +119,31 @@ async function setup(options: Options) {
   const db = options.db ?? createFakePersistence();
   const content = options.content ?? (await createContentDefault(model, db));
   const blobs = options.blobs ?? store();
-  const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: { home: "home" } }, prefix: "site/", formats: options.formats ?? ["html"], precompress: options.precompress, reservedPaths: options.reservedPaths ?? [], siteUrl: "https://example.org", robots: { policy: "allow" } });
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: rendererWith(options.asset ?? "console.log(1)"), blobs, db, logger: silentLogger }, options.now);
+  const config = configSchema.parse({
+    movedFilesSeconds: 0,
+    types: { pages: { home: "home" } },
+    prefix: "site/",
+    formats: options.formats ?? ["html"],
+    precompress: options.precompress,
+    reservedPaths: options.reservedPaths ?? [],
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+  });
+  const delivery = await createDeliveryStatic(
+    config,
+    {
+      content,
+      site: createSiteDefault(content),
+      renderer: rendererWith(options.asset ?? "console.log(1)"),
+      blobs,
+      db,
+      logger: silentLogger,
+    },
+    options.now,
+  );
   instances.push(delivery);
-  const create = async (slug: string): Promise<string> => expectOk(await content.create("pages", { slug, title: slug, status: "published" })).id;
+  const create = async (slug: string): Promise<string> =>
+    expectOk(await content.create("pages", { slug, title: slug, status: "published" })).id;
   const text = (key: string): string | undefined => {
     const file = blobs.files.get(key);
     return file === undefined ? undefined : new TextDecoder().decode(file);
@@ -136,7 +169,13 @@ describe("delivery/static: precompress", () => {
     expectOk(await h.delivery.publish("pages", await h.create("seite")));
     expectOk(await h.delivery.exportIndexes());
     const copies = [...h.blobs.files.keys()].filter((key) => key.endsWith(".gz")).sort();
-    expect(copies).toEqual(["site/_app/app.js.gz", "site/llms.txt.gz", "site/robots.txt.gz", "site/seite/index.html.gz", "site/sitemap.xml.gz"]);
+    expect(copies).toEqual([
+      "site/_app/app.js.gz",
+      "site/llms.txt.gz",
+      "site/robots.txt.gz",
+      "site/seite/index.html.gz",
+      "site/sitemap.xml.gz",
+    ]);
     expect(h.unzipped("site/seite/index.html.gz")).toBe(h.text("site/seite/index.html"));
     expect(h.unzipped("site/_app/app.js.gz")).toBe("console.log(1)");
     expect(h.unzipped("site/sitemap.xml.gz")).toBe(h.text("site/sitemap.xml"));
@@ -151,7 +190,11 @@ describe("delivery/static: precompress", () => {
     expectOk(await h.content.update("pages", id, { title: "Neu" }));
     expectOk(await h.delivery.publish("pages", id));
     const page = h.blobs.ops.filter((op) => op.endsWith("seite/index.html") || op.endsWith("seite/index.html.gz"));
-    expect(page.slice(0, 3)).toEqual(["remove site/seite/index.html.gz", "put site/seite/index.html", "put site/seite/index.html.gz"]);
+    expect(page.slice(0, 3)).toEqual([
+      "remove site/seite/index.html.gz",
+      "put site/seite/index.html",
+      "put site/seite/index.html.gz",
+    ]);
     expect(h.unzipped("site/seite/index.html.gz")).toBe("<h1>Neu</h1>");
   });
 
@@ -190,7 +233,11 @@ describe("delivery/static: precompress", () => {
     expectOk(await second.content.update("pages", id, { title: "Neu" }));
     second.blobs.ops.length = 0;
     expectOk(await second.delivery.publish("pages", id));
-    expect(second.blobs.ops.filter((op) => op.includes("seite/index.html"))).toEqual(["remove site/seite/index.html.gz", "put site/seite/index.html", "remove site/seite/index.html.gz"]);
+    expect(second.blobs.ops.filter((op) => op.includes("seite/index.html"))).toEqual([
+      "remove site/seite/index.html.gz",
+      "put site/seite/index.html",
+      "remove site/seite/index.html.gz",
+    ]);
     expect(second.blobs.files.has("site/seite/index.html.gz")).toBe(false);
     expect(second.text("site/seite/index.html")).toBe("<h1>Neu</h1>");
   });
@@ -215,7 +262,13 @@ describe("delivery/static: precompress", () => {
     expectOk(await first.delivery.exportIndexes());
     expect([...first.blobs.files.keys()].filter((key) => key.endsWith(".gz")).length).toBe(5);
     await first.delivery.close();
-    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs, now: () => clock.t });
+    const second = await setup({
+      precompress: false,
+      db: first.db,
+      content: first.content,
+      blobs: first.blobs,
+      now: () => clock.t,
+    });
     expect([...second.blobs.files.keys()].filter((key) => key.endsWith(".gz")).length).toBe(5);
     expectOk(await second.delivery.resumeStale());
     expect([...second.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
@@ -232,7 +285,13 @@ describe("delivery/static: precompress", () => {
   it("keeps sweeping while an instance with the option on still refreshes the record, as in a rolling deploy", async () => {
     const clock = { t: 1_000_000 };
     const on = await setup({ precompress: true, now: () => clock.t });
-    const off = await setup({ precompress: false, db: on.db, content: on.content, blobs: on.blobs, now: () => clock.t });
+    const off = await setup({
+      precompress: false,
+      db: on.db,
+      content: on.content,
+      blobs: on.blobs,
+      now: () => clock.t,
+    });
     const first = await on.create("eins");
     expectOk(await on.delivery.publish("pages", first));
     expectOk(await off.delivery.resumeStale());
@@ -256,7 +315,13 @@ describe("delivery/static: precompress", () => {
     expectOk(await first.delivery.publish("pages", await first.create("seite")));
     await first.delivery.close();
     clock.t += 301_000;
-    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs, now: () => clock.t });
+    const second = await setup({
+      precompress: false,
+      db: first.db,
+      content: first.content,
+      blobs: first.blobs,
+      now: () => clock.t,
+    });
     first.blobs.failRemove.on = true;
     expect(expectOk(await second.delivery.resumeStale())).toBeDefined();
     expect(first.blobs.files.has("site/seite/index.html.gz")).toBe(true);
@@ -272,7 +337,13 @@ describe("delivery/static: precompress", () => {
     expectOk(await first.delivery.publish("pages", await first.create("seite")));
     expect(first.unzipped("site/_app/app.js.gz")).toBe("console.log(1)");
     await first.delivery.close();
-    const second = await setup({ precompress: false, asset: "console.log(2)", db: first.db, content: first.content, blobs: first.blobs });
+    const second = await setup({
+      precompress: false,
+      asset: "console.log(2)",
+      db: first.db,
+      content: first.content,
+      blobs: first.blobs,
+    });
     expectOk(await second.delivery.resumeStale());
     expectOk(await second.delivery.publishAll("pages"));
     expect(second.text("site/_app/app.js")).toBe("console.log(2)");
@@ -283,9 +354,29 @@ describe("delivery/static: precompress", () => {
     const first = await setup({ precompress: true, reservedPaths: ["/media"] });
     expectOk(await first.delivery.publish("pages", await first.create("seite")));
     await first.delivery.close();
-    const foreign = ["site/media/docs/a.pdf.gz", "site/media/x.svg.gz", "site/other/index.html.gz", "site/other/robots.txt.gz", "site/files/archive.tar.gz"];
-    for (const key of ["site/media/docs/a.pdf", "site/media/x.svg", "site/other/index.html", "site/other/robots.txt", "site/files/archive.tar", ...foreign]) first.blobs.files.set(key, new TextEncoder().encode("x"));
-    const second = await setup({ precompress: false, reservedPaths: ["/media"], db: first.db, content: first.content, blobs: first.blobs });
+    const foreign = [
+      "site/media/docs/a.pdf.gz",
+      "site/media/x.svg.gz",
+      "site/other/index.html.gz",
+      "site/other/robots.txt.gz",
+      "site/files/archive.tar.gz",
+    ];
+    for (const key of [
+      "site/media/docs/a.pdf",
+      "site/media/x.svg",
+      "site/other/index.html",
+      "site/other/robots.txt",
+      "site/files/archive.tar",
+      ...foreign,
+    ])
+      first.blobs.files.set(key, new TextEncoder().encode("x"));
+    const second = await setup({
+      precompress: false,
+      reservedPaths: ["/media"],
+      db: first.db,
+      content: first.content,
+      blobs: first.blobs,
+    });
     expectOk(await second.delivery.resumeStale());
     for (const key of foreign) expect(second.blobs.files.has(key), key).toBe(true);
     expect(second.blobs.files.has("site/seite/index.html.gz")).toBe(false);
@@ -296,7 +387,10 @@ describe("delivery/static: precompress", () => {
     const failing = { on: true };
     const db: Persistence = {
       ...real,
-      updateMany: (collection, filter, patch) => (failing.on && collection === STATE && JSON.stringify(filter).includes("precompress") ? Promise.resolve(err(failure("TRANSIENT", "state busy"))) : real.updateMany(collection, filter, patch)),
+      updateMany: (collection, filter, patch) =>
+        failing.on && collection === STATE && JSON.stringify(filter).includes("precompress")
+          ? Promise.resolve(err(failure("TRANSIENT", "state busy")))
+          : real.updateMany(collection, filter, patch),
     };
     const h = await setup({ precompress: true, db });
     const id = await h.create("seite");
@@ -329,9 +423,16 @@ describe("delivery/static: precompress", () => {
     await first.delivery.close();
     expectOk(await first.db.deleteMany(STATE, { id: "orphans" }));
     expectOk(await first.db.createOne(STATE, { id: "build", value: "b1", seq: null, updatedAt: 0 }));
-    const second = await setup({ precompress: true, db: first.db, content: first.content, blobs: first.blobs, now: () => clock.t });
+    const second = await setup({
+      precompress: true,
+      db: first.db,
+      content: first.content,
+      blobs: first.blobs,
+      now: () => clock.t,
+    });
     expectOk(await second.delivery.checkBuild("b1"));
-    for (const key of ["site/alt/index.html", "site/alt/index.html.gz"]) second.blobs.files.set(key, new TextEncoder().encode("x"));
+    for (const key of ["site/alt/index.html", "site/alt/index.html.gz"])
+      second.blobs.files.set(key, new TextEncoder().encode("x"));
     expectOk(await second.delivery.resumeStale());
     clock.t += 301_000;
     expect(expectOk(await second.delivery.resumeStale()).orphans).toBe(2);
@@ -343,7 +444,26 @@ describe("delivery/static: precompress", () => {
 describe("delivery/static: which files get a copy", () => {
   it("names the key of a copy and the content types that are compressed", () => {
     expect(copyKeyOf("site/index.html")).toBe("site/index.html.gz");
-    for (const type of ["text/html", "text/html; charset=utf-8", "text/plain", "application/json", "application/xml", "application/javascript", "image/svg+xml", "application/ld+json", "text/javascript"]) expect(isCompressible(type), type).toBe(true);
-    for (const type of ["image/png", "application/pdf", "application/octet-stream", "video/mp4", "application/gzip", "application/jsonx"]) expect(isCompressible(type), type).toBe(false);
+    for (const type of [
+      "text/html",
+      "text/html; charset=utf-8",
+      "text/plain",
+      "application/json",
+      "application/xml",
+      "application/javascript",
+      "image/svg+xml",
+      "application/ld+json",
+      "text/javascript",
+    ])
+      expect(isCompressible(type), type).toBe(true);
+    for (const type of [
+      "image/png",
+      "application/pdf",
+      "application/octet-stream",
+      "video/mp4",
+      "application/gzip",
+      "application/jsonx",
+    ])
+      expect(isCompressible(type), type).toBe(false);
   });
 });

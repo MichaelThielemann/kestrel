@@ -1,8 +1,35 @@
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { answerOf, blobSha256, sha256Of, type Detection, type MigrationContext, type MigrationNote, type MigrationQuestion, type ModuleStorage, type ShapeMigration, storageMigrationFailed, type ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  answerOf,
+  blobSha256,
+  sha256Of,
+  type Detection,
+  type MigrationContext,
+  type MigrationNote,
+  type MigrationQuestion,
+  type ModuleStorage,
+  type ShapeMigration,
+  storageMigrationFailed,
+  type ShapeMigrationError,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { canonicalMediaType, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { COLLECTION, ITEMS_SCHEMA, LEGACY_KEYS, LEGACY_KEYS_SCHEMA, canonicalIdOf, keyFor, nameFor, suffixedName, urlNameOf } from "./impl.ts";
+import {
+  canonicalMediaType,
+  NEUTRAL_EXTENSION,
+  NEUTRAL_TYPE,
+  publicFormOf,
+} from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import {
+  COLLECTION,
+  ITEMS_SCHEMA,
+  LEGACY_KEYS,
+  LEGACY_KEYS_SCHEMA,
+  canonicalIdOf,
+  keyFor,
+  nameFor,
+  suffixedName,
+  urlNameOf,
+} from "./impl.ts";
 
 /** The module name the storage version row is kept under. */
 export const MODULE = "media/default";
@@ -27,7 +54,11 @@ export interface StorageConfig {
 }
 
 /** Cleans the bytes of a stored SVG the way `sanitize.svg` cleans an upload; `Err` holds the reason it refuses the file. */
-export type SvgSanitizer = (file: { filename: string; contentType: string; data: Uint8Array }) => Promise<Result<Uint8Array, string>>;
+export type SvgSanitizer = (file: {
+  filename: string;
+  contentType: string;
+  data: Uint8Array;
+}) => Promise<Result<Uint8Array, string>>;
 
 /** The `code` of the note about an item whose original is neither at its old key nor at its new one. */
 export const ORIGINAL_MISSING = "original-missing";
@@ -82,13 +113,23 @@ function isDemotedSvg(row: Row): boolean {
 }
 
 function isDemotedType(row: Row): boolean {
-  return publicFormOf(row.contentType, true).extension === NEUTRAL_EXTENSION && canonicalMediaType(row.contentType) !== NEUTRAL_TYPE;
+  return (
+    publicFormOf(row.contentType, true).extension === NEUTRAL_EXTENSION &&
+    canonicalMediaType(row.contentType) !== NEUTRAL_TYPE
+  );
 }
 
-const lostNote = (row: Row, effect: string): MigrationNote => ({ item: row.id, code: ORIGINAL_MISSING, reason: `the original ${row.key} is missing, so the item ${effect}` });
+const lostNote = (row: Row, effect: string): MigrationNote => ({
+  item: row.id,
+  code: ORIGINAL_MISSING,
+  reason: `the original ${row.key} is missing, so the item ${effect}`,
+});
 
 function demotedTypeNote(row: Row, name: string): MigrationNote {
-  return { item: row.id, reason: `${row.key} is stored as ${row.contentType}, a type media/default does not publish as itself: it is kept as ${name} and served as ${NEUTRAL_TYPE}; upload it again as a listed type to serve it as its own type` };
+  return {
+    item: row.id,
+    reason: `${row.key} is stored as ${row.contentType}, a type media/default does not publish as itself: it is kept as ${name} and served as ${NEUTRAL_TYPE}; upload it again as a listed type to serve it as its own type`,
+  };
 }
 
 type SvgOutcome = { sanitized: Uint8Array } | { refused: string };
@@ -96,7 +137,10 @@ type SvgOutcome = { sanitized: Uint8Array } | { refused: string };
 const SVG = "image/svg+xml";
 
 function demotedNote(row: Row, name: string, why: string): MigrationNote {
-  return { item: row.id, reason: `${row.key} is an SVG ${why}: it is kept as ${name} and served as application/octet-stream; upload it again through sanitize.svg to serve it as an image` };
+  return {
+    item: row.id,
+    reason: `${row.key} is an SVG ${why}: it is kept as ${name} and served as application/octet-stream; upload it again through sanitize.svg to serve it as an image`,
+  };
 }
 
 function demotionReason(outcomes: ReadonlyMap<string, SvgOutcome> | null, row: Row): string {
@@ -106,11 +150,18 @@ function demotionReason(outcomes: ReadonlyMap<string, SvgOutcome> | null, row: R
   return "whose original is missing, so sanitize.svg cannot clean it";
 }
 
-async function allRows<T extends Document>(db: Persistence, collection: string): Promise<Result<T[], ShapeMigrationError>> {
+async function allRows<T extends Document>(
+  db: Persistence,
+  collection: string,
+): Promise<Result<T[], ShapeMigrationError>> {
   const rows: T[] = [];
   let cursor: string | null = null;
   for (;;) {
-    const page: Result<{ items: T[] }, ShapeMigrationError> = await db.findMany<T>(collection, cursor === null ? {} : { id: { gt: cursor } }, { sort: { id: "asc" }, limit: PAGE });
+    const page: Result<{ items: T[] }, ShapeMigrationError> = await db.findMany<T>(
+      collection,
+      cursor === null ? {} : { id: { gt: cursor } },
+      { sort: { id: "asc" }, limit: PAGE },
+    );
     if (isErr(page)) return page;
     rows.push(...page.value.items);
     if (page.value.items.length < PAGE) return ok(rows);
@@ -125,7 +176,10 @@ function assign(rows: readonly Row[], prefix: string): { pending: Assignment[]; 
   for (const row of rows) if (!needsWork(row) && row.location !== null) taken.set(row.location, row.id);
   const assigned = new Map<string, Assignment>();
   const conflicts: MigrationNote[] = [];
-  const ordered = [...rows.filter((r) => needsWork(r) && isReadyLike(r)), ...rows.filter((r) => needsWork(r) && !isReadyLike(r))];
+  const ordered = [
+    ...rows.filter((r) => needsWork(r) && isReadyLike(r)),
+    ...rows.filter((r) => needsWork(r) && !isReadyLike(r)),
+  ];
   const place = (row: Row, name: string): void => {
     const location = isTrashed(row) ? null : keyFor(row.folder ?? "", name);
     if (location !== null) taken.set(location, row.id);
@@ -136,7 +190,10 @@ function assign(rows: readonly Row[], prefix: string): { pending: Assignment[]; 
     const location = keyFor(row.folder ?? "", name);
     const holder = taken.get(location);
     if (holder !== undefined) {
-      conflicts.push({ item: row.id, reason: `its location ${location} is held by item ${holder}, and an item that has its new key keeps its name, so no item is converted while both claim it` });
+      conflicts.push({
+        item: row.id,
+        reason: `its location ${location} is held by item ${holder}, and an item that has its new key keeps its name, so no item is converted while both claim it`,
+      });
       continue;
     }
     taken.set(location, row.id);
@@ -157,7 +214,10 @@ function assign(rows: readonly Row[], prefix: string): { pending: Assignment[]; 
   return { pending, conflicts };
 }
 
-async function anyOf(exists: (key: string) => Promise<Result<boolean, ShapeMigrationError>>, keys: readonly string[]): Promise<Result<boolean, ShapeMigrationError>> {
+async function anyOf(
+  exists: (key: string) => Promise<Result<boolean, ShapeMigrationError>>,
+  keys: readonly string[],
+): Promise<Result<boolean, ShapeMigrationError>> {
   for (const key of new Set(keys)) {
     const found = await exists(key);
     if (isErr(found) || found.value) return found;
@@ -170,7 +230,9 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
   const prefix = config.prefix ?? "media/";
   const { sanitizeSvg } = deps;
 
-  const loaded = async (ctx: MigrationContext): Promise<Result<{ rows: Row[]; work: ReturnType<typeof assign> }, ShapeMigrationError>> => {
+  const loaded = async (
+    ctx: MigrationContext,
+  ): Promise<Result<{ rows: Row[]; work: ReturnType<typeof assign> }, ShapeMigrationError>> => {
     const prepared = await ctx.db.ensureCollection(COLLECTION, ITEMS_SCHEMA);
     if (isErr(prepared)) return prepared;
     const rows = await allRows<Row>(ctx.db, COLLECTION);
@@ -178,7 +240,9 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
     return ok({ rows: rows.value, work: assign(rows.value, prefix) });
   };
 
-  const stored = async (ctx: MigrationContext): Promise<Result<(key: string) => Promise<Result<boolean, ShapeMigrationError>>, ShapeMigrationError>> => {
+  const stored = async (
+    ctx: MigrationContext,
+  ): Promise<Result<(key: string) => Promise<Result<boolean, ShapeMigrationError>>, ShapeMigrationError>> => {
     const listed = await ctx.blobs.list(prefix);
     if (isErr(listed)) return listed;
     const keys = new Set(listed.value.map((b) => b.key));
@@ -189,7 +253,11 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
     });
   };
 
-  const lostOriginals = async (rows: readonly Row[], exists: (key: string) => Promise<Result<boolean, ShapeMigrationError>>, cleaned: ReadonlySet<string>): Promise<Result<Set<string>, ShapeMigrationError>> => {
+  const lostOriginals = async (
+    rows: readonly Row[],
+    exists: (key: string) => Promise<Result<boolean, ShapeMigrationError>>,
+    cleaned: ReadonlySet<string>,
+  ): Promise<Result<Set<string>, ShapeMigrationError>> => {
     const lost = new Set<string>();
     for (const { row, key } of assign(rows, prefix).pending) {
       if (isTrashed(row) || key === row.key || cleaned.has(row.id)) continue;
@@ -200,7 +268,12 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
     return ok(lost);
   };
 
-  const cleanedEarlier = async (ctx: MigrationContext, clean: SvgSanitizer, row: Row, owned: ReadonlySet<string>): Promise<Result<Uint8Array | null, ShapeMigrationError>> => {
+  const cleanedEarlier = async (
+    ctx: MigrationContext,
+    clean: SvgSanitizer,
+    row: Row,
+    owned: ReadonlySet<string>,
+  ): Promise<Result<Uint8Array | null, ShapeMigrationError>> => {
     const folder = `${prefix}${row.id}/`;
     const listed = await ctx.blobs.list(folder);
     if (isErr(listed)) return listed;
@@ -210,13 +283,20 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
       const read = await ctx.blobs.get(key);
       if (isErr(read)) return read;
       if (read.value === null) continue;
-      const again = await clean({ filename: row.filename ?? urlNameOf(row.key), contentType: row.contentType, data: read.value });
+      const again = await clean({
+        filename: row.filename ?? urlNameOf(row.key),
+        contentType: row.contentType,
+        data: read.value,
+      });
       if (!isErr(again) && Buffer.from(again.value).equals(read.value)) found.push(read.value);
     }
     return ok(found.length === 1 ? found[0]! : null);
   };
 
-  const svgOutcomes = async (ctx: MigrationContext, rows: readonly Row[]): Promise<Result<Map<string, SvgOutcome> | null, ShapeMigrationError>> => {
+  const svgOutcomes = async (
+    ctx: MigrationContext,
+    rows: readonly Row[],
+  ): Promise<Result<Map<string, SvgOutcome> | null, ShapeMigrationError>> => {
     if (sanitizeSvg === undefined) return ok(null);
     const outcomes = new Map<string, SvgOutcome>();
     const owned = new Set(rows.map((r) => r.key));
@@ -230,13 +310,26 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
         if (earlier.value !== null) outcomes.set(row.id, { sanitized: earlier.value });
         continue;
       }
-      const cleaned = await sanitizeSvg({ filename: row.filename ?? urlNameOf(row.key), contentType: row.contentType, data: read.value });
+      const cleaned = await sanitizeSvg({
+        filename: row.filename ?? urlNameOf(row.key),
+        contentType: row.contentType,
+        data: read.value,
+      });
       outcomes.set(row.id, isErr(cleaned) ? { refused: cleaned.error } : { sanitized: cleaned.value });
     }
     return ok(outcomes);
   };
 
-  const decided = async (ctx: MigrationContext, rows: Row[], exists: (key: string) => Promise<Result<boolean, ShapeMigrationError>>): Promise<Result<{ lost: Set<string>; work: ReturnType<typeof assign>; svgs: Map<string, SvgOutcome> | null }, ShapeMigrationError>> => {
+  const decided = async (
+    ctx: MigrationContext,
+    rows: Row[],
+    exists: (key: string) => Promise<Result<boolean, ShapeMigrationError>>,
+  ): Promise<
+    Result<
+      { lost: Set<string>; work: ReturnType<typeof assign>; svgs: Map<string, SvgOutcome> | null },
+      ShapeMigrationError
+    >
+  > => {
     const answer = answerOf(ctx, MISSING_ORIGINAL);
     if (isErr(answer)) return answer;
     const svgs = await svgOutcomes(ctx, rows);
@@ -245,10 +338,16 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
       const outcome = svgs.value?.get(row.id);
       return outcome !== undefined && "sanitized" in outcome ? { ...row, svgSanitized: true, contentType: SVG } : row;
     });
-    const cleaned = new Set([...(svgs.value ?? new Map<string, SvgOutcome>())].filter(([, outcome]) => "sanitized" in outcome).map(([id]) => id));
+    const cleaned = new Set(
+      [...(svgs.value ?? new Map<string, SvgOutcome>())]
+        .filter(([, outcome]) => "sanitized" in outcome)
+        .map(([id]) => id),
+    );
     const lost = answer.value === "trash" ? await lostOriginals(marked, exists, cleaned) : ok(new Set<string>());
     if (isErr(lost)) return lost;
-    const effective = marked.map((row): Row => (lost.value.has(row.id) ? { ...row, status: "trashed", location: null } : row));
+    const effective = marked.map((row): Row =>
+      lost.value.has(row.id) ? { ...row, status: "trashed", location: null } : row,
+    );
     return ok({ lost: lost.value, work: assign(effective, prefix), svgs: svgs.value });
   };
 
@@ -257,7 +356,10 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
     sample: [...work.pending.map((a) => a.row.id), ...work.conflicts.map((c) => c.item)].slice(0, SAMPLE),
   });
 
-  const recordLegacyKeys = async (ctx: MigrationContext, rows: readonly Row[]): Promise<Result<number, ShapeMigrationError>> => {
+  const recordLegacyKeys = async (
+    ctx: MigrationContext,
+    rows: readonly Row[],
+  ): Promise<Result<number, ShapeMigrationError>> => {
     const ids = new Set(rows.map((r) => r.id));
     const owner = new Map(rows.filter((r) => canonicalIdOf(r.key, prefix) !== r.id).map((r) => [r.key, r.id]));
     const prepared = await ctx.db.ensureCollection(LEGACY_KEYS, LEGACY_KEYS_SCHEMA);
@@ -267,11 +369,25 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
     const recorded = new Set(known.value.map((r) => r.key));
     const listed = await ctx.blobs.list(prefix);
     if (isErr(listed)) return listed;
-    const unowned = listed.value.map((b) => b.key).filter((key) => !owner.has(key) && !key.slice(prefix.length).split("/").slice(0, -1).some((segment) => ids.has(segment)));
+    const unowned = listed.value
+      .map((b) => b.key)
+      .filter(
+        (key) =>
+          !owner.has(key) &&
+          !key
+            .slice(prefix.length)
+            .split("/")
+            .slice(0, -1)
+            .some((segment) => ids.has(segment)),
+      );
     let added = 0;
     for (const key of [...owner.keys(), ...unowned]) {
       if (recorded.has(key)) continue;
-      const created = await ctx.db.createOne(LEGACY_KEYS, { key, mediaId: owner.get(key) ?? null, recordedAt: ctx.now() });
+      const created = await ctx.db.createOne(LEGACY_KEYS, {
+        key,
+        mediaId: owner.get(key) ?? null,
+        recordedAt: ctx.now(),
+      });
       if (isErr(created) && created.error.code !== "CONFLICT") return created;
       added += 1;
     }
@@ -316,7 +432,12 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
         if (source.value || (!target.value && svg !== undefined && "sanitized" in svg)) copies += 1;
         else if (!target.value) {
           missing += 1;
-          notes.push(lostNote(row, decision.value.lost.has(row.id) ? "is moved to the trash" : "gets its new key without a file"));
+          notes.push(
+            lostNote(
+              row,
+              decision.value.lost.has(row.id) ? "is moved to the trash" : "gets its new key without a file",
+            ),
+          );
         }
         if (name !== nameOf(row)) renamed += 1;
         if (isDemotedSvg(row)) {
@@ -328,7 +449,20 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
           notes.push(demotedTypeNote(row, name));
         }
       }
-      return ok({ counts: { items: work.pending.length, copies, renamed, missingOriginals: missing, trashed: decision.value.lost.size, svgSanitized, svgDemoted, typeDemoted, conflicts: work.conflicts.length }, notes });
+      return ok({
+        counts: {
+          items: work.pending.length,
+          copies,
+          renamed,
+          missingOriginals: missing,
+          trashed: decision.value.lost.size,
+          svgSanitized,
+          svgDemoted,
+          typeDemoted,
+          conflicts: work.conflicts.length,
+        },
+        notes,
+      });
     },
 
     async apply(ctx) {
@@ -340,7 +474,15 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
       if (isErr(decision)) return decision;
       const { lost, work, svgs } = decision.value;
       if (work.conflicts.length > 0) {
-        return err(storageMigrationFailed(`${ID_KEY_LAYOUT}: ${work.conflicts.length} item(s) in the new key layout share a location: ${work.conflicts.map((c) => c.item).slice(0, SAMPLE).join(", ")}`, { conflicts: work.conflicts }));
+        return err(
+          storageMigrationFailed(
+            `${ID_KEY_LAYOUT}: ${work.conflicts.length} item(s) in the new key layout share a location: ${work.conflicts
+              .map((c) => c.item)
+              .slice(0, SAMPLE)
+              .join(", ")}`,
+            { conflicts: work.conflicts },
+          ),
+        );
       }
       const recorded = await recordLegacyKeys(ctx, state.value.rows);
       if (isErr(recorded)) return recorded;
@@ -381,7 +523,10 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
             const targetSha = await blobSha256(ctx, key, target.value);
             if (isErr(targetSha)) return targetSha;
             if (target.value.size !== row.size || (row.checksum !== null && targetSha.value !== row.checksum)) {
-              notes.push({ item: row.id, reason: `the bytes at ${key} differ from the item's recorded size or checksum, and its original ${row.key} is gone; the item records those of ${key}` });
+              notes.push({
+                item: row.id,
+                reason: `the bytes at ${key} differ from the item's recorded size or checksum, and its original ${row.key} is gone; the item records those of ${key}`,
+              });
             }
             Object.assign(patch, { size: target.value.size, checksum: targetSha.value });
           } else {
@@ -391,16 +536,25 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
               if (isErr(read)) return read;
               sourceSha = read.value;
               if (source.value.size !== row.size || (row.checksum !== null && sourceSha !== row.checksum)) {
-                notes.push({ item: row.id, reason: `the bytes at ${row.key} differ from the item's recorded size or checksum; the item records those of the copy` });
+                notes.push({
+                  item: row.id,
+                  reason: `the bytes at ${row.key} differ from the item's recorded size or checksum; the item records those of the copy`,
+                });
               }
             }
             const bytes = cleaned;
-            const want = bytes === null ? { size: source.value!.size, sha: sourceSha! } : { size: bytes.byteLength, sha: sha256Of(bytes) };
+            const want =
+              bytes === null
+                ? { size: source.value!.size, sha: sourceSha! }
+                : { size: bytes.byteLength, sha: sha256Of(bytes) };
             Object.assign(patch, { size: want.size, checksum: want.sha });
             const targetSha = target.value === null ? ok(null) : await blobSha256(ctx, key, target.value);
             if (isErr(targetSha)) return targetSha;
             if (target.value === null || target.value.size !== want.size || targetSha.value !== want.sha) {
-              const done = bytes === null ? await ctx.blobOps.copy(row.key, key, { contentType: row.contentType }) : await ctx.blobs.put(key, bytes, { contentType: SVG });
+              const done =
+                bytes === null
+                  ? await ctx.blobOps.copy(row.key, key, { contentType: row.contentType })
+                  : await ctx.blobs.put(key, bytes, { contentType: SVG });
               if (isErr(done)) return done;
               const written = await ctx.blobOps.head(key);
               if (isErr(written)) return written;
@@ -408,7 +562,12 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
               if (isErr(writtenSha)) return writtenSha;
               if (written.value === null || written.value.size !== want.size || writtenSha.value !== want.sha) {
                 const what = bytes === null ? "the copy" : "the sanitized copy";
-                return err(storageMigrationFailed(`${ID_KEY_LAYOUT}: ${what} of ${row.key} at ${key} does not match the ${bytes === null ? "original" : "sanitized bytes"}`, { item: row.id, from: row.key, to: key }));
+                return err(
+                  storageMigrationFailed(
+                    `${ID_KEY_LAYOUT}: ${what} of ${row.key} at ${key} does not match the ${bytes === null ? "original" : "sanitized bytes"}`,
+                    { item: row.id, from: row.key, to: key },
+                  ),
+                );
               }
               copied += 1;
             }
@@ -417,7 +576,19 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
         const switched = await ctx.db.updateOne(COLLECTION, row.id, patch);
         if (isErr(switched)) return switched;
       }
-      return ok({ counts: { items: work.pending.length, copied, missingOriginals: notes.filter((n) => n.code === ORIGINAL_MISSING).length, trashed, svgSanitized, svgDemoted, typeDemoted, legacyKeys: recorded.value }, notes });
+      return ok({
+        counts: {
+          items: work.pending.length,
+          copied,
+          missingOriginals: notes.filter((n) => n.code === ORIGINAL_MISSING).length,
+          trashed,
+          svgSanitized,
+          svgDemoted,
+          typeDemoted,
+          legacyKeys: recorded.value,
+        },
+        notes,
+      });
     },
   };
 

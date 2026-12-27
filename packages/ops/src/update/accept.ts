@@ -18,7 +18,13 @@ export async function accept(ctx: UpdateContext, run: UpdateRun): Promise<Update
     const retired = await retireStep(ctx, run, true);
     if (!retired.ok) {
       const message = fixedText`update run ${literal(run.runId)} is not accepted: retiring its previous releases failed: ${retired.error}; their droplets can still be started by the platform until update accept, run again once the target answers, has retired them`;
-      return { exitCode: UPDATE_EXIT.refused, runId: run.runId, state: run.state, message, report: reportOf(await readUpdateRun(ctx, run.runId)) };
+      return {
+        exitCode: UPDATE_EXIT.refused,
+        runId: run.runId,
+        state: run.state,
+        message,
+        report: reportOf(await readUpdateRun(ctx, run.runId)),
+      };
     }
   }
   await ctx.journal.record("accept", "done", { phase: "accept", cutoverBackup: run.cutoverBackup });

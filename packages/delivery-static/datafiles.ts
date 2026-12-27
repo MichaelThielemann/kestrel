@@ -7,7 +7,14 @@ import { createReadMedia } from "./datamedia.ts";
 import type { DataSource } from "./dataplan.ts";
 import { createFileComparison, storedNames, type FileComparison } from "./comparefiles.ts";
 import { encodePieces, joined, nextTurn, sha256 } from "./encoding.ts";
-import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
+import {
+  createOwnedFiles,
+  filesDigest,
+  recordedDigest,
+  stoppedFailure,
+  type OwnedFilesConfig,
+  type OwnedFilesDeps,
+} from "./ownedfiles.ts";
 import type { ChangeRow, DataExportFile, DeliveryError, ExportOutcome, StatusRow } from "./types.ts";
 import { CHANGES, DATA_FILE, DATA_OUTCOME, MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
 import { failedOutcome, reasonText, reservedMatch, transientOnly } from "./helpers.ts";
@@ -74,16 +81,53 @@ export interface Datafiles {
 }
 
 export function createDatafiles(rt: Runtime): Datafiles {
-  const { config, content, site, blobs, db, logger, now, claimTtlMs, model, deliveredTypes, deliveredLocales, dependencies, data: sources, state } = rt.env;
+  const {
+    config,
+    content,
+    site,
+    blobs,
+    db,
+    logger,
+    now,
+    claimTtlMs,
+    model,
+    deliveredTypes,
+    deliveredLocales,
+    dependencies,
+    data: sources,
+    state,
+  } = rt.env;
   const { siteRules, dbFailure, pagedRows, writeState, logged, recordingThrow, fileRecords } = rt.base;
   const records = fileRecords(DATA_FILE);
-  const owned: OwnedFilesConfig = { directory: `${config.prefix}${DATA_DIRECTORY}`, contentType: DATA_CONTENT_TYPE, precompress: config.precompress, claimTtlMs };
-  const ownedDeps: OwnedFilesDeps = { blobs, logger, records, now, copiesReady: () => rt.copies.copiesReady(), stopping: () => state.stopping };
+  const owned: OwnedFilesConfig = {
+    directory: `${config.prefix}${DATA_DIRECTORY}`,
+    contentType: DATA_CONTENT_TYPE,
+    precompress: config.precompress,
+    claimTtlMs,
+  };
+  const ownedDeps: OwnedFilesDeps = {
+    blobs,
+    logger,
+    records,
+    now,
+    copiesReady: () => rt.copies.copiesReady(),
+    stopping: () => state.stopping,
+  };
   const files = createOwnedFiles(owned, ownedDeps);
   const answers = new Map<string, Answer>();
   const building = new Map<string, Promise<Result<Answer, DeliveryError>>>();
   const told = new Set<string>();
-  const shaping = sha256(JSON.stringify({ collections: config.data.collections, types: config.types, unlisted: config.unlistedPaths, prefixPrimary: config.prefixPrimary, fallback: config.fallback, precompress: config.precompress, model }));
+  const shaping = sha256(
+    JSON.stringify({
+      collections: config.data.collections,
+      types: config.types,
+      unlisted: config.unlistedPaths,
+      prefixPrimary: config.prefixPrimary,
+      fallback: config.fallback,
+      precompress: config.precompress,
+      model,
+    }),
+  );
 
   const readItems = createDataItems({
     content,
@@ -103,10 +147,19 @@ export function createDatafiles(rt: Runtime): Datafiles {
         };
         const waiting = await unobserved(() => visitWaiting(type, addAll, { locale, ids }));
         if (isErr(waiting)) return waiting;
-        const listed = await pagedRows({ type, locale, state: { in: MARKABLE }, path: { ne: null }, ...(ids === undefined ? {} : { docId: { in: [...ids] } }) }, (rows) => {
-          for (const { docId, path } of rows) if (path !== null) add({ docId, path });
-          return ok();
-        });
+        const listed = await pagedRows(
+          {
+            type,
+            locale,
+            state: { in: MARKABLE },
+            path: { ne: null },
+            ...(ids === undefined ? {} : { docId: { in: [...ids] } }),
+          },
+          (rows) => {
+            for (const { docId, path } of rows) if (path !== null) add({ docId, path });
+            return ok();
+          },
+        );
         return isErr(listed) ? listed : ok(paths);
       };
     },
@@ -115,7 +168,11 @@ export function createDatafiles(rt: Runtime): Datafiles {
       const field = `${collection}.${path}`;
       if (told.has(field)) return;
       told.add(field);
-      logWarn(logger, `delivery/static: data.collections.${collection}.fields names ${JSON.stringify(path)}, which holds more than a plain value in at least one entry; the data file leaves it out there. Name its members, write ${path}[] for a list of plain values, or mark it with { whole: ${JSON.stringify(path)} }`, { collection, path });
+      logWarn(
+        logger,
+        `delivery/static: data.collections.${collection}.fields names ${JSON.stringify(path)}, which holds more than a plain value in at least one entry; the data file leaves it out there. Name its members, write ${path}[] for a list of plain values, or mark it with { whole: ${JSON.stringify(path)} }`,
+        { collection, path },
+      );
     },
     media: createReadMedia(rt.env, () => state.stopping),
     stopping: () => state.stopping,
@@ -123,13 +180,20 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   const stateOf = (locale: string, revision: string): string => `${locale}:${revision}`;
 
-  const names = (filter: (source: DataSource) => boolean): string[] => [...sources].filter(([, source]) => filter(source)).map(([name]) => name);
-  const showing = (type: string): string[] => names((source) => source.types.includes(type) || source.pages.includes(type));
-  const among = (outcomes: ReadonlySet<string>): string[] => [...sources.keys()].filter((type) => outcomes.has(`${DATA_OUTCOME}${type}`));
+  const names = (filter: (source: DataSource) => boolean): string[] =>
+    [...sources].filter(([, source]) => filter(source)).map(([name]) => name);
+  const showing = (type: string): string[] =>
+    names((source) => source.types.includes(type) || source.pages.includes(type));
+  const among = (outcomes: ReadonlySet<string>): string[] =>
+    [...sources.keys()].filter((type) => outcomes.has(`${DATA_OUTCOME}${type}`));
   const showingPaths = (): string[] => names((source) => source.pages.length > 0 || source.linked);
 
-  const comparedPages = (source: DataSource): readonly string[] => (source.media.length > 0 ? [] : source.linked ? deliveredTypes : source.pages);
-  const seenBy = (source: DataSource) => (pages: SeenPages): string => sha256(JSON.stringify(comparedPages(source).map((type) => [type, pages.paths.get(type) ?? ""])));
+  const comparedPages = (source: DataSource): readonly string[] =>
+    source.media.length > 0 ? [] : source.linked ? deliveredTypes : source.pages;
+  const seenBy =
+    (source: DataSource) =>
+    (pages: SeenPages): string =>
+      sha256(JSON.stringify(comparedPages(source).map((type) => [type, pages.paths.get(type) ?? ""])));
 
   const fingerprint = async (source: DataSource): Promise<Result<Fingerprint, DeliveryError>> => {
     const at = now();
@@ -149,13 +213,28 @@ export function createDatafiles(rt: Runtime): Datafiles {
       parts.push(delivered.value);
       const recovered = await rt.exportfiles.hasRecovered();
       if (isErr(recovered)) return recovered;
-      for (const waiting of recovered.value ? [] : [{}, { state: { in: ["draft", "error"] }, path: null, staleAttempts: { lt: dependencies.maxAttempts } }]) {
+      for (const waiting of recovered.value
+        ? []
+        : [{}, { state: { in: ["draft", "error"] }, path: null, staleAttempts: { lt: dependencies.maxAttempts } }]) {
         const rows = await db.count(STATUS, { type: { in: source.pages }, ...waiting });
         if (isErr(rows)) return err(dbFailure(rows.error));
         parts.push(rows.value);
       }
     }
-    const last = await db.findMany<ChangeRow>(CHANGES, { type: { in: [...types, ...source.pages.map(deliveredChange), ...(source.linked ? [PATH_CHANGE] : []), ...(source.media.length > 0 ? [mediaChange(source.plan.type)] : [])] } }, { sort: { id: "desc" }, limit: 1 });
+    const last = await db.findMany<ChangeRow>(
+      CHANGES,
+      {
+        type: {
+          in: [
+            ...types,
+            ...source.pages.map(deliveredChange),
+            ...(source.linked ? [PATH_CHANGE] : []),
+            ...(source.media.length > 0 ? [mediaChange(source.plan.type)] : []),
+          ],
+        },
+      },
+      { sort: { id: "desc" }, limit: 1 },
+    );
     if (isErr(last)) return err(dbFailure(last.error));
     parts.push(last.value.items[0]?.id ?? "");
     if (source.media.length > 0) {
@@ -175,17 +254,28 @@ export function createDatafiles(rt: Runtime): Datafiles {
       const after = await fingerprint(source);
       if (isErr(after)) return after;
       const same = after.value.key === before.value.key;
-      if (same || tries >= READ_TRIES) return ok({ items: items.value, key: before.value.key, reusable: same && before.value.showsLaterChanges });
+      if (same || tries >= READ_TRIES)
+        return ok({ items: items.value, key: before.value.key, reusable: same && before.value.showsLaterChanges });
     }
   };
 
-  const filesOf = (source: DataSource, locale: string, { lines, revision }: DataItems): Array<{ name: string; pieces: Iterable<string> }> => {
+  const filesOf = (
+    source: DataSource,
+    locale: string,
+    { lines, revision }: DataItems,
+  ): Array<{ name: string; pieces: Iterable<string> }> => {
     const { type, itemsPerFile } = source.plan;
     const parts = partsOf(itemsPerFile, lines);
-    return parts.map((part, index) => ({ name: dataFileName(locale, index + 1), pieces: dataFilePieces({ collection: type, locale, total: lines.length, files: parts.length, revision }, part) }));
+    return parts.map((part, index) => ({
+      name: dataFileName(locale, index + 1),
+      pieces: dataFilePieces({ collection: type, locale, total: lines.length, files: parts.length, revision }, part),
+    }));
   };
 
-  const partOf = (file: string, among: readonly string[] = deliveredLocales): { locale: string; part: number } | undefined => {
+  const partOf = (
+    file: string,
+    among: readonly string[] = deliveredLocales,
+  ): { locale: string; part: number } | undefined => {
     for (const locale of among) {
       if (dataFileName(locale) === file) return { locale, part: 1 };
       const stem = dataFileName(locale).slice(0, -".json".length);
@@ -195,7 +285,8 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return undefined;
   };
 
-  const partIn = (type: string, name: string): { locale: string; part: number } | undefined => (name.startsWith(`${type}/`) ? partOf(name.slice(type.length + 1)) : undefined);
+  const partIn = (type: string, name: string): { locale: string; part: number } | undefined =>
+    name.startsWith(`${type}/`) ? partOf(name.slice(type.length + 1)) : undefined;
 
   const presentNames = async (type: string): Promise<Result<string[], DeliveryError>> => {
     const recorded = await records.all();
@@ -207,7 +298,12 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   type Written = { hashes: Array<[name: string, hash: string]>; again: boolean };
 
-  const write = async (source: DataSource, locale: string, items: DataItems, present: readonly string[]): Promise<Result<Written, DeliveryError>> => {
+  const write = async (
+    source: DataSource,
+    locale: string,
+    items: DataItems,
+    present: readonly string[],
+  ): Promise<Result<Written, DeliveryError>> => {
     const { type } = source.plan;
     const parts = filesOf(source, locale, items);
     const out: Written = { hashes: [], again: false };
@@ -218,7 +314,11 @@ export function createDatafiles(rt: Runtime): Datafiles {
       out.hashes.push([`${type}/${name}`, hash]);
       out.again ||= again;
       if (stored && bytes > config.data.warnBytes) {
-        logWarn(logger, `delivery/static: the data file ${DATA_DIRECTORY}${type}/${name} has ${bytes} bytes, more than data.warnBytes (${config.data.warnBytes}); data.collections.${type}.itemsPerFile splits it`, { file: `${DATA_DIRECTORY}${type}/${name}`, bytes, entries: items.lines.length });
+        logWarn(
+          logger,
+          `delivery/static: the data file ${DATA_DIRECTORY}${type}/${name} has ${bytes} bytes, more than data.warnBytes (${config.data.warnBytes}); data.collections.${type}.itemsPerFile splits it`,
+          { file: `${DATA_DIRECTORY}${type}/${name}`, bytes, entries: items.lines.length },
+        );
       }
     }
     for (const name of present) {
@@ -230,7 +330,9 @@ export function createDatafiles(rt: Runtime): Datafiles {
     return ok(out);
   };
 
-  const exportCollection = (source: DataSource): Promise<Result<{ entries: number; key: string; files: string; states: Set<string> }, DeliveryError>> =>
+  const exportCollection = (
+    source: DataSource,
+  ): Promise<Result<{ entries: number; key: string; files: string; states: Set<string> }, DeliveryError>> =>
     files.locked(async () => {
       for (let round = 1; ; round++) {
         let entries = 0;
@@ -256,7 +358,8 @@ export function createDatafiles(rt: Runtime): Datafiles {
         }
         const after = await fingerprint(source);
         if (isErr(after)) return after;
-        if ((after.value.key === key && !again) || round >= EXPORT_ROUNDS) return ok({ entries, key: key ?? "", files: filesDigest(hashes), states });
+        if ((after.value.key === key && !again) || round >= EXPORT_ROUNDS)
+          return ok({ entries, key: key ?? "", files: filesDigest(hashes), states });
       }
     }, source.plan.type);
 
@@ -267,7 +370,9 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   const leftovers = async (): Promise<Result<boolean, DeliveryError>> => {
     const recorded = await records.all();
-    return isErr(recorded) ? err(transientOnly(recorded.error, "data export")) : ok(![...recorded.value.keys()].every(configured));
+    return isErr(recorded)
+      ? err(transientOnly(recorded.error, "data export"))
+      : ok(![...recorded.value.keys()].every(configured));
   };
 
   const removeLeftovers = async (): Promise<Result<void, DeliveryError>> => {
@@ -277,7 +382,10 @@ export function createDatafiles(rt: Runtime): Datafiles {
 
   const isNameOfAnExport = (name: string): boolean => {
     const at = name.indexOf("/");
-    return Object.hasOwn(model.types, name.slice(0, at)) && partOf(name.slice(at + 1), [...deliveredLocales, ""]) !== undefined;
+    return (
+      Object.hasOwn(model.types, name.slice(0, at)) &&
+      partOf(name.slice(at + 1), [...deliveredLocales, ""]) !== undefined
+    );
   };
 
   const compare = createFileComparison(owned, ownedDeps, {
@@ -295,23 +403,51 @@ export function createDatafiles(rt: Runtime): Datafiles {
     const begun = performance.now();
     const id = `${DATA_OUTCOME}${type}`;
     const msSoFar = (): number => Math.ceil(performance.now() - begun);
-    const record = async (outcome: ExportOutcome & Partial<RecordedOutcome>): Promise<void> => logged("could not record the outcome of a data export", { collection: type })(await writeState(id, JSON.stringify(outcome)));
+    const record = async (outcome: ExportOutcome & Partial<RecordedOutcome>): Promise<void> =>
+      logged("could not record the outcome of a data export", { collection: type })(
+        await writeState(id, JSON.stringify(outcome)),
+      );
     const recordFailed = async (failed: DeliveryError): Promise<void> => {
       const ms = msSoFar();
       const last = await rt.exportfiles.readRecorded(id);
-      await record({ ...failedOutcome(now(), failed), startedAt, ms, files: isErr(last) ? null : (last.value?.files ?? null) });
+      await record({
+        ...failedOutcome(now(), failed),
+        startedAt,
+        ms,
+        files: isErr(last) ? null : (last.value?.files ?? null),
+      });
     };
-    const pages = comparedPages(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(comparedPages(source));
-    const exported = isErr(pages) ? err(transientOnly(pages.error, "data export")) : await recordingThrow(() => exportCollection(source), recordFailed);
+    const pages =
+      comparedPages(source).length === 0 ? ok(null) : await rt.exportfiles.indexFiles.seen(comparedPages(source));
+    const exported = isErr(pages)
+      ? err(transientOnly(pages.error, "data export"))
+      : await recordingThrow(() => exportCollection(source), recordFailed);
     if (isErr(exported)) {
       if (!state.stopping) await recordFailed(exported.error);
       return exported;
     }
     const ms = msSoFar();
     const seen = isErr(pages) || pages.value === null ? null : seenBy(source)(pages.value);
-    await record({ at: now(), entries: exported.value.entries, error: null, skipped: false, startedAt, ms, key: exported.value.key, seen, files: exported.value.files });
+    await record({
+      at: now(),
+      entries: exported.value.entries,
+      error: null,
+      skipped: false,
+      startedAt,
+      ms,
+      key: exported.value.key,
+      seen,
+      files: exported.value.files,
+    });
     const marked = source.media.length > 0 ? await rt.dependents.markBehind(type, exported.value.states) : ok();
-    if (isErr(marked)) return err(failure("TRANSIENT", `delivery/static: wrote the data files of ${type}, but could not mark the pages that show them in another state${reasonText(marked.error)}; the next export marks them`, { cause: marked.error }));
+    if (isErr(marked))
+      return err(
+        failure(
+          "TRANSIENT",
+          `delivery/static: wrote the data files of ${type}, but could not mark the pages that show them in another state${reasonText(marked.error)}; the next export marks them`,
+          { cause: marked.error },
+        ),
+      );
     return ok({ entries: exported.value.entries });
   };
 
@@ -341,7 +477,12 @@ export function createDatafiles(rt: Runtime): Datafiles {
       const current = await fingerprint(source);
       if (isErr(current)) return current;
       const stored = recordedDigest([...recorded.value].filter(([name]) => partIn(type, name) !== undefined));
-      out.push({ id: `${DATA_OUTCOME}${type}`, key: current.value.key, stored, seen: comparedPages(source).length === 0 ? null : seenBy(source) });
+      out.push({
+        id: `${DATA_OUTCOME}${type}`,
+        key: current.value.key,
+        stored,
+        seen: comparedPages(source).length === 0 ? null : seenBy(source),
+      });
       await nextTurn();
     }
     return ok(out);
@@ -352,14 +493,25 @@ export function createDatafiles(rt: Runtime): Datafiles {
     for (const name of sources.keys()) {
       const one = await rt.exportfiles.readOutcome(`${DATA_OUTCOME}${name}`);
       if (isErr(one)) return one;
-      if (one.value !== null) ran.push({ ...one.value, error: one.value.error === null ? null : `${name}: ${one.value.error}` });
+      if (one.value !== null)
+        ran.push({ ...one.value, error: one.value.error === null ? null : `${name}: ${one.value.error}` });
     }
     if (ran.length === 0) return ok(null);
     const failed = ran.find(({ error }) => error !== null);
-    return ok({ at: Math.max(...ran.map(({ at }) => at)), entries: ran.reduce((sum, { entries }) => sum + entries, 0), error: failed?.error ?? null, ...(failed?.reason === undefined ? {} : { reason: failed.reason }), skipped: false });
+    return ok({
+      at: Math.max(...ran.map(({ at }) => at)),
+      entries: ran.reduce((sum, { entries }) => sum + entries, 0),
+      error: failed?.error ?? null,
+      ...(failed?.reason === undefined ? {} : { reason: failed.reason }),
+      skipped: false,
+    });
   };
 
-  const buildAnswer = async (source: DataSource, locale: string, id: string): Promise<Result<Answer, DeliveryError>> => {
+  const buildAnswer = async (
+    source: DataSource,
+    locale: string,
+    id: string,
+  ): Promise<Result<Answer, DeliveryError>> => {
     const read = await readSettled(source, locale);
     if (isErr(read)) return read;
     const { items, key, reusable } = read.value;
@@ -412,34 +564,74 @@ export function createDatafiles(rt: Runtime): Datafiles {
     const source = sources.get(collection);
     const part = partOf(file);
     if (source === undefined || part === undefined) return ok(null);
-    for (const type of [...source.types, ...source.pages.map(deliveredChange), ...(source.media.length > 0 ? [mediaChange(collection)] : [])]) noteRead({ kind: "type", type });
+    for (const type of [
+      ...source.types,
+      ...source.pages.map(deliveredChange),
+      ...(source.media.length > 0 ? [mediaChange(collection)] : []),
+    ])
+      noteRead({ kind: "type", type });
     const answer = await answerOf(source, part.locale);
     if (isErr(answer)) return answer;
-    if (source.media.length > 0) noteRead({ kind: "document", type: dataState(collection), id: stateOf(part.locale, answer.value.revision) });
+    if (source.media.length > 0)
+      noteRead({ kind: "document", type: dataState(collection), id: stateOf(part.locale, answer.value.revision) });
     for (const read of answer.value.reads) noteRead(read);
     return ok(answer.value.files.get(file) ?? null);
   };
 
-  const servedAt = (row: Pick<StatusRow, "state" | "path"> | null): string | null => (row !== null && MARKABLE.includes(row.state) ? row.path : null);
+  const servedAt = (row: Pick<StatusRow, "state" | "path"> | null): string | null =>
+    row !== null && MARKABLE.includes(row.state) ? row.path : null;
 
-  const pageChanged = async (type: string, docId: string, before: string | null, after: string | null): Promise<void> => {
+  const pageChanged = async (
+    type: string,
+    docId: string,
+    before: string | null,
+    after: string | null,
+  ): Promise<void> => {
     const shown = names((source) => source.pages.includes(type));
     if (before === after || shown.length === 0) return;
-    logged("could not request the data files that show a page, the recovery pass does", { type, docId })(await rt.scheduler.requestData(shown));
+    logged("could not request the data files that show a page, the recovery pass does", { type, docId })(
+      await rt.scheduler.requestData(shown),
+    );
     const marked = await rt.dependents.markReaders(deliveredChange(type), [docId]);
-    if (isErr(marked)) logger.error("delivery/static: could not mark the outputs that show the entries of a page's collection", { type, docId, ...errorData(marked.error) });
+    if (isErr(marked))
+      logger.error("delivery/static: could not mark the outputs that show the entries of a page's collection", {
+        type,
+        docId,
+        ...errorData(marked.error),
+      });
   };
 
   const warnAboutPages = async (): Promise<void> => {
     if (sources.size === 0) return;
     const root = `/${DATA_DIRECTORY.slice(0, -1)}`;
-    const rows = await db.findMany<StatusRow>(STATUS, { path: { like: `${root}%` }, state: { in: [...MARKABLE, "withheld"] } });
+    const rows = await db.findMany<StatusRow>(STATUS, {
+      path: { like: `${root}%` },
+      state: { in: [...MARKABLE, "withheld"] },
+    });
     if (isErr(rows)) return;
     for (const row of rows.value.items) {
       if (row.path === null || reservedMatch(row.path, [root]) === undefined) continue;
-      logWarn(logger, `delivery/static: ${row.type}/${row.docId} is delivered at ${row.path}, but ${root} belongs to the data files (${dataFilePath([...sources.keys()][0] ?? "", deliveredLocales[0] ?? "")}); its next render fails with "path ${row.path} is reserved", so give the page another address`, { type: row.type, docId: row.docId, locale: row.locale, path: row.path });
+      logWarn(
+        logger,
+        `delivery/static: ${row.type}/${row.docId} is delivered at ${row.path}, but ${root} belongs to the data files (${dataFilePath([...sources.keys()][0] ?? "", deliveredLocales[0] ?? "")}); its next render fails with "path ${row.path} is reserved", so give the page another address`,
+        { type: row.type, docId: row.docId, locale: row.locale, path: row.path },
+      );
     }
   };
 
-  return { showing, showingPaths, exportDataNow, removeLeftovers, leftovers, compare, checks, among, readOutcome, readData, servedAt, pageChanged, warnAboutPages };
+  return {
+    showing,
+    showingPaths,
+    exportDataNow,
+    removeLeftovers,
+    leftovers,
+    compare,
+    checks,
+    among,
+    readOutcome,
+    readData,
+    servedAt,
+    pageChanged,
+    warnAboutPages,
+  };
 }

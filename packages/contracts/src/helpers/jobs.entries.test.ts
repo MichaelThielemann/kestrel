@@ -18,11 +18,31 @@ describe("the runs of an entry", () => {
   beforeEach(async () => {
     clock = 1000;
     db = createFakePersistence();
-    expectOk(await db.ensureCollection(ENTRIES, { jobId: "string", state: "string", generation: "number", attempts: "number", runId: "string", updatedAt: "number" }));
+    expectOk(
+      await db.ensureCollection(ENTRIES, {
+        jobId: "string",
+        state: "string",
+        generation: "number",
+        attempts: "number",
+        runId: "string",
+        updatedAt: "number",
+      }),
+    );
     runs = createEntryRuns<Row>(db, ENTRIES, () => ({ updatedAt: clock }));
   });
 
-  const entry = async (more: Partial<Row> = {}): Promise<Row> => expectOk(await db.createOne<Row>(ENTRIES, { jobId: "job", state: "pending", generation: 0, attempts: 0, runId: null, updatedAt: 1, ...more }));
+  const entry = async (more: Partial<Row> = {}): Promise<Row> =>
+    expectOk(
+      await db.createOne<Row>(ENTRIES, {
+        jobId: "job",
+        state: "pending",
+        generation: 0,
+        attempts: 0,
+        runId: null,
+        updatedAt: 1,
+        ...more,
+      }),
+    );
   const stored = async (row: Row): Promise<Row> => {
     const found = expectOk(await db.findOne<Row>(ENTRIES, { id: row.id }));
     if (found === null) throw new Error("the entry is gone");
@@ -57,7 +77,16 @@ describe("the runs of an entry", () => {
   });
 
   const putBack = (row: Row) => ({ state: "pending", generation: row.generation + 1, runId: null });
-  const release = (more: Partial<ReleaseOptions<Row>> = {}) => runs.release({ filter: { jobId: "job", updatedAt: { lt: clock - 100 } }, maxAttempts: 3, limit: 10, whenRetrying: "givenUp", putBack, givenUp: () => ({ state: "settled" }), ...more });
+  const release = (more: Partial<ReleaseOptions<Row>> = {}) =>
+    runs.release({
+      filter: { jobId: "job", updatedAt: { lt: clock - 100 } },
+      maxAttempts: 3,
+      limit: 10,
+      whenRetrying: "givenUp",
+      putBack,
+      givenUp: () => ({ state: "settled" }),
+      ...more,
+    });
 
   it("put a lost one back, and give one up that is spent or whose event does not come again", async () => {
     const lost = await entry({ state: "running", attempts: 1, runId: "a" });
@@ -67,7 +96,8 @@ describe("the runs of an entry", () => {
     const fresh = await entry({ state: "running", attempts: 1, updatedAt: 950 });
     const foreign = await entry({ state: "running", attempts: 3, jobId: "other" });
     expectOk(await release());
-    const states = async () => Promise.all([lost, unheard, spent, refused, fresh, foreign].map(async (row) => (await stored(row)).state));
+    const states = async () =>
+      Promise.all([lost, unheard, spent, refused, fresh, foreign].map(async (row) => (await stored(row)).state));
     expect(await states()).toEqual(["pending", "pending", "settled", "settled", "running", "running"]);
     clock = 1051;
     expectOk(await release());
@@ -95,15 +125,38 @@ describe("the runs of an entry", () => {
   });
 
   it("leave no time on an entry for a module that keeps none", async () => {
-    expectOk(await db.ensureCollection("timeless", { jobId: "string", state: "string", generation: "number", attempts: "number", runId: "string" }));
+    expectOk(
+      await db.ensureCollection("timeless", {
+        jobId: "string",
+        state: "string",
+        generation: "number",
+        attempts: "number",
+        runId: "string",
+      }),
+    );
     const timeless = createEntryRuns<EntryState>(db, "timeless");
-    const row = expectOk(await db.createOne<EntryState>("timeless", { jobId: "job", state: "pending", generation: 0, attempts: 0, runId: null }));
+    const row = expectOk(
+      await db.createOne<EntryState>("timeless", {
+        jobId: "job",
+        state: "pending",
+        generation: 0,
+        attempts: 0,
+        runId: null,
+      }),
+    );
     expect(expectOk(await timeless.raise(row))).toBe(1);
     const raised = expectOk(await db.findOne<EntryState>("timeless", { id: row.id }));
     if (raised === null) throw new Error("the entry is gone");
     expect(expectOk(await timeless.claim(raised, { generation: 1 }, "a"))).toBe(true);
     expect(expectOk(await timeless.end(raised, "a", { state: "settled" }))).toBe(true);
-    expect(expectOk(await db.findOne("timeless", { id: row.id }))).toEqual({ id: row.id, jobId: "job", state: "settled", generation: 1, attempts: 1, runId: "a" });
+    expect(expectOk(await db.findOne("timeless", { id: row.id }))).toEqual({
+      id: row.id,
+      jobId: "job",
+      state: "settled",
+      generation: 1,
+      attempts: 1,
+      runId: "a",
+    });
   });
 
   it("tell an event of an earlier run by its generation and by the state", () => {

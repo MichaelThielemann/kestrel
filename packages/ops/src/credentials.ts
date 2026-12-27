@@ -29,7 +29,12 @@ export function commandRunner(options: { timeoutMs?: number } = {}): CommandRunn
         else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") reject(new Error("printed more than 1 MiB"));
         else if (error.killed === true) reject(new Error(`did not finish within ${timeoutMs / 1000} s`));
         else if (typeof error.code === "number") reject(new Error(`exited with ${error.code}`));
-        else reject(new Error(error.signal ? `ended by ${error.signal}` : `could not run: ${String(error.code ?? "cause unknown")}`));
+        else
+          reject(
+            new Error(
+              error.signal ? `ended by ${error.signal}` : `could not run: ${String(error.code ?? "cause unknown")}`,
+            ),
+          );
       });
     });
 }
@@ -37,19 +42,40 @@ export function commandRunner(options: { timeoutMs?: number } = {}): CommandRunn
 const runCommand = commandRunner();
 
 /** Resolves a credential, registers it with the redactor and returns it. The value is never logged, not even in an error. */
-export async function resolveCredential(source: CredentialSource, label: string, redactor: Redactor, env: NodeJS.ProcessEnv, run: CommandRunner = runCommand): Promise<string> {
+export async function resolveCredential(
+  source: CredentialSource,
+  label: string,
+  redactor: Redactor,
+  env: NodeJS.ProcessEnv,
+  run: CommandRunner = runCommand,
+): Promise<string> {
   let value: string;
   if ("env" in source) {
     const found = env[source.env];
-    if (found === undefined || found === "") throw new OpsError(`${label}: environment variable ${source.env} is not set`, 2, undefined, { hint: fixedText`set it for this command` });
+    if (found === undefined || found === "")
+      throw new OpsError(`${label}: environment variable ${source.env} is not set`, 2, undefined, {
+        hint: fixedText`set it for this command`,
+      });
     value = found;
   } else {
     try {
       value = (await run(source.command)).replace(/\r?\n$/, "");
     } catch (cause) {
-      throw new OpsError(`${label}: the command ${source.command[0] ?? ""} failed (${messageOf(cause)})`, 2, undefined, { cause, hint: fixedText`run that command by itself; its output is not shown here, since it may hold the credential` });
+      throw new OpsError(
+        `${label}: the command ${source.command[0] ?? ""} failed (${messageOf(cause)})`,
+        2,
+        undefined,
+        {
+          cause,
+          hint: fixedText`run that command by itself; its output is not shown here, since it may hold the credential`,
+        },
+      );
     }
-    if (value === "") throw new OpsError(`${label}: the command ${source.command[0] ?? ""} printed nothing where the credential was expected`, 2);
+    if (value === "")
+      throw new OpsError(
+        `${label}: the command ${source.command[0] ?? ""} printed nothing where the credential was expected`,
+        2,
+      );
   }
   redactor.add(value);
   return value;

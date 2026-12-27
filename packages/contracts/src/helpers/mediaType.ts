@@ -90,7 +90,8 @@ export function parseMediaType(declared: string): MediaType | null {
     if (parameter === null) break;
     at = PARAMETER.lastIndex;
     const [, name, value] = parameter;
-    if (charset === undefined && name !== undefined && value !== undefined && name.toLowerCase() === "charset") charset = value.startsWith(QUOTE) ? null : value.toLowerCase();
+    if (charset === undefined && name !== undefined && value !== undefined && name.toLowerCase() === "charset")
+      charset = value.startsWith(QUOTE) ? null : value.toLowerCase();
   }
   TRAILING.lastIndex = at;
   if (!TRAILING.test(declared)) return null;
@@ -127,7 +128,11 @@ export function mediaTypeMatches(pattern: string, mediaType: string): boolean {
     const typeSlash = type.indexOf("/");
     const subtype = type.slice(typeSlash + 1);
     const suffix = wantedSubtype.slice(1);
-    return (wantedType === "*" || type.slice(0, typeSlash) === wantedType) && subtype.length > suffix.length && subtype.endsWith(suffix);
+    return (
+      (wantedType === "*" || type.slice(0, typeSlash) === wantedType) &&
+      subtype.length > suffix.length &&
+      subtype.endsWith(suffix)
+    );
   }
   return wanted === type;
 }
@@ -146,7 +151,10 @@ export function isMediaTypePattern(pattern: string): boolean {
   const slash = essence.indexOf("/");
   const type = essence.slice(0, slash);
   const subtype = essence.slice(slash + 1);
-  const suffixed = subtype.startsWith(SUFFIX_WILDCARD) && subtype.length > SUFFIX_WILDCARD.length && !subtype.slice(SUFFIX_WILDCARD.length).includes("*");
+  const suffixed =
+    subtype.startsWith(SUFFIX_WILDCARD) &&
+    subtype.length > SUFFIX_WILDCARD.length &&
+    !subtype.slice(SUFFIX_WILDCARD.length).includes("*");
   if (type === "*") return subtype === "*" || suffixed;
   if (type.includes("*")) return false;
   return subtype === "*" || suffixed || !subtype.includes("*");
@@ -154,11 +162,16 @@ export function isMediaTypePattern(pattern: string): boolean {
 
 /** Whether a media type matches at least one `allowed` pattern and no `denied` pattern, each as {@link mediaTypeMatches} decides, including the `type/*+suffix` form. */
 export function mediaTypeAllowed(allowed: readonly string[], denied: readonly string[], mediaType: string): boolean {
-  return allowed.some((pattern) => mediaTypeMatches(pattern, mediaType)) && !denied.some((pattern) => mediaTypeMatches(pattern, mediaType));
+  return (
+    allowed.some((pattern) => mediaTypeMatches(pattern, mediaType)) &&
+    !denied.some((pattern) => mediaTypeMatches(pattern, mediaType))
+  );
 }
 
 function canonicalOf(parsed: MediaType): string {
-  return parsed.essence.startsWith("text/") && parsed.charset !== null ? `${parsed.essence}; charset=${parsed.charset}` : parsed.essence;
+  return parsed.essence.startsWith("text/") && parsed.charset !== null
+    ? `${parsed.essence}; charset=${parsed.charset}`
+    : parsed.essence;
 }
 
 /**
@@ -183,7 +196,8 @@ export function canonicalMediaType(declared: string): string | null {
 export function publicFormOf(contentType: string, svgSanitized = false): { contentType: string; extension: string } {
   const parsed = parseMediaType(contentType);
   const extension = parsed === null ? undefined : EXTENSION_BY_TYPE[parsed.essence];
-  if (parsed === null || extension === undefined || (parsed.essence === SVG && !svgSanitized)) return { contentType: NEUTRAL_TYPE, extension: NEUTRAL_EXTENSION };
+  if (parsed === null || extension === undefined || (parsed.essence === SVG && !svgSanitized))
+    return { contentType: NEUTRAL_TYPE, extension: NEUTRAL_EXTENSION };
   return { contentType: canonicalOf(parsed), extension };
 }
 
@@ -248,8 +262,13 @@ export function sniffMediaType(data: Uint8Array): string | null {
   if (startsWith(data, 0, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (latin1(data, 0, 6) === "GIF87a" || latin1(data, 0, 6) === "GIF89a") return "image/gif";
   if (latin1(data, 0, 4) === "RIFF" && latin1(data, 8, 4) === "WEBP") return "image/webp";
-  if (startsWith(data, 0, [0x49, 0x49, 0x2a, 0x00]) || startsWith(data, 0, [0x4d, 0x4d, 0x00, 0x2a])) return "image/tiff";
-  if (startsWith(data, 0, [0xff, 0x0a]) || startsWith(data, 0, [0, 0, 0, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a])) return "image/jxl";
+  if (startsWith(data, 0, [0x49, 0x49, 0x2a, 0x00]) || startsWith(data, 0, [0x4d, 0x4d, 0x00, 0x2a]))
+    return "image/tiff";
+  if (
+    startsWith(data, 0, [0xff, 0x0a]) ||
+    startsWith(data, 0, [0, 0, 0, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a])
+  )
+    return "image/jxl";
   if (latin1(data, 0, 5) === "%PDF-") return "application/pdf";
   if (startsWith(data, 0, [0, 0, 1, 0]) && data.length >= 6) return "image/x-icon";
   if (latin1(data, 0, 2) === "BM" && data.length >= 14) return "image/bmp";

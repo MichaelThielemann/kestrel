@@ -23,8 +23,16 @@ function longSlugs(file: string, table: string, columns: readonly string[]): Lon
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     return present.flatMap((column) => {
-      const rows = db.prepare(`SELECT id, length("${column}") AS length FROM "${table}" WHERE typeof("${column}") = 'text' AND length("${column}") > ?`).all(SLUG_MAX_LENGTH);
-      return boundaryCast<Array<{ id: unknown; length: number }>>(rows, "host").map((row) => ({ id: String(row.id), column, length: row.length }));
+      const rows = db
+        .prepare(
+          `SELECT id, length("${column}") AS length FROM "${table}" WHERE typeof("${column}") = 'text' AND length("${column}") > ?`,
+        )
+        .all(SLUG_MAX_LENGTH);
+      return boundaryCast<Array<{ id: unknown; length: number }>>(rows, "host").map((row) => ({
+        id: String(row.id),
+        column,
+        length: row.length,
+      }));
     });
   } finally {
     db.close();
@@ -42,7 +50,9 @@ export function slugLengthFindings(file: string, model: DataContentModel | undef
   for (const [typeName, type] of Object.entries(model.types)) {
     const columns = Object.entries(type.fields)
       .filter(([, field]) => field.slug === true)
-      .flatMap(([name, field]) => (field.localized === true ? locales.map((locale) => localizedColumn(name, locale)) : [name]));
+      .flatMap(([name, field]) =>
+        field.localized === true ? locales.map((locale) => localizedColumn(name, locale)) : [name],
+      );
     const long = longSlugs(file, typeName, columns).sort((a, b) => b.length - a.length || a.id.localeCompare(b.id));
     if (long.length === 0) continue;
     const shown = long.slice(0, SHOWN).map((slug) => `${slug.id} (${slug.column}, ${slug.length} characters)`);

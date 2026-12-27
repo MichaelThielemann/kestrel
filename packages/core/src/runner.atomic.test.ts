@@ -27,7 +27,12 @@ const description: StepDescription = { summary: "test", reads: [], writes: [] };
 const writesResult: StepDescription = { summary: "test", reads: [], writes: ["result"] };
 const input = { trigger: { kind: "http" as const, name: "POST /x" }, payload: {} };
 
-function looseStep(name: string, atomic: number | undefined, fn: (ctx: Context) => Promise<unknown>, writes = description): ResolvedStep {
+function looseStep(
+  name: string,
+  atomic: number | undefined,
+  fn: (ctx: Context) => Promise<unknown>,
+  writes = description,
+): ResolvedStep {
   return { name, description: writes, fn: boundaryCast<Step>(fn, "host"), ...(atomic === undefined ? {} : { atomic }) };
 }
 
@@ -153,7 +158,11 @@ describe("runPipeline: atomic groups", () => {
 
   it("a commit failure answers a failed request and stores nothing observable to the caller", async () => {
     const { logger, errors } = collectingLogger();
-    const scope: AtomicScope = async () => ({ kind: "failed", phase: "commit", error: failure("INTERNAL", "commit failed") });
+    const scope: AtomicScope = async () => ({
+      kind: "failed",
+      phase: "commit",
+      error: failure("INTERNAL", "commit failed"),
+    });
     const res = await runPipeline(
       { name: "p", steps: [looseStep("a", 1, async (ctx) => ok(ctx)), looseStep("b", 1, async (ctx) => ok(ctx))] },
       input,
@@ -192,9 +201,16 @@ describe("runPipeline: atomic groups", () => {
 
   it("a group could not begin -> 503, naming the group's first step", async () => {
     const { logger, errors, warnings } = collectingLogger();
-    const scope: AtomicScope = async () => ({ kind: "failed", phase: "begin", error: failure("TRANSIENT", "busy", { details: { retryAfterSeconds: 1 } }) });
+    const scope: AtomicScope = async () => ({
+      kind: "failed",
+      phase: "begin",
+      error: failure("TRANSIENT", "busy", { details: { retryAfterSeconds: 1 } }),
+    });
     const res = await runPipeline(
-      { name: "p", steps: [looseStep("first", 1, async (ctx) => ok(ctx)), looseStep("second", 1, async (ctx) => ok(ctx))] },
+      {
+        name: "p",
+        steps: [looseStep("first", 1, async (ctx) => ok(ctx)), looseStep("second", 1, async (ctx) => ok(ctx))],
+      },
       input,
       logger,
       {},
@@ -234,19 +250,35 @@ describe("runPipeline: the end of an atomic group for observers", () => {
 
   async function groupEnds(steps: ResolvedStep[], atomicScope: AtomicScope): Promise<GroupEndEvent[]> {
     const seen: GroupEndEvent[] = [];
-    await runPipeline({ name: "p", steps }, input, silentLogger, { groupEnd: (event) => void seen.push(event) }, { atomicScope }).catch(() => undefined);
+    await runPipeline(
+      { name: "p", steps },
+      input,
+      silentLogger,
+      { groupEnd: (event) => void seen.push(event) },
+      { atomicScope },
+    ).catch(() => undefined);
     return seen;
   }
 
-  const failing = (phase: "begin" | "commit" | "rollback" | "timeout"): AtomicScope => async (_info, body) => {
-    if (phase !== "begin") await body();
-    return { kind: "failed", phase, error: failure("TRANSIENT", "the store refused") };
-  };
+  const failing =
+    (phase: "begin" | "commit" | "rollback" | "timeout"): AtomicScope =>
+    async (_info, body) => {
+      if (phase !== "begin") await body();
+      return { kind: "failed", phase, error: failure("TRANSIENT", "the store refused") };
+    };
 
   it("reports a commit and a rollback once each, and nothing about the run or its caller", async () => {
     const committed = await groupEnds([pass], realScope([]));
     const rolledBack = await groupEnds([pass, refuse], realScope([]));
-    expect(committed).toEqual([{ pipeline: "p", group: 1, waitMs: expect.any(Number) as unknown, holdMs: expect.any(Number) as unknown, verdict: "commit" }]);
+    expect(committed).toEqual([
+      {
+        pipeline: "p",
+        group: 1,
+        waitMs: expect.any(Number) as unknown,
+        holdMs: expect.any(Number) as unknown,
+        verdict: "commit",
+      },
+    ]);
     expect(rolledBack).toMatchObject([{ verdict: "rollback" }]);
     expect(Object.keys(rolledBack[0]!).sort()).toEqual(["group", "holdMs", "pipeline", "verdict", "waitMs"]);
   });
@@ -295,7 +327,10 @@ describe("runPipeline: the end of an atomic group for observers", () => {
   });
 
   it("reports every group of a pipeline under its number", async () => {
-    const seen = await groupEnds([pass, looseStep("between", undefined, async (ctx) => ok(ctx)), looseStep("c", 2, async (ctx) => ok(ctx))], realScope([]));
+    const seen = await groupEnds(
+      [pass, looseStep("between", undefined, async (ctx) => ok(ctx)), looseStep("c", 2, async (ctx) => ok(ctx))],
+      realScope([]),
+    );
     expect(seen.map((event) => event.group)).toEqual([1, 2]);
   });
 
@@ -308,9 +343,31 @@ describe("runPipeline: the end of an atomic group for observers", () => {
       },
     });
     const rows: string[] = [];
-    const res = await runPipeline({ name: "p", steps: [looseStep("a", 1, async (ctx) => { rows.push("a"); return ok(ctx); })] }, input, silentLogger, hub.observer, { atomicScope: realScope(rows) });
+    const res = await runPipeline(
+      {
+        name: "p",
+        steps: [
+          looseStep("a", 1, async (ctx) => {
+            rows.push("a");
+            return ok(ctx);
+          }),
+        ],
+      },
+      input,
+      silentLogger,
+      hub.observer,
+      { atomicScope: realScope(rows) },
+    );
     expect(res.status).toBe(200);
     expect(rows).toEqual(["a"]);
-    expect(lines).toEqual([{ message: "run observer groupEnd threw TypeError", pipeline: "p", group: 1, error: "no such row", stack: expect.stringContaining("TypeError: no such row") as unknown }]);
+    expect(lines).toEqual([
+      {
+        message: "run observer groupEnd threw TypeError",
+        pipeline: "p",
+        group: 1,
+        error: "no such row",
+        stack: expect.stringContaining("TypeError: no such row") as unknown,
+      },
+    ]);
   });
 });

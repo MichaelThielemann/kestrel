@@ -19,7 +19,8 @@ function backupRows(data: Uint8Array): Record<string, unknown[]> {
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       const out: Record<string, unknown[]> = {};
-      for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors", "authn_sessions"]) out[table] = db.prepare(`SELECT * FROM "${table}" ORDER BY "id"`).all();
+      for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors", "authn_sessions"])
+        out[table] = db.prepare(`SELECT * FROM "${table}" ORDER BY "id"`).all();
       return out;
     } finally {
       db.close();
@@ -54,7 +55,13 @@ export function backupRestoreRoundTrip(makeStore: () => Promise<ObjectStore>, op
       expect(created.stderr).toBe("");
       expect(created.code).toBe(0);
       const id = String(created.json.id);
-      expect(created.json.manifest).toMatchObject({ kind: "manual", frozen: true, source: { seal: "sealed" }, blobs: { count: 3, missingAtBackup: [] }, site: { count: 4 } });
+      expect(created.json.manifest).toMatchObject({
+        kind: "manual",
+        frozen: true,
+        source: { seal: "sealed" },
+        blobs: { count: 3, missingAtBackup: [] },
+        site: { count: 4 },
+      });
       expect((await h.app.status()).state).toBe("started");
 
       expect((await h.run(["backup", "verify", id])).code).toBe(0);
@@ -68,19 +75,36 @@ export function backupRestoreRoundTrip(makeStore: () => Promise<ObjectStore>, op
       await h.app.export();
       await h.app.sync();
 
-      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        id,
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.stderr).toBe("");
       expect(restored.code).toBe(0);
-      expect(restored.json).toMatchObject({ noop: false, originalsRestored: [`${PREFIXES.media}m1/harbour.jpg`], newerOriginals: [newer], acknowledgement: "applied", sessionsDeleted: 1 });
+      expect(restored.json).toMatchObject({
+        noop: false,
+        originalsRestored: [`${PREFIXES.media}m1/harbour.jpg`],
+        newerOriginals: [newer],
+        acknowledgement: "applied",
+        sessionsDeleted: 1,
+      });
       expect(String(restored.json.safetyBackup)).toMatch(/^prod-\d{8}T\d{6}Z-pre-restore-[0-9a-f]{4}$/);
 
       const db = await store.get(LOCATION + keys.db(id));
       const expected = backupRows(db ?? new Uint8Array());
-      for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors"]) expect(h.app.rows(table), table).toEqual(expected[table]);
+      for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors"])
+        expect(h.app.rows(table), table).toEqual(expected[table]);
       expect(h.app.rows("authn_sessions")).toEqual([]);
 
       const blobs = parseLines<BlobEntry>(await store.get(LOCATION + keys.blobs(id)));
-      const same = async (entry: BlobEntry | SiteEntry): Promise<boolean> => new TextDecoder().decode((await store.get(entry.key)) ?? new Uint8Array()) === new TextDecoder().decode((await store.get(LOCATION + entry.object)) ?? new Uint8Array());
+      const same = async (entry: BlobEntry | SiteEntry): Promise<boolean> =>
+        new TextDecoder().decode((await store.get(entry.key)) ?? new Uint8Array()) ===
+        new TextDecoder().decode((await store.get(LOCATION + entry.object)) ?? new Uint8Array());
       for (const entry of blobs) {
         if (etagIsDigest) expect((await store.head(entry.key))?.etag, entry.key).toBe(entry.etag);
         expect(await same(entry), entry.key).toBe(true);
@@ -88,13 +112,29 @@ export function backupRestoreRoundTrip(makeStore: () => Promise<ObjectStore>, op
       expect(await store.head(newer)).not.toBeNull();
       const site = parseLines<SiteEntry>(await store.get(LOCATION + keys.site(id)));
       const live = await stableList(store, PREFIXES.delivery, { delayMs: 5 });
-      expect(live.map((i) => [i.key, ...(etagIsDigest ? [i.etag] : []), i.size])).toEqual(site.map((s) => [s.key, ...(etagIsDigest ? [s.etag] : []), s.size]));
+      expect(live.map((i) => [i.key, ...(etagIsDigest ? [i.etag] : []), i.size])).toEqual(
+        site.map((s) => [s.key, ...(etagIsDigest ? [s.etag] : []), s.size]),
+      );
       for (const entry of site) expect(await same(entry), entry.key).toBe(true);
 
-      const again = await h.run(["restore", "--backup", id, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const again = await h.run([
+        "restore",
+        "--backup",
+        id,
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(again.stderr).toBe("");
       expect(again.code).toBe(0);
-      expect(again.json).toMatchObject({ noop: true, originalsRestored: [], delivery: { written: [], removed: [] }, safetyBackup: null, promoted: null });
+      expect(again.json).toMatchObject({
+        noop: true,
+        originalsRestored: [],
+        delivery: { written: [], removed: [] },
+        safetyBackup: null,
+        promoted: null,
+      });
       expect((await h.app.status()).state).toBe("started");
 
       for (const text of h.outputs) {
@@ -102,7 +142,12 @@ export function backupRestoreRoundTrip(makeStore: () => Promise<ObjectStore>, op
         expect(text).not.toContain(SECRETS.secretAccessKey);
       }
       for (const info of await store.list(LOCATION)) {
-        if (info.key.endsWith(".sqlite") || info.key.includes("/objects/") || info.key.startsWith(`${LOCATION}objects/`)) continue;
+        if (
+          info.key.endsWith(".sqlite") ||
+          info.key.includes("/objects/") ||
+          info.key.startsWith(`${LOCATION}objects/`)
+        )
+          continue;
         const text = new TextDecoder().decode((await store.get(info.key)) ?? new Uint8Array());
         expect(text, info.key).not.toContain(SECRETS.accessKeyId);
         expect(text, info.key).not.toContain(SECRETS.secretAccessKey);

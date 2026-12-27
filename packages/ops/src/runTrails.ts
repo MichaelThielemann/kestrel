@@ -31,7 +31,12 @@ export function runTrailDays(retention: OpsContext["env"]["backups"]["retention"
  * then the journal, with the entries that name the run's command and backups last, so a prune that stops halfway
  * leaves a trail the next one still recognises.
  */
-export async function expiredRunTrails(ctx: Pick<OpsContext, "backups" | "location" | "envName" | "env" | "runId">, runs: readonly RunSummary[], now: number, remaining: ReadonlyArray<{ id: string; pinnedBy: readonly string[] }>): Promise<RunTrails> {
+export async function expiredRunTrails(
+  ctx: Pick<OpsContext, "backups" | "location" | "envName" | "env" | "runId">,
+  runs: readonly RunSummary[],
+  now: number,
+  remaining: ReadonlyArray<{ id: string; pinnedBy: readonly string[] }>,
+): Promise<RunTrails> {
   const limit = runTrailDays(ctx.env.backups.retention) * DAY_MS;
   const locks = new Map<string, ObjectInfo[]>();
   for (const info of await ctx.backups.list(`${ctx.location}locks/`)) {
@@ -48,18 +53,25 @@ export async function expiredRunTrails(ctx: Pick<OpsContext, "backups" | "locati
   const lockAge = (runId: string): number => Math.max(0, ...(locks.get(runId) ?? []).map((info) => info.lastModified));
   const journaled = new Set(runs.map((r) => r.runId));
   const expired = runs.filter((r) => {
-    if (r.runId === ctx.runId || r.env !== ctx.envName || r.command === "" || r.command.startsWith("update ")) return false;
+    if (r.runId === ctx.runId || r.env !== ctx.envName || r.command === "" || r.command.startsWith("update "))
+      return false;
     if (!r.finished && now - r.lastAt < RUN_STALE_MS) return false;
     if (now - r.lastAt <= limit || now - lockAge(r.runId) <= limit) return false;
     return !pinning.has(r.runId) && !placed.has(r.runId) && !r.backups.some((id) => kept.has(id));
   });
-  const lockOnly = [...locks.keys()].filter((runId) => !journaled.has(runId) && runId !== ctx.runId && now - lockAge(runId) > Math.max(limit, LOCK_STALE_MS));
+  const lockOnly = [...locks.keys()].filter(
+    (runId) => !journaled.has(runId) && runId !== ctx.runId && now - lockAge(runId) > Math.max(limit, LOCK_STALE_MS),
+  );
   const removed = [...expired.map((r) => r.runId), ...lockOnly].sort();
   const keys: string[] = [];
   for (const runId of removed) {
     const journal = (await ctx.backups.list(`${ctx.location}runs/${runId}/`)).map((info) => info.key);
     const identifying = journal.filter((key) => IDENTIFYING.test(key));
-    keys.push(...(locks.get(runId) ?? []).map((info) => info.key), ...journal.filter((key) => !IDENTIFYING.test(key)), ...identifying);
+    keys.push(
+      ...(locks.get(runId) ?? []).map((info) => info.key),
+      ...journal.filter((key) => !IDENTIFYING.test(key)),
+      ...identifying,
+    );
   }
   return { runs: removed, keys };
 }

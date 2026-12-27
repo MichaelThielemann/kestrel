@@ -58,7 +58,8 @@ export function crc32(crc: number, data: Uint8Array): number {
   return ~c >>> 0;
 }
 
-const refused = (message: string, limit?: TransferLimit): { refused: string; limit?: TransferLimit } => (limit === undefined ? { refused: message } : { refused: message, limit });
+const refused = (message: string, limit?: TransferLimit): { refused: string; limit?: TransferLimit } =>
+  limit === undefined ? { refused: message } : { refused: message, limit };
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 function view(bytes: Uint8Array): DataView {
@@ -67,7 +68,7 @@ function view(bytes: Uint8Array): DataView {
 
 function hasZip64Extra(extra: Uint8Array): boolean {
   const data = view(extra);
-  for (let at = 0; at + 4 <= extra.length; ) {
+  for (let at = 0; at + 4 <= extra.length;) {
     if (data.getUint16(at, true) === ZIP64_EXTRA) return true;
     at += 4 + data.getUint16(at + 2, true);
   }
@@ -80,8 +81,15 @@ export function nameProblem(name: string): string | null {
   if (name.startsWith("/")) return `the absolute member name "${name}"`;
   if (name.includes("\\")) return `a backslash in the member name "${name}"`;
   if (/^[A-Za-z]:/.test(name)) return `a drive letter in the member name "${name}"`;
-  if ([...name].some((char) => { const code = char.charCodeAt(0); return code < 0x20 || (code >= 0x7f && code <= 0x9f); })) return `a control character in the member name ${JSON.stringify(name)}`;
-  if (name.split("/").some((segment) => segment === ".." || segment === "." || segment === "")) return `a ".", ".." or empty segment in the member name "${name}"`;
+  if (
+    [...name].some((char) => {
+      const code = char.charCodeAt(0);
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+    })
+  )
+    return `a control character in the member name ${JSON.stringify(name)}`;
+  if (name.split("/").some((segment) => segment === ".." || segment === "." || segment === ""))
+    return `a ".", ".." or empty segment in the member name "${name}"`;
   if (name.normalize("NFC") !== name) return `the member name "${name}" is not in Unicode NFC`;
   return null;
 }
@@ -94,7 +102,9 @@ function decodeName(bytes: Uint8Array): string | null {
   }
 }
 
-async function readTail(source: ByteSource): Promise<{ ok: true; centralOffset: number; centralSize: number; entries: number; eocdAt: number } | ReadFailure> {
+async function readTail(
+  source: ByteSource,
+): Promise<{ ok: true; centralOffset: number; centralSize: number; entries: number; eocdAt: number } | ReadFailure> {
   if (source.size < 22) return refused("the file is too short to be a ZIP archive");
   const tailLength = Math.min(source.size, 22 + 0xffff + 20);
   const tailStart = source.size - tailLength;
@@ -112,22 +122,32 @@ async function readTail(source: ByteSource): Promise<{ ok: true; centralOffset: 
     const entries = data.getUint16(at + 10, true);
     const centralSize = data.getUint32(at + 12, true);
     const centralOffset = data.getUint32(at + 16, true);
-    if (entries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) return refused("ZIP64 records are not supported");
-    if (disk !== 0 || centralDisk !== 0 || onDisk !== entries) return refused("archives split over several disks are not supported");
+    if (entries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff)
+      return refused("ZIP64 records are not supported");
+    if (disk !== 0 || centralDisk !== 0 || onDisk !== entries)
+      return refused("archives split over several disks are not supported");
     const eocdAt = tailStart + at;
-    if (centralOffset + centralSize !== eocdAt) return refused("the central directory does not end where the archive's end record begins");
+    if (centralOffset + centralSize !== eocdAt)
+      return refused("the central directory does not end where the archive's end record begins");
     return { ok: true, centralOffset, centralSize, entries, eocdAt };
   }
   return refused("no end of central directory record; the file is not a ZIP archive or it is truncated");
 }
 
-function parseCentral(bytes: Uint8Array, entries: number, limits: ArchiveLimits): { ok: true; members: Array<Member & { localOffset: number; flags: number; nameBytes: Uint8Array }> } | { refused: string; limit?: TransferLimit } {
+function parseCentral(
+  bytes: Uint8Array,
+  entries: number,
+  limits: ArchiveLimits,
+):
+  | { ok: true; members: Array<Member & { localOffset: number; flags: number; nameBytes: Uint8Array }> }
+  | { refused: string; limit?: TransferLimit } {
   const data = view(bytes);
   const members: Array<Member & { localOffset: number; flags: number; nameBytes: Uint8Array }> = [];
   const seen = new Set<string>();
   let at = 0;
   for (let index = 0; index < entries; index++) {
-    if (at + 46 > bytes.length || data.getUint32(at, true) !== CENTRAL) return refused("the central directory is damaged");
+    if (at + 46 > bytes.length || data.getUint32(at, true) !== CENTRAL)
+      return refused("the central directory is damaged");
     const madeBy = data.getUint16(at + 4, true);
     const flags = data.getUint16(at + 8, true);
     const method = data.getUint16(at + 10, true);
@@ -140,7 +160,8 @@ function parseCentral(bytes: Uint8Array, entries: number, limits: ArchiveLimits)
     const external = data.getUint32(at + 38, true);
     const localOffset = data.getUint32(at + 42, true);
     if (nameLength > MAX_NAME_BYTES) return refused(`a member name is longer than ${MAX_NAME_BYTES} bytes`);
-    if (extraLength + commentLength > MAX_HEADER_EXTRA_BYTES) return refused(`a member carries more than ${MAX_HEADER_EXTRA_BYTES} bytes of extra fields and comment`);
+    if (extraLength + commentLength > MAX_HEADER_EXTRA_BYTES)
+      return refused(`a member carries more than ${MAX_HEADER_EXTRA_BYTES} bytes of extra fields and comment`);
     const end = at + 46 + nameLength + extraLength + commentLength;
     if (end > bytes.length) return refused("the central directory is damaged");
     const nameBytes = bytes.subarray(at + 46, at + 46 + nameLength);
@@ -154,15 +175,20 @@ function parseCentral(bytes: Uint8Array, entries: number, limits: ArchiveLimits)
     if (seen.has(folded)) return refused(`the member name "${name}" occurs twice (letter case ignored)`);
     seen.add(folded);
     if ((flags & 0x0001) !== 0 || (flags & 0x0040) !== 0) return refused(`the member "${name}" is encrypted`);
-    if (method !== 0 && method !== 8) return refused(`the member "${name}" uses compression method ${method}; only stored and deflate are supported`);
-    if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff || hasZip64Extra(extra)) return refused("ZIP64 records are not supported");
-    if (madeBy >> 8 === UNIX && ((external >>> 16) & S_IFMT) === S_IFLNK) return refused(`the member "${name}" is a symbolic link`);
+    if (method !== 0 && method !== 8)
+      return refused(`the member "${name}" uses compression method ${method}; only stored and deflate are supported`);
+    if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff || hasZip64Extra(extra))
+      return refused("ZIP64 records are not supported");
+    if (madeBy >> 8 === UNIX && ((external >>> 16) & S_IFMT) === S_IFLNK)
+      return refused(`the member "${name}" is a symbolic link`);
     if (method === 0 && compressedSize !== size) return refused(`the stored member "${name}" declares different sizes`);
-    if (size > MAX_RATIO * Math.max(compressedSize, 1)) return refused(`the member "${name}" declares a compression ratio above ${MAX_RATIO}`);
+    if (size > MAX_RATIO * Math.max(compressedSize, 1))
+      return refused(`the member "${name}" declares a compression ratio above ${MAX_RATIO}`);
     members.push({ name, method, crc, compressedSize, size, dataStart: 0, localOffset, flags, nameBytes });
   }
   if (at !== bytes.length) return refused("the central directory holds more than its entries");
-  if (members.length > limits.maxEntries) return refused(`the archive has ${members.length} members; at most ${limits.maxEntries} are allowed`, "maxEntries");
+  if (members.length > limits.maxEntries)
+    return refused(`the archive has ${members.length} members; at most ${limits.maxEntries} are allowed`, "maxEntries");
   return { ok: true, members };
 }
 
@@ -176,12 +202,19 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
  * (letter case ignored), members that overlap or lie outside the archive, a header that disagrees with the
  * directory, and more members than `maxEntries`.
  */
-export async function openArchive(source: ByteSource, limits: ArchiveLimits): Promise<{ ok: true; members: Member[] } | ReadFailure> {
+export async function openArchive(
+  source: ByteSource,
+  limits: ArchiveLimits,
+): Promise<{ ok: true; members: Member[] } | ReadFailure> {
   if (source.size > 0xfffffffe) return refused("ZIP64 records are not supported");
   const tail = await readTail(source);
   if (!("ok" in tail)) return tail;
-  if (tail.entries > limits.maxEntries) return refused(`the archive has ${tail.entries} members; at most ${limits.maxEntries} are allowed`, "maxEntries");
-  if (tail.centralSize > tail.entries * MAX_CENTRAL_RECORD_BYTES) return refused(`the central directory is larger than ${tail.entries} entries need; names of at most ${MAX_NAME_BYTES} bytes and ${MAX_HEADER_EXTRA_BYTES} bytes of extra fields and comment per member are allowed`);
+  if (tail.entries > limits.maxEntries)
+    return refused(`the archive has ${tail.entries} members; at most ${limits.maxEntries} are allowed`, "maxEntries");
+  if (tail.centralSize > tail.entries * MAX_CENTRAL_RECORD_BYTES)
+    return refused(
+      `the central directory is larger than ${tail.entries} entries need; names of at most ${MAX_NAME_BYTES} bytes and ${MAX_HEADER_EXTRA_BYTES} bytes of extra fields and comment per member are allowed`,
+    );
   const central = await source.read(tail.centralOffset, tail.centralSize);
   if (!central.ok) return { error: central.error };
   const parsed = parseCentral(central.bytes, tail.entries, limits);
@@ -192,27 +225,42 @@ export async function openArchive(source: ByteSource, limits: ArchiveLimits): Pr
     const header = await source.read(member.localOffset, Math.min(30, source.size - member.localOffset));
     if (!header.ok) return { error: header.error };
     const data = view(header.bytes);
-    if (header.bytes.length < 30 || data.getUint32(0, true) !== LOCAL) return refused(`the local header of "${member.name}" is missing`);
+    if (header.bytes.length < 30 || data.getUint32(0, true) !== LOCAL)
+      return refused(`the local header of "${member.name}" is missing`);
     const flags = data.getUint16(6, true);
     const method = data.getUint16(8, true);
     const nameLength = data.getUint16(26, true);
     const extraLength = data.getUint16(28, true);
-    if (nameLength > MAX_NAME_BYTES || extraLength > MAX_HEADER_EXTRA_BYTES) return refused(`the local header of "${member.name}" disagrees with the central directory`);
+    if (nameLength > MAX_NAME_BYTES || extraLength > MAX_HEADER_EXTRA_BYTES)
+      return refused(`the local header of "${member.name}" disagrees with the central directory`);
     const rest = await source.read(member.localOffset + 30, nameLength + extraLength);
     if (!rest.ok) return { error: rest.error };
     const nameBytes = rest.bytes.subarray(0, nameLength);
     const extra = rest.bytes.subarray(nameLength);
     const descriptor = (member.flags & 0x0008) !== 0;
     const sizesAgree = descriptor
-      ? [data.getUint32(14, true), data.getUint32(18, true), data.getUint32(22, true)].every((value, at) => value === 0 || value === [member.crc, member.compressedSize, member.size][at])
-      : data.getUint32(14, true) === member.crc && data.getUint32(18, true) === member.compressedSize && data.getUint32(22, true) === member.size;
-    if (flags !== member.flags || method !== member.method || !sameBytes(nameBytes, member.nameBytes) || !sizesAgree) return refused(`the local header of "${member.name}" disagrees with the central directory`);
+      ? [data.getUint32(14, true), data.getUint32(18, true), data.getUint32(22, true)].every(
+          (value, at) => value === 0 || value === [member.crc, member.compressedSize, member.size][at],
+        )
+      : data.getUint32(14, true) === member.crc &&
+        data.getUint32(18, true) === member.compressedSize &&
+        data.getUint32(22, true) === member.size;
+    if (flags !== member.flags || method !== member.method || !sameBytes(nameBytes, member.nameBytes) || !sizesAgree)
+      return refused(`the local header of "${member.name}" disagrees with the central directory`);
     if (hasZip64Extra(extra)) return refused("ZIP64 records are not supported");
     const dataStart = member.localOffset + 30 + nameLength + extraLength;
     const dataEnd = dataStart + member.compressedSize + (descriptor ? 16 : 0);
     const next = ordered[index + 1]?.localOffset ?? tail.centralOffset;
-    if (dataStart + member.compressedSize > next || (!descriptor && dataEnd > next)) return refused(`the member "${member.name}" overlaps another member or the central directory`);
-    members.push({ name: member.name, method: member.method, crc: member.crc, compressedSize: member.compressedSize, size: member.size, dataStart });
+    if (dataStart + member.compressedSize > next || (!descriptor && dataEnd > next))
+      return refused(`the member "${member.name}" overlaps another member or the central directory`);
+    members.push({
+      name: member.name,
+      method: member.method,
+      crc: member.crc,
+      compressedSize: member.compressedSize,
+      size: member.size,
+      dataStart,
+    });
   }
   return { ok: true, members };
 }
@@ -228,7 +276,12 @@ export interface Budget {
  * past its declared size, past a ratio of 100 or past `budget.remaining`, one that ends short of its declared size,
  * and one whose CRC32 differs. `sink` answers a refusal of its own or `null`.
  */
-export async function inflateMember(source: ByteSource, member: Member, budget: Budget, sink: (chunk: Uint8Array) => Promise<ReadFailure | null>): Promise<ReadFailure | null> {
+export async function inflateMember(
+  source: ByteSource,
+  member: Member,
+  budget: Budget,
+  sink: (chunk: Uint8Array) => Promise<ReadFailure | null>,
+): Promise<ReadFailure | null> {
   const limit = Math.min(member.size, MAX_RATIO * Math.max(member.compressedSize, 1));
   let produced = 0;
   let crc = 0;
@@ -264,7 +317,8 @@ export async function inflateMember(source: ByteSource, member: Member, budget: 
     pending = [];
     ended = last;
   }
-  if (inflater !== null && member.compressedSize === 0) return refused(`the member "${member.name}" is not valid deflate data`);
+  if (inflater !== null && member.compressedSize === 0)
+    return refused(`the member "${member.name}" is not valid deflate data`);
   if (!ended && member.compressedSize > 0) return refused(`the member "${member.name}" is truncated`);
   if (produced !== member.size) return refused(`the member "${member.name}" is shorter than its declared size`);
   if (crc !== member.crc) return refused(`the member "${member.name}" fails its CRC32 check`);

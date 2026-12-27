@@ -12,7 +12,17 @@ import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { CHANGES } from "./constants.ts";
-import { createDeliveryStatic, DEPENDENCIES, DEPENDENCY_SETS, INDEXES_STALE, STATE, STATUS, type Delivery, type PublishStatus, type StatusRow } from "./impl.ts";
+import {
+  createDeliveryStatic,
+  DEPENDENCIES,
+  DEPENDENCY_SETS,
+  INDEXES_STALE,
+  STATE,
+  STATUS,
+  type Delivery,
+  type PublishStatus,
+  type StatusRow,
+} from "./impl.ts";
 import { configSchema } from "./module.ts";
 
 const HOUR = 3_600_000;
@@ -21,7 +31,11 @@ const FIELDS: Record<string, FieldDefinition> = {
   title: { type: "text", localized: true },
   status: { type: "enum", options: ["draft", "published"], localized: true },
 };
-const model: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: FIELDS }, news: { kind: "multi", fields: FIELDS } } };
+const model: ContentModel = {
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  types: { pages: { kind: "multi", fields: FIELDS }, news: { kind: "multi", fields: FIELDS } },
+};
 
 const instances: Delivery[] = [];
 const databases: Array<{ close(): void }> = [];
@@ -45,7 +59,8 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
   };
   const blobs: Blobstore = {
     async put(key, data) {
-      if (refused.has(`put ${key}`)) return err(storageFailure("cannot write a file", Object.assign(new Error("full"), { code: "ENOSPC" })));
+      if (refused.has(`put ${key}`))
+        return err(storageFailure("cannot write a file", Object.assign(new Error("full"), { code: "ENOSPC" })));
       files.set(key, data);
       return ok();
     },
@@ -54,7 +69,8 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
       return ok(data === undefined ? null : typeof data === "string" ? new TextEncoder().encode(data) : data);
     },
     async remove(key) {
-      if (refused.has(key)) return err(storageFailure("cannot remove a file", Object.assign(new Error("denied"), { code: "EACCES" })));
+      if (refused.has(key))
+        return err(storageFailure("cannot remove a file", Object.assign(new Error("denied"), { code: "EACCES" })));
       files.delete(key);
       return ok();
     },
@@ -62,7 +78,9 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
     async list(prefix) {
       reads.listings += 1;
       if (state.unlisted) return err(failure("TRANSIENT", "the store does not answer"));
-      return ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.length })));
+      return ok(
+        [...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.length })),
+      );
     },
   };
   const redirected = new Set<string>();
@@ -73,7 +91,12 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
       if (state.down) throw new Error("renderer unavailable");
       if (gone.has(path)) return ok({ kind: "withheld", reason: "gone" });
       if (redirected.has(path)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
-      return ok({ kind: "rendered", data: `${format} of ${path}`, contentType: format === "pdf" ? "application/pdf" : "text/html", extension: format });
+      return ok({
+        kind: "rendered",
+        data: `${format} of ${path}`,
+        contentType: format === "pdf" ? "application/pdf" : "text/html",
+        extension: format,
+      });
     },
   };
   const lines: Array<{ message: string; data: unknown }> = [];
@@ -82,8 +105,29 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
   const asked: string[] = [];
   let offset = 0;
   const start = async (changed: Record<string, unknown> = {}): Promise<Delivery> => {
-    const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {}, news: {} }, prefix: "site/", siteUrl: "https://example.org", precompress: true, dependencies: { render: "events" }, ...more, ...changed });
-    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events: { emit: async (name) => void asked.push(name), on: () => () => {} } }, () => Date.now() + offset);
+    const config = configSchema.parse({
+      movedFilesSeconds: 0,
+      types: { pages: {}, news: {} },
+      prefix: "site/",
+      siteUrl: "https://example.org",
+      precompress: true,
+      dependencies: { render: "events" },
+      ...more,
+      ...changed,
+    });
+    const delivery = await createDeliveryStatic(
+      config,
+      {
+        content,
+        site: createSiteDefault(content),
+        renderer,
+        blobs,
+        db,
+        logger,
+        events: { emit: async (name) => void asked.push(name), on: () => () => {} },
+      },
+      () => Date.now() + offset,
+    );
     instances.push(delivery);
     return delivery;
   };
@@ -110,8 +154,10 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
     now: () => delivery,
     publish,
     pages: (): string[] => [...files.keys()].filter((key) => /index\.(html|pdf)(\.gz)?$/.test(key)).sort(),
-    row: async (docId: string, locale = "de"): Promise<StatusRow | null> => expectOk(await db.findOne<StatusRow>(STATUS, { type: "pages", docId, locale })),
-    status: async (id: string, locale = "de"): Promise<PublishStatus | undefined> => expectOk(await delivery.status("pages", id)).find((one) => one.locale === locale),
+    row: async (docId: string, locale = "de"): Promise<StatusRow | null> =>
+      expectOk(await db.findOne<StatusRow>(STATUS, { type: "pages", docId, locale })),
+    status: async (id: string, locale = "de"): Promise<PublishStatus | undefined> =>
+      expectOk(await delivery.status("pages", id)).find((one) => one.locale === locale),
     async page(slug: string, type = "pages"): Promise<string> {
       const { id } = expectOk(await content.create(type, { slug, title: slug, status: "published" }, { locale: "de" }));
       await publish(id, type);
@@ -134,15 +180,18 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
     },
     loseAll: (changed?: Record<string, unknown>): Promise<void> =>
       lose(async () => {
-        for (const collection of [STATUS, STATE, DEPENDENCIES, DEPENDENCY_SETS, CHANGES]) expectOk(await db.deleteMany(collection, {}));
+        for (const collection of [STATUS, STATE, DEPENDENCIES, DEPENDENCY_SETS, CHANGES])
+          expectOk(await db.deleteMany(collection, {}));
       }, changed),
-    loseRows: (docId?: string): Promise<void> => lose(async () => void expectOk(await db.deleteMany(STATUS, docId === undefined ? {} : { docId }))),
+    loseRows: (docId?: string): Promise<void> =>
+      lose(async () => void expectOk(await db.deleteMany(STATUS, docId === undefined ? {} : { docId }))),
   };
 }
 
 type Site = Awaited<ReturnType<typeof site>>;
 
-const at = (...paths: string[]): string[] => paths.flatMap((path) => [`site${path}/index.html`, `site${path}/index.html.gz`]).sort();
+const at = (...paths: string[]): string[] =>
+  paths.flatMap((path) => [`site${path}/index.html`, `site${path}/index.html.gz`]).sort();
 const online = (s: Site, path: string): string[] => s.pages().filter((key) => at(path).includes(key));
 
 async function twoPages(more?: Record<string, unknown>, db?: Persistence) {
@@ -220,19 +269,28 @@ describe.each(LOST)("a page after %s", (_lost, lose) => {
       expect(s.pages()).toEqual(at("/a", "/en/b", "/neu"));
     });
 
-    it.each(GOES.filter(([what]) => !what.includes("language")))("is shown as online with the reason while the store refuses to delete its file: %s", async (_what, go) => {
-      const { s, a, b } = await twoPages();
-      await lose(s, b);
-      await between(s, a, b);
-      s.refused.add("site/b/index.html");
-      await go(s, b);
-      expect(online(s, "/b")).toEqual(["site/b/index.html"]);
-      expect(await s.status(b)).toMatchObject({ state: "error", path: "/b", error: expect.stringContaining("the withdrawn page could not be deleted from the storage and is still online") as unknown });
-      s.refused.clear();
-      await s.pass();
-      expect(online(s, "/b")).toEqual([]);
-      expect(await s.status(b)).toBeUndefined();
-    });
+    it.each(GOES.filter(([what]) => !what.includes("language")))(
+      "is shown as online with the reason while the store refuses to delete its file: %s",
+      async (_what, go) => {
+        const { s, a, b } = await twoPages();
+        await lose(s, b);
+        await between(s, a, b);
+        s.refused.add("site/b/index.html");
+        await go(s, b);
+        expect(online(s, "/b")).toEqual(["site/b/index.html"]);
+        expect(await s.status(b)).toMatchObject({
+          state: "error",
+          path: "/b",
+          error: expect.stringContaining(
+            "the withdrawn page could not be deleted from the storage and is still online",
+          ) as unknown,
+        });
+        s.refused.clear();
+        await s.pass();
+        expect(online(s, "/b")).toEqual([]);
+        expect(await s.status(b)).toBeUndefined();
+      },
+    );
   });
 
   it("is replaced by its own render", async () => {
@@ -304,46 +362,76 @@ describe.each(LOST)("a page after %s", (_lost, lose) => {
 });
 
 describe("a file that is not the withdrawn page's", () => {
-  it.each(LOST)("stays after %s: a page of the site's own, another site, the address of a draft, an asset and a reserved path", async (_lost, lose) => {
-    const reserved = { reservedPaths: ["/_data"] };
-    const { s, b } = await twoPages(reserved);
-    const { id: draft } = expectOk(await s.content.create("pages", { slug: "eigene", title: "Entwurf", status: "draft" }, { locale: "de" }));
-    const own = ["site/eigene/index.html", "site/hand/index.html", "site/b/unten/index.html", "site/shop/index.html", "site/shop/robots.txt", "site/b/bild.png", "site/b/index.md", "site/_data/index.html"];
-    for (const key of own) s.files.set(key, "own");
-    await lose(s, b);
-    await s.publish(draft);
-    await s.save(b, { status: "draft" });
-    await s.remove(b);
-    await s.remove(draft);
-    await s.pass();
-    expect(own.filter((key) => s.files.get(key) !== "own")).toEqual([]);
-    expect(s.pages().filter((key) => at("/b", "/en/b").includes(key))).toEqual([]);
-  });
+  it.each(LOST)(
+    "stays after %s: a page of the site's own, another site, the address of a draft, an asset and a reserved path",
+    async (_lost, lose) => {
+      const reserved = { reservedPaths: ["/_data"] };
+      const { s, b } = await twoPages(reserved);
+      const { id: draft } = expectOk(
+        await s.content.create("pages", { slug: "eigene", title: "Entwurf", status: "draft" }, { locale: "de" }),
+      );
+      const own = [
+        "site/eigene/index.html",
+        "site/hand/index.html",
+        "site/b/unten/index.html",
+        "site/shop/index.html",
+        "site/shop/robots.txt",
+        "site/b/bild.png",
+        "site/b/index.md",
+        "site/_data/index.html",
+      ];
+      for (const key of own) s.files.set(key, "own");
+      await lose(s, b);
+      await s.publish(draft);
+      await s.save(b, { status: "draft" });
+      await s.remove(b);
+      await s.remove(draft);
+      await s.pass();
+      expect(own.filter((key) => s.files.get(key) !== "own")).toEqual([]);
+      expect(s.pages().filter((key) => at("/b", "/en/b").includes(key))).toEqual([]);
+    },
+  );
 
   it.each<[string, Record<string, unknown>, ((s: Site) => Set<string>)?]>([
     ["redirected, with redirectedFiles remove", { redirectedFiles: "remove" }, (s) => s.redirected],
     ["redirected, with redirectedFiles keep", { redirectedFiles: "keep" }, (s) => s.redirected],
     ["gone", {}, (s) => s.gone],
     ["not rendered yet", {}],
-  ])("stays when it is the home page of another site at the address of a page that is %s", async (_what, config, answered) => {
-    for (const file of ["robots.txt", "sitemap.xml", "llms.txt"]) {
-      const { s } = await twoPages(config);
-      const { id: shop } = expectOk(await s.content.create("pages", { slug: "shop", title: "shop", status: "published" }, { locale: "de" }));
-      const own = [`site/shop/${file}`, "site/shop/index.html", "site/shop/index.html.gz", "site/shop/kasse/index.html"];
-      for (const key of own) s.files.set(key, "own");
-      await s.loseAll();
-      if (answered !== undefined) {
-        s.state.down = false;
-        answered(s).add("/shop");
-        await s.publish(shop);
+  ])(
+    "stays when it is the home page of another site at the address of a page that is %s",
+    async (_what, config, answered) => {
+      for (const file of ["robots.txt", "sitemap.xml", "llms.txt"]) {
+        const { s } = await twoPages(config);
+        const { id: shop } = expectOk(
+          await s.content.create("pages", { slug: "shop", title: "shop", status: "published" }, { locale: "de" }),
+        );
+        const own = [
+          `site/shop/${file}`,
+          "site/shop/index.html",
+          "site/shop/index.html.gz",
+          "site/shop/kasse/index.html",
+        ];
+        for (const key of own) s.files.set(key, "own");
+        await s.loseAll();
+        if (answered !== undefined) {
+          s.state.down = false;
+          answered(s).add("/shop");
+          await s.publish(shop);
+        }
+        await s.pass();
+        expect(
+          own.filter((key) => s.files.get(key) !== "own"),
+          file,
+        ).toEqual([]);
+        await s.remove(shop);
+        await s.pass();
+        expect(
+          own.filter((key) => s.files.get(key) !== "own"),
+          file,
+        ).toEqual([]);
       }
-      await s.pass();
-      expect(own.filter((key) => s.files.get(key) !== "own"), file).toEqual([]);
-      await s.remove(shop);
-      await s.pass();
-      expect(own.filter((key) => s.files.get(key) !== "own"), file).toEqual([]);
-    }
-  });
+    },
+  );
 
   it("stays when it lies below the directory of another site", async () => {
     const { s, b } = await twoPages();
@@ -355,7 +443,9 @@ describe("a file that is not the withdrawn page's", () => {
 
   it("stays when another published page was rendered at the address", async () => {
     const { s, b } = await twoPages();
-    const { id: twin } = expectOk(await s.content.create("news", { slug: "b", title: "Zwilling", status: "published" }, { locale: "de" }));
+    const { id: twin } = expectOk(
+      await s.content.create("news", { slug: "b", title: "Zwilling", status: "published" }, { locale: "de" }),
+    );
     await s.loseAll();
     s.state.down = false;
     await s.publish(twin, "news");
@@ -367,12 +457,17 @@ describe("a file that is not the withdrawn page's", () => {
 
   it("goes with the page while another published page at the address is not rendered yet, which is rendered next", async () => {
     const { s, b } = await twoPages();
-    const { id: twin } = expectOk(await s.content.create("news", { slug: "b", title: "Zwilling", status: "published" }, { locale: "de" }));
+    const { id: twin } = expectOk(
+      await s.content.create("news", { slug: "b", title: "Zwilling", status: "published" }, { locale: "de" }),
+    );
     await s.loseAll();
     await s.save(b, { status: "draft" });
     expect(online(s, "/b")).toEqual([]);
     s.state.down = false;
-    expect(expectOk(await s.now().republishOutput({ type: "news", docId: twin, locale: "de" }))).toEqual({ rendered: true, state: "live" });
+    expect(expectOk(await s.now().republishOutput({ type: "news", docId: twin, locale: "de" }))).toEqual({
+      rendered: true,
+      state: "live",
+    });
     expect(online(s, "/b")).toEqual(at("/b"));
   });
 
@@ -405,13 +500,23 @@ describe("the start", () => {
     const ids: string[] = [];
     for (let i = 0; i < 101; i++) ids.push(await s.page(`p${i}`));
     await s.loseAll();
-    const rows = async (): Promise<StatusRow[]> => expectOk(await s.db.findMany<StatusRow>(STATUS, {}, { sort: { id: "asc" } })).items;
+    const rows = async (): Promise<StatusRow[]> =>
+      expectOk(await s.db.findMany<StatusRow>(STATUS, {}, { sort: { id: "asc" } })).items;
     const recorded = await rows();
     expect(recorded).toHaveLength(101);
-    expect(await s.row(ids[100] ?? "")).toMatchObject({ state: "draft", path: null, error: null, writtenKeys: { html: "site/p100/index.html", "html.gz": "site/p100/index.html.gz" }, staleAttempts: 0, staleToken: expect.any(String) as unknown, pendingRemoval: null });
+    expect(await s.row(ids[100] ?? "")).toMatchObject({
+      state: "draft",
+      path: null,
+      error: null,
+      writtenKeys: { html: "site/p100/index.html", "html.gz": "site/p100/index.html.gz" },
+      staleAttempts: 0,
+      staleToken: expect.any(String) as unknown,
+      pendingRemoval: null,
+    });
     expect(s.told()).toEqual([
       {
-        message: "delivery/static: 101 published pages are online, but no status row names the stored files, as after a lost or restored database; they are recorded now, and the pages are rendered again",
+        message:
+          "delivery/static: 101 published pages are online, but no status row names the stored files, as after a lost or restored database; they are recorded now, and the pages are rendered again",
         data: { code: "status-rows-missing", count: 101 },
       },
     ]);
@@ -435,7 +540,13 @@ describe("the start", () => {
 
   it("looks once for the file of a published page that was never published by the delivery, and again when more rows are missing", async () => {
     const { s, b } = await twoPages();
-    const { id: saved } = expectOk(await s.content.create("pages", { slug: "gespeichert", title: "Gespeichert", status: "published" }, { locale: "de" }));
+    const { id: saved } = expectOk(
+      await s.content.create(
+        "pages",
+        { slug: "gespeichert", title: "Gespeichert", status: "published" },
+        { locale: "de" },
+      ),
+    );
     const starts = async (): Promise<{ listings: number; exports: number }> => {
       Object.assign(s.reads, { listings: 0 });
       s.asked.length = 0;
@@ -507,20 +618,29 @@ describe("the start", () => {
     expect(s.pages()).toEqual(at("/a"));
   });
 
-  it.each(["deleteMany", "updateMany"] as const)("looks again with the next pass when the database refuses %s on the delivery state at the start", async (call) => {
-    const real = createFakePersistence();
-    let refuses = false;
-    const db: Persistence = { ...real, [call]: async (collection: string, ...rest: [never, never]) => (refuses && collection === STATE ? err(failure("TRANSIENT", "the database is locked")) : real[call](collection, ...rest)) };
-    const { s, b } = await twoPages({}, db);
-    refuses = true;
-    await s.loseRows(b);
-    expect(await s.row(b)).toBeNull();
-    refuses = false;
-    await s.pass();
-    expect(await s.row(b)).not.toBeNull();
-    await s.remove(b);
-    expect(s.pages()).toEqual(at("/a"));
-  });
+  it.each(["deleteMany", "updateMany"] as const)(
+    "looks again with the next pass when the database refuses %s on the delivery state at the start",
+    async (call) => {
+      const real = createFakePersistence();
+      let refuses = false;
+      const db: Persistence = {
+        ...real,
+        [call]: async (collection: string, ...rest: [never, never]) =>
+          refuses && collection === STATE
+            ? err(failure("TRANSIENT", "the database is locked"))
+            : real[call](collection, ...rest),
+      };
+      const { s, b } = await twoPages({}, db);
+      refuses = true;
+      await s.loseRows(b);
+      expect(await s.row(b)).toBeNull();
+      refuses = false;
+      await s.pass();
+      expect(await s.row(b)).not.toBeNull();
+      await s.remove(b);
+      expect(s.pages()).toEqual(at("/a"));
+    },
+  );
 
   it("looks again at every start while the store lists no page at all", async () => {
     const { s, b } = await twoPages();
@@ -569,16 +689,26 @@ describe("the start", () => {
     await s.loseAll();
     s.state.down = false;
     expectOk(await s.now().checkBuild("next"));
-    for (const docId of [a, b]) for (const locale of ["de", "en"]) await s.now().republishOutput({ type: "pages", docId, locale });
+    for (const docId of [a, b])
+      for (const locale of ["de", "en"]) await s.now().republishOutput({ type: "pages", docId, locale });
     await s.pass();
     expect(online(s, "/b")).toEqual(at("/b"));
-    expect(s.lines).toContainEqual({ message: expect.stringContaining("have no status row") as unknown, data: expect.objectContaining({ code: "orphaned-files", paths: ["/b"] }) as unknown });
+    expect(s.lines).toContainEqual({
+      message: expect.stringContaining("have no status row") as unknown,
+      data: expect.objectContaining({ code: "orphaned-files", paths: ["/b"] }) as unknown,
+    });
   });
 
   it("goes on without the files while the store does not answer, and says so", async () => {
     const { s } = await twoPages();
     s.state.unlisted = true;
     await s.loseAll();
-    expect(s.told()).toEqual([{ message: "delivery/static: could not look for the stored files of published pages that no status row names, so such a page stays online when it is withdrawn; the next recovery pass looks again", data: expect.anything() as unknown }]);
+    expect(s.told()).toEqual([
+      {
+        message:
+          "delivery/static: could not look for the stored files of published pages that no status row names, so such a page stays online when it is withdrawn; the next recovery pass looks again",
+        data: expect.anything() as unknown,
+      },
+    ]);
   });
 });

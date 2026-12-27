@@ -34,9 +34,17 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     const missing: Record<string, number> = {};
     for (const type of deliveredTypes) {
       for (const locale of deliveredLocales) {
-        const published = await content.list(type, rt.exportfiles.filterFor(type), { ...(locale === "" ? {} : { locale }), limit: 1 });
+        const published = await content.list(type, rt.exportfiles.filterFor(type), {
+          ...(locale === "" ? {} : { locale }),
+          limit: 1,
+        });
         if (isErr(published)) return err(transientOnly(published.error, "content@1"));
-        const rows = await db.count(STATUS, { type, locale, state: { in: ["live", "error", "withheld"] }, ...(recovered ? {} : { path: { ne: null } }) });
+        const rows = await db.count(STATUS, {
+          type,
+          locale,
+          state: { in: ["live", "error", "withheld"] },
+          ...(recovered ? {} : { path: { ne: null } }),
+        });
         if (isErr(rows)) return err(dbFailure(rows.error));
         if (published.value.total > rows.value) missing[`${type}/${locale}`] = published.value.total - rows.value;
       }
@@ -66,16 +74,28 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     return ok(missing.value !== NONE && !searched.value);
   };
 
-  const recordPages = async (pages: readonly IndexCandidate[], found: WaitingPages, search: { taken: Set<string>; count: number }): Promise<Result<void, DeliveryError>> => {
+  const recordPages = async (
+    pages: readonly IndexCandidate[],
+    found: WaitingPages,
+    search: { taken: Set<string>; count: number },
+  ): Promise<Result<void, DeliveryError>> => {
     if (pages.length === 0) return ok();
-    const known = await db.findMany<StatusRow>(STATUS, { id: { in: pages.map(({ rowId }) => rowId) } }, { limit: pages.length });
+    const known = await db.findMany<StatusRow>(
+      STATUS,
+      { id: { in: pages.map(({ rowId }) => rowId) } },
+      { limit: pages.length },
+    );
     if (isErr(known)) return err(dbFailure(known.error));
     const rows = new Map(known.value.items.map((row) => [row.id, row]));
     for (const { rowId, type, docId, locale, path } of pages) {
       const row = rows.get(rowId);
       const isTaken = search.taken.has(path);
       search.taken.add(path);
-      if (row !== undefined && (isTaken || filesKept(row) || (pendingOf(row) ?? []).some((entry) => entry.path === path))) continue;
+      if (
+        row !== undefined &&
+        (isTaken || filesKept(row) || (pendingOf(row) ?? []).some((entry) => entry.path === path))
+      )
+        continue;
       const dropped = search.count === 0 ? await dropNote() : ok();
       if (isErr(dropped)) return dropped;
       const writtenKeys = isTaken ? {} : found.filesAt(path);
@@ -109,7 +129,11 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
               claimedAt: null,
               pendingRemoval: null,
             })
-          : await db.updateMany<StatusRow>(STATUS, { id: rowId, version: row.version, path: null, state: { in: ["draft", "error"] } }, { writtenKeys });
+          : await db.updateMany<StatusRow>(
+              STATUS,
+              { id: rowId, version: row.version, path: null, state: { in: ["draft", "error"] } },
+              { writtenKeys },
+            );
       if (!isErr(recorded)) search.count += 1;
       else if (recorded.error.code !== "CONFLICT") return err(dbFailure(recorded.error));
     }
@@ -134,7 +158,10 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     }
     if (search.count === 0 && recovered.value && found.listsPages()) {
       const left = await missingRows(true);
-      logged("could not note that the files of pages without a status row were searched, the next start searches them again", {})(isErr(left) ? left : await writeState(FOUND_FILES, left.value));
+      logged(
+        "could not note that the files of pages without a status row were searched, the next start searches them again",
+        {},
+      )(isErr(left) ? left : await writeState(FOUND_FILES, left.value));
     }
     return ok(search.count);
   };
@@ -144,14 +171,22 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
     if (isErr(recorded)) return recorded;
     const count = recorded.value;
     if (count === 0) return ok();
-    logWarn(logger, `delivery/static: ${count} published ${count === 1 ? "page is" : "pages are"} online, but no status row names the stored files, as after a lost or restored database; they are recorded now, and the pages are rendered again`, { code: "status-rows-missing", count });
+    logWarn(
+      logger,
+      `delivery/static: ${count} published ${count === 1 ? "page is" : "pages are"} online, but no status row names the stored files, as after a lost or restored database; they are recorded now, and the pages are rendered again`,
+      { code: "status-rows-missing", count },
+    );
     state.loop?.wake();
     return ok();
   };
 
   return {
     async record() {
-      const failed = (error: unknown): void => logger.error("delivery/static: could not look for the stored files of published pages that no status row names, so such a page stays online when it is withdrawn; the next recovery pass looks again", errorData(error));
+      const failed = (error: unknown): void =>
+        logger.error(
+          "delivery/static: could not look for the stored files of published pages that no status row names, so such a page stays online when it is withdrawn; the next recovery pass looks again",
+          errorData(error),
+        );
       await recordAndTell(false).then((recorded) => {
         if (isErr(recorded)) failed(recorded.error);
       }, failed);

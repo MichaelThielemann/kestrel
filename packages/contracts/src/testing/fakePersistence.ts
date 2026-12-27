@@ -4,8 +4,28 @@ import { randomUUID } from "node:crypto";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, failure, ok, type Result } from "../errors.ts";
-import { checkedIndexes, checkedRetiredFields, checkedUndeclared, fieldDefinition, unstorableText } from "../helpers/persistence.ts";
-import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema, StoredValue } from "../persistence2.ts";
+import {
+  checkedIndexes,
+  checkedRetiredFields,
+  checkedUndeclared,
+  fieldDefinition,
+  unstorableText,
+} from "../helpers/persistence.ts";
+import type {
+  CollectionOptions,
+  Document,
+  FieldDefinition,
+  FieldType,
+  Filter,
+  FindManyOptions,
+  NewDocument,
+  Page,
+  PageWithoutTotal,
+  Persistence,
+  PersistenceError,
+  Schema,
+  StoredValue,
+} from "../persistence2.ts";
 
 type Row = Record<string, unknown>;
 type SqlValue = string | number | null;
@@ -52,9 +72,13 @@ function decode(type: FieldType, value: StoredValue): unknown {
 
 function realText(value: number): string {
   if (!Number.isFinite(value)) return value > 0 ? "Inf" : "-Inf";
-  const [mantissa = "", exponent] = (value !== 0 && Math.abs(value) < 1e-4 ? value.toExponential(14) : value.toPrecision(15)).split("e");
+  const [mantissa = "", exponent] = (
+    value !== 0 && Math.abs(value) < 1e-4 ? value.toExponential(14) : value.toPrecision(15)
+  ).split("e");
   const digits = mantissa.includes(".") ? mantissa.replace(/(?<!0)0+$/, "").replace(/\.$/, ".0") : `${mantissa}.0`;
-  return exponent === undefined ? digits : `${digits}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+  return exponent === undefined
+    ? digits
+    : `${digits}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
 }
 
 function sqlText(column: Column, value: SqlValue): string | null {
@@ -80,7 +104,8 @@ function compareNullable(a: SqlValue, b: SqlValue): number {
 }
 
 function likeToRegExp(pattern: string): RegExp {
-  const literal = (ch: string) => (/[A-Za-z]/.test(ch) ? `[${ch.toLowerCase()}${ch.toUpperCase()}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const literal = (ch: string) =>
+    /[A-Za-z]/.test(ch) ? `[${ch.toLowerCase()}${ch.toUpperCase()}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const source = [...pattern].map((ch) => (ch === "%" ? ".*" : ch === "_" ? "." : literal(ch))).join("");
   return new RegExp(`^${source}$`, "su");
 }
@@ -122,10 +147,13 @@ function matchesCondition(column: Column, actual: SqlValue, op: string, expected
 
 export function matchesFilter(doc: Row, filter: Filter, schema?: Schema): boolean {
   return Object.entries(filter).every(([field, expected]) => {
-    if (schema && field !== "id" && !Object.hasOwn(schema, field)) throw new Error(`fakePersistence: unknown field "${field}"`);
+    if (schema && field !== "id" && !Object.hasOwn(schema, field))
+      throw new Error(`fakePersistence: unknown field "${field}"`);
     const column = columnOf(schema, field, doc[field]);
     const encoded = encode(column, doc[field]);
-    return Object.entries(isCondition(expected) ? expected : { eq: expected }).every(([op, value]) => matchesCondition(column, encoded, op, value));
+    return Object.entries(isCondition(expected) ? expected : { eq: expected }).every(([op, value]) =>
+      matchesCondition(column, encoded, op, value),
+    );
   });
 }
 
@@ -186,16 +214,22 @@ export function createFakePersistence(): FakePersistence {
     });
     return Promise.race([run, abandoned]);
   };
-  const timedOutWaiting = (): PersistenceError => failure("TRANSIENT", "fakePersistence: timed out waiting for the store");
+  const timedOutWaiting = (): PersistenceError =>
+    failure("TRANSIENT", "fakePersistence: timed out waiting for the store");
 
   const checkScopeState = (collection: string): void => {
     const store = als.getStore();
     if (store?.state === "rolled-back") {
-      throw new Error(`fakePersistence: the atomic scope was rolled back; this call was not executed (collection "${collection}")`);
+      throw new Error(
+        `fakePersistence: the atomic scope was rolled back; this call was not executed (collection "${collection}")`,
+      );
     }
     if (store?.state === "committed") console.warn("fakePersistence: call after the atomic scope committed");
   };
-  const routed = <T>(collection: string, fn: () => Result<T, PersistenceError>): Promise<Result<T, PersistenceError>> => {
+  const routed = <T>(
+    collection: string,
+    fn: () => Result<T, PersistenceError>,
+  ): Promise<Result<T, PersistenceError>> => {
     try {
       checkScopeState(collection);
       if (inScope()) return Promise.resolve(fn());
@@ -207,13 +241,18 @@ export function createFakePersistence(): FakePersistence {
       return Promise.reject(cause instanceof Error ? cause : new Error(String(cause)));
     }
   };
-  const snapshotCollections = () => new Map([...collections].map(([name, c]) => [name, { ...c, rows: new Map(c.rows) }]));
+  const snapshotCollections = () =>
+    new Map([...collections].map(([name, c]) => [name, { ...c, rows: new Map(c.rows) }]));
   const restoreCollections = (snapshot: Map<string, Collection>) => {
     collections.clear();
     for (const [name, c] of snapshot) collections.set(name, c);
   };
   const clone = <T>(v: T): T => structuredClone(v);
-  const cloneAs = <T>(schema: Schema, row: Row): T => boundaryCast<T>(clone(Object.fromEntries(["id", ...Object.keys(schema)].map((field) => [field, row[field] ?? null]))), "host");
+  const cloneAs = <T>(schema: Schema, row: Row): T =>
+    boundaryCast<T>(
+      clone(Object.fromEntries(["id", ...Object.keys(schema)].map((field) => [field, row[field] ?? null]))),
+      "host",
+    );
   const injected = (): PersistenceError | null => {
     if (pending === null) return null;
     const code = pending;
@@ -225,17 +264,24 @@ export function createFakePersistence(): FakePersistence {
     if (!c) throw new Error(`fakePersistence: unknown collection "${name}"`);
     return c;
   };
-  const undeclaredIn = ({ schema, stored }: Pick<Collection, "schema" | "stored">): Array<[string, FieldDefinition]> => [...stored].filter(([field]) => !Object.hasOwn(schema, field));
-  const undeclaredTaken = (collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Result<string[], PersistenceError> => {
+  const undeclaredIn = ({ schema, stored }: Pick<Collection, "schema" | "stored">): Array<[string, FieldDefinition]> =>
+    [...stored].filter(([field]) => !Object.hasOwn(schema, field));
+  const undeclaredTaken = (
+    collection: string,
+    id: string,
+    values: Readonly<Record<string, StoredValue | null>>,
+  ): Result<string[], PersistenceError> => {
     const { rows, ...held } = table(collection);
     const definitions = new Map(undeclaredIn(held));
     const checked = checkedUndeclared("fakePersistence", collection, new Set(definitions.keys()), values);
     if (!checked.ok) return checked;
     const others = [...rows.values()].filter((row) => row.id !== id);
-    return ok(Object.entries(values).flatMap(([field, value]) => {
-      const { type = "json", unique } = definitions.get(field) ?? {};
-      return unique && value !== null && others.some((row) => encode(type, row[field]) === value) ? [field] : [];
-    }));
+    return ok(
+      Object.entries(values).flatMap(([field, value]) => {
+        const { type = "json", unique } = definitions.get(field) ?? {};
+        return unique && value !== null && others.some((row) => encode(type, row[field]) === value) ? [field] : [];
+      }),
+    );
   };
   const selectEntries = (collection: string, filter: Filter): Array<[string, Row]> => {
     const { schema, rows } = table(collection);
@@ -255,7 +301,10 @@ export function createFakePersistence(): FakePersistence {
       for (const other of rows.values()) {
         if (other.id === exceptId) continue;
         const stored = encode(type, other[field]);
-        if (stored !== null && compare(stored, value) === 0) return failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, { details: { collection, field } });
+        if (stored !== null && compare(stored, value) === 0)
+          return failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, {
+            details: { collection, field },
+          });
       }
     }
     return null;
@@ -269,7 +318,10 @@ export function createFakePersistence(): FakePersistence {
     return out;
   };
 
-  const createOne = <T extends Document>(collection: string, data: NewDocument<T>): Promise<Result<T, PersistenceError>> =>
+  const createOne = <T extends Document>(
+    collection: string,
+    data: NewDocument<T>,
+  ): Promise<Result<T, PersistenceError>> =>
     routed(collection, () => {
       const injectedError = injected();
       if (injectedError) return err(injectedError);
@@ -278,7 +330,11 @@ export function createFakePersistence(): FakePersistence {
       if (refused) return err(refused);
       const id = data.id ?? randomUUID();
       if (rows.has(id)) return err(failure("CONFLICT", `fakePersistence: "${collection}/${id}" already exists`));
-      const row: Row = { ...Object.fromEntries(Object.keys(schema).map((f) => [f, null])), ...normalize(schema, data), id };
+      const row: Row = {
+        ...Object.fromEntries(Object.keys(schema).map((f) => [f, null])),
+        ...normalize(schema, data),
+        id,
+      };
       const violation = uniqueViolation(collection, row, undefined);
       if (violation) return err(violation);
       rows.set(id, row);
@@ -288,7 +344,8 @@ export function createFakePersistence(): FakePersistence {
   const runFakeScope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
     const failedPhase = pendingScopeFailure;
     pendingScopeFailure = null;
-    if (failedPhase === "begin") return { kind: "failed", phase: "begin", error: failure("TRANSIENT", "fakePersistence: injected begin failure") };
+    if (failedPhase === "begin")
+      return { kind: "failed", phase: "begin", error: failure("TRANSIENT", "fakePersistence: injected begin failure") };
     const snapshot = snapshotCollections();
     const store: FakeScopeStore = { state: "open" };
     let timedOut = false;
@@ -312,19 +369,34 @@ export function createFakePersistence(): FakePersistence {
     if (timedOut) {
       restoreCollections(snapshot);
       store.state = "rolled-back";
-      return { kind: "failed", phase: "timeout", error: failure("TRANSIENT", "fakePersistence: atomic scope timed out", { details: { reason: "scope-timeout", pipeline: info.pipeline } }) };
+      return {
+        kind: "failed",
+        phase: "timeout",
+        error: failure("TRANSIENT", "fakePersistence: atomic scope timed out", {
+          details: { reason: "scope-timeout", pipeline: info.pipeline },
+        }),
+      };
     }
     if (verdict === "rollback") {
       restoreCollections(snapshot);
       store.state = "rolled-back";
-      if (failedPhase === "rollback") return { kind: "failed", phase: "rollback", error: failure("INTERNAL", "fakePersistence: injected rollback failure") };
+      if (failedPhase === "rollback")
+        return {
+          kind: "failed",
+          phase: "rollback",
+          error: failure("INTERNAL", "fakePersistence: injected rollback failure"),
+        };
       if (didThrow) throw thrown;
       return { kind: "settled", verdict: "rollback" };
     }
     if (failedPhase === "commit") {
       restoreCollections(snapshot);
       store.state = "rolled-back";
-      return { kind: "failed", phase: "commit", error: failure("INTERNAL", "fakePersistence: injected commit failure") };
+      return {
+        kind: "failed",
+        phase: "commit",
+        error: failure("INTERNAL", "fakePersistence: injected commit failure"),
+      };
     }
     store.state = "committed";
     return { kind: "settled", verdict: "commit" };
@@ -332,7 +404,11 @@ export function createFakePersistence(): FakePersistence {
 
   const scope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
     if (inScope()) {
-      return { kind: "failed", phase: "begin", error: failure("INTERNAL", "fakePersistence: an atomic scope is already open in this call chain") };
+      return {
+        kind: "failed",
+        phase: "begin",
+        error: failure("INTERNAL", "fakePersistence: an atomic scope is already open in this call chain"),
+      };
     }
     return enqueue(() => runFakeScope(info, body)).catch((cause: unknown): AtomicOutcome => {
       if (cause instanceof AcquireTimeout) return { kind: "failed", phase: "begin", error: timedOutWaiting() };
@@ -340,10 +416,26 @@ export function createFakePersistence(): FakePersistence {
     });
   };
 
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions = {}): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options: FindManyOptions & { withTotal: true },
+  ): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions & { withTotal?: false | undefined },
+  ): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions,
+  ): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options: FindManyOptions = {},
+  ): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
     return routed(collection, () => {
       const injectedError = injected();
       if (injectedError) return err(injectedError);
@@ -351,7 +443,9 @@ export function createFakePersistence(): FakePersistence {
       let rows = select(collection, filter);
       const total = rows.length;
       for (const [field, dir] of Object.entries(options.sort ?? {}).reverse()) {
-        rows = [...rows].sort((a, b) => (dir === "asc" ? 1 : -1) * compareNullable(sortKey(schema, field, a), sortKey(schema, field, b)));
+        rows = [...rows].sort(
+          (a, b) => (dir === "asc" ? 1 : -1) * compareNullable(sortKey(schema, field, a), sortKey(schema, field, b)),
+        );
       }
       const offset = options.offset ?? 0;
       rows = rows.slice(offset, options.limit === undefined ? undefined : offset + options.limit);
@@ -385,10 +479,13 @@ export function createFakePersistence(): FakePersistence {
       return routed(name, () => {
         const injectedError = injected();
         if (injectedError) return err(injectedError);
-        if ("id" in schema) throw new Error(`fakePersistence: "id" is implicit and must not be declared in the schema of "${name}"`);
+        if ("id" in schema)
+          throw new Error(`fakePersistence: "id" is implicit and must not be declared in the schema of "${name}"`);
         checkedIndexes("fakePersistence", name, schema, options?.indexes);
         checkedRetiredFields("fakePersistence", name, schema, options?.retiredFields);
-        const definitions = Object.fromEntries(Object.entries(schema).map(([field, raw]) => [field, clone(fieldDefinition(raw))]));
+        const definitions = Object.fromEntries(
+          Object.entries(schema).map(([field, raw]) => [field, clone(fieldDefinition(raw))]),
+        );
         const existing = collections.get(name);
         for (const [field, { type, unique }] of Object.entries(definitions)) {
           if (!unique || !existing) continue;
@@ -398,7 +495,10 @@ export function createFakePersistence(): FakePersistence {
             if (value !== null) seen.set(value, (seen.get(value) ?? 0) + 1);
           }
           const duplicate = [...seen].find(([, n]) => n > 1);
-          if (duplicate) throw new Error(`fakePersistence: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate[0])} is stored ${duplicate[1]} times`);
+          if (duplicate)
+            throw new Error(
+              `fakePersistence: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate[0])} is stored ${duplicate[1]} times`,
+            );
         }
         const stored = new Map([...(existing?.stored ?? []), ...Object.entries(definitions)]);
         collections.set(name, { schema: definitions, stored, rows: existing?.rows ?? new Map<string, Row>() });
@@ -434,7 +534,11 @@ export function createFakePersistence(): FakePersistence {
         return ok(select(collection, filter).length);
       });
     },
-    updateOne<T extends Document>(collection: string, id: string, patch: Partial<Omit<T, "id">>): Promise<Result<T, PersistenceError>> {
+    updateOne<T extends Document>(
+      collection: string,
+      id: string,
+      patch: Partial<Omit<T, "id">>,
+    ): Promise<Result<T, PersistenceError>> {
       return routed(collection, () => {
         const injectedError = injected();
         if (injectedError) return err(injectedError);
@@ -467,7 +571,11 @@ export function createFakePersistence(): FakePersistence {
         if (hits.length > 1) {
           for (const [field, { type, unique }] of Object.entries(schema)) {
             if (unique && field in normalized && encode(type, normalized[field]) !== null) {
-              return err(failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, { details: { collection, field } }));
+              return err(
+                failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, {
+                  details: { collection, field },
+                }),
+              );
             }
           }
         }
@@ -506,10 +614,14 @@ export function createFakePersistence(): FakePersistence {
         if (injectedError) return err(injectedError);
         const row = table(collection).rows.get(id);
         if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
-        return ok(Object.fromEntries(undeclaredIn(table(collection)).flatMap(([field, { type }]): Array<[string, StoredValue]> => {
-          const value = encode(type, row[field]);
-          return value === null ? [] : [[field, value]];
-        })));
+        return ok(
+          Object.fromEntries(
+            undeclaredIn(table(collection)).flatMap(([field, { type }]): Array<[string, StoredValue]> => {
+              const value = encode(type, row[field]);
+              return value === null ? [] : [[field, value]];
+            }),
+          ),
+        );
       });
     },
     takenUndeclared(collection, id, values) {
@@ -529,8 +641,21 @@ export function createFakePersistence(): FakePersistence {
         const row = rows.get(id);
         if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
         const [field] = taken.value;
-        if (field !== undefined) return err(failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, { details: { collection, field } }));
-        rows.set(id, { ...row, ...Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value === null ? null : decode(types.get(name)?.type ?? "json", value)])) });
+        if (field !== undefined)
+          return err(
+            failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, {
+              details: { collection, field },
+            }),
+          );
+        rows.set(id, {
+          ...row,
+          ...Object.fromEntries(
+            Object.entries(values).map(([name, value]) => [
+              name,
+              value === null ? null : decode(types.get(name)?.type ?? "json", value),
+            ]),
+          ),
+        });
         return ok();
       });
     },

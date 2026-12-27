@@ -7,7 +7,9 @@ const FIELDS = 8;
 const ROWS = 100_000;
 
 const row = (index: number): Record<string, string> => ({
-  ...Object.fromEntries(Array.from({ length: FIELDS }, (_, field) => [`e${field}`, CHOICES[Math.floor(index / 5 ** field) % 5] ?? "a"])),
+  ...Object.fromEntries(
+    Array.from({ length: FIELDS }, (_, field) => [`e${field}`, CHOICES[Math.floor(index / 5 ** field) % 5] ?? "a"]),
+  ),
   text: "x",
 });
 
@@ -29,7 +31,10 @@ it("keeps a bounded amount after walking very many combinations of fixed members
       visits += 1;
       return text;
     };
-    walk.mapStrings(Array.from({ length: ROWS }, (_, index) => row(index)), visit);
+    walk.mapStrings(
+      Array.from({ length: ROWS }, (_, index) => row(index)),
+      visit,
+    );
     expect((await heapBytes(session)) - before).toBeLessThan(16 * 1024 * 1024);
     expect(visits).toBe(ROWS * (FIELDS + 1));
   } finally {

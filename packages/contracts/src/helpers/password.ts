@@ -40,7 +40,8 @@ export interface ParsedPasswordHash {
  * outside the accepted bounds. `unusable`: a `scrypt$` hash with more than three parts, or whose salt or hash is not
  * hex of even length, or under 16 bytes, which checks no password. `reason` never repeats the hash.
  */
-export type PasswordHashCheck = { ok: true; hash: ParsedPasswordHash } | { ok: false; kind: "malformed" | "unusable"; reason: string };
+export type PasswordHashCheck =
+  { ok: true; hash: ParsedPasswordHash } | { ok: false; kind: "malformed" | "unusable"; reason: string };
 
 function bytes(hex: string): Buffer | undefined {
   return HEX.test(hex) ? Buffer.from(hex, "hex") : undefined;
@@ -56,9 +57,11 @@ function content(saltHex: string, hashHex: string): { salt: Buffer; expected: Bu
 }
 
 function scrypt2Params(n: string, r: string, p: string): ScryptParams | string {
-  if (![n, r, p].every((part) => DECIMAL.test(part))) return "N, r and p must be decimal numbers without sign or leading zeros";
+  if (![n, r, p].every((part) => DECIMAL.test(part)))
+    return "N, r and p must be decimal numbers without sign or leading zeros";
   const params = { N: Number(n), r: Number(r), p: Number(p) };
-  if (!Number.isSafeInteger(params.N) || params.N < 2 ** 14 || params.N > 2 ** 17 || (params.N & (params.N - 1)) !== 0) return "N must be a power of two from 2^14 to 2^17";
+  if (!Number.isSafeInteger(params.N) || params.N < 2 ** 14 || params.N > 2 ** 17 || (params.N & (params.N - 1)) !== 0)
+    return "N must be a power of two from 2^14 to 2^17";
   if (!Number.isSafeInteger(params.r) || params.r < 8) return "r must be at least 8";
   if (params.p > 16) return "p must be from 1 to 16";
   if (128 * params.N * params.r > MAX_SCRYPT_MEMORY) return "128 * N * r must not exceed 128 MiB";
@@ -78,7 +81,8 @@ export function checkPasswordHash(stored: string): PasswordHashCheck {
     return { ok: true, hash: { format: "scrypt2", params, ...parsed } };
   }
   const [algorithm, saltHex = "", hashHex = ""] = parts;
-  if (algorithm !== "scrypt" || saltHex === "" || hashHex === "") return { ok: false, kind: "malformed", reason: "not a scrypt hash" };
+  if (algorithm !== "scrypt" || saltHex === "" || hashHex === "")
+    return { ok: false, kind: "malformed", reason: "not a scrypt hash" };
   if (parts.length > 3) return { ok: false, kind: "unusable", reason: "a scrypt hash has three parts" };
   const parsed = content(saltHex, hashHex);
   if (typeof parsed === "string") return { ok: false, kind: "unusable", reason: parsed };
@@ -87,7 +91,9 @@ export function checkPasswordHash(stored: string): PasswordHashCheck {
 
 /** The `malformed` error a module's setup throws for a hash from its config, naming `moduleName`. */
 export function malformedHashError(moduleName: string, reason: string): Error {
-  return new Error(`${moduleName}: passwordHash must look like "scrypt$<salt>$<hash>" or "scrypt2$<N>$<r>$<p>$<salt>$<hash>" (use hashPassword()): ${reason}`);
+  return new Error(
+    `${moduleName}: passwordHash must look like "scrypt$<salt>$<hash>" or "scrypt2$<N>$<r>$<p>$<salt>$<hash>" (use hashPassword()): ${reason}`,
+  );
 }
 
 function options(params: ScryptParams): { N: number; r: number; p: number; maxmem: number } {
@@ -96,7 +102,9 @@ function options(params: ScryptParams): { N: number; r: number; p: number; maxme
 
 /** Derives a scrypt key on the libuv thread pool. */
 export function deriveKey(password: string, salt: Buffer, length: number, params: ScryptParams): Promise<Buffer> {
-  return new Promise((resolve, reject) => scrypt(password, salt, length, options(params), (error, key) => (error ? reject(error) : resolve(key))));
+  return new Promise((resolve, reject) =>
+    scrypt(password, salt, length, options(params), (error, key) => (error ? reject(error) : resolve(key))),
+  );
 }
 
 function paramsOf(format: PasswordHashFormat): ScryptParams {
@@ -116,7 +124,10 @@ export function hashPassword(password: string, { format = "scrypt2" }: { format?
 }
 
 /** `hashPassword` without blocking the event loop. */
-export async function hashPasswordAsync(password: string, { format = "scrypt2" }: { format?: PasswordHashFormat } = {}): Promise<string> {
+export async function hashPasswordAsync(
+  password: string,
+  { format = "scrypt2" }: { format?: PasswordHashFormat } = {},
+): Promise<string> {
   const salt = randomBytes(SALT_LENGTH);
   return encode(format, salt, await deriveKey(password, salt, KEY_LENGTH, paramsOf(format)));
 }

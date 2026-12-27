@@ -61,7 +61,14 @@ export function createArchiveWriter(blobs: Blobstore, prefix: string, partBytes:
   };
 
   const flush = async (all: boolean): Promise<Result<void, KestrelError>> => {
-    if (broken !== null) return err(failure("INTERNAL", "transfer/default: compressing the archive of an export failed, so its file was not written", { cause: broken }));
+    if (broken !== null)
+      return err(
+        failure(
+          "INTERNAL",
+          "transfer/default: compressing the archive of an export failed, so its file was not written",
+          { cause: broken },
+        ),
+      );
     while (bufferedBytes >= partBytes || (all && bufferedBytes > 0)) {
       const data = take(Math.min(partBytes, bufferedBytes));
       const key = `${prefix}${parts.length}-${randomUUID()}`;
@@ -75,7 +82,9 @@ export function createArchiveWriter(blobs: Blobstore, prefix: string, partBytes:
   return {
     /** Opens the member `name`; the previous member must be ended first. */
     member(name: string, compress: boolean): MemberWriter {
-      const file: ZipInputFile & { push(chunk: Uint8Array, final?: boolean): void } = compress ? new ZipDeflate(name, { level: 6 }) : new ZipPassThrough(name);
+      const file: ZipInputFile & { push(chunk: Uint8Array, final?: boolean): void } = compress
+        ? new ZipDeflate(name, { level: 6 })
+        : new ZipPassThrough(name);
       const digest = createHash("sha256");
       let bytes = 0;
       zip.add(file);

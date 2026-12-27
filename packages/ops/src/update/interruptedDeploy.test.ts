@@ -14,7 +14,10 @@ import { planHash, versionSet } from "./plan.ts";
 import type { UpdatePlan, UpdateReceipt, UpdateRun } from "./types.ts";
 import type * as Storages from "./storages.ts";
 
-vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => [] }));
+vi.mock("./storages.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Storages>()),
+  releaseStorages: async () => [],
+}));
 
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
@@ -57,13 +60,37 @@ async function runningApp(update: Partial<UpdateSettings> = {}) {
   harnesses.push(h);
   await h.target.start();
   await h.target.app?.seed();
-  const plan: UpdatePlan = { versions: { from: null, to: versionSet(RELEASE) }, storage: [], content: [], questions: [] };
+  const plan: UpdatePlan = {
+    versions: { from: null, to: versionSet(RELEASE) },
+    storage: [],
+    content: [],
+    questions: [],
+  };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" }, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = {
+    schema: "kestrel-ops/update-receipt@1",
+    env: "prod",
+    runId: "prep01",
+    createdAt: 1,
+    tool: { name: "@michaelthielemann/kestrel-ops", version: "0.0.0-test" },
+    versions: plan.versions,
+    planHash: hash,
+    plan,
+    rehearsal: {
+      ok: true,
+      checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }],
+      timings: {},
+      peakRssBytes: null,
+      fullMedia: false,
+    },
+  };
   await h.store.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
   const answers = join(h.root, "answers.json");
   writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept" }));
-  const command = async (args: string[], { signals = new EventEmitter(), store = h.store }: CommandOptions = {}): Promise<{ code: number; stderr: string }> => {
+  const command = async (
+    args: string[],
+    { signals = new EventEmitter(), store = h.store }: CommandOptions = {},
+  ): Promise<{ code: number; stderr: string }> => {
     let stderr = "";
     const code = await runUpdate([...args, "--env", "prod", "--yes", "--answers", answers], {
       cwd: h.root,
@@ -90,7 +117,9 @@ async function runningApp(update: Partial<UpdateSettings> = {}) {
   return { h, command, latest };
 }
 
-async function interruptedDeploy(matches: (key: string) => boolean): Promise<{ h: UpdateHarness; run: UpdateRun; stderr: string }> {
+async function interruptedDeploy(
+  matches: (key: string) => boolean,
+): Promise<{ h: UpdateHarness; run: UpdateRun; stderr: string }> {
   const { h, command, latest } = await runningApp();
   const signals = new EventEmitter();
   const { code, stderr } = await command(["deploy"], { signals, store: signalOnPut(h.store, signals, matches) });
@@ -110,7 +139,9 @@ else createServer((_req, res) => res.end()).listen(Number(process.env.PORT), "12
 
 describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
   it("says that the app is stopped, that a start by hand keeps the run from going on, and which command continues or ends the run", async () => {
-    const { h, run, stderr } = await interruptedDeploy((key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db"));
+    const { h, run, stderr } = await interruptedDeploy(
+      (key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db"),
+    );
     expect(run.state).toBe("down");
     expect((await h.target.status()).state).toBe("stopped");
     expect(stderr).toContain("the app is stopped, and a start by hand keeps the run from going on");
@@ -129,7 +160,9 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     const { code, stderr } = await command(["deploy"], { signals });
     const run = await latest();
     expect(code).toBe(1);
-    expect(stderr).toContain(`warning: the running step failed after the signal: the program of the platform ended\nerror: interrupted by SIGTERM; the app is stopped, and a start by hand keeps the run from going on; update resume --env prod --run ${run.runId} continues the run`);
+    expect(stderr).toContain(
+      `warning: the running step failed after the signal: the program of the platform ended\nerror: interrupted by SIGTERM; the app is stopped, and a start by hand keeps the run from going on; update resume --env prod --run ${run.runId} continues the run`,
+    );
     expect(run.records.filter((r) => r.step === "swap").map((r) => r.state)).toEqual(["started"]);
     h.target.applyReleaseConfiguration = apply;
     expect((await command(["resume"])).code).toBe(0);
@@ -147,7 +180,9 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
     };
     const { code, stderr } = await command(["deploy"], { signals });
     expect(code).toBe(1);
-    expect(stderr).toContain(`error: interrupted by SIGTERM; the new release is verified, but retiring the previous releases failed: it was interrupted`);
+    expect(stderr).toContain(
+      `error: interrupted by SIGTERM; the new release is verified, but retiring the previous releases failed: it was interrupted`,
+    );
     expect((await h.target.listDroplets()).map((d) => d.guid)).toContain(previous);
     expect((await command(["resume"])).code).toBe(0);
     expect((await h.target.listDroplets()).map((d) => d.guid)).not.toContain(previous);
@@ -155,17 +190,30 @@ describe("a deploy interrupted after the stop", { timeout: 60_000 }, () => {
   });
 
   it("goes on with update resume when the signal arrives while the release is started on this machine", async () => {
-    const { h, command, latest } = await runningApp({ localBoot: { command: ["node", "server.mjs"], dir: ".", env: { PORT: "{port}" }, readyPath: "/", timeoutSeconds: 30 } });
+    const { h, command, latest } = await runningApp({
+      localBoot: {
+        command: ["node", "server.mjs"],
+        dir: ".",
+        env: { PORT: "{port}" },
+        readyPath: "/",
+        timeoutSeconds: 30,
+      },
+    });
     writeFileSync(join(h.releaseDir, "server.mjs"), SECOND_START_WAITS);
     const starts = join(h.releaseDir, "starts.txt");
     const signals = new EventEmitter();
     const deploy = command(["deploy"], { signals });
-    await vi.waitFor(() => expect(readFileSync(starts, "utf8")).toBe("started\nstarted\n"), { timeout: 30_000, interval: 10 });
+    await vi.waitFor(() => expect(readFileSync(starts, "utf8")).toBe("started\nstarted\n"), {
+      timeout: 30_000,
+      interval: 10,
+    });
     signals.emit("SIGINT");
     const { code, stderr } = await deploy;
     const run = await latest();
     expect(code).toBe(1);
-    expect(stderr).toContain(`interrupted by SIGINT; the app is stopped, and a start by hand keeps the run from going on; update resume --env prod --run ${run.runId} continues the run`);
+    expect(stderr).toContain(
+      `interrupted by SIGINT; the app is stopped, and a start by hand keeps the run from going on; update resume --env prod --run ${run.runId} continues the run`,
+    );
     expect(run.records.filter((r) => r.step === "database-check").map((r) => r.state)).toEqual(["started"]);
     expect(run.state).toBe("down");
     const resumed = await command(["resume"]);

@@ -11,14 +11,24 @@ import { createMigrations, LEDGER } from "./impl.ts";
 describe("migrations/default: the ledger while another process changes it", () => {
   it("lists every migration as applied that still has its row", async () => {
     const store = changedMeanwhile(createFakePersistence(), LEDGER);
-    const migrations = Array.from({ length: 510 }, (_, n): Migration => ({ id: `m-${String(n).padStart(3, "0")}`, collection: "pages", up: () => null }));
+    const migrations = Array.from({ length: 510 }, (_, n): Migration => ({
+      id: `m-${String(n).padStart(3, "0")}`,
+      collection: "pages",
+      up: () => null,
+    }));
     const content = await createContentDefault(MIGRATIONS_TEST_MODEL, store.db);
     const events = { emit: async () => undefined, on: () => () => undefined };
-    const ledger = await createMigrations({ migrations, chunk: 50 }, { content, db: store.db, events, logger: silentLogger });
-    for (const { id } of migrations) expectOk(await store.db.createOne(LEDGER, { id, appliedAt: 1, documents: 0, durationMs: 0 }));
+    const ledger = await createMigrations(
+      { migrations, chunk: 50 },
+      { content, db: store.db, events, logger: silentLogger },
+    );
+    for (const { id } of migrations)
+      expectOk(await store.db.createOne(LEDGER, { id, appliedAt: 1, documents: 0, durationMs: 0 }));
     store.start();
     const listed = JSON.stringify(expectOk(await ledger.list()));
     expect(store.gone).toEqual(["m-000", "m-001"]);
-    expect(migrations.filter(({ id }) => !listed.includes(`{"id":"${id}","appliedAt":1`)).map(({ id }) => id)).toEqual([]);
+    expect(migrations.filter(({ id }) => !listed.includes(`{"id":"${id}","appliedAt":1`)).map(({ id }) => id)).toEqual(
+      [],
+    );
   });
 });

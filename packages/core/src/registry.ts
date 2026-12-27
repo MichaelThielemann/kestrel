@@ -56,17 +56,32 @@ function checkDescription(sink: Sink, owner: string, name: string, description: 
   let ok = true;
   for (const path of description.reads) {
     if (validPath(path)) continue;
-    sink.fail("invalid-read-path", owner, `step "${name}" declares an invalid read path "${path}"; use member names joined by dots`, { step: name, path });
+    sink.fail(
+      "invalid-read-path",
+      owner,
+      `step "${name}" declares an invalid read path "${path}"; use member names joined by dots`,
+      { step: name, path },
+    );
     ok = false;
   }
   for (const path of description.writes) {
     if (validPath(path)) continue;
-    sink.fail("invalid-write-path", owner, `step "${name}" declares an invalid write path "${path}"; use member names joined by dots`, { step: name, path });
+    sink.fail(
+      "invalid-write-path",
+      owner,
+      `step "${name}" declares an invalid write path "${path}"; use member names joined by dots`,
+      { step: name, path },
+    );
     ok = false;
   }
   for (const key of description.requiredQuery ?? []) {
     if (description.query !== undefined && Object.hasOwn(description.query, key)) continue;
-    sink.fail("describe-shape", owner, `step "${name}" declares the query parameter "${key}" required, which its query does not declare`, { step: name });
+    sink.fail(
+      "describe-shape",
+      owner,
+      `step "${name}" declares the query parameter "${key}" required, which its query does not declare`,
+      { step: name },
+    );
     ok = false;
   }
   const requiredUnless: unknown = description.requiredUnless;
@@ -74,19 +89,38 @@ function checkDescription(sink: Sink, owner: string, name: string, description: 
     const isKey = typeof requiredUnless === "string" && CONTEXT_KEY.test(requiredUnless);
     const isHeld = SET_BY_THE_RUN.some((key) => key === requiredUnless);
     if (!isKey || isHeld || description.input === undefined) {
-      const cause = isHeld ? "which a run holds without a step having set it; write a key an earlier step sets" : isKey ? "without an input whose required members it could waive" : "which is no context key; write the name of the key alone";
-      sink.fail("describe-shape", owner, `step "${name}" declares requiredUnless ${JSON.stringify(requiredUnless)} ${cause}`, { step: name });
+      const cause = isHeld
+        ? "which a run holds without a step having set it; write a key an earlier step sets"
+        : isKey
+          ? "without an input whose required members it could waive"
+          : "which is no context key; write the name of the key alone";
+      sink.fail(
+        "describe-shape",
+        owner,
+        `step "${name}" declares requiredUnless ${JSON.stringify(requiredUnless)} ${cause}`,
+        { step: name },
+      );
       ok = false;
     }
   }
   const effect: unknown = description.effect;
   if (effect !== undefined && !STEP_EFFECTS.some((value) => value === effect)) {
-    sink.fail("invalid-effect", owner, `step "${name}" declares effect ${JSON.stringify(effect)}; write "none", "read" or "write"`, { step: name });
+    sink.fail(
+      "invalid-effect",
+      owner,
+      `step "${name}" declares effect ${JSON.stringify(effect)}; write "none", "read" or "write"`,
+      { step: name },
+    );
     ok = false;
   }
   const storesDocument: unknown = description.storesDocument;
   if (storesDocument !== undefined && typeof storesDocument !== "boolean") {
-    sink.fail("invalid-store-flag", owner, `step "${name}" declares storesDocument ${JSON.stringify(storesDocument)}; write true or false`, { step: name });
+    sink.fail(
+      "invalid-store-flag",
+      owner,
+      `step "${name}" declares storesDocument ${JSON.stringify(storesDocument)}; write true or false`,
+      { step: name },
+    );
     ok = false;
   }
   return ok;
@@ -105,7 +139,13 @@ export class StepRegistry {
    * function, a duplicate name, a missing or malformed `describe()` entry, an invalid path) skips
    * only that step and keeps registering the others; the default sink throws on the first one.
    */
-  register(owner: string, prefix: string, steps: StepMap, descriptions: StepDescriptions = {}, sink: Sink = throwSink()): void {
+  register(
+    owner: string,
+    prefix: string,
+    steps: StepMap,
+    descriptions: StepDescriptions = {},
+    sink: Sink = throwSink(),
+  ): void {
     for (const key of stepKeys(steps)) {
       const fn = steps[key];
       const name = `${prefix}.${key}`;
@@ -116,7 +156,9 @@ export class StepRegistry {
       }
       const existing = this.entries.get(name);
       if (existing) {
-        sink.fail("step-registered-twice", owner, `step "${name}" is already registered by ${existing.owner}`, { step: name });
+        sink.fail("step-registered-twice", owner, `step "${name}" is already registered by ${existing.owner}`, {
+          step: name,
+        });
         continue;
       }
       const describe = descriptions[key];
@@ -127,7 +169,12 @@ export class StepRegistry {
       }
       if (typeof describe === "function") {
         if (!isStepFactory(fn)) {
-          sink.fail("describe-shape", owner, `step "${name}" takes no argument but its describe() entry is a function`, { step: name });
+          sink.fail(
+            "describe-shape",
+            owner,
+            `step "${name}" takes no argument but its describe() entry is a function`,
+            { step: name },
+          );
           this.unregistered.add(name);
           continue;
         }
@@ -135,7 +182,12 @@ export class StepRegistry {
         try {
           placeholder = describe(PLACEHOLDER_ARG);
         } catch (err) {
-          sink.fail("describe-threw", owner, `step "${name}" describe() threw for the placeholder argument "${PLACEHOLDER_ARG}": ${err instanceof Error ? err.message : String(err)}`, { step: name });
+          sink.fail(
+            "describe-threw",
+            owner,
+            `step "${name}" describe() threw for the placeholder argument "${PLACEHOLDER_ARG}": ${err instanceof Error ? err.message : String(err)}`,
+            { step: name },
+          );
           this.unregistered.add(name);
           continue;
         }
@@ -149,11 +201,17 @@ export class StepRegistry {
           this.unregistered.add(name);
           continue;
         }
-        this.entries.set(name, isStepFactory(fn) ? { owner, factory: true, fn, describe } : { owner, factory: false, fn, describe });
+        this.entries.set(
+          name,
+          isStepFactory(fn) ? { owner, factory: true, fn, describe } : { owner, factory: false, fn, describe },
+        );
       }
     }
     for (const key of Object.keys(descriptions)) {
-      if (!(key in steps)) sink.fail("describe-unknown-step", owner, `describe() names step "${prefix}.${key}" which does not exist`, { step: `${prefix}.${key}` });
+      if (!(key in steps))
+        sink.fail("describe-unknown-step", owner, `describe() names step "${prefix}.${key}" which does not exist`, {
+          step: `${prefix}.${key}`,
+        });
     }
   }
 
@@ -194,20 +252,46 @@ export class StepRegistry {
     if (arg === undefined) {
       if (entry.factory) {
         const { summary } = typeof entry.describe === "function" ? entry.describe(PLACEHOLDER_ARG) : entry.describe;
-        return new KestrelBootError(owner, `step "${name}" requires an argument; write "${name}:${PLACEHOLDER_ARG}" (${summary})`, "step-argument");
+        return new KestrelBootError(
+          owner,
+          `step "${name}" requires an argument; write "${name}:${PLACEHOLDER_ARG}" (${summary})`,
+          "step-argument",
+        );
       }
       return { name: spec, fn: entry.fn, description: entry.describe };
     }
     if (arg === "") return new KestrelBootError(owner, `step "${name}" has an empty argument`, "step-argument");
-    if (!entry.factory) return new KestrelBootError(owner, `step "${name}" does not accept an argument`, "step-argument");
+    if (!entry.factory)
+      return new KestrelBootError(owner, `step "${name}" does not accept an argument`, "step-argument");
     const built = attempt(() => entry.fn(arg));
-    if (!built.ok) return new KestrelBootError(owner, `module "${entry.owner}" could not build step "${spec}": ${built.reason}`, built.code ?? "step-argument");
-    if (typeof built.value !== "function") return new KestrelBootError(owner, `step "${name}" returned ${typeof built.value} instead of a step`, "step-not-function");
+    if (!built.ok)
+      return new KestrelBootError(
+        owner,
+        `module "${entry.owner}" could not build step "${spec}": ${built.reason}`,
+        built.code ?? "step-argument",
+      );
+    if (typeof built.value !== "function")
+      return new KestrelBootError(
+        owner,
+        `step "${name}" returned ${typeof built.value} instead of a step`,
+        "step-not-function",
+      );
     const describe = entry.describe;
     if (typeof describe !== "function") return { name: spec, fn: built.value, description: describe };
     const described = attempt(() => describe(arg));
-    if (!described.ok) return new KestrelBootError(owner, `module "${entry.owner}"'s describe() threw for step "${spec}": ${described.reason}`, described.code ?? "describe-threw");
-    return firstPathProblem(entry.owner, spec, described.value) ?? { name: spec, fn: built.value, description: described.value };
+    if (!described.ok)
+      return new KestrelBootError(
+        owner,
+        `module "${entry.owner}"'s describe() threw for step "${spec}": ${described.reason}`,
+        described.code ?? "describe-threw",
+      );
+    return (
+      firstPathProblem(entry.owner, spec, described.value) ?? {
+        name: spec,
+        fn: built.value,
+        description: described.value,
+      }
+    );
   }
 }
 

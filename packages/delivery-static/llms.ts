@@ -47,7 +47,8 @@ export const LLMS_CONTENT_TYPE = "text/plain; charset=utf-8";
 export const BODY_HEADING_OFFSET = 3;
 
 /** What stands in llms-full.txt in place of the text of a page that nests too deep for `markdownOf`. */
-export const TEXT_LEFT_OUT = "_The text of this page is left out of this file, because its elements nest too deep to be converted to Markdown. The page itself has all of it._";
+export const TEXT_LEFT_OUT =
+  "_The text of this page is left out of this file, because its elements nest too deep to be converted to Markdown. The page itself has all of it._";
 
 function oneLine(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -67,7 +68,8 @@ export function buildLlmsTxt(opts: LlmsHeader & { sections: LlmsSection[] }): st
   for (const section of opts.sections) {
     if (section.entries.length === 0) continue;
     lines.push("", `## ${oneLine(section.heading)}`, "");
-    for (const e of section.entries) lines.push(`- [${linkText(e.title)}](${e.url})${e.description ? `: ${oneLine(e.description)}` : ""}`);
+    for (const e of section.entries)
+      lines.push(`- [${linkText(e.title)}](${e.url})${e.description ? `: ${oneLine(e.description)}` : ""}`);
   }
   return `${lines.join("\n")}\n`;
 }
@@ -99,7 +101,11 @@ export function buildLlmsFullTxt(opts: LlmsFullContent): string {
 export function validateLlmsConfig(config: LlmsConfig, model: ContentModel, formats: string[]): void {
   const settings = model.types[config.settings.type];
   if (!settings) return;
-  if (settings.kind !== "single") throw new Error(`delivery/static: llms.settings.type "${config.settings.type}" must be a single type`);
-  if (!(config.settings.titleField in settings.fields)) throw new Error(`delivery/static: field "${config.settings.titleField}" does not exist on "${config.settings.type}"`);
+  if (settings.kind !== "single")
+    throw new Error(`delivery/static: llms.settings.type "${config.settings.type}" must be a single type`);
+  if (!(config.settings.titleField in settings.fields))
+    throw new Error(
+      `delivery/static: field "${config.settings.titleField}" does not exist on "${config.settings.type}"`,
+    );
   if (config.full && !formats.includes("html")) throw new Error('delivery/static: llms.full needs "html" in formats');
 }

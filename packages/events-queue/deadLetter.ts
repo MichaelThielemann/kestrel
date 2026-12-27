@@ -46,7 +46,12 @@ export interface DeadEntry {
 }
 
 /** The row a log line is about: its id, event and pipeline, and the run and the request the event came from. */
-export function rowData(row: { id: string; name: string; pipeline: string | null; payload: EventData }): Record<string, unknown> {
+export function rowData(row: {
+  id: string;
+  name: string;
+  pipeline: string | null;
+  payload: EventData;
+}): Record<string, unknown> {
   return { id: row.id, event: row.name, pipeline: row.pipeline, ...eventOrigin(row.payload) };
 }
 
@@ -56,7 +61,13 @@ export function storedFailure(failed: Partial<FailedRun>, at: number): StoredFai
   if (runId === undefined) return null;
   const code = fixedWord(failed.code);
   const reason = fixedWord(failed.reason);
-  return { at, runId, ...(step === undefined ? {} : { step }), ...(code === undefined ? {} : { code }), ...(reason === undefined ? {} : { reason }) };
+  return {
+    at,
+    runId,
+    ...(step === undefined ? {} : { step }),
+    ...(code === undefined ? {} : { code }),
+    ...(reason === undefined ? {} : { reason }),
+  };
 }
 
 function failureOf(row: QueueRow): DeadFailure | undefined {

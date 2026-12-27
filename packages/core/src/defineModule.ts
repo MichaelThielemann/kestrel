@@ -197,7 +197,8 @@ export interface ModuleProgress {
  * A count of failed work (a dead letter, a failed delivery) is never health: it does not stop this
  * instance from serving.
  */
-export type ModuleHealth = { ok: true; note?: string; progress?: ModuleProgress } | { ok: false; reason: string; restartRequired: boolean };
+export type ModuleHealth =
+  { ok: true; note?: string; progress?: ModuleProgress } | { ok: false; reason: string; restartRequired: boolean };
 
 /**
  * The aggregate health of a booted instance, over every module that declares `health()`; a module
@@ -385,7 +386,9 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   usage?(instance: P): ModuleUsage;
 } & (WithSteps<P, T> | WithoutSteps);
 
-export function defineModule<const N extends string, S extends ZodTypeAny, P, T extends StepMap = Record<never, never>>(def: ModuleInput<N, S, P, T>): ModuleDefinition<N, T> {
+export function defineModule<const N extends string, S extends ZodTypeAny, P, T extends StepMap = Record<never, never>>(
+  def: ModuleInput<N, S, P, T>,
+): ModuleDefinition<N, T> {
   if (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(def.name)) {
     throw new Error(`defineModule: name "${def.name}" must look like "<module>/<submodule>"`);
   }

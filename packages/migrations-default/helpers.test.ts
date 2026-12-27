@@ -76,7 +76,9 @@ describe("mapBlocks", () => {
   it("visits a child before its parent when both share the same type", () => {
     const visited: string[] = [];
     const document = {
-      body: [{ type: "columns", slots: { left: [{ type: "columns", props: { id: "child" } }] }, props: { id: "parent" } }],
+      body: [
+        { type: "columns", slots: { left: [{ type: "columns", props: { id: "child" } }] }, props: { id: "parent" } },
+      ],
     };
     mapBlocks(document, "columns", (block) => {
       visited.push(boundaryCast<string>(block.props?.id, "host"));

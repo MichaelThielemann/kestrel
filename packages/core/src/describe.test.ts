@@ -22,7 +22,9 @@ const store = defineModule({
   name: "store/memory",
   provides: [STORE],
   requires: [],
-  configSchema: z.object({ file: z.string(), token: z.string().describe("secret").optional(), retries: z.number().int().default(3) }).strict(),
+  configSchema: z
+    .object({ file: z.string(), token: z.string().describe("secret").optional(), retries: z.number().int().default(3) })
+    .strict(),
   async setup(): Promise<Store> {
     return { get: async () => null };
   },
@@ -31,7 +33,12 @@ const store = defineModule({
     ping: async (ctx: Context) => ok({ ...ctx, result: "pong" }),
   }),
   describe: () => ({
-    find: (collection: string) => ({ summary: `Find in ${collection}`, reads: [], writes: ["result"], output: { type: "object" } }),
+    find: (collection: string) => ({
+      summary: `Find in ${collection}`,
+      reads: [],
+      writes: ["result"],
+      output: { type: "object" },
+    }),
     ping: { summary: "Ping", reads: [], writes: ["result"], output: { type: "string" } },
   }),
 });
@@ -59,10 +66,22 @@ const config = {
   ],
   http: null,
 };
-const pipelines = [definePipeline({ name: "read", steps: ["store.find:things"] }), definePipeline({ name: "ping", steps: ["store.ping"] })];
+const pipelines = [
+  definePipeline({ name: "read", steps: ["store.find:things"] }),
+  definePipeline({ name: "ping", steps: ["store.ping"] }),
+];
 
 async function booted(extra: readonly ModuleDefinition[] = []): Promise<Kestrel> {
-  return boot({ config: { ...config, modules: [...config.modules, ...extra.map((m) => ({ use: `./${m.name}.ts`, config: {} }))] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, ...Object.fromEntries(extra.map((m) => [`./${m.name}.ts`, m])) }, pipelines, logger: silentLogger });
+  return boot({
+    config: { ...config, modules: [...config.modules, ...extra.map((m) => ({ use: `./${m.name}.ts`, config: {} }))] },
+    modules: {
+      "./modules/store.ts": store,
+      "@example/kestrel-bus-memory": bus,
+      ...Object.fromEntries(extra.map((m) => [`./${m.name}.ts`, m])),
+    },
+    pipelines,
+    logger: silentLogger,
+  });
 }
 
 describe("kestrel.describe()", () => {
@@ -72,14 +91,58 @@ describe("kestrel.describe()", () => {
     expect(manifest.core.version).toBe(coreVersion());
     expect(manifest.contracts).toEqual(["store@1"]);
     const [storeManifest, busManifest] = manifest.modules;
-    expect(storeManifest).toMatchObject({ name: "store/memory", use: "./modules/store.ts", version: null, provides: ["store@1"], requires: [], optional: [], steps: ["store.find", "store.ping"], eventHook: false, emits: [] });
+    expect(storeManifest).toMatchObject({
+      name: "store/memory",
+      use: "./modules/store.ts",
+      version: null,
+      provides: ["store@1"],
+      requires: [],
+      optional: [],
+      steps: ["store.find", "store.ping"],
+      eventHook: false,
+      emits: [],
+    });
     expect(storeManifest!.config.schema).toMatchObject({ type: "object", additionalProperties: false });
     expect(storeManifest!.config.variables).toEqual([
-      { path: "file", type: "string", required: true, secret: false, set: true, status: "set", value: "/data/secret.db", redacted: false },
-      { path: "token", type: "string", required: false, secret: true, set: true, status: "set", value: null, redacted: true },
-      { path: "retries", type: "integer", required: false, default: 3, secret: false, set: false, status: "default", value: 3, redacted: false },
+      {
+        path: "file",
+        type: "string",
+        required: true,
+        secret: false,
+        set: true,
+        status: "set",
+        value: "/data/secret.db",
+        redacted: false,
+      },
+      {
+        path: "token",
+        type: "string",
+        required: false,
+        secret: true,
+        set: true,
+        status: "set",
+        value: null,
+        redacted: true,
+      },
+      {
+        path: "retries",
+        type: "integer",
+        required: false,
+        default: 3,
+        secret: false,
+        set: false,
+        status: "default",
+        value: 3,
+        redacted: false,
+      },
     ]);
-    expect(busManifest).toMatchObject({ name: "bus/memory", requires: ["store@1"], eventHook: true, version: null, steps: [] });
+    expect(busManifest).toMatchObject({
+      name: "bus/memory",
+      requires: ["store@1"],
+      eventHook: true,
+      version: null,
+      steps: [],
+    });
     await kestrel.stop();
   });
 
@@ -95,8 +158,20 @@ describe("kestrel.describe()", () => {
         return {};
       },
     });
-    const kestrel = await boot({ config: { ...config, modules: [...config.modules, { use: "./importer.ts", config: { kinds: ["pages", "news"] } }] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./importer.ts": importer }, pipelines, logger: silentLogger });
-    expect(kestrel.describe().modules.find((m) => m.name === "importer/fake")?.emits).toEqual(["importer.finished", "importer.pages.due", "importer.news.due"]);
+    const kestrel = await boot({
+      config: {
+        ...config,
+        modules: [...config.modules, { use: "./importer.ts", config: { kinds: ["pages", "news"] } }],
+      },
+      modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./importer.ts": importer },
+      pipelines,
+      logger: silentLogger,
+    });
+    expect(kestrel.describe().modules.find((m) => m.name === "importer/fake")?.emits).toEqual([
+      "importer.finished",
+      "importer.pages.due",
+      "importer.news.due",
+    ]);
   });
 
   it("shows the effective config value but never a secret one", async () => {
@@ -111,8 +186,23 @@ describe("kestrel.describe()", () => {
     const kestrel = await booted();
     const steps = kestrel.describe().steps;
     expect(steps).toEqual([
-      { name: "store.find", module: "store/memory", factory: true, description: { summary: `Find in ${PLACEHOLDER_ARG}`, reads: [], writes: ["result"], output: { type: "object" } } },
-      { name: "store.ping", module: "store/memory", factory: false, description: { summary: "Ping", reads: [], writes: ["result"], output: { type: "string" } } },
+      {
+        name: "store.find",
+        module: "store/memory",
+        factory: true,
+        description: {
+          summary: `Find in ${PLACEHOLDER_ARG}`,
+          reads: [],
+          writes: ["result"],
+          output: { type: "object" },
+        },
+      },
+      {
+        name: "store.ping",
+        module: "store/memory",
+        factory: false,
+        description: { summary: "Ping", reads: [], writes: ["result"], output: { type: "string" } },
+      },
     ]);
     await kestrel.stop();
   });
@@ -134,15 +224,37 @@ describe("kestrel.describe()", () => {
         },
       }),
     });
-    await expect(booted([broken])).rejects.toThrow(/\[broken\/describe\] step "broken\.boom" describe\(\) threw for the placeholder argument "<arg>": needs a real argument/);
+    await expect(booted([broken])).rejects.toThrow(
+      /\[broken\/describe\] step "broken\.boom" describe\(\) threw for the placeholder argument "<arg>": needs a real argument/,
+    );
   });
 
   it("lists pipelines with their resolved steps and every trigger", async () => {
     const kestrel = await booted();
     const manifest = kestrel.describe();
     expect(manifest.pipelines).toEqual([
-      { name: "read", steps: [{ spec: "store.find:things", name: "store.find", module: "store/memory", description: { summary: "Find in things", reads: [], writes: ["result"], output: { type: "object" } } }] },
-      { name: "ping", steps: [{ spec: "store.ping", name: "store.ping", module: "store/memory", description: { summary: "Ping", reads: [], writes: ["result"], output: { type: "string" } } }] },
+      {
+        name: "read",
+        steps: [
+          {
+            spec: "store.find:things",
+            name: "store.find",
+            module: "store/memory",
+            description: { summary: "Find in things", reads: [], writes: ["result"], output: { type: "object" } },
+          },
+        ],
+      },
+      {
+        name: "ping",
+        steps: [
+          {
+            spec: "store.ping",
+            name: "store.ping",
+            module: "store/memory",
+            description: { summary: "Ping", reads: [], writes: ["result"], output: { type: "string" } },
+          },
+        ],
+      },
     ]);
     expect(manifest.triggers).toEqual({
       http: [{ method: "GET", path: "/things/:id", pipeline: "read" }],
@@ -165,7 +277,14 @@ describe("packageVersion", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer" }));
     const pkg = join(root, "node_modules", "@scope", "kestrel-thing");
     mkdirSync(pkg, { recursive: true });
-    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@scope/kestrel-thing", version: "1.2.3", exports: { ".": "./module.js", "./impl": "./impl.js" } }));
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({
+        name: "@scope/kestrel-thing",
+        version: "1.2.3",
+        exports: { ".": "./module.js", "./impl": "./impl.js" },
+      }),
+    );
     writeFileSync(join(pkg, "module.js"), "export default {};");
     writeFileSync(join(pkg, "impl.js"), "export default {};");
     expect(packageVersion(root, "@scope/kestrel-thing")).toBe("1.2.3");
@@ -225,7 +344,9 @@ describe("attach hook", () => {
         torndown = true;
       },
     });
-    await expect(booted([broken])).rejects.toMatchObject(new KestrelBootError("broken/test", "attach() threw: nope", "attach-failed"));
+    await expect(booted([broken])).rejects.toMatchObject(
+      new KestrelBootError("broken/test", "attach() threw: nope", "attach-failed"),
+    );
     expect(torndown).toBe(true);
   });
 });
@@ -247,41 +368,118 @@ describe("kestrel.observe()", () => {
     });
     const res = await kestrel.run("read", { trigger: { kind: "http", name: "GET /things/1" }, params: { id: "1" } });
     expect(res.status).toBe(200);
-    expect(events).toEqual(["runStart read http", "stepStart store.find:things", "stepEnd store.find:things 200 ok", "runEnd read 200 ok"]);
+    expect(events).toEqual([
+      "runStart read http",
+      "stepStart store.find:things",
+      "stepEnd store.find:things 200 ok",
+      "runEnd read 200 ok",
+    ]);
     await kestrel.stop();
   });
 });
 
 describe("kestrel.describe() with host-supplied defaults", () => {
-  const hosted = { use: "./modules/store.ts", config: { token: "hunter2" }, defaults: { from: "site-preset", values: { file: "/host/data.db", retries: 7 } } };
+  const hosted = {
+    use: "./modules/store.ts",
+    config: { token: "hunter2" },
+    defaults: { from: "site-preset", values: { file: "/host/data.db", retries: 7 } },
+  };
 
   it("parses the defaults under the config and reports their source", async () => {
-    const kestrel = await boot({ config: { ...config, modules: [hosted, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger });
+    const kestrel = await boot({
+      config: { ...config, modules: [hosted, config.modules[1]!] },
+      modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus },
+      pipelines,
+      logger: silentLogger,
+    });
     const [storeManifest] = kestrel.describe().modules;
     expect(storeManifest!.config.variables).toEqual([
-      { path: "file", type: "string", required: true, default: "/host/data.db", secret: false, set: false, status: "default", source: "site-preset", value: "/host/data.db", redacted: false },
-      { path: "token", type: "string", required: false, secret: true, set: true, status: "set", value: null, redacted: true },
-      { path: "retries", type: "integer", required: false, default: 7, secret: false, set: false, status: "default", source: "site-preset", value: 7, redacted: false },
+      {
+        path: "file",
+        type: "string",
+        required: true,
+        default: "/host/data.db",
+        secret: false,
+        set: false,
+        status: "default",
+        source: "site-preset",
+        value: "/host/data.db",
+        redacted: false,
+      },
+      {
+        path: "token",
+        type: "string",
+        required: false,
+        secret: true,
+        set: true,
+        status: "set",
+        value: null,
+        redacted: true,
+      },
+      {
+        path: "retries",
+        type: "integer",
+        required: false,
+        default: 7,
+        secret: false,
+        set: false,
+        status: "default",
+        source: "site-preset",
+        value: 7,
+        redacted: false,
+      },
     ]);
     await kestrel.stop();
   });
 
   it("lets the config override a host default and still reports the default it replaced", async () => {
     const overridden = { ...hosted, config: { file: "/own.db" } };
-    const kestrel = await boot({ config: { ...config, modules: [overridden, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger });
+    const kestrel = await boot({
+      config: { ...config, modules: [overridden, config.modules[1]!] },
+      modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus },
+      pipelines,
+      logger: silentLogger,
+    });
     const file = kestrel.describe().modules[0]!.config.variables.find((v) => v.path === "file");
-    expect(file).toEqual({ path: "file", type: "string", required: true, default: "/host/data.db", secret: false, set: true, status: "set", value: "/own.db", redacted: false });
+    expect(file).toEqual({
+      path: "file",
+      type: "string",
+      required: true,
+      default: "/host/data.db",
+      secret: false,
+      set: true,
+      status: "set",
+      value: "/own.db",
+      redacted: false,
+    });
     await kestrel.stop();
   });
 
   it("names the defaults' source when the merged config is invalid", async () => {
-    const stray = { ...hosted, defaults: { from: "site-preset", values: { file: "/host/data.db", unknownOption: true } } };
-    await expect(boot({ config: { ...config, modules: [stray, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger })).rejects.toThrow(/invalid config \(with defaults from "site-preset"\): \(root\): Unrecognized key/);
+    const stray = {
+      ...hosted,
+      defaults: { from: "site-preset", values: { file: "/host/data.db", unknownOption: true } },
+    };
+    await expect(
+      boot({
+        config: { ...config, modules: [stray, config.modules[1]!] },
+        modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus },
+        pipelines,
+        logger: silentLogger,
+      }),
+    ).rejects.toThrow(/invalid config \(with defaults from "site-preset"\): \(root\): Unrecognized key/);
   });
 
   it("rejects defaults without a source name", async () => {
     const unnamed = { ...hosted, defaults: { from: "", values: {} } };
-    await expect(boot({ config: { ...config, modules: [unnamed, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger })).rejects.toMatchObject({ code: "invalid-config" });
+    await expect(
+      boot({
+        config: { ...config, modules: [unnamed, config.modules[1]!] },
+        modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus },
+        pipelines,
+        logger: silentLogger,
+      }),
+    ).rejects.toMatchObject({ code: "invalid-config" });
   });
 });
 
@@ -290,18 +488,41 @@ describe("kestrel.describe() with a secret inside an object default", () => {
     name: "guard/memory",
     provides: [],
     requires: [],
-    configSchema: z.object({ bootstrap: z.object({ username: z.string(), passwordHash: z.string() }).strict().default({ username: "admin", passwordHash: "scrypt$manifest-schema-hash" }) }).strict(),
+    configSchema: z
+      .object({
+        bootstrap: z
+          .object({ username: z.string(), passwordHash: z.string() })
+          .strict()
+          .default({ username: "admin", passwordHash: "scrypt$manifest-schema-hash" }),
+      })
+      .strict(),
     async setup() {
       return {};
     },
   });
 
   it("keeps schema and host secrets out of the whole manifest", async () => {
-    const entry = { use: "./guard.ts", defaults: { from: "site-preset", values: { bootstrap: { username: "host", passwordHash: "scrypt$manifest-host-hash" } } } };
-    const plain = await boot({ config: { ...config, modules: [...config.modules, { use: "./guard.ts" }] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./guard.ts": guarded }, pipelines, logger: silentLogger });
+    const entry = {
+      use: "./guard.ts",
+      defaults: {
+        from: "site-preset",
+        values: { bootstrap: { username: "host", passwordHash: "scrypt$manifest-host-hash" } },
+      },
+    };
+    const plain = await boot({
+      config: { ...config, modules: [...config.modules, { use: "./guard.ts" }] },
+      modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./guard.ts": guarded },
+      pipelines,
+      logger: silentLogger,
+    });
     expect(JSON.stringify(plain.describe())).not.toContain("manifest-schema-hash");
     await plain.stop();
-    const hosted = await boot({ config: { ...config, modules: [...config.modules, entry] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./guard.ts": guarded }, pipelines, logger: silentLogger });
+    const hosted = await boot({
+      config: { ...config, modules: [...config.modules, entry] },
+      modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./guard.ts": guarded },
+      pipelines,
+      logger: silentLogger,
+    });
     const text = JSON.stringify(hosted.describe());
     expect(text).not.toContain("manifest-host-hash");
     expect(text).not.toContain("manifest-schema-hash");
@@ -325,7 +546,12 @@ describe("module config errors", () => {
   async function bootError(configSchema: z.ZodTypeAny, moduleConfig: unknown): Promise<string> {
     const mod = moduleWith(configSchema);
     try {
-      await boot({ config: { ...config, modules: [...config.modules, { use: "./check.ts", config: moduleConfig }] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./check.ts": mod }, pipelines, logger: silentLogger });
+      await boot({
+        config: { ...config, modules: [...config.modules, { use: "./check.ts", config: moduleConfig }] },
+        modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./check.ts": mod },
+        pipelines,
+        logger: silentLogger,
+      });
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
@@ -333,31 +559,61 @@ describe("module config errors", () => {
   }
 
   it("never echoes a received value for a secret path", async () => {
-    const enumMessage = await bootError(z.object({ apiKey: z.enum(["a", "b"]) }).strict(), { apiKey: "error-enum-secret" });
+    const enumMessage = await bootError(z.object({ apiKey: z.enum(["a", "b"]) }).strict(), {
+      apiKey: "error-enum-secret",
+    });
     expect(enumMessage).toContain("apiKey");
     expect(enumMessage).not.toContain("error-enum-secret");
-    const refineMessage = await bootError(z.object({ signing: z.string().describe("secret").refine((v) => v.length > 40, { error: (issue) => `too short: ${String(issue.input)}` }) }).strict(), { signing: "error-refine-secret" });
+    const refineMessage = await bootError(
+      z
+        .object({
+          signing: z
+            .string()
+            .describe("secret")
+            .refine((v) => v.length > 40, { error: (issue) => `too short: ${String(issue.input)}` }),
+        })
+        .strict(),
+      { signing: "error-refine-secret" },
+    );
     expect(refineMessage).toContain("signing");
     expect(refineMessage).not.toContain("error-refine-secret");
   });
 
   it("never echoes a received value under a credential-like key or inside a union member", async () => {
     const echo = { error: (issue: { input?: unknown }) => `got ${String(issue.input)}` };
-    const keyed = await bootError(z.object({ apiKey: z.string().refine((v) => v.length > 40, echo) }).strict(), { apiKey: "error-keyed-secret" });
+    const keyed = await bootError(z.object({ apiKey: z.string().refine((v) => v.length > 40, echo) }).strict(), {
+      apiKey: "error-keyed-secret",
+    });
     expect(keyed).toContain("apiKey: custom");
     expect(keyed).not.toContain("error-keyed-secret");
-    const member = await bootError(z.object({ choice: z.union([z.object({ kind: z.literal("x"), code: z.string().refine((v) => v.length > 40, echo) }).strict(), z.object({ kind: z.literal("y") }).strict()]) }).strict(), { choice: { kind: "x", code: "error-union-secret" } });
+    const member = await bootError(
+      z
+        .object({
+          choice: z.union([
+            z.object({ kind: z.literal("x"), code: z.string().refine((v) => v.length > 40, echo) }).strict(),
+            z.object({ kind: z.literal("y") }).strict(),
+          ]),
+        })
+        .strict(),
+      { choice: { kind: "x", code: "error-union-secret" } },
+    );
     expect(member).not.toContain("error-union-secret");
   });
 
   it("redacts a credential URL an author's message repeats for a plain path", async () => {
-    const message = await bootError(z.object({ note: z.string().refine(() => false, { error: (issue) => `got ${String(issue.input)}` }) }).strict(), { note: "postgres://app:error-url-pass@db/app" });
+    const message = await bootError(
+      z.object({ note: z.string().refine(() => false, { error: (issue) => `got ${String(issue.input)}` }) }).strict(),
+      { note: "postgres://app:error-url-pass@db/app" },
+    );
     expect(message).toContain("note: got");
     expect(message).not.toContain("error-url-pass");
   });
 
   it("never echoes a received value for any enum or literal", async () => {
-    const message = await bootError(z.object({ mode: z.enum(["apply", "off"]), tag: z.literal("fixed") }).strict(), { mode: "error-enum-plain", tag: "error-literal-plain" });
+    const message = await bootError(z.object({ mode: z.enum(["apply", "off"]), tag: z.literal("fixed") }).strict(), {
+      mode: "error-enum-plain",
+      tag: "error-literal-plain",
+    });
     expect(message).not.toContain("error-enum-plain");
     expect(message).not.toContain("error-literal-plain");
     expect(message).toContain("'apply' | 'off'");

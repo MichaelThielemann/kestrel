@@ -21,7 +21,8 @@ async function setUp(): Promise<AuthnMulti> {
       if (contract.name !== PERSISTENCE.name) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(db, "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => (contract.name === PERSISTENCE.name ? boundaryCast<T>(db, "host") : undefined),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      contract.name === PERSISTENCE.name ? boundaryCast<T>(db, "host") : undefined,
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -67,7 +68,11 @@ async function created(instance: AuthnMulti, username: string, roles: string[] =
 }
 
 function importUser(instance: AuthnMulti, id: string, body: Record<string, unknown>) {
-  return runPipeline(importPipeline, { trigger: { kind: "event", name: "transfer.test" }, params: { id }, body }, { modules: [{ module, instance }] });
+  return runPipeline(
+    importPipeline,
+    { trigger: { kind: "event", name: "transfer.test" }, params: { id }, body },
+    { modules: [{ module, instance }] },
+  );
 }
 
 async function plan(instance: AuthnMulti, id: string, body: Record<string, unknown>): Promise<ImportCheck | undefined> {
@@ -76,7 +81,11 @@ async function plan(instance: AuthnMulti, id: string, body: Record<string, unkno
     seen = ctx.importCheck;
     return ok(ctx);
   };
-  const res = await runPipeline(planPipeline, { trigger: { kind: "event", name: "transfer.test" }, params: { id }, body }, { modules: [{ module, instance }], steps: { "check.record": record } });
+  const res = await runPipeline(
+    planPipeline,
+    { trigger: { kind: "event", name: "transfer.test" }, params: { id }, body },
+    { modules: [{ module, instance }], steps: { "check.record": record } },
+  );
   expect(res.status).toBe(200);
   return seen;
 }
@@ -153,7 +162,11 @@ describe("authn.importUser", () => {
     });
     expect((await instance.getUser(id)).ok).toBe(true);
     await instance.setActive(id, true);
-    for (const password of ["", "long-enough", id]) expect((await runPipeline(loginPipeline, { body: { username: "Bea", password } }, { modules: [{ module, instance }] })).status).not.toBe(200);
+    for (const password of ["", "long-enough", id])
+      expect(
+        (await runPipeline(loginPipeline, { body: { username: "Bea", password } }, { modules: [{ module, instance }] }))
+          .status,
+      ).not.toBe(200);
   });
 
   it("answers 409 with the reason exists for a taken id and username for a taken name", async () => {
@@ -192,7 +205,15 @@ describe("authn.importUser", () => {
     expect(res.code).toBe("VALIDATION");
     const users = await instance.listUsers();
     expect(users.ok && users.value).toEqual([]);
-    const planned = await runPipeline(planPipeline, { trigger: { kind: "event", name: "transfer.test" }, params: { id: randomUUID() }, body: { username: "dora", [field]: "x" } }, { modules: [{ module, instance }], steps: { "check.record": async (ctx: Context) => ok(ctx) } });
+    const planned = await runPipeline(
+      planPipeline,
+      {
+        trigger: { kind: "event", name: "transfer.test" },
+        params: { id: randomUUID() },
+        body: { username: "dora", [field]: "x" },
+      },
+      { modules: [{ module, instance }], steps: { "check.record": async (ctx: Context) => ok(ctx) } },
+    );
     expect(planned.status).toBe(400);
   });
 
@@ -227,7 +248,11 @@ describe("authn.planImport", () => {
         active: true,
       }),
     ).toEqual({ status: "unchanged", existingId: anna.id });
-    expect(await plan(instance, anna.id, { username: "anna", roles: ["editor"] })).toEqual({ status: "changed", existingId: anna.id, reason: "differs" });
+    expect(await plan(instance, anna.id, { username: "anna", roles: ["editor"] })).toEqual({
+      status: "changed",
+      existingId: anna.id,
+      reason: "differs",
+    });
     expect(
       await plan(instance, anna.id, {
         username: "anna",
@@ -240,8 +265,15 @@ describe("authn.planImport", () => {
   it("matches by the name trimmed, in NFC and ignoring letter case, when the id is unknown", async () => {
     const instance = await setUp();
     const rene = await created(instance, "René");
-    expect(await plan(instance, randomUUID(), { username: " René ", roles: [] })).toEqual({ status: "unchanged", existingId: rene.id });
-    expect(await plan(instance, randomUUID(), { username: "rené", roles: [] })).toEqual({ status: "changed", existingId: rene.id, reason: "differs" });
+    expect(await plan(instance, randomUUID(), { username: " René ", roles: [] })).toEqual({
+      status: "unchanged",
+      existingId: rene.id,
+    });
+    expect(await plan(instance, randomUUID(), { username: "rené", roles: [] })).toEqual({
+      status: "changed",
+      existingId: rene.id,
+      reason: "differs",
+    });
     expect(await plan(instance, randomUUID(), { username: "anna", roles: [] })).toEqual({ status: "new" });
   });
 
@@ -249,7 +281,11 @@ describe("authn.planImport", () => {
     const instance = await setUp();
     const anna = await created(instance, "anna");
     await created(instance, "bea");
-    expect(await plan(instance, anna.id, { username: "bea", roles: [] })).toEqual({ status: "conflict", existingId: anna.id, reason: "username" });
+    expect(await plan(instance, anna.id, { username: "bea", roles: [] })).toEqual({
+      status: "conflict",
+      existingId: anna.id,
+      reason: "username",
+    });
   });
 
   it("refuses an id that is not a lower-case UUID with 400", async () => {

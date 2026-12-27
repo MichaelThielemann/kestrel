@@ -42,18 +42,36 @@ export function checkInstanceState(modules: readonly ModuleDefinition[], sink: S
     for (const table of stateTables(mod)) {
       const owner = owners.get(table);
       if (owner === undefined) owners.set(table, mod.name);
-      else sink.fail("table-named-twice", mod.name, `names the table "${table}" as instance state, and so does ${owner}; a table belongs to the one module that creates it. fix: take "${table}" out of instanceState of the module that does not create it`);
+      else
+        sink.fail(
+          "table-named-twice",
+          mod.name,
+          `names the table "${table}" as instance state, and so does ${owner}; a table belongs to the one module that creates it. fix: take "${table}" out of instanceState of the module that does not create it`,
+        );
     }
   }
 }
 
 async function settledTables(mod: ModuleDefinition, instance: unknown, logger: Logger): Promise<string[]> {
   if (mod.settled === undefined) return [];
-  const notice = setTimeout(() => logWarn(logger, `local start: ${mod.name} still works on the stored data, and the start is ready only once that is done`, { module: mod.name }), NOTICE_MS);
+  const notice = setTimeout(
+    () =>
+      logWarn(
+        logger,
+        `local start: ${mod.name} still works on the stored data, and the start is ready only once that is done`,
+        { module: mod.name },
+      ),
+    NOTICE_MS,
+  );
   try {
     return [...new Set(await mod.settled(instance))];
   } catch (cause) {
-    throw new KestrelBootError(mod.name, `its work on the stored data failed, so this copy does not hold the result: ${thrownMessage(cause)}`, "settle-failed", { cause });
+    throw new KestrelBootError(
+      mod.name,
+      `its work on the stored data failed, so this copy does not hold the result: ${thrownMessage(cause)}`,
+      "settle-failed",
+      { cause },
+    );
   } finally {
     clearTimeout(notice);
   }
@@ -66,19 +84,35 @@ async function settledTables(mod: ModuleDefinition, instance: unknown, logger: L
  * the boot error `settle-failed` for a module whose work failed, and `table-named-twice` for a table that is named as the
  * result of that work and by another module or as instance state as well.
  */
-export async function startFacts(localStart: boolean, modules: readonly ModuleDefinition[], instances: ReadonlyMap<ModuleDefinition, unknown>, logger: Logger): Promise<StartFacts> {
-  const claims = new Map(modules.flatMap((mod) => stateTables(mod).map((table): [string, string] => [table, `${mod.name} names it as instance state`])));
+export async function startFacts(
+  localStart: boolean,
+  modules: readonly ModuleDefinition[],
+  instances: ReadonlyMap<ModuleDefinition, unknown>,
+  logger: Logger,
+): Promise<StartFacts> {
+  const claims = new Map(
+    modules.flatMap((mod) =>
+      stateTables(mod).map((table): [string, string] => [table, `${mod.name} names it as instance state`]),
+    ),
+  );
   const namedTables: NamedTables[] = [];
   for (const mod of modules) {
     const settled = localStart ? await settledTables(mod, instances.get(mod), logger) : [];
     for (const table of settled) {
       const claim = claims.get(table);
-      if (claim !== undefined) throw new KestrelBootError(mod.name, `names the table "${table}" as changed by its work on the stored data, but ${claim}, so it is not clear whether an update brings its rows along. fix: let settled name only tables the module creates itself, and none of its instanceState`, "table-named-twice");
+      if (claim !== undefined)
+        throw new KestrelBootError(
+          mod.name,
+          `names the table "${table}" as changed by its work on the stored data, but ${claim}, so it is not clear whether an update brings its rows along. fix: let settled name only tables the module creates itself, and none of its instanceState`,
+          "table-named-twice",
+        );
       claims.set(table, `${mod.name} names it as changed by its work`);
     }
     const instanceState = stateTables(mod);
     if (instanceState.length + settled.length > 0) namedTables.push({ module: mod.name, instanceState, settled });
   }
-  const undelivered = localStart ? new Set(modules.flatMap((mod) => mod.triggers?.undelivered?.(instances.get(mod)) ?? [])) : [];
+  const undelivered = localStart
+    ? new Set(modules.flatMap((mod) => mod.triggers?.undelivered?.(instances.get(mod)) ?? []))
+    : [];
   return { localStart, namedTables, undelivered: [...undelivered] };
 }

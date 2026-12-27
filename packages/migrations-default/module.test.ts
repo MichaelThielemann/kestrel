@@ -8,7 +8,10 @@ import { MIGRATIONS_TEST_MODEL } from "@michaelthielemann/kestrel-contracts/migr
 import type { Migration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { REVISIONS, type Revision, type Revisions } from "@michaelthielemann/kestrel-contracts/revisions";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { VALIDATE, type Validate, type Validation } from "@michaelthielemann/kestrel-contracts/validate";
@@ -44,7 +47,8 @@ function ctx(payload: Record<string, unknown> = {}): Context {
 function fakeValidate(target: string, rejects: (value: unknown) => boolean, message = "invalid"): Validate {
   return {
     targets: () => [target],
-    check: (t, value): Validation => (t === target && rejects(value) ? { ok: false, problems: [{ path: "/", message }] } : { ok: true, problems: [] }),
+    check: (t, value): Validation =>
+      t === target && rejects(value) ? { ok: false, problems: [{ path: "/", message }] } : { ok: true, problems: [] },
   };
 }
 
@@ -73,7 +77,8 @@ async function boot(migrations: Migration[], options: BootOptions = {}) {
       if (!providers.has(contract.name)) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      boundaryCast<T | undefined>(providers.get(contract.name), "host"),
     logger: noLogger,
     root: ".",
     eventTriggers: [],
@@ -108,28 +113,65 @@ describe("migrations/default configSchema", () => {
     expect(configSchema.parse({ migrations: [], liveWhen }).liveWhen).toEqual(liveWhen);
   });
 
-  it.each([["published"], [1], [null], [[]]])("refuses to boot with %j in liveWhen, naming the three forms", async (rule) => {
-    const db = createFakePersistence();
-    const provider = <T>(name: string, contract: Contract<T>, instance: T): ModuleDefinition => ({ name, provides: [contract], requires: [], configSchema: z.object({}).strict(), setup: async () => instance });
-    const modules = {
-      "./persistence.ts": provider("persistence/test", PERSISTENCE, db),
-      "./content.ts": provider("content/test", CONTENT, await createContentDefault(MIGRATIONS_TEST_MODEL, db)),
-      "./events.ts": provider("events/test", EVENTS, fakeEvents()),
-      "./migrations.ts": module,
-    };
-    const config = { modules: Object.keys(modules).map((use) => ({ use, config: use === "./migrations.ts" ? { migrations: [], liveWhen: { pages: rule } } : {} })), triggers: [], http: null };
-    await expect(bootKestrel({ config, modules, pipelines: [], logger: noLogger })).rejects.toThrow("liveWhen.pages: must be { field, equals }, true for a collection that is always live or false for one that never is");
-  });
+  it.each([["published"], [1], [null], [[]]])(
+    "refuses to boot with %j in liveWhen, naming the three forms",
+    async (rule) => {
+      const db = createFakePersistence();
+      const provider = <T>(name: string, contract: Contract<T>, instance: T): ModuleDefinition => ({
+        name,
+        provides: [contract],
+        requires: [],
+        configSchema: z.object({}).strict(),
+        setup: async () => instance,
+      });
+      const modules = {
+        "./persistence.ts": provider("persistence/test", PERSISTENCE, db),
+        "./content.ts": provider("content/test", CONTENT, await createContentDefault(MIGRATIONS_TEST_MODEL, db)),
+        "./events.ts": provider("events/test", EVENTS, fakeEvents()),
+        "./migrations.ts": module,
+      };
+      const config = {
+        modules: Object.keys(modules).map((use) => ({
+          use,
+          config: use === "./migrations.ts" ? { migrations: [], liveWhen: { pages: rule } } : {},
+        })),
+        triggers: [],
+        http: null,
+      };
+      await expect(bootKestrel({ config, modules, pipelines: [], logger: noLogger })).rejects.toThrow(
+        "liveWhen.pages: must be { field, equals }, true for a collection that is always live or false for one that never is",
+      );
+    },
+  );
 });
 
 describe("migrations/default boot modes", () => {
-  it.each([["does not count the write as a save of a language", undefined, false], ["writes through content@1 where nothing else is provided", true, true]])("%s", async (_, alone, present) => {
+  it.each([
+    ["does not count the write as a save of a language", undefined, false],
+    ["writes through content@1 where nothing else is provided", true, true],
+  ])("%s", async (_, alone, present) => {
     const db = createFakePersistence();
     const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
-    const { id } = expectOk(await db.createOne("pages", { slug__de: "start", title__de: "Start", status__de: "draft", slug__en: "home", status__en: "draft", body__en: "[]", createdAt: 1, updatedAt: 2 }));
-    const migrations: Migration[] = [{ id: "m1", collection: "pages", up: ({ locale }) => (locale === "en" ? { body: [{ type: "text" }] } : null) }];
+    const { id } = expectOk(
+      await db.createOne("pages", {
+        slug__de: "start",
+        title__de: "Start",
+        status__de: "draft",
+        slug__en: "home",
+        status__en: "draft",
+        body__en: "[]",
+        createdAt: 1,
+        updatedAt: 2,
+      }),
+    );
+    const migrations: Migration[] = [
+      { id: "m1", collection: "pages", up: ({ locale }) => (locale === "en" ? { body: [{ type: "text" }] } : null) },
+    ];
     await boot(migrations, { mode: "apply", db, ...(alone === true ? { content } : {}) });
-    expect(expectOk(await content.get("pages", id, { locale: "en" }))).toMatchObject({ body: [{ type: "text" }], _translations: { de: true, en: present } });
+    expect(expectOk(await content.get("pages", id, { locale: "en" }))).toMatchObject({
+      body: [{ type: "text" }],
+      _translations: { de: true, en: present },
+    });
   });
 
   it('mode "check" rejects setup() with the list of pending migrations', async () => {
@@ -137,11 +179,16 @@ describe("migrations/default boot modes", () => {
       { id: "m1", collection: "pages", up: () => null },
       { id: "m2", collection: "pages", up: () => null },
     ];
-    await expect(boot(migrations, { mode: "check" })).rejects.toThrow('migrations: 2 pending migration(s): m1 (pages), m2 (pages) — set mode "apply" to run them');
+    await expect(boot(migrations, { mode: "check" })).rejects.toThrow(
+      'migrations: 2 pending migration(s): m1 (pages), m2 (pages) — set mode "apply" to run them',
+    );
   });
 
   it('mode "check" rejects setup() with the boot error code pending-migrations, named for the module', async () => {
-    await expect(boot([{ id: "m1", collection: "pages", up: () => null }], { mode: "check" })).rejects.toMatchObject({ code: "pending-migrations", module: module.name });
+    await expect(boot([{ id: "m1", collection: "pages", up: () => null }], { mode: "check" })).rejects.toMatchObject({
+      code: "pending-migrations",
+      module: module.name,
+    });
   });
 
   it('mode "off" boots without applying anything', async () => {
@@ -161,7 +208,10 @@ describe("migrations/default boot modes", () => {
     if (filled) expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
     const { instance } = await boot([{ id: "m1", collection: "pages", up: () => null }], { mode, db, content });
     const warnings: ModuleWarningInput[] = [];
-    module.attach?.(instance, boundaryCast<Kestrel>({ warn: (warning: ModuleWarningInput) => warnings.push(warning) }, "host"));
+    module.attach?.(
+      instance,
+      boundaryCast<Kestrel>({ warn: (warning: ModuleWarningInput) => warnings.push(warning) }, "host"),
+    );
     expect(warnings.map(({ check }) => check)).toEqual(checks);
     for (const { message, hint } of warnings) {
       expect(message).toContain("not applied to the stored content: m1 (pages)");
@@ -185,7 +235,10 @@ describe("migrations/default steps", () => {
     const { instance, content } = await boot([migration]);
     expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
 
-    const before = boundaryCast<{ applied: unknown[]; pending: unknown[] }>(expectOk(await stepOf(instance, "list")(ctx())).result, "host");
+    const before = boundaryCast<{ applied: unknown[]; pending: unknown[] }>(
+      expectOk(await stepOf(instance, "list")(ctx())).result,
+      "host",
+    );
     expect(before.pending).toEqual([{ id: "m1", collection: "pages" }]);
     expect(before.applied).toEqual([]);
   });
@@ -206,7 +259,12 @@ describe("migrations/default steps", () => {
     const created = expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
 
     const result = boundaryCast<{ dry?: boolean; applied?: unknown[] }>(
-      expectOk(await stepOf(instance, "apply")(createContext({ trigger: { kind: "http", name: "t" }, body: {}, payload: { dry: true } }))).result,
+      expectOk(
+        await stepOf(
+          instance,
+          "apply",
+        )(createContext({ trigger: { kind: "http", name: "t" }, body: {}, payload: { dry: true } })),
+      ).result,
       "host",
     );
     expect(result.dry).toBeUndefined();
@@ -219,7 +277,10 @@ describe("migrations/default steps", () => {
     const { instance, content } = await boot([migration]);
     expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
 
-    const result = boundaryCast<{ applied: Array<{ id: string; documents: number }> }>(expectOk(await stepOf(instance, "apply")(ctx())).result, "host");
+    const result = boundaryCast<{ applied: Array<{ id: string; documents: number }> }>(
+      expectOk(await stepOf(instance, "apply")(ctx())).result,
+      "host",
+    );
     expect(result.applied).toEqual([expect.objectContaining({ id: "m1", documents: 1 })]);
   });
 
@@ -289,7 +350,10 @@ describe("migrations/default validate@1 wiring", () => {
     const { instance, content } = await boot([migration]);
     expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft", body: "ok" }));
 
-    const result = boundaryCast<{ applied: Array<{ id: string; documents: number }> }>(expectOk(await stepOf(instance, "apply")(ctx())).result, "host");
+    const result = boundaryCast<{ applied: Array<{ id: string; documents: number }> }>(
+      expectOk(await stepOf(instance, "apply")(ctx())).result,
+      "host",
+    );
     expect(result.applied).toEqual([expect.objectContaining({ id: "m1", documents: 1 })]);
   });
 });
@@ -302,7 +366,12 @@ describe("migrations/default describe", () => {
     expect(list.reads).toEqual([]);
     expect(list.writes).toEqual(["result"]);
 
-    const apply = boundaryCast<{ summary?: string; reads?: string[]; writes?: string[]; errors?: Record<number, string> }>(descriptions.apply, "host");
+    const apply = boundaryCast<{
+      summary?: string;
+      reads?: string[];
+      writes?: string[];
+      errors?: Record<number, string>;
+    }>(descriptions.apply, "host");
     expect(typeof apply.summary).toBe("string");
     expect(apply.reads).toEqual([]);
     expect(apply.writes).toEqual(["result"]);
@@ -321,7 +390,9 @@ describe("migrations/default steps via runPipeline", () => {
     const list = definePipeline({ name: "list", steps: ["migrations.list"] });
     const listed = await runPipeline(list, {}, { modules: [{ module, instance }] });
     expect(listed.status).toBe(200);
-    expect(boundaryCast<{ pending: unknown[] }>(listed.result, "host").pending).toEqual([{ id: "m1", collection: "pages" }]);
+    expect(boundaryCast<{ pending: unknown[] }>(listed.result, "host").pending).toEqual([
+      { id: "m1", collection: "pages" },
+    ]);
 
     const apply = definePipeline({ name: "apply", steps: ["migrations.apply"] });
     const applied = await runPipeline(apply, { body: { dry: true } }, { modules: [{ module, instance }] });
@@ -342,7 +413,11 @@ describe("migrations/default steps via runPipeline", () => {
     const { instance, content } = await boot([migration], { mode: "off" });
     const created = expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
     const apply = definePipeline({ name: "apply-query-dry", steps: ["migrations.apply"] });
-    const result = await runPipeline(apply, { query: { dry: "true" }, payload: { dry: "true" }, body: {} }, { modules: [{ module, instance }] });
+    const result = await runPipeline(
+      apply,
+      { query: { dry: "true" }, payload: { dry: "true" }, body: {} },
+      { modules: [{ module, instance }] },
+    );
     expect(result).toMatchObject({ status: 400, code: "VALIDATION" });
     expect(boundaryCast<{ pending: unknown[] }>(expectOk(await instance.list()), "host").pending).toHaveLength(1);
     expect(expectOk(await content.get("pages", created.id))).toMatchObject({ title: "A" });
@@ -362,7 +437,22 @@ function fakeRevisions(createdAt: number, stored: Record<string, unknown> = {}):
   return {
     async read(collection, documentId, revisionId) {
       if (revisionId !== "r1") return ok(null);
-      const revision: Revision = { id: revisionId, collection, documentId, locale: "de", parentId: null, createdAt, author: { id: null, name: null }, kind: "save", label: null, status: null, live: false, bytes: 0, skipped: false, snapshot: stored };
+      const revision: Revision = {
+        id: revisionId,
+        collection,
+        documentId,
+        locale: "de",
+        parentId: null,
+        createdAt,
+        author: { id: null, name: null },
+        kind: "save",
+        label: null,
+        status: null,
+        live: false,
+        bytes: 0,
+        skipped: false,
+        snapshot: stored,
+      };
       return ok(revision);
     },
     record: notNeeded,
@@ -375,13 +465,25 @@ function fakeRevisions(createdAt: number, stored: Record<string, unknown> = {}):
 }
 
 function restored(fields: Record<string, unknown>, revisionParent = "r1"): Context {
-  return { ...createContext({ trigger: { kind: "http", name: "t" }, params: { id: "p1" }, body: fields, payload: fields }), revisionParent };
+  return {
+    ...createContext({ trigger: { kind: "http", name: "t" }, params: { id: "p1" }, body: fields, payload: fields }),
+    revisionParent,
+  };
 }
 
-const textToProse: Migration = { id: "text-to-prose", collection: "pages", up: ({ document }) => renameBlock(document, "text", "prose") };
+const textToProse: Migration = {
+  id: "text-to-prose",
+  collection: "pages",
+  up: ({ document }) => renameBlock(document, "text", "prose"),
+};
 const snapshot = { slug: "a", title: "A", status: "draft", body: [{ type: "text", props: { value: "hello" } }] };
 
-async function bootUpgrade(migrations: Migration[], revisionCreatedAt: number, ledger: Array<{ id: string; appliedAt: number }>, stored?: Record<string, unknown>) {
+async function bootUpgrade(
+  migrations: Migration[],
+  revisionCreatedAt: number,
+  ledger: Array<{ id: string; appliedAt: number }>,
+  stored?: Record<string, unknown>,
+) {
   const booted = await boot(migrations, { revisions: fakeRevisions(revisionCreatedAt, stored) });
   for (const entry of ledger) expectOk(await booted.db.createOne(LEDGER, { ...entry, documents: 0, durationMs: 0 }));
   return { ...booted, step: module.steps!(booted.instance).upgrade("pages") };
@@ -403,7 +505,11 @@ describe("migrations/default upgrade", () => {
   });
 
   it("leaves a snapshot recorded after the migration alone, even when up is not idempotent", async () => {
-    const suffix: Migration = { id: "suffix", collection: "pages", up: ({ document }) => ({ ...document, title: `${String(document.title)}!` }) };
+    const suffix: Migration = {
+      id: "suffix",
+      collection: "pages",
+      up: ({ document }) => ({ ...document, title: `${String(document.title)}!` }),
+    };
     const { step } = await bootUpgrade([suffix], 3000, [{ id: "suffix", appliedAt: 2000 }]);
     const next = expectOk(await step(restored({ ...snapshot, title: "A!" })));
     expect(next.body).toEqual({ ...snapshot, title: "A!" });
@@ -411,22 +517,43 @@ describe("migrations/default upgrade", () => {
   });
 
   it("does not apply a pending migration or one of another collection", async () => {
-    const other: Migration = { id: "settings-title", collection: "settings", up: ({ document }) => ({ ...document, title: "S" }) };
+    const other: Migration = {
+      id: "settings-title",
+      collection: "settings",
+      up: ({ document }) => ({ ...document, title: "S" }),
+    };
     const up = vi.fn((ctx: { document: Record<string, unknown> }) => renameBlock(ctx.document, "text", "prose"));
-    const { step } = await bootUpgrade([{ ...textToProse, up }, other], 1000, [{ id: "settings-title", appliedAt: 2000 }]);
+    const { step } = await bootUpgrade([{ ...textToProse, up }, other], 1000, [
+      { id: "settings-title", appliedAt: 2000 },
+    ]);
     expect(expectOk(await step(restored(snapshot))).body).toEqual(snapshot);
     expect(up).not.toHaveBeenCalled();
   });
 
   it("applies the due migrations in config order, each on the result of the one before", async () => {
-    const append = (id: string): Migration => ({ id, collection: "pages", up: ({ document }) => ({ ...document, title: `${String(document.title)}-${id}` }) });
-    const { step } = await bootUpgrade([append("first"), append("second"), append("third")], 1000, [{ id: "second", appliedAt: 3000 }, { id: "first", appliedAt: 500 }, { id: "third", appliedAt: 4000 }]);
+    const append = (id: string): Migration => ({
+      id,
+      collection: "pages",
+      up: ({ document }) => ({ ...document, title: `${String(document.title)}-${id}` }),
+    });
+    const { step } = await bootUpgrade([append("first"), append("second"), append("third")], 1000, [
+      { id: "second", appliedAt: 3000 },
+      { id: "first", appliedAt: 500 },
+      { id: "third", appliedAt: 4000 },
+    ]);
     expect(expectOk(await step(restored(snapshot))).body).toMatchObject({ title: "A-second-third" });
   });
 
   it("keeps the locale of a restore in another locale, hands it to up and never puts id into the payload", async () => {
     const seen: Array<{ document: Record<string, unknown>; locale?: string }> = [];
-    const spy: Migration = { id: "spy", collection: "pages", up: (ctx) => { seen.push(ctx); return { ...ctx.document, id: "other", title: "B", locale: "fr" }; } };
+    const spy: Migration = {
+      id: "spy",
+      collection: "pages",
+      up: (ctx) => {
+        seen.push(ctx);
+        return { ...ctx.document, id: "other", title: "B", locale: "fr" };
+      },
+    };
     const { step } = await bootUpgrade([spy], 1000, [{ id: "spy", appliedAt: 2000 }]);
     const next = expectOk(await step(restored({ ...snapshot, locale: "en" })));
     expect(seen).toEqual([{ document: { ...snapshot, id: "p1", createdAt: 1000, updatedAt: 1000 }, locale: "en" }]);
@@ -436,7 +563,14 @@ describe("migrations/default upgrade", () => {
 
   it("hands up the stored document's createdAt and the revision's createdAt as updatedAt", async () => {
     const seen: Array<{ createdAt: unknown; updatedAt: unknown }> = [];
-    const spy: Migration = { id: "spy", collection: "pages", up: ({ document }) => { seen.push({ createdAt: document.createdAt, updatedAt: document.updatedAt }); return null; } };
+    const spy: Migration = {
+      id: "spy",
+      collection: "pages",
+      up: ({ document }) => {
+        seen.push({ createdAt: document.createdAt, updatedAt: document.updatedAt });
+        return null;
+      },
+    };
     const { step, content, db } = await bootUpgrade([spy], 1500, [{ id: "spy", appliedAt: 2000 }]);
     const page = expectOk(await content.create("pages", { slug: "stored", title: "A", status: "draft" }));
     expectOk(await db.updateOne("pages", page.id, { createdAt: 700 }));
@@ -446,27 +580,63 @@ describe("migrations/default upgrade", () => {
 
   it("gives up no locale for a collection without localized fields", async () => {
     const seen: Array<string | undefined> = [];
-    const spy: Migration = { id: "spy", collection: "settings", up: (ctx) => { seen.push(ctx.locale); return null; } };
-    const booted = await boot([spy], { revisions: fakeRevisions(1000), content: await createContentDefault({ ...MIGRATIONS_TEST_MODEL, types: { ...MIGRATIONS_TEST_MODEL.types, settings: { kind: "single", fields: { title: "text" } } } }, createFakePersistence()) });
+    const spy: Migration = {
+      id: "spy",
+      collection: "settings",
+      up: (ctx) => {
+        seen.push(ctx.locale);
+        return null;
+      },
+    };
+    const booted = await boot([spy], {
+      revisions: fakeRevisions(1000),
+      content: await createContentDefault(
+        {
+          ...MIGRATIONS_TEST_MODEL,
+          types: { ...MIGRATIONS_TEST_MODEL.types, settings: { kind: "single", fields: { title: "text" } } },
+        },
+        createFakePersistence(),
+      ),
+    });
     expectOk(await booted.db.createOne(LEDGER, { id: "spy", appliedAt: 2000, documents: 0, durationMs: 0 }));
-    const next = expectOk(await module.steps!(booted.instance).upgrade("settings")(restored({ title: "S", locale: "en" })));
+    const next = expectOk(
+      await module.steps!(booted.instance).upgrade("settings")(restored({ title: "S", locale: "en" })),
+    );
     expect(seen).toEqual([undefined]);
     expect(next.payload).toEqual({ title: "S", locale: "en" });
   });
 
   it("hands up the revision's values of the fields the run must not change and leaves them out of the payload", async () => {
     const seen: unknown[] = [];
-    const move: Migration = { id: "move", collection: "pages", up: ({ document }) => { seen.push(document.status); return { ...document, title: `${String(document.title)}!`, status: "live" }; } };
-    const { step } = await bootUpgrade([move], 1000, [{ id: "move", appliedAt: 2000 }], { ...snapshot, gone: "dropped by the restore" });
+    const move: Migration = {
+      id: "move",
+      collection: "pages",
+      up: ({ document }) => {
+        seen.push(document.status);
+        return { ...document, title: `${String(document.title)}!`, status: "live" };
+      },
+    };
+    const { step } = await bootUpgrade([move], 1000, [{ id: "move", appliedAt: 2000 }], {
+      ...snapshot,
+      gone: "dropped by the restore",
+    });
     const { status, ...shown } = snapshot;
-    const next = expectOk(await step({ ...restored({ ...shown, locale: "en" }), keptFields: { except: ["slug", "title", "body"] } }));
+    const next = expectOk(
+      await step({ ...restored({ ...shown, locale: "en" }), keptFields: { except: ["slug", "title", "body"] } }),
+    );
     expect(seen).toEqual([status]);
     expect(next.body).toEqual({ ...shown, title: "A!", locale: "en" });
     expect(next.payload).toEqual(next.body);
   });
 
   it("answers MIGRATION_FAILED naming the migration, the document and the locale when up throws", async () => {
-    const broken: Migration = { id: "broken", collection: "pages", up: () => { throw new Error("old shape"); } };
+    const broken: Migration = {
+      id: "broken",
+      collection: "pages",
+      up: () => {
+        throw new Error("old shape");
+      },
+    };
     const { step } = await bootUpgrade([broken], 1000, [{ id: "broken", appliedAt: 2000 }]);
     const error = expectErr(await step(restored({ ...snapshot, locale: "en" })), "MIGRATION_FAILED");
     expect(error.status).toBe(500);
@@ -483,13 +653,22 @@ describe("migrations/default upgrade", () => {
 
   it("is a wiring error without a revisions@1 provider or for a collection outside the model", async () => {
     const { instance } = await boot([textToProse]);
-    expect(() => module.steps!(instance).upgrade("pages")).toThrow("migrations.upgrade:pages: no module provides revisions@1");
+    expect(() => module.steps!(instance).upgrade("pages")).toThrow(
+      "migrations.upgrade:pages: no module provides revisions@1",
+    );
     const withRevisions = await boot([textToProse], { revisions: fakeRevisions(1000) });
-    expect(() => module.steps!(withRevisions.instance).upgrade("nope")).toThrow('migrations.upgrade:nope: the content model has no type "nope"');
+    expect(() => module.steps!(withRevisions.instance).upgrade("nope")).toThrow(
+      'migrations.upgrade:nope: the content model has no type "nope"',
+    );
   });
 
   it("describes its dataflow", () => {
-    const description = boundaryCast<(arg: string) => { reads?: string[]; writes?: string[]; errors?: Record<number, string> }>(module.describe!(undefined).upgrade, "host")("pages");
+    const description = boundaryCast<
+      (arg: string) => { reads?: string[]; writes?: string[]; errors?: Record<number, string> }
+    >(
+      module.describe!(undefined).upgrade,
+      "host",
+    )("pages");
     expect(description.reads).toEqual(["params.id", "body", "revisionParent"]);
     expect(description.writes).toEqual(["body", "payload"]);
     expect(Object.keys(description.errors ?? {}).sort()).toEqual(["400", "404", "500"]);

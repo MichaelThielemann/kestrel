@@ -10,10 +10,13 @@ export function normalizeSiteUrl(value: string): string {
   } catch {
     throw new Error(`siteUrl ${JSON.stringify(value)} is not an absolute URL`);
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`siteUrl ${JSON.stringify(value)} must use http or https`);
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    throw new Error(`siteUrl ${JSON.stringify(value)} must use http or https`);
   if (url.hostname === "") throw new Error(`siteUrl ${JSON.stringify(value)} has no host`);
-  if (url.username !== "" || url.password !== "") throw new Error(`siteUrl ${JSON.stringify(value)} must not carry credentials`);
-  if (url.search !== "" || url.hash !== "") throw new Error(`siteUrl ${JSON.stringify(value)} must not carry a query or a fragment`);
+  if (url.username !== "" || url.password !== "")
+    throw new Error(`siteUrl ${JSON.stringify(value)} must not carry credentials`);
+  if (url.search !== "" || url.hash !== "")
+    throw new Error(`siteUrl ${JSON.stringify(value)} must not carry a query or a fragment`);
   let path = url.pathname;
   while (path.endsWith("/")) path = path.slice(0, -1);
   return `${url.protocol}//${url.host}${path}`;

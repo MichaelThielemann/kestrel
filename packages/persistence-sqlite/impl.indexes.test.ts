@@ -21,7 +21,10 @@ function open(): { db: PersistenceSqlite; indexesOf: (table: string) => string[]
   const indexesOf = (table: string): string[] => {
     const reader = new DatabaseSync(file, { readOnly: true });
     try {
-      return boundaryCast<Array<{ name: string }>>(reader.prepare(`PRAGMA index_list("${table}")`).all(), "host").map((i) => i.name).filter((name) => !name.startsWith("sqlite_autoindex_")).sort();
+      return boundaryCast<Array<{ name: string }>>(reader.prepare(`PRAGMA index_list("${table}")`).all(), "host")
+        .map((i) => i.name)
+        .filter((name) => !name.startsWith("sqlite_autoindex_"))
+        .sort();
     } finally {
       reader.close();
     }
@@ -76,7 +79,14 @@ describe("persistence/sqlite secondary indexes", () => {
 
   it("reads one index of two identical declarations", async () => {
     const { db, indexesOf } = open();
-    expectOk(await db.ensureCollection("things", SCHEMA, { indexes: [["a", "b"], ["a", "b"]] }));
+    expectOk(
+      await db.ensureCollection("things", SCHEMA, {
+        indexes: [
+          ["a", "b"],
+          ["a", "b"],
+        ],
+      }),
+    );
     expect(indexesOf("things")).toEqual([named("things", "a", "b")]);
   });
 
@@ -107,7 +117,12 @@ describe("persistence/sqlite secondary indexes", () => {
   it("builds the indexes on an existing collection with data and keeps its rows", async () => {
     const { db, indexesOf } = open();
     expectOk(await db.ensureCollection("things", SCHEMA));
-    expectOk(await db.createMany("things", Array.from({ length: 200 }, (_, i) => ({ id: `r${i}`, a: `v${i % 7}`, b: i, c: i % 2 === 0 }))));
+    expectOk(
+      await db.createMany(
+        "things",
+        Array.from({ length: 200 }, (_, i) => ({ id: `r${i}`, a: `v${i % 7}`, b: i, c: i % 2 === 0 })),
+      ),
+    );
     expectOk(await db.ensureCollection("things", SCHEMA, { indexes: [["a", "b"]] }));
     expect(indexesOf("things")).toEqual([named("things", "a", "b")]);
     expect(expectOk(await db.count("things", { a: "v3" }))).toBe(29);
@@ -115,7 +130,12 @@ describe("persistence/sqlite secondary indexes", () => {
 
   it("warns once when an index build takes longer than a second", async () => {
     const warnings: Array<{ message: string; fields: unknown }> = [];
-    const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, fields) => void warnings.push({ message, fields }) };
+    const logger: Logger = {
+      step() {},
+      info() {},
+      error() {},
+      warn: (message, fields) => void warnings.push({ message, fields }),
+    };
     const clock = vi.spyOn(Date, "now");
     let now = 1000;
     clock.mockImplementation(() => (now += 1500));
@@ -128,8 +148,12 @@ describe("persistence/sqlite secondary indexes", () => {
 
   it("throws the wiring errors before it changes anything", async () => {
     const { db, indexesOf } = open();
-    await expect(db.ensureCollection("things", SCHEMA, { indexes: [["id"]] })).rejects.toThrow(/"id" is indexed already/);
-    await expect(db.ensureCollection("things", SCHEMA, { indexes: [["a"], ["zzz"]] })).rejects.toThrow(/index field "zzz"/);
+    await expect(db.ensureCollection("things", SCHEMA, { indexes: [["id"]] })).rejects.toThrow(
+      /"id" is indexed already/,
+    );
+    await expect(db.ensureCollection("things", SCHEMA, { indexes: [["a"], ["zzz"]] })).rejects.toThrow(
+      /index field "zzz"/,
+    );
     expect(indexesOf("things")).toEqual([]);
   });
 });

@@ -3,7 +3,14 @@ import { HTML_ALLOWED_TAGS } from "@michaelthielemann/kestrel-contracts/helpers/
 import { textLength } from "@michaelthielemann/kestrel-contracts/helpers/field-bounds";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
-import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleSentence, type PatternMatcher, type ValueRule } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
+import {
+  brokenValueRules,
+  patternRuleSentence,
+  VALUE_RULES,
+  valueRuleSentence,
+  type PatternMatcher,
+  type ValueRule,
+} from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
 import { compilePattern, matchesPattern } from "./patterns.ts";
 import { assertNodeOfType } from "./pointer.ts";
 import type { HtmlReading } from "./sanitize.ts";
@@ -27,8 +34,14 @@ function ruleOf(entry: unknown): ValueRule | undefined {
 function rulesOf(schema: unknown, place: string): ValueRule[] {
   const list: unknown[] = Array.isArray(schema) ? schema : [];
   const rules = list.flatMap((entry) => ruleOf(entry) ?? []);
-  if (rules.length === 0 || rules.length !== list.length || new Set(rules.map((rule) => JSON.stringify(rule))).size !== rules.length) {
-    throw new Error(`${RULES_KEYWORD} at ${place} must be a non-empty list of unique rules, each ${VALUE_RULES.join(", ")} or {"pattern":"<RE2 syntax>"}, not ${JSON.stringify(schema)}`);
+  if (
+    rules.length === 0 ||
+    rules.length !== list.length ||
+    new Set(rules.map((rule) => JSON.stringify(rule))).size !== rules.length
+  ) {
+    throw new Error(
+      `${RULES_KEYWORD} at ${place} must be a non-empty list of unique rules, each ${VALUE_RULES.join(", ")} or {"pattern":"<RE2 syntax>"}, not ${JSON.stringify(schema)}`,
+    );
   }
   return rules;
 }
@@ -41,11 +54,17 @@ function limitOfPatterns(rules: readonly ValueRule[], maxLength: unknown, place:
     try {
       compilePattern(rule.pattern);
     } catch (err) {
-      throw new Error(`${RULES_KEYWORD} at ${place}: the pattern in place ${index + 1} does not compile: ${err instanceof Error ? err.message : String(err)}; write it in RE2 syntax`, { cause: err });
+      throw new Error(
+        `${RULES_KEYWORD} at ${place}: the pattern in place ${index + 1} does not compile: ${err instanceof Error ? err.message : String(err)}; write it in RE2 syntax`,
+        { cause: err },
+      );
     }
   }
   if (typeof maxLength === "number") return maxLength;
-  if (patterned) throw new Error(`${RULES_KEYWORD} at ${place}: a pattern rule needs maxLength beside it, which bounds the time of a match; add maxLength`);
+  if (patterned)
+    throw new Error(
+      `${RULES_KEYWORD} at ${place}: a pattern rule needs maxLength beside it, which bounds the time of a match; add maxLength`,
+    );
   return Number.POSITIVE_INFINITY;
 }
 
@@ -61,7 +80,13 @@ function sanitizedAt(path: string | undefined, value: string, reading: HtmlReadi
   }
 }
 
-function brokenInHtml(value: string, rules: readonly ValueRule[], matches: PatternMatcher, path: string | undefined, reading: HtmlReading): ValueRule[] {
+function brokenInHtml(
+  value: string,
+  rules: readonly ValueRule[],
+  matches: PatternMatcher,
+  path: string | undefined,
+  reading: HtmlReading,
+): ValueRule[] {
   if (rules.every((rule) => rule === "noEmptyContent") && !value.replace(BARE_TAG, "").includes("<")) {
     const broken = brokenValueRules(value, rules, "html");
     if (broken.length === 0 || OPENING_TAG.test(value)) return broken;
@@ -81,7 +106,9 @@ export function addRulesKeyword(ajv: Ajv2020, reading: HtmlReading): void {
       const html = parentSchema.format === "html";
       const validate: RulesValidate = (data, place) => {
         if (typeof data !== "string" || longerThan(data, limit)) return true;
-        const broken = html ? brokenInHtml(data, rules, matchesPattern, place?.instancePath, reading) : brokenValueRules(data, rules, "text", matchesPattern);
+        const broken = html
+          ? brokenInHtml(data, rules, matchesPattern, place?.instancePath, reading)
+          : brokenValueRules(data, rules, "text", matchesPattern);
         validate.errors = broken.map((rule) => ({
           keyword: RULES_KEYWORD,
           params: { rule },

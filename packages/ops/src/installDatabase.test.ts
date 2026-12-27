@@ -37,25 +37,37 @@ describe("the local target placing a restored database", () => {
   });
 
   it("leaves no <database>.restore and no partial file when the copy breaks off", async () => {
-    const target = await localTarget({ dir: "app", database: "kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" }, { root, clock: Date.now });
+    const target = await localTarget(
+      { dir: "app", database: "kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" },
+      { root, clock: Date.now },
+    );
     copies.cutAfter = 8;
     await expect(target.installDatabase?.(join(root, "restored.db"))).rejects.toThrow(/ENOSPC/);
     expect(fs.readdirSync(join(root, "app"))).toEqual([]);
   });
 
-  it.skipIf(process.platform === "win32")("places it for the owner only, with the group bits of the database it replaces", async () => {
-    const target = await localTarget({ dir: "app", database: "kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" }, { root, clock: Date.now });
-    fs.chmodSync(join(root, "restored.db"), 0o644);
-    await target.installDatabase?.(join(root, "restored.db"));
-    expect(fs.statSync(join(root, "app", "kestrel.db.restore")).mode & 0o077).toBe(0);
-    fs.writeFileSync(join(root, "app", "kestrel.db"), "");
-    fs.chmodSync(join(root, "app", "kestrel.db"), 0o640);
-    await target.installDatabase?.(join(root, "restored.db"));
-    expect(fs.statSync(join(root, "app", "kestrel.db.restore")).mode & 0o777).toBe(0o640);
-  });
+  it.skipIf(process.platform === "win32")(
+    "places it for the owner only, with the group bits of the database it replaces",
+    async () => {
+      const target = await localTarget(
+        { dir: "app", database: "kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" },
+        { root, clock: Date.now },
+      );
+      fs.chmodSync(join(root, "restored.db"), 0o644);
+      await target.installDatabase?.(join(root, "restored.db"));
+      expect(fs.statSync(join(root, "app", "kestrel.db.restore")).mode & 0o077).toBe(0);
+      fs.writeFileSync(join(root, "app", "kestrel.db"), "");
+      fs.chmodSync(join(root, "app", "kestrel.db"), 0o640);
+      await target.installDatabase?.(join(root, "restored.db"));
+      expect(fs.statSync(join(root, "app", "kestrel.db.restore")).mode & 0o777).toBe(0o640);
+    },
+  );
 
   it("places the whole file as <database>.restore and nothing else", async () => {
-    const target = await localTarget({ dir: "app", database: "kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" }, { root, clock: Date.now });
+    const target = await localTarget(
+      { dir: "app", database: "kestrel.db", command: [process.execPath, "server.mjs"], disk: "persistent" },
+      { root, clock: Date.now },
+    );
     await target.installDatabase?.(join(root, "restored.db"));
     expect(fs.readdirSync(join(root, "app"))).toEqual(["kestrel.db.restore"]);
     expect(fs.readFileSync(join(root, "app", "kestrel.db.restore"), "utf8")).toBe("a restored database of some length");

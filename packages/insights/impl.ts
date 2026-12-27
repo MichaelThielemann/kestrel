@@ -1,5 +1,22 @@
-import type { Detach, GroupEndEvent, Introspection, Manifest, RunEndEvent, RunObserver, Unobserve } from "@michaelthielemann/kestrel";
-import type { EventStats, GroupStats, Insights, PipelineStats, RecentFailure, Stats, StepStats, Timing } from "@michaelthielemann/kestrel-contracts/insights2";
+import type {
+  Detach,
+  GroupEndEvent,
+  Introspection,
+  Manifest,
+  RunEndEvent,
+  RunObserver,
+  Unobserve,
+} from "@michaelthielemann/kestrel";
+import type {
+  EventStats,
+  GroupStats,
+  Insights,
+  PipelineStats,
+  RecentFailure,
+  Stats,
+  StepStats,
+  Timing,
+} from "@michaelthielemann/kestrel-contracts/insights2";
 import { fixedWord } from "@michaelthielemann/kestrel-contracts/helpers/fixed-word";
 import { consoleLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { LoadMonitor, type ProcessReadings } from "./load.ts";
@@ -27,7 +44,14 @@ const DEFAULT_SAMPLE_SIZE = 1000;
 export const DEFAULT_RECENT_FAILURE_SIZE = 50;
 
 function failureOf(e: RunEndEvent, at: number): RecentFailure {
-  const failure: RecentFailure = { at, runId: e.runId, pipeline: e.pipeline, trigger: { kind: e.trigger.kind, name: e.trigger.name }, status: e.status, ms: e.ms };
+  const failure: RecentFailure = {
+    at,
+    runId: e.runId,
+    pipeline: e.pipeline,
+    trigger: { kind: e.trigger.kind, name: e.trigger.name },
+    status: e.status,
+    ms: e.ms,
+  };
   if (e.requestId !== undefined) failure.requestId = e.requestId;
   const code = fixedWord(e.code);
   if (code !== undefined) failure.code = code;
@@ -63,7 +87,10 @@ class RecentFailures {
   }
 
   list(): Sequenced[] {
-    const oldestFirst = this.entries.length < this.size ? this.entries : [...this.entries.slice(this.next), ...this.entries.slice(0, this.next)];
+    const oldestFirst =
+      this.entries.length < this.size
+        ? this.entries
+        : [...this.entries.slice(this.next), ...this.entries.slice(0, this.next)];
     return [...oldestFirst].reverse();
   }
 }
@@ -113,7 +140,13 @@ class Series {
   }
 
   timing(): Timing {
-    return { count: this.count, failed: this.failed, errors: this.errors, ...this.durations.percentiles(), maxMs: this.durations.maxMs };
+    return {
+      count: this.count,
+      failed: this.failed,
+      errors: this.errors,
+      ...this.durations.percentiles(),
+      maxMs: this.durations.maxMs,
+    };
   }
 }
 
@@ -140,7 +173,16 @@ class Group {
 
   stats(): GroupStats {
     const { p50Ms, p95Ms } = this.holds.percentiles();
-    return { ...this.name, count: this.count, rollbacks: this.rollbacks, failed: { ...this.failed }, holdP50Ms: p50Ms, holdP95Ms: p95Ms, holdMaxMs: this.holds.maxMs, waitMaxMs: this.waitMaxMs };
+    return {
+      ...this.name,
+      count: this.count,
+      rollbacks: this.rollbacks,
+      failed: { ...this.failed },
+      holdP50Ms: p50Ms,
+      holdP95Ms: p95Ms,
+      holdMaxMs: this.holds.maxMs,
+      waitMaxMs: this.waitMaxMs,
+    };
   }
 }
 
@@ -243,9 +285,15 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
     },
     stats(): Stats {
       const at = now();
-      const pipelineStats: PipelineStats[] = [...pipelines].map(([name, s]) => ({ name, ...s.timing(), lastAt: s.lastAt })).sort((a, b) => a.name.localeCompare(b.name));
-      const stepStats: StepStats[] = [...steps.values()].map((e) => ({ pipeline: e.pipeline, step: e.step, ...e.series.timing() })).sort((a, b) => a.pipeline.localeCompare(b.pipeline) || a.step.localeCompare(b.step));
-      const eventStats: EventStats[] = [...events].map(([name, e]) => ({ name, count: e.count, lastAt: e.lastAt })).sort((a, b) => a.name.localeCompare(b.name));
+      const pipelineStats: PipelineStats[] = [...pipelines]
+        .map(([name, s]) => ({ name, ...s.timing(), lastAt: s.lastAt }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const stepStats: StepStats[] = [...steps.values()]
+        .map((e) => ({ pipeline: e.pipeline, step: e.step, ...e.series.timing() }))
+        .sort((a, b) => a.pipeline.localeCompare(b.pipeline) || a.step.localeCompare(b.step));
+      const eventStats: EventStats[] = [...events]
+        .map(([name, e]) => ({ name, count: e.count, lastAt: e.lastAt }))
+        .sort((a, b) => a.name.localeCompare(b.name));
       return {
         generatedAt: at,
         process: { pid: process.pid, startedAt, uptimeMs: Math.max(0, at - startedAt) },
@@ -253,8 +301,12 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
         pipelines: pipelineStats,
         steps: stepStats,
         events: eventStats,
-        groups: [...groups.values()].map((group) => group.stats()).sort((a, b) => a.pipeline.localeCompare(b.pipeline) || a.group - b.group),
-        recentFailures: [...clientFailures.list(), ...serverFailures.list()].sort((a, b) => b.seq - a.seq).map((entry) => entry.failure),
+        groups: [...groups.values()]
+          .map((group) => group.stats())
+          .sort((a, b) => a.pipeline.localeCompare(b.pipeline) || a.group - b.group),
+        recentFailures: [...clientFailures.list(), ...serverFailures.list()]
+          .sort((a, b) => b.seq - a.seq)
+          .map((entry) => entry.failure),
       };
     },
   };

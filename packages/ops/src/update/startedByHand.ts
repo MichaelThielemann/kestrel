@@ -39,13 +39,19 @@ async function instanceRuns(ctx: HandContext): Promise<boolean> {
   return probe.outcome !== "unverifiable" || notCheckedFromHere(probe);
 }
 
-const guardedGenerations = (run: Pick<UpdateRun, "records">): string[] => run.records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done").map(({ data: { generation } }) => (typeof generation === "string" ? generation : ""));
+const guardedGenerations = (run: Pick<UpdateRun, "records">): string[] =>
+  run.records
+    .filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done")
+    .map(({ data: { generation } }) => (typeof generation === "string" ? generation : ""));
 
 /** The newest generation of the replica when the last finished `guardRollback` of run `run` had stopped the app, asked about it and backed it up, or an empty text when it recorded none. */
 export const guardedUpTo = (run: Pick<UpdateRun, "records">): string => guardedGenerations(run).at(-1) ?? "";
 
 /** Like {@link guardedUpTo}, of the last such guard that found a generation of the app newest and not a placement, which can sort after what the app saved. */
-export const guardedOwnUpTo = (run: Pick<UpdateRun, "records">): string => guardedGenerations(run).filter((name) => name !== "" && !namedByTimeAlone(name)).at(-1) ?? "";
+export const guardedOwnUpTo = (run: Pick<UpdateRun, "records">): string =>
+  guardedGenerations(run)
+    .filter((name) => name !== "" && !namedByTimeAlone(name))
+    .at(-1) ?? "";
 
 /**
  * Whether the app runs, or wrote a generation of its own into the replica, although run `run` left it stopped and
@@ -58,16 +64,31 @@ export async function startedByHand(ctx: HandContext, run: UpdateRun): Promise<S
   const runs = status.state !== "stopped" || status.instances > 0;
   const manifest = run.cutoverBackup === null ? null : await readManifest(ctx, run.cutoverBackup);
   const source = manifest?.source.generation ?? null;
-  if (manifest === null || source === null) return runs ? { startedOn: null, since: run.lastAt, placed: false, wrote: false, cutOff: null } : null;
+  if (manifest === null || source === null)
+    return runs ? { startedOn: null, since: run.lastAt, placed: false, wrote: false, cutOff: null } : null;
   const generations = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
-  const base = await newestPlaced(ctx, generations.filter((g) => g.name > source));
+  const base = await newestPlaced(
+    ctx,
+    generations.filter((g) => g.name > source),
+  );
   const startedOn = base?.name ?? source;
   const placed = await placedSince(ctx, run, source, generations);
-  const own = generations.filter((g) => g.name > startedOn && !namedByTimeAlone(g.name) && g.name > guardedUpTo(run)).at(-1);
+  const own = generations
+    .filter((g) => g.name > startedOn && !namedByTimeAlone(g.name) && g.name > guardedUpTo(run))
+    .at(-1);
   if (!runs && own === undefined) return null;
-  const found = { startedOn, since: base?.at ?? manifest.source.lastFrameAt ?? manifest.createdAt, wrote: own !== undefined };
+  const found = {
+    startedOn,
+    since: base?.at ?? manifest.source.lastFrameAt ?? manifest.createdAt,
+    wrote: own !== undefined,
+  };
   if (placed !== "cut-off") return { ...found, placed: placed !== null, cutOff: null };
-  const cutOff: CutOff = runs && (await instanceRuns(ctx)) ? { state: "runs" } : own !== undefined ? { state: "saved", generation: own.name } : { state: "nothing" };
+  const cutOff: CutOff =
+    runs && (await instanceRuns(ctx))
+      ? { state: "runs" }
+      : own !== undefined
+        ? { state: "saved", generation: own.name }
+        : { state: "nothing" };
   return { ...found, placed: cutOff.state === "nothing", cutOff };
 }
 
@@ -88,14 +109,27 @@ export const unlessNamed = (error: unknown, next: string): string => (error inst
  * `placed`, as one of an app whose clock is behind does that ran while that placement uploaded. `wayBack` gives the
  * hint for the newest such generation.
  */
-export async function warnSavedBelow(ctx: Pick<OpsContext, "app" | "env" | "out" | "poll">, floor: string, placed: string, wayBack: (saved: string) => string): Promise<void> {
-  const saved = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).filter((g) => g.name > floor && g.name < placed && !namedByTimeAlone(g.name)).at(-1);
+export async function warnSavedBelow(
+  ctx: Pick<OpsContext, "app" | "env" | "out" | "poll">,
+  floor: string,
+  placed: string,
+  wayBack: (saved: string) => string,
+): Promise<void> {
+  const saved = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll))
+    .filter((g) => g.name > floor && g.name < placed && !namedByTimeAlone(g.name))
+    .at(-1);
   if (saved === undefined) return;
-  ctx.out.warn(fixedText`an app that ran after the stop saved generation ${literal(saved.name)}, which sorts before the promoted generation ${literal(placed)}, so no release starts on it and the app lacks what was saved there`, { hint: wayBack(saved.name) });
+  ctx.out.warn(
+    fixedText`an app that ran after the stop saved generation ${literal(saved.name)}, which sorts before the promoted generation ${literal(placed)}, so no release starts on it and the app lacks what was saved there`,
+    { hint: wayBack(saved.name) },
+  );
 }
 
 /** Why nothing but the command it names ends run `run` over an app that was started by hand, and what is to be done before that. */
-export function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, cutOff }: Pick<StartedByHand, "placed" | "cutOff">): string {
+export function byHandText(
+  run: Pick<UpdateRun, "env" | "runId">,
+  { placed, cutOff }: Pick<StartedByHand, "placed" | "cutOff">,
+): string {
   const next = fixedText`update ${literal(placed ? "rollback" : "abort")} --env ${literal(run.env)} --run ${literal(run.runId)}`;
   switch (cutOff?.state) {
     case "runs":
@@ -118,6 +152,10 @@ export function byHandText(run: Pick<UpdateRun, "env" | "runId">, { placed, cutO
 export async function endedOnlyBy(ctx: HandContext, run: UpdateRun): Promise<EndedOnlyBy | null> {
   if (run.records.some((r) => r.phase === "deploy" && r.step === "start")) return null;
   const hand = await startedByHand(ctx, run);
-  if (hand === null || (!hand.wrote && run.records.some((r) => r.phase === "deploy" && r.step === "swap" && r.state === "done"))) return null;
+  if (
+    hand === null ||
+    (!hand.wrote && run.records.some((r) => r.phase === "deploy" && r.step === "swap" && r.state === "done"))
+  )
+    return null;
   return { command: hand.placed ? "rollback" : "abort", text: byHandText(run, hand) };
 }

@@ -54,7 +54,8 @@ const helpers = defineModule({
     return {};
   },
   steps: () => ({
-    as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+    as: async (ctx: Context) =>
+      ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
     refuseOnce: async (ctx: Context) => {
       const key = `${ctx.params.id ?? ""}:${String(ctx.payload.locale)}`;
       if (refused.has(key)) return ok(ctx);
@@ -75,7 +76,11 @@ const helpers = defineModule({
     },
   }),
   describe: () => ({
-    refuseOnce: { summary: "refuses the first write of the texts of a medium in a locale", reads: ["params.id", "payload"], writes: [] },
+    refuseOnce: {
+      summary: "refuses the first write of the texts of a medium in a locale",
+      reads: ["params.id", "payload"],
+      writes: [],
+    },
     as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
     refuseFraming: { summary: "refuses the first write of the framing of a medium", reads: ["params.id"], writes: [] },
     notYet: { summary: "answers 404 the first time it sees a medium", reads: ["params.id"], writes: [] },
@@ -83,9 +88,40 @@ const helpers = defineModule({
 });
 
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "uploadMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "authz.keepFields:media", "media.upload", "authz.fields:media?shape=item"] }),
-  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.expectTexts", "authz.keepFields:media", "media.update", "authz.fields:media?shape=item"] }),
-  definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.notYet", "authz.keepFields:media", "images.setFraming"] }),
+  definePipeline({
+    name: "uploadMedia",
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      "authz.require:media.write",
+      "authz.keepFields:media",
+      "media.upload",
+      "authz.fields:media?shape=item",
+    ],
+  }),
+  definePipeline({
+    name: "updateMedia",
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      "authz.require:media.write",
+      "media.expectTexts",
+      "authz.keepFields:media",
+      "media.update",
+      "authz.fields:media?shape=item",
+    ],
+  }),
+  definePipeline({
+    name: "frameMedia",
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      "authz.require:media.write",
+      "test.notYet",
+      "authz.keepFields:media",
+      "images.setFraming",
+    ],
+  }),
 ];
 
 const ROUTES: TransferRoute[] = [
@@ -94,7 +130,9 @@ const ROUTES: TransferRoute[] = [
   { pipeline: "importFraming", save: "frameMedia", kind: "framing" },
 ];
 
-const DERIVED = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields"] }]) });
+const DERIVED = deriveTransferPipelines(SAVE, ROUTES, {
+  moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields"] }]),
+});
 
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
@@ -123,14 +161,55 @@ afterEach(async () => {
 
 const FRAMING_CUT: PipelineDefinition[] = [
   ...SAVE.filter((pipeline) => pipeline.name !== "frameMedia"),
-  definePipeline({ name: "setMediaFraming", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "authz.keepFields:media", "images.setFraming", "authz.fields:media?shape=item"] }),
+  definePipeline({
+    name: "setMediaFraming",
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      "authz.require:media.write",
+      "authz.keepFields:media",
+      "images.setFraming",
+      "authz.fields:media?shape=item",
+    ],
+  }),
 ];
 
-const FRAMING_CUT_ROUTES: TransferRoute[] = [...ROUTES.filter((route) => route.kind !== "framing"), { pipeline: "importMediaFraming", save: "setMediaFraming", kind: "framing" }];
+const FRAMING_CUT_ROUTES: TransferRoute[] = [
+  ...ROUTES.filter((route) => route.kind !== "framing"),
+  { pipeline: "importMediaFraming", save: "setMediaFraming", kind: "framing" },
+];
 
-const FRAMING_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) => (pipeline.name === "frameMedia" ? definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.refuseFraming", "images.expectFraming", "images.setFraming"] }) : pipeline));
+const FRAMING_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) =>
+  pipeline.name === "frameMedia"
+    ? definePipeline({
+        name: "frameMedia",
+        steps: [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:media.write",
+          "test.refuseFraming",
+          "images.expectFraming",
+          "images.setFraming",
+        ],
+      })
+    : pipeline,
+);
 
-const DETAILS_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) => (pipeline.name === "updateMedia" ? definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.refuseOnce", "media.expectTexts", "media.update"] }) : pipeline));
+const DETAILS_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) =>
+  pipeline.name === "updateMedia"
+    ? definePipeline({
+        name: "updateMedia",
+        steps: [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:media.write",
+          "test.refuseOnce",
+          "media.expectTexts",
+          "media.update",
+        ],
+      })
+    : pipeline,
+);
 
 interface Setup {
   save: PipelineDefinition[];
@@ -141,7 +220,14 @@ interface Setup {
 const PLAIN: Setup = { save: SAVE, routes: ROUTES, authz: { roles: { admin: ["media.*", "users.*"] } } };
 
 async function boot(setup: Setup = PLAIN): Promise<Kestrel> {
-  const derived = setup === PLAIN ? DERIVED : deriveTransferPipelines(setup.save, setup.routes, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] }]) });
+  const derived =
+    setup === PLAIN
+      ? DERIVED
+      : deriveTransferPipelines(setup.save, setup.routes, {
+          moduleOf: moduleOfSteps([
+            { name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] },
+          ]),
+        });
   const kestrel = await bootKestrel({
     config: {
       modules: [
@@ -159,7 +245,18 @@ async function boot(setup: Setup = PLAIN): Promise<Kestrel> {
       triggers: derived.triggers,
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-media-default": mediaModule, "@michaelthielemann/kestrel-images-default": imagesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./helpers.ts": helpers, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-transfer-default": module },
+    modules: {
+      "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule,
+      "./blobstore.ts": blobstore,
+      "@michaelthielemann/kestrel-media-default": mediaModule,
+      "@michaelthielemann/kestrel-images-default": imagesModule,
+      "@michaelthielemann/kestrel-authz-roles": authzModule,
+      "@michaelthielemann/kestrel-authn-multi": authnModule,
+      "./helpers.ts": helpers,
+      "@michaelthielemann/kestrel-events-inmemory": eventsInmemory,
+      "@michaelthielemann/kestrel-events-queue": eventsQueue,
+      "@michaelthielemann/kestrel-transfer-default": module,
+    },
     pipelines: [...setup.save, ...derived.pipelines, ...TRANSFER],
     logger: silentLogger,
   });
@@ -174,16 +271,40 @@ const sha = (data: Uint8Array): string => createHash("sha256").update(data).dige
 const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
 
 const IMAGE = "0e0e0e0e-0000-4000-8000-00000000000e";
-const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+const PNG = Uint8Array.from(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
 const FOCUS = { x: 0.1, y: 0.2, w: 0.3, h: 0.3 };
 
 const TEXTS = { de: { alt: "Garten" }, en: { alt: "Garden" } };
 
 function transferFile(locales: Record<string, Record<string, string>> = TEXTS, filename = "garden.png"): Uint8Array {
-  const entry = { id: IMAGE, file: "files/0", filename, folder: "photos", contentType: "image/png", checksum: sha(PNG), provenance: { origin: "human" }, locales, framing: { focus: FOCUS, crops: {} } };
+  const entry = {
+    id: IMAGE,
+    file: "files/0",
+    filename,
+    folder: "photos",
+    contentType: "image/png",
+    checksum: sha(PNG),
+    provenance: { origin: "human" },
+    locales,
+    framing: { focus: FOCUS, crops: {} },
+  };
   const files: Record<string, Uint8Array> = { "media.jsonl": encode(JSON.stringify(entry) + "\n"), "files/0": PNG };
-  const members = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }]));
-  const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { media: { count: 1 } }, members };
+  const members = Object.fromEntries(
+    Object.entries(files).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }]),
+  );
+  const manifest = {
+    format: "kestrel-transfer",
+    formatVersion: 1,
+    kestrelVersion: "6.1.0",
+    createdAt: "2026-12-01T10:00:00.000Z",
+    areas: { media: { count: 1 } },
+    members,
+  };
   const zippable: Zippable = { "manifest.json": encode(JSON.stringify(manifest)), ...files };
   return zipSync(zippable);
 }
@@ -195,35 +316,77 @@ async function until(kestrel: Kestrel, as: Record<string, string>, id: string, p
     const job = await kestrel.run("readJob", { trigger: http, headers: as, params: { id } });
     if (record(job.result).phase === phase) return;
   }
-  const report = await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } });
+  const report = await kestrel.run("readReport", {
+    trigger: http,
+    headers: as,
+    params: { id },
+    query: { limit: "50" },
+  });
   throw new Error(`the job never reached ${phase}: ${JSON.stringify(report.result)}`);
 }
 
 async function reportOf(kestrel: Kestrel, as: Record<string, string>, id: string): Promise<ReportEntry[]> {
-  return boundaryCast<{ items: ReportEntry[] }>((await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result, "json").items;
+  return boundaryCast<{ items: ReportEntry[] }>(
+    (await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result,
+    "json",
+  ).items;
 }
 
-async function stageFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ as: Record<string, string>; id: string }> {
-  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
+async function stageFile(
+  kestrel: Kestrel,
+  locales?: Record<string, Record<string, string>>,
+  filename?: string,
+): Promise<{ as: Record<string, string>; id: string }> {
+  const seeded = await kestrel.run("seedUser", {
+    trigger: { kind: "event", name: "seed" },
+    body: { username: "admin", password: "a long enough password", roles: ["admin"] },
+  });
   const as = { "x-user-id": String(record(seeded.result).id) };
   const file = transferFile(locales, filename);
-  const created = await kestrel.run("createUpload", { trigger: http, headers: as, body: { size: file.length, sha256: sha(file) } });
+  const created = await kestrel.run("createUpload", {
+    trigger: http,
+    headers: as,
+    body: { size: file.length, sha256: sha(file) },
+  });
   const id = String(record(created.result).id);
-  expect((await kestrel.run("uploadPart", { trigger: http, headers: as, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] })).status).toBe(200);
+  expect(
+    (
+      await kestrel.run("uploadPart", {
+        trigger: http,
+        headers: as,
+        params: { id },
+        payload: { part: "0" },
+        files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }],
+      })
+    ).status,
+  ).toBe(200);
   expect((await kestrel.run("stage", { trigger: http, headers: as, params: { id } })).status).toBe(200);
   return { as, id };
 }
 
-async function prepareFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ as: Record<string, string>; id: string }> {
+async function prepareFile(
+  kestrel: Kestrel,
+  locales?: Record<string, Record<string, string>>,
+  filename?: string,
+): Promise<{ as: Record<string, string>; id: string }> {
   const { as, id } = await stageFile(kestrel, locales, filename);
-  expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+  expect(
+    (await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } }))
+      .status,
+  ).toBe(200);
   await until(kestrel, as, id, "checked");
   return { as, id };
 }
 
-async function importFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
+async function importFile(
+  kestrel: Kestrel,
+  locales?: Record<string, Record<string, string>>,
+  filename?: string,
+): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
   const { as, id } = await prepareFile(kestrel, locales, filename);
-  expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
+  expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(
+    200,
+  );
   await until(kestrel, as, id, "finished");
   return { report: await reportOf(kestrel, as, id), as, id };
 }
@@ -232,48 +395,119 @@ describe("transfer/default media import", () => {
   it("uploads a medium with its provenance under its id, writes its texts per locale and retries its framing until the image is ready", async () => {
     const kestrel = await boot();
     const { report } = await importFile(kestrel);
-    expect(report.find((entry) => entry.area === "media")).toMatchObject({ outcome: "created", targetId: IMAGE, failure: null });
-    expect(report.filter((entry) => entry.area === "details").map((entry) => [entry.locale, entry.outcome])).toEqual([["de", "updated"], ["en", "updated"]]);
-    expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", attempts: 2, failure: null });
-    const de = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result);
-    const en = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result);
+    expect(report.find((entry) => entry.area === "media")).toMatchObject({
+      outcome: "created",
+      targetId: IMAGE,
+      failure: null,
+    });
+    expect(report.filter((entry) => entry.area === "details").map((entry) => [entry.locale, entry.outcome])).toEqual([
+      ["de", "updated"],
+      ["en", "updated"],
+    ]);
+    expect(report.find((entry) => entry.area === "framing")).toMatchObject({
+      outcome: "updated",
+      attempts: 2,
+      failure: null,
+    });
+    const de = record(
+      (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result,
+    );
+    const en = record(
+      (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result,
+    );
     expect(de).toMatchObject({ id: IMAGE, alt: "Garten", folder: "photos", provenance: { origin: "human" } });
     expect(en).toMatchObject({ alt: "Garden" });
   });
 
-  it.each(["report.v2.png", "Garten-фото", "x-html.bin"])("gives a medium the name %j it has in the file, so that it keeps it over export and import", async (filename) => {
-    const kestrel = await boot();
-    const { report } = await importFile(kestrel, undefined, filename);
-    expect(report.find((entry) => entry.area === "media")).toMatchObject({ outcome: "created", failure: null, notes: [] });
-    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result)).toMatchObject({ filename });
-  });
+  it.each(["report.v2.png", "Garten-фото", "x-html.bin"])(
+    "gives a medium the name %j it has in the file, so that it keeps it over export and import",
+    async (filename) => {
+      const kestrel = await boot();
+      const { report } = await importFile(kestrel, undefined, filename);
+      expect(report.find((entry) => entry.area === "media")).toMatchObject({
+        outcome: "created",
+        failure: null,
+        notes: [],
+      });
+      expect(
+        record(
+          (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result,
+        ),
+      ).toMatchObject({ filename });
+    },
+  );
 
   it("keeps a text somebody typed before the texts of the file are written again, and says so in the report", async () => {
     const kestrel = await boot({ ...PLAIN, save: DETAILS_REFUSED });
     const { report, as, id } = await importFile(kestrel);
-    expect(report.filter((entry) => entry.area === "details").map((entry) => entry.outcome)).toEqual(["failed", "failed"]);
+    expect(report.filter((entry) => entry.area === "details").map((entry) => entry.outcome)).toEqual([
+      "failed",
+      "failed",
+    ]);
     const typed = { locale: "de", alt: "Beet im Sommer" };
-    expect((await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status).toBe(200);
+    expect(
+      (await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status,
+    ).toBe(200);
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
     await until(kestrel, as, id, "finished");
     const again = (await reportOf(kestrel, as, id)).filter((entry) => entry.area === "details");
-    expect(again.map(({ locale, outcome, reason, notes, failure: failed }) => ({ locale, outcome, reason, notes, failed }))).toEqual([
-      { locale: "de", outcome: "skipped", reason: "text-kept", notes: [{ reason: "text-kept", document: IMAGE, locale: "de", field: "alt", value: "Garten", written: "Beet im Sommer" }], failed: null },
+    expect(
+      again.map(({ locale, outcome, reason, notes, failure: failed }) => ({ locale, outcome, reason, notes, failed })),
+    ).toEqual([
+      {
+        locale: "de",
+        outcome: "skipped",
+        reason: "text-kept",
+        notes: [
+          {
+            reason: "text-kept",
+            document: IMAGE,
+            locale: "de",
+            field: "alt",
+            value: "Garten",
+            written: "Beet im Sommer",
+          },
+        ],
+        failed: null,
+      },
       { locale: "en", outcome: "updated", reason: null, notes: [], failed: null },
     ]);
-    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result)).toMatchObject({ alt: "Beet im Sommer" });
-    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result)).toMatchObject({ alt: "Garden" });
+    expect(
+      record(
+        (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result,
+      ),
+    ).toMatchObject({ alt: "Beet im Sommer" });
+    expect(
+      record(
+        (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result,
+      ),
+    ).toMatchObject({ alt: "Garden" });
   });
 
   it("skips an entry of which it wrote no text, because one is kept and the others are the ones of the file", async () => {
     const kestrel = await boot({ ...PLAIN, save: DETAILS_REFUSED });
     const { as, id } = await importFile(kestrel, { de: { alt: "Garten", title: "Unser Garten" } });
     const typed = { locale: "de", alt: "Beet im Sommer", title: "Unser Garten" };
-    expect((await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status).toBe(200);
+    expect(
+      (await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status,
+    ).toBe(200);
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
     await until(kestrel, as, id, "finished");
     const [entry] = (await reportOf(kestrel, as, id)).filter((candidate) => candidate.area === "details");
-    expect(entry).toMatchObject({ outcome: "skipped", reason: "text-kept", notes: [{ reason: "text-kept", document: IMAGE, locale: "de", field: "alt", value: "Garten", written: "Beet im Sommer" }] });
+    expect(entry).toMatchObject({
+      outcome: "skipped",
+      reason: "text-kept",
+      notes: [
+        {
+          reason: "text-kept",
+          document: IMAGE,
+          locale: "de",
+          field: "alt",
+          value: "Garten",
+          written: "Beet im Sommer",
+        },
+      ],
+    });
     expect(entry?.notes).toHaveLength(1);
   });
 
@@ -281,12 +515,18 @@ describe("transfer/default media import", () => {
     const kestrel = await boot({ ...PLAIN, save: DETAILS_REFUSED });
     const { as, id } = await importFile(kestrel, { de: { alt: "Garten", title: "Unser Garten" } });
     const typed = { locale: "de", alt: "Beet im Sommer" };
-    expect((await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status).toBe(200);
+    expect(
+      (await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status,
+    ).toBe(200);
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
     await until(kestrel, as, id, "finished");
     const [entry] = (await reportOf(kestrel, as, id)).filter((candidate) => candidate.area === "details");
     expect(entry).toMatchObject({ outcome: "updated", reason: null, notes: [{ field: "alt" }] });
-    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result)).toMatchObject({ alt: "Beet im Sommer", title: "Unser Garten" });
+    expect(
+      record(
+        (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result,
+      ),
+    ).toMatchObject({ alt: "Beet im Sommer", title: "Unser Garten" });
   });
 
   it("keeps a crop somebody set before the framing of the file is written again, and says so in the report", async () => {
@@ -294,30 +534,58 @@ describe("transfer/default media import", () => {
     const { report, as, id } = await importFile(kestrel);
     expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "failed" });
     const typed = { focus: { x: 0.5, y: 0.5, w: 0.1, h: 0.1 } };
-    expect((await kestrel.run("typeFraming", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status).toBe(200);
+    expect(
+      (await kestrel.run("typeFraming", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status,
+    ).toBe(200);
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
     await until(kestrel, as, id, "finished");
     const again = (await reportOf(kestrel, as, id)).find((entry) => entry.area === "framing");
-    expect(again).toMatchObject({ outcome: "skipped", reason: "framing-kept", notes: [{ reason: "framing-kept", document: IMAGE, field: "framing" }], failure: null });
+    expect(again).toMatchObject({
+      outcome: "skipped",
+      reason: "framing-kept",
+      notes: [{ reason: "framing-kept", document: IMAGE, field: "framing" }],
+      failure: null,
+    });
     const read = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE } })).result);
     expect(read).toMatchObject({ id: IMAGE });
-    expect((await kestrel.run("readFramed", { trigger: http, params: { id: IMAGE } })).result).toMatchObject({ framing: { focus: typed.focus } });
+    expect((await kestrel.run("readFramed", { trigger: http, params: { id: IMAGE } })).result).toMatchObject({
+      framing: { focus: typed.focus },
+    });
   });
 
   it("runs a repeated framing import through when nothing changed", async () => {
     const kestrel = await boot({ ...PLAIN, save: FRAMING_REFUSED });
     const { as, id } = await importFile(kestrel);
     const same = { focus: FOCUS, crops: {} };
-    expect((await kestrel.run("typeFraming", { trigger: http, params: { id: IMAGE }, body: same, payload: same })).status).toBe(200);
+    expect(
+      (await kestrel.run("typeFraming", { trigger: http, params: { id: IMAGE }, body: same, payload: same })).status,
+    ).toBe(200);
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
     await until(kestrel, as, id, "finished");
-    expect((await reportOf(kestrel, as, id)).find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", reason: null, failure: null });
+    expect((await reportOf(kestrel, as, id)).find((entry) => entry.area === "framing")).toMatchObject({
+      outcome: "updated",
+      reason: null,
+      failure: null,
+    });
   });
 
   it("boots and runs a framing import whose save pipeline cuts the answer to the media field grants", async () => {
-    const kestrel = await boot({ save: FRAMING_CUT, routes: FRAMING_CUT_ROUTES, authz: { roles: { admin: ["media.*", "users.*"] }, anonymous: ["media.read"], anonymousFields: { media: ["id"] }, fields: { admin: { media: ["id", "framing", "folder", "filename", "provenance"] } } } });
+    const kestrel = await boot({
+      save: FRAMING_CUT,
+      routes: FRAMING_CUT_ROUTES,
+      authz: {
+        roles: { admin: ["media.*", "users.*"] },
+        anonymous: ["media.read"],
+        anonymousFields: { media: ["id"] },
+        fields: { admin: { media: ["id", "framing", "folder", "filename", "provenance"] } },
+      },
+    });
     const { report } = await importFile(kestrel);
-    expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", targetId: IMAGE, failure: null });
+    expect(report.find((entry) => entry.area === "framing")).toMatchObject({
+      outcome: "updated",
+      targetId: IMAGE,
+      failure: null,
+    });
   });
 
   const LOST = "the staged files of 1 of 1 media items are missing from the blobstore, so nothing was imported";
@@ -328,19 +596,32 @@ describe("transfer/default media import", () => {
     await withoutTransferFiles();
     const confirmed = await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} });
     expect(confirmed.status).toBe(409);
-    expect(confirmed).toMatchObject({ code: "CONFLICT", error: `transfer/default: ${LOST}`, details: { reason: "file-missing" } });
+    expect(confirmed).toMatchObject({
+      code: "CONFLICT",
+      error: `transfer/default: ${LOST}`,
+      details: { reason: "file-missing" },
+    });
     const job = record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result);
     expect(job).toMatchObject({ phase: "failed", failure: { reason: "file-missing", message: LOST } });
-    expect((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).status).toBe(404);
+    expect(
+      (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).status,
+    ).toBe(404);
   });
 
   it("ends a staged import whose files are gone the same way when it is checked", async () => {
     const kestrel = await boot();
     const { as, id } = await stageFile(kestrel);
     await withoutTransferFiles();
-    const checked = await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } });
+    const checked = await kestrel.run("checkTransfer", {
+      trigger: http,
+      headers: as,
+      params: { id },
+      body: { mode: "migration" },
+    });
     expect(checked.status).toBe(409);
-    expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject({ phase: "failed", failure: { reason: "file-missing" } });
+    expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject(
+      { phase: "failed", failure: { reason: "file-missing" } },
+    );
   });
 
   it("does not say that nothing was imported when another request started the import meanwhile", async () => {
@@ -355,7 +636,9 @@ describe("transfer/default media import", () => {
     });
     const late = await confirm();
     expect(late).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "phase", phase: "importing" } });
-    expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject({ phase: "importing", failure: null });
+    expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject(
+      { phase: "importing", failure: null },
+    );
   });
 
   it("answers a second request with the same cause when both found the files missing", async () => {
@@ -374,9 +657,14 @@ describe("transfer/default media import", () => {
   it("names the missing file at the entry when the import was already running", async () => {
     const kestrel = await boot();
     const { as, id } = await prepareFile(kestrel);
-    expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
+    expect(
+      (await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status,
+    ).toBe(200);
     await withoutTransferFiles();
     await until(kestrel, as, id, "finished");
-    expect((await reportOf(kestrel, as, id)).find((entry) => entry.area === "media")).toMatchObject({ outcome: "failed", failure: { reason: "file-missing" } });
+    expect((await reportOf(kestrel, as, id)).find((entry) => entry.area === "media")).toMatchObject({
+      outcome: "failed",
+      failure: { reason: "file-missing" },
+    });
   });
 });

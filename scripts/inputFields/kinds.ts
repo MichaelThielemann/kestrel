@@ -9,7 +9,10 @@ export const KINDS = {
   "multi-line text": { about: "a text people read that may hold line breaks", sample: "Text" },
   HTML: { about: "a formatted text", sample: "<p>Text</p>" },
   "account name": { about: "the name somebody signs in with", sample: "alice" },
-  "account name beside its id": { about: "the name of an account as an earlier answer gave it, sent back next to the id that is read", sample: "alice" },
+  "account name beside its id": {
+    about: "the name of an account as an earlier answer gave it, sent back next to the id that is read",
+    sample: "alice",
+  },
   "email address": { about: "the address somebody signs in with", sample: "alice@example.com" },
   password: { about: "a password", sample: "long-enough" },
   "one-time code": { about: "a code that proves a sign-in or a set-up", sample: "123456" },
@@ -26,7 +29,10 @@ export const KINDS = {
   "origin as text": { about: "who made an uploaded file, as a word or as JSON in a form field", sample: "human" },
   slug: { about: "one part of the address of a page", sample: "about" },
   "site path": { about: "the path of a page of the site", sample: "/about" },
-  "link target": { about: "where a link or a redirect leads: a path, an address elsewhere, a phone number or an anchor", sample: "/contact" },
+  "link target": {
+    about: "where a link or a redirect leads: a path, an address elsewhere, a phone number or an anchor",
+    sample: "/contact",
+  },
   "redirect status": { about: "the HTTP status of a redirect, as a number or as text", sample: "301" },
   "language code": { about: "the language a text is in", sample: "en" },
   "content type name": { about: "a type of the content model", sample: "pages" },
@@ -48,7 +54,12 @@ export const KINDS = {
 
 export type Kind = keyof typeof KINDS;
 
-const CONTENT_KINDS: Readonly<Partial<Record<FieldType, Kind>>> = { richtext: "HTML", slug: "slug", ref: "reference", date: "date" };
+const CONTENT_KINDS: Readonly<Partial<Record<FieldType, Kind>>> = {
+  richtext: "HTML",
+  slug: "slug",
+  ref: "reference",
+  date: "date",
+};
 
 /** The kind of a field whose declaration says it: the type of the content model, a list of values, a format or a type other than text. */
 export function derivedKind(schema: JsonSchema, contentType?: FieldType): Kind | undefined {
@@ -67,8 +78,18 @@ const CREDENTIALS: Paths = { "$.username": "account name", "$.email": "email add
 const ACCOUNT: Paths = { "$.username": "account name", "$.roles[]": "role name" };
 const IDS: Paths = { "$.ids[]": "reference" };
 const ID_OR_IDS: Paths = { "$.id": "reference", ...IDS };
-const MOVES: Paths = { "$.moves[].type": "content type name", "$.moves[].id": "reference", "$.moves[].locale": "language code", "$.moves[].from": "site path", "$.moves[].to": "site path" };
-const REDIRECTS: Paths = { "$.rules[].from": "site path", "$.rules[].to": "link target", "$.rules[].status": "redirect status" };
+const MOVES: Paths = {
+  "$.moves[].type": "content type name",
+  "$.moves[].id": "reference",
+  "$.moves[].locale": "language code",
+  "$.moves[].from": "site path",
+  "$.moves[].to": "site path",
+};
+const REDIRECTS: Paths = {
+  "$.rules[].from": "site path",
+  "$.rules[].to": "link target",
+  "$.rules[].status": "redirect status",
+};
 const UPLOAD: Paths = { "$.folder": "media folder", "$.provenance": "origin as text" };
 const TAKEN_OVER: Paths = { ...UPLOAD, "$.filename": "file name" };
 const COMMENT: Paths = { "$.comment": "multi-line text" };
@@ -76,11 +97,24 @@ const EXPORT: Paths = { "$.content[]": "content type name", "$.locales[]": "lang
 const COUNTED_LOGIN: Paths = { "$.username": "account name", "$.email": "email address" };
 
 function originOf(at: string): Paths {
-  return Object.fromEntries(["alt", "title", "description"].flatMap((text) => ["tool", "model"].map((member) => [`${at}.textOrigin.${text}.${member}`, "AI tool name"])));
+  return Object.fromEntries(
+    ["alt", "title", "description"].flatMap((text) =>
+      ["tool", "model"].map((member) => [`${at}.textOrigin.${text}.${member}`, "AI tool name"]),
+    ),
+  );
 }
 
-const mediaTexts = (at: string): Paths => ({ [`${at}.alt`]: "multi-line text", [`${at}.title`]: "multi-line text", [`${at}.description`]: "multi-line text", ...originOf(at) });
-const reassignTo = (at: string): Paths => ({ [at]: "reference", [`${at}<object>.id`]: "reference", [`${at}<object>.name`]: "account name beside its id" });
+const mediaTexts = (at: string): Paths => ({
+  [`${at}.alt`]: "multi-line text",
+  [`${at}.title`]: "multi-line text",
+  [`${at}.description`]: "multi-line text",
+  ...originOf(at),
+});
+const reassignTo = (at: string): Paths => ({
+  [at]: "reference",
+  [`${at}<object>.id`]: "reference",
+  [`${at}<object>.name`]: "account name beside its id",
+});
 
 /** The kind of every field whose declaration does not say it, by the step or schema that takes it and the path in its input. */
 export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
@@ -119,7 +153,11 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   "delivery/static delivery.checkBuild": { "$.build": "opaque key" },
   "delivery/static delivery.exportData": { "$.type": "content type name" },
   "delivery/static delivery.markMoved": MOVES,
-  "delivery/static delivery.republishOutput": { "$.type": "content type name", "$.docId": "reference", "$.locale": "language code" },
+  "delivery/static delivery.republishOutput": {
+    "$.type": "content type name",
+    "$.docId": "reference",
+    "$.locale": "language code",
+  },
   "images/default images.generate": ID_OR_IDS,
   "images/default images.plan": ID_OR_IDS,
   "images/default images.prune": { "$.sizes[]": "image size name" },
@@ -162,7 +200,12 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   "replication/sqlite replication.prepareRestore": { "$.generation": "opaque key", "$.at": "point in time" },
   "replication/sqlite replication.snapshot": { "$.expectedNewerGeneration": "opaque key" },
   "revisions/default revisions.label:pages": { "$.label": "one-line text" },
-  "site/default site.previewPath:pages": { "$.id": "reference", "$.locale": "language code", "$.slug": "slug", "$.parent": "reference" },
+  "site/default site.previewPath:pages": {
+    "$.id": "reference",
+    "$.locale": "language code",
+    "$.slug": "slug",
+    "$.parent": "reference",
+  },
   "transfer/default contentEntrySchema(multi)": { "$.id": "document id", "$.locales.*.ref": "document id" },
   "transfer/default contentEntrySchema(single)": { "$.locales.*.ref": "document id" },
   "transfer/default manifestSchema": {
@@ -184,7 +227,11 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   },
   "transfer/default transfer.createUpload": { "$.sha256": "checksum" },
   "transfer/default transfer.describeExport": EXPORT,
-  "transfer/default transfer.loadEntry:<arg>": { "$.jobId": "reference", "$.pass": "opaque key", "$.nonce": "opaque key" },
+  "transfer/default transfer.loadEntry:<arg>": {
+    "$.jobId": "reference",
+    "$.pass": "opaque key",
+    "$.nonce": "opaque key",
+  },
   "transfer/default transfer.loadExportChunk:<arg>": { "$.jobId": "reference", "$.nonce": "opaque key" },
   "transfer/default transfer.startExport": EXPORT,
   "transfer/default transfer.uploadPart": { "$.part": "part number" },
@@ -197,7 +244,9 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
     "$[]<hero>.props.heading": "one-line text",
     "$[]<hero>.props.image": "reference",
     "$[]<hero>.props.cta.label": "one-line text",
-    ...Object.fromEntries(["url", "email", "tel", "hash"].map((part) => [`$[]<hero>.props.cta.${part}`, "link target" as const])),
+    ...Object.fromEntries(
+      ["url", "email", "tel", "hash"].map((part) => [`$[]<hero>.props.cta.${part}`, "link target" as const]),
+    ),
     "$[]<image>.id": "block id",
     "$[]<image>.props.image": "reference",
     "$[]<image>.props.alt": "multi-line text",
@@ -209,7 +258,12 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
 };
 
 /** The member left out of the input around a field, because it has a rule of its own about the field: the origin of a text needs the text. The rule itself is probed nowhere. */
-export const LEFT_OUT: Readonly<Record<string, string>> = Object.fromEntries(["alt", "title", "description"].map((text) => [`transfer/default mediaEntrySchema $.locales.*.${text}`, "$.locales.*.textOrigin"]));
+export const LEFT_OUT: Readonly<Record<string, string>> = Object.fromEntries(
+  ["alt", "title", "description"].map((text) => [
+    `transfer/default mediaEntrySchema $.locales.*.${text}`,
+    "$.locales.*.textOrigin",
+  ]),
+);
 
 /** Samples of fields that take only some values of their kind because of what stands beside them. */
 export const FIELD_SAMPLES: Readonly<Record<string, unknown>> = {

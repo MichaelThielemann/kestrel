@@ -1,4 +1,10 @@
-import type { CrashEvent, ReadyProbe, ReleaseSource, StagedDroplet, TargetPreflight } from "@michaelthielemann/kestrel-ops";
+import type {
+  CrashEvent,
+  ReadyProbe,
+  ReleaseSource,
+  StagedDroplet,
+  TargetPreflight,
+} from "@michaelthielemann/kestrel-ops";
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished, type CfResult } from "./cf.ts";
 import { get, reads, runningInstances } from "./reads.ts";
@@ -59,7 +65,12 @@ async function answersLaterReads(session: CfSession, guid: string): Promise<void
       await ask();
     } catch (error) {
       if (!(error instanceof CfApiError)) throw error;
-      throw new OpsError(`the platform does not answer a request the update makes later: ${error.message}`, 1, "target", { cause: error });
+      throw new OpsError(
+        `the platform does not answer a request the update makes later: ${error.message}`,
+        1,
+        "target",
+        { cause: error },
+      );
     }
   }
 }
@@ -69,12 +80,23 @@ function tolerateMissing(error: unknown): null {
   throw error;
 }
 
-async function runStep(session: CfSession, args: readonly string[], timeoutMs: number, what: string): Promise<CfResult> {
+async function runStep(
+  session: CfSession,
+  args: readonly string[],
+  timeoutMs: number,
+  what: string,
+): Promise<CfResult> {
   await session.confirmTarget();
   try {
     return await session.run(args, { timeoutMs });
   } catch (error) {
-    if (error instanceof CfUnfinished) throw new OpsError(`${what} for ${session.app} did not finish: ${error.message}; the running app was not changed`, 1, "target", { cause: error });
+    if (error instanceof CfUnfinished)
+      throw new OpsError(
+        `${what} for ${session.app} did not finish: ${error.message}; the running app was not changed`,
+        1,
+        "target",
+        { cause: error },
+      );
     throw error;
   }
 }
@@ -85,14 +107,46 @@ async function runStep(session: CfSession, args: readonly string[], timeoutMs: n
  * also when staging fails.
  */
 export async function stagePackage(session: CfSession, release: ReleaseSource): Promise<StagedDroplet> {
-  const created = await runStep(session, ["create-package", session.app, "-p", release.dir], PACKAGE_TIMEOUT_MS, "cf create-package");
-  if (created.code !== 0) throw new OpsError(`cf create-package for ${session.app} exited with ${created.code}; the running app was not changed`, 1, "target", { output: created.complaint });
+  const created = await runStep(
+    session,
+    ["create-package", session.app, "-p", release.dir],
+    PACKAGE_TIMEOUT_MS,
+    "cf create-package",
+  );
+  if (created.code !== 0)
+    throw new OpsError(
+      `cf create-package for ${session.app} exited with ${created.code}; the running app was not changed`,
+      1,
+      "target",
+      { output: created.complaint },
+    );
   const pkg = /package with guid\W+([0-9a-f-]{36})/i.exec(created.stdout)?.[1] ?? GUID.exec(created.stdout)?.[0];
-  if (pkg === undefined) throw new OpsError(`cf create-package for ${session.app} ended without an error but named no package guid, so there is nothing to stage; the running app was not changed`, 1, "target");
-  const staged = await runStep(session, ["stage-package", session.app, "--package-guid", pkg], STAGING_TIMEOUT_MS, "cf stage-package");
-  if (staged.code !== 0) throw new OpsError(`staging failed: cf stage-package for ${session.app} exited with ${staged.code}; the running app was not changed`, 1, "target", { hint: `run cf logs ${session.app} --recent, which shows the staging output` });
+  if (pkg === undefined)
+    throw new OpsError(
+      `cf create-package for ${session.app} ended without an error but named no package guid, so there is nothing to stage; the running app was not changed`,
+      1,
+      "target",
+    );
+  const staged = await runStep(
+    session,
+    ["stage-package", session.app, "--package-guid", pkg],
+    STAGING_TIMEOUT_MS,
+    "cf stage-package",
+  );
+  if (staged.code !== 0)
+    throw new OpsError(
+      `staging failed: cf stage-package for ${session.app} exited with ${staged.code}; the running app was not changed`,
+      1,
+      "target",
+      { hint: `run cf logs ${session.app} --recent, which shows the staging output` },
+    );
   const droplet = /droplet guid:\s*([0-9a-f-]{36})/i.exec(staged.stdout)?.[1];
-  if (droplet === undefined) throw new OpsError(`cf stage-package for ${session.app} ended without an error but named no droplet guid, so there is nothing to deploy; the running app was not changed`, 1, "target");
+  if (droplet === undefined)
+    throw new OpsError(
+      `cf stage-package for ${session.app} ended without an error but named no droplet guid, so there is nothing to deploy; the running app was not changed`,
+      1,
+      "target",
+    );
   return { droplet, package: pkg, stagedAt: session.deps.clock() };
 }
 
@@ -121,7 +175,8 @@ function booting(body: string): boolean {
  */
 export async function probeReady(session: CfSession, options: { timeoutMs?: number } = {}): Promise<ReadyProbe> {
   const stats = await get(session, reads.webStats(await session.appGuid()));
-  if (!stats.resources.some((r) => r.state === "RUNNING")) return { outcome: "unverifiable", status: null, reason: "no instance runs" };
+  if (!stats.resources.some((r) => r.state === "RUNNING"))
+    return { outcome: "unverifiable", status: null, reason: "no instance runs" };
   const url = session.config.readyUrl;
   if (url === undefined) return { outcome: "ready", status: 200 };
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
@@ -131,18 +186,37 @@ export async function probeReady(session: CfSession, options: { timeoutMs?: numb
     response = await fetch(url, { signal, redirect: "manual" });
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return { outcome: "unverifiable", status: null, reason: timedOut ? `no answer within ${timeoutMs} ms` : "no connection", unanswered: true };
+    return {
+      outcome: "unverifiable",
+      status: null,
+      reason: timedOut ? `no answer within ${timeoutMs} ms` : "no connection",
+      unanswered: true,
+    };
   }
   const status = response.status;
   const body = await response.text().catch(() => null);
-  if (body === null && status === 200) return { outcome: "unverifiable", status, reason: "the body of the readiness answer could not be read" };
+  if (body === null && status === 200)
+    return { outcome: "unverifiable", status, reason: "the body of the readiness answer could not be read" };
   if (status === 200) {
     if (readyFalse(body ?? "")) return { outcome: "not-ready", status };
-    return parsedBody(body ?? "") === null ? { outcome: "ready", status, note: "the body of the readiness answer is not a JSON object, so a proxy may have cut it; the status 200 decides" } : { outcome: "ready", status };
+    return parsedBody(body ?? "") === null
+      ? {
+          outcome: "ready",
+          status,
+          note: "the body of the readiness answer is not a JSON object, so a proxy may have cut it; the status 200 decides",
+        }
+      : { outcome: "ready", status };
   }
   if (status === 503 && booting(body ?? "")) return { outcome: "starting", status };
   if (status >= 500) return { outcome: "not-ready", status };
-  return { outcome: "unverifiable", status, reason: status === 401 || status === 403 ? "the readiness check is not allowed from here" : `the readiness check answered ${status}` };
+  return {
+    outcome: "unverifiable",
+    status,
+    reason:
+      status === 401 || status === 403
+        ? "the readiness check is not allowed from here"
+        : `the readiness check answered ${status}`,
+  };
 }
 
 const text = (data: Record<string, unknown> | null | undefined, name: string): string | null => {
@@ -156,6 +230,10 @@ export async function crashEvents(session: CfSession, since: number): Promise<Cr
   const events = await get(session, reads.events(guid, since));
   return events.resources
     .filter((e) => CRASH_EVENT.test(e.type) && Date.parse(e.created_at) >= since)
-    .map((e) => ({ at: Date.parse(e.created_at), type: e.type, reason: text(e.data, "exit_description") ?? text(e.data, "reason") }))
+    .map((e) => ({
+      at: Date.parse(e.created_at),
+      type: e.type,
+      reason: text(e.data, "exit_description") ?? text(e.data, "reason"),
+    }))
     .sort((a, b) => a.at - b.at);
 }

@@ -33,7 +33,17 @@ export type UpdateExitCode = (typeof UPDATE_EXIT)[keyof typeof UPDATE_EXIT];
  * brings back the cutover state; `resume` and `abort` continue or end an interrupted run; `cleanup` retires what an
  * accepted update left behind.
  */
-export const UPDATE_PHASES = ["prepare", "deploy", "contentMigrations", "verify", "accept", "rollback", "resume", "abort", "cleanup"] as const;
+export const UPDATE_PHASES = [
+  "prepare",
+  "deploy",
+  "contentMigrations",
+  "verify",
+  "accept",
+  "rollback",
+  "resume",
+  "abort",
+  "cleanup",
+] as const;
 export type UpdatePhase = (typeof UPDATE_PHASES)[number];
 
 /** The steps of `prepare`, in the order the journal records them. */
@@ -44,18 +54,49 @@ export const PREPARE_STEPS = ["preflight", "plan", "rehearsal", "receipt"] as co
  * serves; `stop` begins the app's downtime and `verify` ends it. `promote`, `swap` and `start` run as one step of the
  * tool without a question between them, and `retire` runs only after `verify` passed.
  */
-export const DEPLOY_STEPS = ["gate", "stage", "configuration", "precopy", "stop", "seal", "cutover-backup", "database-check", "migrate", "promote", "swap", "start", "verify", "retire"] as const;
+export const DEPLOY_STEPS = [
+  "gate",
+  "stage",
+  "configuration",
+  "precopy",
+  "stop",
+  "seal",
+  "cutover-backup",
+  "database-check",
+  "migrate",
+  "promote",
+  "swap",
+  "start",
+  "verify",
+  "retire",
+] as const;
 export type DeployStep = (typeof DEPLOY_STEPS)[number];
 
 /** The steps of the migration of the cutover copy (phase `contentMigrations`), in journal order. */
-export const MIGRATE_STEPS = ["copy", "storage-migrations", "content-migrations", "take-over", "migrate-check"] as const;
+export const MIGRATE_STEPS = [
+  "copy",
+  "storage-migrations",
+  "content-migrations",
+  "take-over",
+  "migrate-check",
+] as const;
 export type MigrateStep = (typeof MIGRATE_STEPS)[number];
 
 /**
  * The steps of `rollback`, in journal order, between a `rollback` started record and a `rollback` done record that
  * ends it; `stop` and `seal` are skipped when the app is already stopped and sealed.
  */
-export const ROLLBACK_STEPS = ["stop", "seal", "re-promote", "restore-originals", "restore-delivery", "restore-configuration", "restore-droplet", "start", "rollback-verify"] as const;
+export const ROLLBACK_STEPS = [
+  "stop",
+  "seal",
+  "re-promote",
+  "restore-originals",
+  "restore-delivery",
+  "restore-configuration",
+  "restore-droplet",
+  "start",
+  "rollback-verify",
+] as const;
 export type RollbackStep = (typeof ROLLBACK_STEPS)[number];
 
 /** The steps of `cleanup`, in journal order. */
@@ -70,10 +111,28 @@ export const CLEANUP_STEPS = ["cleanup-check", "cleanup-delete", "unpin"] as con
  * verification has not concluded. `halted`: verification could not tell. `verified`: the new release passed. `accepted`.
  * `rolling-back`. `rolled-back`. `aborted`: ended by `abort` before the promotion. `cleaned`: `cleanup` ended the run.
  */
-export type UpdateRunState = "prepared" | "deploying" | "untouched" | "down" | "verifying" | "halted" | "verified" | "accepted" | "rolling-back" | "rolled-back" | "aborted" | "cleaned";
+export type UpdateRunState =
+  | "prepared"
+  | "deploying"
+  | "untouched"
+  | "down"
+  | "verifying"
+  | "halted"
+  | "verified"
+  | "accepted"
+  | "rolling-back"
+  | "rolled-back"
+  | "aborted"
+  | "cleaned";
 
 /** States in which a run needs `resume`, `rollback` or `abort` before another deploy may start. */
-export const OPEN_STATES: ReadonlySet<UpdateRunState> = new Set(["deploying", "down", "verifying", "halted", "rolling-back"]);
+export const OPEN_STATES: ReadonlySet<UpdateRunState> = new Set([
+  "deploying",
+  "down",
+  "verifying",
+  "halted",
+  "rolling-back",
+]);
 
 /**
  * One record of an update run's journal, with the phase it belongs to. Each command opens with a `run` record
@@ -305,7 +364,17 @@ export type VerifyVerdict = "passed" | "failed" | "unverifiable";
 
 /** One hard or soft check of verification. */
 export interface VerifyCheck {
-  name: "instance" | "crashes" | "ready" | "provenance" | "first-snapshot" | "sync-advances" | "render-started" | "pages" | "media" | "readable";
+  name:
+    | "instance"
+    | "crashes"
+    | "ready"
+    | "provenance"
+    | "first-snapshot"
+    | "sync-advances"
+    | "render-started"
+    | "pages"
+    | "media"
+    | "readable";
   hard: boolean;
   ok: boolean;
   detail: string;
@@ -438,7 +507,12 @@ export interface UpdateOutcome {
  * the real ones.
  */
 export interface UpdateSteps {
-  waitForSeal(ctx: UpdateContext, stoppedAt: number, running?: Readonly<Record<string, string>> | null, sealedBefore?: readonly string[]): Promise<SealReport>;
+  waitForSeal(
+    ctx: UpdateContext,
+    stoppedAt: number,
+    running?: Readonly<Record<string, string>> | null,
+    sealedBefore?: readonly string[],
+  ): Promise<SealReport>;
   migrateCopy(ctx: UpdateContext, input: MigrateInput): Promise<MigrateResult>;
   verify(ctx: UpdateContext, input: VerifyInput): Promise<VerifyResult>;
   rollback(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason): Promise<RollbackResult>;

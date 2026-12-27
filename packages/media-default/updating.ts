@@ -17,13 +17,20 @@ export function createUpdating(rt: Runtime) {
   const { db, now } = rt.env;
 
   const stale = (id: string, updatedAt: number): KestrelError<"CONFLICT"> =>
-    failure("CONFLICT", `media/${id} was changed since it was read, so nothing was stored`, { details: { reason: "stale" satisfies MediaReason, updatedAt } });
+    failure("CONFLICT", `media/${id} was changed since it was read, so nothing was stored`, {
+      details: { reason: "stale" satisfies MediaReason, updatedAt },
+    });
 
-  const renamedShorter = ({ filename }: ItemPatch): boolean => filename !== undefined && isShortened(correctFileName(filename));
+  const renamedShorter = ({ filename }: ItemPatch): boolean =>
+    filename !== undefined && isShortened(correctFileName(filename));
 
   const versionOf = (row: Document): number => boundaryCast<number>(row.updatedAt ?? row.createdAt, "host");
 
-  const fieldsOf = async (existing: Document, patch: ItemPatch, key: string): Promise<Result<Record<string, unknown>, MediaError>> => {
+  const fieldsOf = async (
+    existing: Document,
+    patch: ItemPatch,
+    key: string,
+  ): Promise<Result<Record<string, unknown>, MediaError>> => {
     const fields: Record<string, unknown> = { updatedAt: nextUpdatedAt(now(), versionOf(existing)) };
     if (patch.filename !== undefined) {
       const named = checkFilename(patch.filename, boundaryCast<string>(existing.filename, "host"));
@@ -43,7 +50,8 @@ export function createUpdating(rt: Runtime) {
     for (const field of TEXT_FIELDS) {
       const value = patch[field];
       if (value === undefined) continue;
-      if (value !== null && typeof value !== "string") return err(failure("VALIDATION", `media/default: ${field} must be a string or null`));
+      if (value !== null && typeof value !== "string")
+        return err(failure("VALIDATION", `media/default: ${field} must be a string or null`));
       if (typeof value === "string") {
         const plain = checkPlainText(field, value);
         if (isErr(plain)) return plain;
@@ -53,13 +61,25 @@ export function createUpdating(rt: Runtime) {
       else texts[key] = value;
       fields[field] = texts;
     }
-    const origins = parseTextOriginPatch(patch.textOrigin, TEXT_FIELDS, Object.fromEntries(TEXT_FIELDS.map((field) => [field, patch[field]])));
+    const origins = parseTextOriginPatch(
+      patch.textOrigin,
+      TEXT_FIELDS,
+      Object.fromEntries(TEXT_FIELDS.map((field) => [field, patch[field]])),
+    );
     if (isErr(origins)) return origins;
-    const changed = Object.fromEntries(TEXT_FIELDS.flatMap((field) => { const value = patch[field]; return value === undefined ? [] : [[field, value]]; }));
-    if (Object.keys(changed).length > 0) fields.textOrigin = nextTextOrigins(existing.textOrigin, key, changed, origins.value);
+    const changed = Object.fromEntries(
+      TEXT_FIELDS.flatMap((field) => {
+        const value = patch[field];
+        return value === undefined ? [] : [[field, value]];
+      }),
+    );
+    if (Object.keys(changed).length > 0)
+      fields.textOrigin = nextTextOrigins(existing.textOrigin, key, changed, origins.value);
     if (patch.filename === undefined && patch.folder === undefined) return ok(fields);
-    const nextFolder = boundaryCast<string | undefined>(fields.folder, "host") ?? boundaryCast<string>(existing.folder, "host");
-    const nextName = boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");
+    const nextFolder =
+      boundaryCast<string | undefined>(fields.folder, "host") ?? boundaryCast<string>(existing.folder, "host");
+    const nextName =
+      boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");
     const nextLocation = keyFor(nextFolder, nextName);
     if (nextLocation === existing.location) return ok(fields);
     const free = await rt.locations.assertFreeLocation(nextLocation, existing.id, renamedShorter(patch));
@@ -69,7 +89,12 @@ export function createUpdating(rt: Runtime) {
     return ok({ ...fields, location: nextLocation });
   };
 
-  const change = async (id: string, locale: string | undefined, patchOf: (stored: MediaItem) => ItemPatch | null, expected?: number): Promise<Result<MediaItem | null, MediaError>> => {
+  const change = async (
+    id: string,
+    locale: string | undefined,
+    patchOf: (stored: MediaItem) => ItemPatch | null,
+    expected?: number,
+  ): Promise<Result<MediaItem | null, MediaError>> => {
     for (let attempt = 0; attempt < UPDATE_ATTEMPTS; attempt += 1) {
       const found = await db.findOne<Document>(COLLECTION, { id });
       if (isErr(found)) return found;
@@ -88,11 +113,23 @@ export function createUpdating(rt: Runtime) {
       if (patch === null) return ok(stored);
       const fields = await fieldsOf(existing, patch, key.value);
       if (isErr(fields)) return fields;
-      const written = await db.updateMany<Document>(COLLECTION, { id, ...LIVE, updatedAt: { eq: existing.updatedAt ?? null } }, fields.value);
-      if (isErr(written)) return written.error.details?.field === "location" ? err(rt.locations.locationConflict(String(fields.value.location), renamedShorter(patch))) : written;
+      const written = await db.updateMany<Document>(
+        COLLECTION,
+        { id, ...LIVE, updatedAt: { eq: existing.updatedAt ?? null } },
+        fields.value,
+      );
+      if (isErr(written))
+        return written.error.details?.field === "location"
+          ? err(rt.locations.locationConflict(String(fields.value.location), renamedShorter(patch)))
+          : written;
       if (written.value > 0) return ok(rt.rows.resolveWith({ ...existing, ...fields.value }, key.value));
     }
-    return err(failure("TRANSIENT", `media/default: ${id} was not changed, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`));
+    return err(
+      failure(
+        "TRANSIENT",
+        `media/default: ${id} was not changed, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`,
+      ),
+    );
   };
 
   const update: Media["update"] = (id, { filename, ...texts }, locale, options = {}) => {
@@ -106,13 +143,17 @@ export function createUpdating(rt: Runtime) {
     let kept: TextField[] = [];
     let same: TextField[] = [];
     const item = await change(id, locale, (stored) => {
-      const given = TEXT_FIELDS.filter((field) => texts[field] !== undefined && texts[field] !== null && texts[field] !== "");
+      const given = TEXT_FIELDS.filter(
+        (field) => texts[field] !== undefined && texts[field] !== null && texts[field] !== "",
+      );
       written = given.filter((field) => (stored[field] ?? "") === "");
       same = given.filter((field) => stored[field] === texts[field]);
       kept = given.filter((field) => !written.includes(field) && !same.includes(field));
       if (written.length === 0) return null;
       const { textOrigin } = texts;
-      const origins = isRecord(textOrigin) ? Object.fromEntries(Object.entries(textOrigin).filter(([field]) => written.some((name) => name === field))) : textOrigin;
+      const origins = isRecord(textOrigin)
+        ? Object.fromEntries(Object.entries(textOrigin).filter(([field]) => written.some((name) => name === field)))
+        : textOrigin;
       return { ...Object.fromEntries(written.map((field) => [field, texts[field]])), textOrigin: origins };
     });
     if (isErr(item)) return item;

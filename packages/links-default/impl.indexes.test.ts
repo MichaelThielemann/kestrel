@@ -7,7 +7,15 @@ import { declaredIndexName, probePlans, type PlanProbe } from "../../test-fixtur
 import { createLinksDefault, INDEX, type Config, type Links } from "./impl.ts";
 
 const OWNER_INDEX = declaredIndexName(INDEX, ["fromType", "fromId"]);
-const CONFIG: Config = { timeoutMs: 20, concurrency: 2, recheckAfterSeconds: 3600, userAgent: "test", allowPrivate: false, maxLinksPerDocument: 1000, checkBudgetSeconds: 3600 };
+const CONFIG: Config = {
+  timeoutMs: 20,
+  concurrency: 2,
+  recheckAfterSeconds: 3600,
+  userAgent: "test",
+  allowPrivate: false,
+  maxLinksPerDocument: 1000,
+  checkBudgetSeconds: 3600,
+};
 
 const model: ContentModel = {
   locales: ["de"],
@@ -20,10 +28,13 @@ const docs: Record<string, Record<string, unknown>> = {
   p2: { id: "p2", title: "https://b.example" },
 };
 
-const content = boundaryCast<Content>({
-  model: () => model,
-  get: async (_type: string, id: string) => ok(boundaryCast<ContentDocument | null>(docs[id] ?? null, "host")),
-}, "host");
+const content = boundaryCast<Content>(
+  {
+    model: () => model,
+    get: async (_type: string, id: string) => ok(boundaryCast<ContentDocument | null>(docs[id] ?? null, "host")),
+  },
+  "host",
+);
 
 let probe: PlanProbe;
 afterEach(() => probe.stop());
@@ -40,12 +51,14 @@ describe("links/default indexes", () => {
   it("rewrites the links of one document through the owner index", async () => {
     const links = await extractedLinks();
     expectOk(await links.extract("pages", "p1"));
-    for (const statement of probe.serving(INDEX, "SELECT", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
+    for (const statement of probe.serving(INDEX, "SELECT", '"fromType" = ?', '"fromId" = ?'))
+      expect(statement.indexes).toContain(OWNER_INDEX);
   });
 
   it("drops the links of one document through the owner index", async () => {
     const links = await extractedLinks();
     expectOk(await links.unextract("pages", "p1"));
-    for (const statement of probe.serving(INDEX, "DELETE", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
+    for (const statement of probe.serving(INDEX, "DELETE", '"fromType" = ?', '"fromId" = ?'))
+      expect(statement.indexes).toContain(OWNER_INDEX);
   });
 });

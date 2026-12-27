@@ -23,7 +23,10 @@ export interface BootReport {
  * the variable it does nothing. A host calls it after `boot()` and before it answers its readiness check. The report holds
  * an empty `warnings` list when the boot warned of nothing, and a failure to write throws.
  */
-export function writeBootReport(kestrel: Pick<Kestrel, "localStart" | "warnings"> & Partial<Pick<Kestrel, "namedTables" | "undelivered">>, env: NodeJS.ProcessEnv = process.env): void {
+export function writeBootReport(
+  kestrel: Pick<Kestrel, "localStart" | "warnings"> & Partial<Pick<Kestrel, "namedTables" | "undelivered">>,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
   const file = env[BOOT_REPORT_ENV];
   if (file === undefined || file === "") return;
   const undelivered = [...(kestrel.undelivered ?? [])];
@@ -32,7 +35,19 @@ export function writeBootReport(kestrel: Pick<Kestrel, "localStart" | "warnings"
     localStart: kestrel.localStart,
     namedTables: [...(kestrel.namedTables ?? [])],
     ...(undelivered.length === 0 ? {} : { undelivered }),
-    warnings: kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" ? [{ module: warning.module, check: warning.check, message: warning.message, ...(warning.hint === undefined ? {} : { hint: warning.hint }), stopsDeploy: warning.stopsDeploy === true }] : [])),
+    warnings: kestrel.warnings.flatMap((warning) =>
+      warning.code === "module-warning"
+        ? [
+            {
+              module: warning.module,
+              check: warning.check,
+              message: warning.message,
+              ...(warning.hint === undefined ? {} : { hint: warning.hint }),
+              stopsDeploy: warning.stopsDeploy === true,
+            },
+          ]
+        : [],
+    ),
   };
   mkdirSync(dirname(file), { recursive: true });
   const partial = `${file}.${String(process.pid)}.tmp`;

@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { sanitizeSvg } from "./impl.ts";
 
-const svg = (body: string, rootAttributes = "") => `<svg xmlns="http://www.w3.org/2000/svg"${rootAttributes}>${body}</svg>`;
+const svg = (body: string, rootAttributes = "") =>
+  `<svg xmlns="http://www.w3.org/2000/svg"${rootAttributes}>${body}</svg>`;
 
 function attributesOf(out: string, id: string): Record<string, string> {
   const tag = new RegExp(`<[A-Za-z]+\\b[^>]*\\sid="${id}"[^>]*>`).exec(out)?.[0];
@@ -26,18 +27,41 @@ describe("sanitizeSvg presentation attributes", () => {
           '<text id="t" font-style="italic" letter-spacing="1" text-decoration="underline">Sample</text>',
       ),
     );
-    expect(attributesOf(out, "f")).toMatchObject({ filterUnits: "objectBoundingBox", "color-interpolation-filters": "sRGB" });
+    expect(attributesOf(out, "f")).toMatchObject({
+      filterUnits: "objectBoundingBox",
+      "color-interpolation-filters": "sRGB",
+    });
     expect(attributesOf(out, "blur")).toMatchObject({ in: "SourceAlpha", stdDeviation: "2", result: "blurred" });
     expect(attributesOf(out, "offset")).toMatchObject({ in: "blurred", dx: "1", dy: "1", result: "shifted" });
     expect(attributesOf(out, "composite")).toMatchObject({ in: "SourceGraphic", in2: "shifted", operator: "over" });
     expect(attributesOf(out, "flood")).toMatchObject({ "flood-color": "#334455", "flood-opacity": "0.5" });
-    expect(attributesOf(out, "m")).toMatchObject({ markerWidth: "4", markerHeight: "5", refX: "2", refY: "3", orient: "auto", markerUnits: "strokeWidth" });
-    expect(attributesOf(out, "p")).toMatchObject({ "stroke-miterlimit": "10", "stroke-dashoffset": "2", display: "inline", visibility: "hidden" });
-    expect(attributesOf(out, "t")).toMatchObject({ "font-style": "italic", "letter-spacing": "1", "text-decoration": "underline" });
+    expect(attributesOf(out, "m")).toMatchObject({
+      markerWidth: "4",
+      markerHeight: "5",
+      refX: "2",
+      refY: "3",
+      orient: "auto",
+      markerUnits: "strokeWidth",
+    });
+    expect(attributesOf(out, "p")).toMatchObject({
+      "stroke-miterlimit": "10",
+      "stroke-dashoffset": "2",
+      display: "inline",
+      visibility: "hidden",
+    });
+    expect(attributesOf(out, "t")).toMatchObject({
+      "font-style": "italic",
+      "letter-spacing": "1",
+      "text-decoration": "underline",
+    });
   });
 
   it("drops a foreignObject together with its text", () => {
-    const out = sanitizeSvg(svg('<foreignObject width="10" height="10"><div>hidden words</div>loose words</foreignObject><rect id="r" width="1" height="1"/>'));
+    const out = sanitizeSvg(
+      svg(
+        '<foreignObject width="10" height="10"><div>hidden words</div>loose words</foreignObject><rect id="r" width="1" height="1"/>',
+      ),
+    );
     expect(out).not.toContain("foreignObject");
     expect(out).not.toContain("hidden words");
     expect(out).not.toContain("loose words");
@@ -60,8 +84,18 @@ describe("sanitizeSvg CSS from drawing programs", () => {
         "</svg>",
     );
     expect(attributesOf(out, "box")).toMatchObject({ fill: "#1d6fa5", class: "cls-1" });
-    expect(attributesOf(out, "line")).toMatchObject({ fill: "none", stroke: "#2b2b2b", "stroke-miterlimit": "10", "stroke-width": "2px" });
-    expect(attributesOf(out, "label")).toMatchObject({ "font-size": "12px", "font-family": "'Open Sans', sans-serif", "font-style": "italic", fill: "#1d6fa5" });
+    expect(attributesOf(out, "line")).toMatchObject({
+      fill: "none",
+      stroke: "#2b2b2b",
+      "stroke-miterlimit": "10",
+      "stroke-width": "2px",
+    });
+    expect(attributesOf(out, "label")).toMatchObject({
+      "font-size": "12px",
+      "font-family": "'Open Sans', sans-serif",
+      "font-style": "italic",
+      fill: "#1d6fa5",
+    });
     expect(attributesOf(out, "group")).toMatchObject({ opacity: "0.5" });
     expect(attributesOf(out, "dot")).toMatchObject({ fill: "#1d6fa5" });
     expect(out).not.toContain("<style");
@@ -112,7 +146,8 @@ describe("sanitizeSvg CSS from drawing programs", () => {
       stroke: "none",
     });
     expect(attributesOf(out, "tspan1")).toMatchObject({ "stroke-width": "0.264583" });
-    for (const dropped of [" style=", "line-height", "inkscape", "white-space", "shape-inside"]) expect(out).not.toContain(dropped);
+    for (const dropped of [" style=", "line-height", "inkscape", "white-space", "shape-inside"])
+      expect(out).not.toContain(dropped);
   });
 
   it("lets a class rule override an attribute and the style attribute override both, later rules winning", () => {
@@ -136,14 +171,22 @@ describe("sanitizeSvg CSS from drawing programs", () => {
   });
 
   it("lets an !important declaration win over a later normal one and drops the flag", () => {
-    const out = sanitizeSvg(svg('<style>.a{fill:#000001 !important}.b{stroke:#000002}</style><rect id="r" class="a b" style="fill:#000003;stroke:#000004 ! important" width="1" height="1"/>'));
+    const out = sanitizeSvg(
+      svg(
+        '<style>.a{fill:#000001 !important}.b{stroke:#000002}</style><rect id="r" class="a b" style="fill:#000003;stroke:#000004 ! important" width="1" height="1"/>',
+      ),
+    );
     expect(attributesOf(out, "r")).toMatchObject({ fill: "#000001", stroke: "#000004" });
     expect(out).not.toContain("important");
     expect(out).not.toContain("!");
   });
 
   it("ignores comments in the stylesheet and in the style attribute", () => {
-    const out = sanitizeSvg(svg('<style>/* .a{fill:#000009} */.a{fill:/* x */#000001;/* stroke:#000008; */}</style><rect id="r" class="a" style="stroke-width:/**/2;/* opacity:0 */" width="1" height="1"/>'));
+    const out = sanitizeSvg(
+      svg(
+        '<style>/* .a{fill:#000009} */.a{fill:/* x */#000001;/* stroke:#000008; */}</style><rect id="r" class="a" style="stroke-width:/**/2;/* opacity:0 */" width="1" height="1"/>',
+      ),
+    );
     expect(attributesOf(out, "r")).toMatchObject({ fill: "#000001", "stroke-width": "2" });
     expect(out).not.toContain("#000009");
     expect(out).not.toContain("#000008");
@@ -152,13 +195,21 @@ describe("sanitizeSvg CSS from drawing programs", () => {
   });
 
   it("applies a style element inside defs, after the elements it styles, and several style elements in order", () => {
-    const out = sanitizeSvg(svg('<rect id="r" class="a" width="1" height="1"/><defs><style>.a{fill:#000001}</style></defs><style>.a{stroke:#000002}</style>'));
+    const out = sanitizeSvg(
+      svg(
+        '<rect id="r" class="a" width="1" height="1"/><defs><style>.a{fill:#000001}</style></defs><style>.a{stroke:#000002}</style>',
+      ),
+    );
     expect(attributesOf(out, "r")).toMatchObject({ fill: "#000001", stroke: "#000002" });
     expect(out).not.toContain("<style");
   });
 
   it("matches property names case-insensitively and class names case-sensitively", () => {
-    const out = sanitizeSvg(svg('<style>.a{FILL:#000001}.A{stroke:#000002}</style><rect id="r" class="a" style="Stroke-Width:2" width="1" height="1"/>'));
+    const out = sanitizeSvg(
+      svg(
+        '<style>.a{FILL:#000001}.A{stroke:#000002}</style><rect id="r" class="a" style="Stroke-Width:2" width="1" height="1"/>',
+      ),
+    );
     expect(attributesOf(out, "r")).toMatchObject({ fill: "#000001", "stroke-width": "2" });
     expect(out).not.toContain("#000002");
   });
@@ -171,7 +222,11 @@ describe("sanitizeSvg CSS from drawing programs", () => {
           '<rect id="r" class="a b" style="mask:url(&quot;#g&quot;)" width="1" height="1"/>',
       ),
     );
-    expect(attributesOf(out, "r")).toMatchObject({ fill: "url(#g)", stroke: "url( '#g' )", mask: "url(&quot;#g&quot;)" });
+    expect(attributesOf(out, "r")).toMatchObject({
+      fill: "url(#g)",
+      stroke: "url( '#g' )",
+      mask: "url(&quot;#g&quot;)",
+    });
     expect(out).toContain('stop-color="#000001"');
     expect(out).toContain('stop-opacity="0.5"');
   });
@@ -216,7 +271,11 @@ describe("sanitizeSvg CSS that must not survive", () => {
   });
 
   it("drops a font-family declaration with a CSS escape but keeps one that quotes a family name", () => {
-    const out = sanitizeSvg(svg('<style>.a{font-family:\\75rl(http://evil.example/x.svg)}.b{font-family:"Open Sans", serif}</style><text id="a" class="a">x</text><text id="b" class="b">y</text>'));
+    const out = sanitizeSvg(
+      svg(
+        '<style>.a{font-family:\\75rl(http://evil.example/x.svg)}.b{font-family:"Open Sans", serif}</style><text id="a" class="a">x</text><text id="b" class="b">y</text>',
+      ),
+    );
     expect(out).not.toContain("evil.example");
     expect(attributesOf(out, "a")["font-family"]).toBeUndefined();
     expect(attributesOf(out, "b")["font-family"]).toBe("&quot;Open Sans&quot;, serif");
@@ -278,7 +337,23 @@ describe("sanitizeSvg CSS that must not survive", () => {
       ),
     );
     expect(out).not.toContain("evil.example");
-    for (const dropped of ["behavior", "binding", "position", "content", "mix-blend-mode", "--brand", "#a00001", "cursor", "background", "list-style", "onload", "#a00002", 'href="#x"', 'id="z"', 'class="b"']) {
+    for (const dropped of [
+      "behavior",
+      "binding",
+      "position",
+      "content",
+      "mix-blend-mode",
+      "--brand",
+      "#a00001",
+      "cursor",
+      "background",
+      "list-style",
+      "onload",
+      "#a00002",
+      'href="#x"',
+      'id="z"',
+      'class="b"',
+    ]) {
       expect(out, dropped).not.toContain(dropped);
     }
   });
@@ -295,7 +370,11 @@ describe("sanitizeSvg CSS that must not survive", () => {
   });
 
   it("keeps neither a style element nor a style attribute nor the CSS text", () => {
-    const out = sanitizeSvg(svg('<style>.a{fill:#000001}</style><defs><style>.b{stroke:#000002}</style></defs><rect id="r" class="a b" style="opacity:0.5" width="1" height="1"/>'));
+    const out = sanitizeSvg(
+      svg(
+        '<style>.a{fill:#000001}</style><defs><style>.b{stroke:#000002}</style></defs><rect id="r" class="a b" style="opacity:0.5" width="1" height="1"/>',
+      ),
+    );
     expect(out).not.toContain("<style");
     expect(out).not.toContain(" style=");
     expect(out).not.toContain(".a{");
@@ -305,10 +384,12 @@ describe("sanitizeSvg CSS that must not survive", () => {
   it("handles very long stylesheets and style attributes in linear time", () => {
     const cases = (n: number): string[] => [
       svg(`<style>${".a,".repeat(n * 2)}.a{fill:#000001}</style><rect id="r" class="a" width="1" height="1"/>`),
-      svg(`<style>${".a{fill:#000001}".repeat(n)}</style><rect id="r" class="${"a ".repeat(n)}" width="1" height="1"/>`),
+      svg(
+        `<style>${".a{fill:#000001}".repeat(n)}</style><rect id="r" class="${"a ".repeat(n)}" width="1" height="1"/>`,
+      ),
       svg(`<rect id="r" style="${"fill:url(#a;".repeat(n)}" width="1" height="1"/>`),
       svg(`<rect id="r" style="fill:${"url( ".repeat(n)}" width="1" height="1"/>`),
-      svg(`<style>${"{".repeat(n * 2 / 5)}</style><rect id="r" width="1" height="1"/>`),
+      svg(`<style>${"{".repeat((n * 2) / 5)}</style><rect id="r" width="1" height="1"/>`),
       svg(`<style>.a{fill:${"/*".repeat(n * 2)}}</style><rect id="r" class="a" width="1" height="1"/>`),
       svg(`<rect id="r" style="${";".repeat(n * 4)}fill:#000001" width="1" height="1"/>`),
     ];

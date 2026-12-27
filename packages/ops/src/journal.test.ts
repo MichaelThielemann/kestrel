@@ -18,7 +18,15 @@ async function sequentialRuns(store: ObjectStore): Promise<RunSummary[]> {
     const step = m[3] ?? "";
     let run = byRun.get(runId);
     if (!run) {
-      run = { runId, command: "", env: null, startedAt: info.lastModified, lastAt: info.lastModified, finished: false, backups: [] };
+      run = {
+        runId,
+        command: "",
+        env: null,
+        startedAt: info.lastModified,
+        lastAt: info.lastModified,
+        finished: false,
+        backups: [],
+      };
       byRun.set(runId, run);
     }
     run.lastAt = Math.max(run.lastAt, info.lastModified);

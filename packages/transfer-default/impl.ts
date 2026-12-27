@@ -17,7 +17,24 @@ import { changedMeanwhile, notStageable, wrongPhase } from "./phase.ts";
 import { brokenPart, partSource, type Part } from "./source.ts";
 import { missingStagedFiles } from "./stagedFiles.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
-import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, OPEN, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
+import {
+  COLLECTIONS,
+  ENTRIES,
+  ENTRIES_INDEXES,
+  ENTRIES_SCHEMA,
+  JOBS,
+  OPEN,
+  JOBS_SCHEMA,
+  UNCHECKED,
+  type ConflictMode,
+  type Counts,
+  type JobKind,
+  type JobRow,
+  type Mode,
+  type Phase,
+  type Refusal,
+  type Summary,
+} from "./store.ts";
 import { raiseFailed } from "./failed-event.ts";
 
 /** A job as a caller sees it: never the storage keys of its parts. */
@@ -120,7 +137,14 @@ export interface TransferDefault {
   /** Starts the check pass of the caller's staged or checked job in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
   check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks, `removeUndeclared` lets the import leave out what entries of the file hold and the site does not declare, and an overwrite delete such parts of stored documents. */
-  confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean, removeUndeclared?: boolean): Promise<Result<JobView, KestrelError>>;
+  confirm(
+    jobId: string,
+    userId: string,
+    conflictMode: ConflictMode,
+    includeBroken: boolean,
+    removeHiddenBlocks?: boolean,
+    removeUndeclared?: boolean,
+  ): Promise<Result<JobView, KestrelError>>;
   /** Cancels a job; entries already written stay, and an open upload loses its parts. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
   cancel(jobId: string, kind?: JobKind): Promise<Result<JobView, KestrelError>>;
   /** Schedules the failed entries of the caller's finished job again. */
@@ -139,7 +163,17 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const DAY_MS = 86_400_000;
 const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed", "checked", "finished", "cancelled"];
-const RUNNING: Phase[] = [...OPEN, "staging", "staged", "checking", "checked", "importing", "relinking", "exporting", "packing"];
+const RUNNING: Phase[] = [
+  ...OPEN,
+  "staging",
+  "staged",
+  "checking",
+  "checked",
+  "importing",
+  "relinking",
+  "exporting",
+  "packing",
+];
 
 /** The most jobs {@link TransferDefault.running} lists. */
 export const RUNNING_LIMIT = 100;
@@ -200,28 +234,61 @@ function viewOf(row: JobRow, exports: readonly ExportRoute[], notChecked: NotChe
 }
 
 function withoutMembers(manifest: Manifest): Omit<Manifest, "members"> {
-  return { format: manifest.format, formatVersion: manifest.formatVersion, kestrelVersion: manifest.kestrelVersion, createdAt: manifest.createdAt, areas: manifest.areas };
+  return {
+    format: manifest.format,
+    formatVersion: manifest.formatVersion,
+    kestrelVersion: manifest.kestrelVersion,
+    createdAt: manifest.createdAt,
+    areas: manifest.areas,
+  };
 }
 
-function refused(refusal: Refusal, code: "VALIDATION" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED" = "VALIDATION"): KestrelError {
+function refused(
+  refusal: Refusal,
+  code: "VALIDATION" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED" = "VALIDATION",
+): KestrelError {
   const hint = refusal.limit === undefined ? undefined : LIMIT_HINTS[refusal.limit];
-  return failure(code, `transfer/default: ${refusal.message}`, { details: { ...refusal }, ...(hint === undefined ? {} : { hint }) });
+  return failure(code, `transfer/default: ${refusal.message}`, {
+    details: { ...refusal },
+    ...(hint === undefined ? {} : { hint }),
+  });
 }
 
 /** Sets up the module's collections and returns its operations. */
-export async function createTransferDefault(config: TransferConfig, deps: Omit<SchedulerDeps, "now"> & { db: Persistence; blobs: Blobstore; now?: () => number }): Promise<TransferDefault> {
+export async function createTransferDefault(
+  config: TransferConfig,
+  deps: Omit<SchedulerDeps, "now"> & { db: Persistence; blobs: Blobstore; now?: () => number },
+): Promise<TransferDefault> {
   const db = ownedPersistence(deps.db, "transfer/default", COLLECTIONS);
   const blobs = deps.blobs;
   const now = deps.now ?? Date.now;
-  const attached: Attached = { remapped: new Set(), notChecked: [], chunks: new Map(), omittedByRead: new Map(), kestrelVersion: "unknown" };
+  const attached: Attached = {
+    remapped: new Set(),
+    notChecked: [],
+    chunks: new Map(),
+    omittedByRead: new Map(),
+    kestrelVersion: "unknown",
+  };
   const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
-  const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
-  const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
+  const exporter = createExporter(
+    config,
+    { ...deps, db, now },
+    {
+      chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null,
+      omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [],
+      kestrelVersion: () => attached.kestrelVersion,
+    },
+  );
+  const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> =>
+    isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked));
   const started = (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => {
     if (!isErr(row)) scheduler.nudge(row.value.id);
     return view(row);
   };
-  for (const [name, schema, options] of [[JOBS, JOBS_SCHEMA, undefined], [ENTRIES, ENTRIES_SCHEMA, { indexes: ENTRIES_INDEXES }]] as const) {
+  for (const [name, schema, options] of [
+    [JOBS, JOBS_SCHEMA, undefined],
+    [ENTRIES, ENTRIES_SCHEMA, { indexes: ENTRIES_INDEXES }],
+  ] as const) {
     const ensured = await db.ensureCollection(name, schema, options);
     if (isErr(ensured)) throw new Error(`transfer/default: cannot create ${name}: ${ensured.error.message}`);
   }
@@ -229,7 +296,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const own = async (jobId: string, userId: string): Promise<Result<JobRow, KestrelError>> => {
     const row = await db.findOne<JobRow>(JOBS, { id: jobId });
     if (isErr(row)) return row;
-    if (row.value === null || row.value.userId !== userId) return err(failure("NOT_FOUND", "transfer/default: no such upload"));
+    if (row.value === null || row.value.userId !== userId)
+      return err(failure("NOT_FOUND", "transfer/default: no such upload"));
     return ok(row.value);
   };
 
@@ -247,7 +315,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     return removeKeys(listed.value.map((blob) => blob.key));
   };
 
-  const removeParts = (jobId: string): Promise<KestrelError | null> => removePrefix(`${config.prefix}uploads/${jobId}/`);
+  const removeParts = (jobId: string): Promise<KestrelError | null> =>
+    removePrefix(`${config.prefix}uploads/${jobId}/`);
 
   const removeStaged = async (jobId: string): Promise<KestrelError | null> => {
     const removed = await removePrefix(stagedPrefix(config.prefix, jobId));
@@ -259,7 +328,11 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const fail = async (row: JobRow, phase: Phase, refusal: Refusal): Promise<KestrelError | null> => {
     const removed = await removeParts(row.id);
     if (removed !== null) return removed;
-    const updated = await db.updateMany<JobRow>(JOBS, { id: row.id, phase }, { phase: "failed", parts: [], failure: refusal, updatedAt: now() });
+    const updated = await db.updateMany<JobRow>(
+      JOBS,
+      { id: row.id, phase },
+      { phase: "failed", parts: [], failure: refusal, updatedAt: now() },
+    );
     if (isErr(updated)) return updated.error;
     if (updated.value === 1) await raiseFailed(deps.events, deps.logger, row, refusal.reason);
     return null;
@@ -277,7 +350,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const changed = await changedMeanwhile(db, row.id, "this request changed nothing");
       if (isErr(changed)) return changed.error;
     }
-    return failure("CONFLICT", `transfer/default: ${found.value.message}`, { details: { reason: found.value.reason }, hint: UPLOAD_AGAIN_HINT });
+    return failure("CONFLICT", `transfer/default: ${found.value.message}`, {
+      details: { reason: found.value.reason },
+      hint: UPLOAD_AGAIN_HINT,
+    });
   };
 
   const control = createControl(config, { db, now, logger: deps.logger, removeParts, failWithoutFiles });
@@ -287,7 +363,16 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     for (const [index, part] of parts.entries()) {
       const got = await blobs.get(part.key);
       if (isErr(got)) return got;
-      if (got.value === null) return err(brokenPart(`part ${index} of the upload`, null, part.size, "the file cannot be compared with its SHA-256", UPLOAD_AGAIN_HINT));
+      if (got.value === null)
+        return err(
+          brokenPart(
+            `part ${index} of the upload`,
+            null,
+            part.size,
+            "the file cannot be compared with its SHA-256",
+            UPLOAD_AGAIN_HINT,
+          ),
+        );
       hash.update(got.value);
     }
     return ok(hash.digest("hex"));
@@ -296,17 +381,25 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const compare = async (row: JobRow): Promise<Result<JobRow, KestrelError>> => {
     const sum = await checksumOf(row.parts);
     if (!isErr(sum) && sum.value !== row.sha256) {
-      const refusal: Refusal = { reason: "checksum", message: "the upload does not match the SHA-256 it was opened with" };
+      const refusal: Refusal = {
+        reason: "checksum",
+        message: "the upload does not match the SHA-256 it was opened with",
+      };
       const failed = await fail(row, "uploading", refusal);
       return err(failed ?? refused(refusal));
     }
     if (!isErr(sum)) {
-      const done = await db.updateMany<JobRow>(JOBS, { id: row.id, phase: "uploading" }, { phase: "uploaded", updatedAt: now() });
+      const done = await db.updateMany<JobRow>(
+        JOBS,
+        { id: row.id, phase: "uploading" },
+        { phase: "uploaded", updatedAt: now() },
+      );
       if (isErr(done)) return done;
     }
     const after = await db.findOne<JobRow>(JOBS, { id: row.id });
     if (isErr(after)) return after;
-    if (after.value === null || !OPEN.includes(after.value.phase)) return changedMeanwhile(db, row.id, "this request changed nothing");
+    if (after.value === null || !OPEN.includes(after.value.phase))
+      return changedMeanwhile(db, row.id, "this request changed nothing");
     return isErr(sum) ? sum : ok(after.value);
   };
 
@@ -319,7 +412,11 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   };
 
   const takeUp = async (userId: string, size: number, sha256: string): Promise<Result<JobRow | null, KestrelError>> => {
-    const same = await db.findMany<JobRow>(JOBS, { userId, phase: { in: OPEN }, size, sha256, expiresAt: { gt: now() } }, { sort: { received: "desc" } });
+    const same = await db.findMany<JobRow>(
+      JOBS,
+      { userId, phase: { in: OPEN }, size, sha256, expiresAt: { gt: now() } },
+      { sort: { received: "desc" } },
+    );
     if (isErr(same)) return same;
     for (const row of same.value.items) {
       const whole = await hasEveryPart(row);
@@ -330,11 +427,16 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         continue;
       }
       const at = now();
-      const kept: Pick<JobRow, "updatedAt" | "expiresAt"> = { updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000 };
+      const kept: Pick<JobRow, "updatedAt" | "expiresAt"> = {
+        updatedAt: at,
+        expiresAt: at + config.uploadTtlSeconds * 1000,
+      };
       const claimed = await db.updateMany<JobRow>(JOBS, { id: row.id, phase: row.phase }, kept);
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) continue;
-      return row.phase === "uploading" && row.received === row.size ? compare({ ...row, ...kept }) : ok({ ...row, ...kept });
+      return row.phase === "uploading" && row.received === row.size
+        ? compare({ ...row, ...kept })
+        : ok({ ...row, ...kept });
     }
     return ok(null);
   };
@@ -345,27 +447,71 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     control,
     exporter,
     attached,
-    check: async (jobId, userId, mode, omitHiddenBlocks = false) => started(await control.check(jobId, userId, mode, omitHiddenBlocks)),
-    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false, removeUndeclared = false) => started(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks, removeUndeclared)),
+    check: async (jobId, userId, mode, omitHiddenBlocks = false) =>
+      started(await control.check(jobId, userId, mode, omitHiddenBlocks)),
+    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false, removeUndeclared = false) =>
+      started(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks, removeUndeclared)),
     cancel: async (jobId, kind) => started(await control.cancel(jobId, kind)),
     retry: async (jobId, userId) => started(await control.retry(jobId, userId)),
 
     async createUpload(userId, size, sha256) {
-      if (!Number.isInteger(size) || size <= 0) return err(failure("VALIDATION", "transfer/default: size must be a positive whole number of bytes"));
-      if (!SHA256.test(sha256)) return err(failure("VALIDATION", "transfer/default: sha256 must be a lower-case hex SHA-256"));
-      if (size > config.maxArchiveBytes) return err(refused({ reason: "limit", message: `an upload may be at most ${config.maxArchiveBytes} bytes`, limit: "maxArchiveBytes" }, "PAYLOAD_TOO_LARGE"));
+      if (!Number.isInteger(size) || size <= 0)
+        return err(failure("VALIDATION", "transfer/default: size must be a positive whole number of bytes"));
+      if (!SHA256.test(sha256))
+        return err(failure("VALIDATION", "transfer/default: sha256 must be a lower-case hex SHA-256"));
+      if (size > config.maxArchiveBytes)
+        return err(
+          refused(
+            {
+              reason: "limit",
+              message: `an upload may be at most ${config.maxArchiveBytes} bytes`,
+              limit: "maxArchiveBytes",
+            },
+            "PAYLOAD_TOO_LARGE",
+          ),
+        );
       const again = await takeUp(userId, size, sha256);
       if (isErr(again)) return again;
       if (again.value !== null) return ok(viewOf(again.value, config.exports));
-      const open = await db.findMany<JobRow>(JOBS, { userId, phase: { in: OPEN } }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT, withTotal: true });
+      const open = await db.findMany<JobRow>(
+        JOBS,
+        { userId, phase: { in: OPEN } },
+        { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT, withTotal: true },
+      );
       if (isErr(open)) return open;
       if (open.value.total >= config.maxOpenUploads) {
         const message = `transfer/default: this account has ${open.value.total} open ${open.value.total === 1 ? "upload" : "uploads"}, and the site allows ${config.maxOpenUploads} at once, so no other was opened`;
-        const uploads = open.value.items.map((row) => ({ id: row.id, size: row.size, received: row.received, createdAt: row.createdAt, expiresAt: row.expiresAt }));
-        return err(failure("CONFLICT", message, { details: { reason: "too-many-uploads", limit: "maxOpenUploads", uploads }, hint: OPEN_UPLOADS_HINT }));
+        const uploads = open.value.items.map((row) => ({
+          id: row.id,
+          size: row.size,
+          received: row.received,
+          createdAt: row.createdAt,
+          expiresAt: row.expiresAt,
+        }));
+        return err(
+          failure("CONFLICT", message, {
+            details: { reason: "too-many-uploads", limit: "maxOpenUploads", uploads },
+            hint: OPEN_UPLOADS_HINT,
+          }),
+        );
       }
       const at = now();
-      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "uploading", size, sha256, received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000, failure: null, manifest: null, counts: null, ...UNCHECKED });
+      const created = await db.createOne<JobRow>(JOBS, {
+        id: randomUUID(),
+        userId,
+        phase: "uploading",
+        size,
+        sha256,
+        received: 0,
+        parts: [],
+        createdAt: at,
+        updatedAt: at,
+        expiresAt: at + config.uploadTtlSeconds * 1000,
+        failure: null,
+        manifest: null,
+        counts: null,
+        ...UNCHECKED,
+      });
       return isErr(created) ? created : ok(viewOf(created.value, config.exports));
     },
 
@@ -373,24 +519,56 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const found = await own(jobId, userId);
       if (isErr(found)) return found;
       const row = found.value;
-      if (row.phase !== "uploading") return err(wrongPhase(row, `the job is in phase ${row.phase} and takes no more parts`));
-      if (index !== row.parts.length) return err(failure("CONFLICT", `transfer/default: part ${index} is out of order; the upload expects part ${row.parts.length}`, { details: { reason: "order", expected: row.parts.length } }));
+      if (row.phase !== "uploading")
+        return err(wrongPhase(row, `the job is in phase ${row.phase} and takes no more parts`));
+      if (index !== row.parts.length)
+        return err(
+          failure(
+            "CONFLICT",
+            `transfer/default: part ${index} is out of order; the upload expects part ${row.parts.length}`,
+            { details: { reason: "order", expected: row.parts.length } },
+          ),
+        );
       if (data.length === 0) return err(failure("VALIDATION", "transfer/default: an empty part"));
-      if (index >= config.maxParts) return err(refused({ reason: "limit", message: `an upload may be sent in at most ${config.maxParts} parts`, limit: "maxParts" }, "PAYLOAD_TOO_LARGE"));
-      if (row.received + data.length > row.size) return err(refused({ reason: "size", message: `the part goes past the declared size of ${row.size} bytes` }, "PAYLOAD_TOO_LARGE"));
+      if (index >= config.maxParts)
+        return err(
+          refused(
+            {
+              reason: "limit",
+              message: `an upload may be sent in at most ${config.maxParts} parts`,
+              limit: "maxParts",
+            },
+            "PAYLOAD_TOO_LARGE",
+          ),
+        );
+      if (row.received + data.length > row.size)
+        return err(
+          refused(
+            { reason: "size", message: `the part goes past the declared size of ${row.size} bytes` },
+            "PAYLOAD_TOO_LARGE",
+          ),
+        );
       const key = `${config.prefix}uploads/${jobId}/${index}-${randomUUID()}`;
       const stored = await blobs.put(key, data);
       if (isErr(stored)) return stored;
       const received = row.received + data.length;
       const parts = [...row.parts, { key, size: data.length }];
-      const claimed = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "uploading", received: row.received }, { parts, received, updatedAt: now() });
+      const claimed = await db.updateMany<JobRow>(
+        JOBS,
+        { id: jobId, phase: "uploading", received: row.received },
+        { parts, received, updatedAt: now() },
+      );
       if (isErr(claimed) || claimed.value !== 1) {
         await blobs.remove(key);
         if (isErr(claimed)) return claimed;
         const after = await own(jobId, userId);
         if (isErr(after)) return after;
         if (after.value.phase !== "uploading") return changedMeanwhile(db, jobId, "this part was not kept");
-        return err(failure("CONFLICT", `transfer/default: part ${index} arrived twice`, { details: { reason: "order", expected: after.value.parts.length } }));
+        return err(
+          failure("CONFLICT", `transfer/default: part ${index} arrived twice`, {
+            details: { reason: "order", expected: after.value.parts.length },
+          }),
+        );
       }
       const next: JobRow = { ...row, parts, received };
       if (received < row.size) return ok(viewOf(next, config.exports));
@@ -403,9 +581,16 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (isErr(found)) return found;
       const row = found.value;
       const claimedAt = now();
-      const claimed = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "uploaded" }, { phase: "staging", updatedAt: claimedAt, expiresAt: claimedAt + config.uploadTtlSeconds * 1000 });
+      const claimed = await db.updateMany<JobRow>(
+        JOBS,
+        { id: jobId, phase: "uploaded" },
+        { phase: "staging", updatedAt: claimedAt, expiresAt: claimedAt + config.uploadTtlSeconds * 1000 },
+      );
       if (isErr(claimed)) return claimed;
-      if (claimed.value !== 1) return row.phase === "uploaded" ? changedMeanwhile(db, jobId, "this request changed nothing") : err(notStageable(row));
+      if (claimed.value !== 1)
+        return row.phase === "uploaded"
+          ? changedMeanwhile(db, jobId, "this request changed nothing")
+          : err(notStageable(row));
       const source = partSource(blobs, row.parts);
       const head = await source.read(0, Math.min(4, source.size));
       const stage = { db, blobs, jobId, config, defaultLocale: deps.content?.model().defaultLocale };
@@ -417,7 +602,14 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         const removed = await removeParts(jobId);
         if (removed !== null) return err(removed);
         const at = now();
-        const staged = await db.updateOne<JobRow>(JOBS, jobId, { phase: "staged", parts: [], manifest: withoutMembers(outcome.manifest), counts: outcome.counts, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
+        const staged = await db.updateOne<JobRow>(JOBS, jobId, {
+          phase: "staged",
+          parts: [],
+          manifest: withoutMembers(outcome.manifest),
+          counts: outcome.counts,
+          updatedAt: at,
+          expiresAt: at + config.jobRetentionDays * DAY_MS,
+        });
         return isErr(staged) ? staged : ok(viewOf(staged.value, config.exports));
       }
       const cleaned = await removeStaged(jobId);
@@ -427,14 +619,20 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         return isErr(reopened) ? reopened : err(outcome.error);
       }
       const failed = await fail(row, "staging", outcome.refused);
-      return err(failed ?? refused(outcome.refused, outcome.refused.reason === "unsupported" ? "UNSUPPORTED" : "VALIDATION"));
+      return err(
+        failed ?? refused(outcome.refused, outcome.refused.reason === "unsupported" ? "UNSUPPORTED" : "VALIDATION"),
+      );
     },
 
     async reportRefusal(jobId, userId, kind) {
       const row = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(row)) return row.error;
-      if (row.value === null || (kind !== undefined && row.value.kind !== kind)) return failure("NOT_FOUND", "transfer/default: no such job");
-      if (row.value.kind === "export" && row.value.userId !== userId) return failure("FORBIDDEN", "transfer/default: only the user who started the export can read its report", { details: { reason: "creator" } });
+      if (row.value === null || (kind !== undefined && row.value.kind !== kind))
+        return failure("NOT_FOUND", "transfer/default: no such job");
+      if (row.value.kind === "export" && row.value.userId !== userId)
+        return failure("FORBIDDEN", "transfer/default: only the user who started the export can read its report", {
+          details: { reason: "creator" },
+        });
       return null;
     },
 
@@ -443,16 +641,38 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (isErr(row)) return row;
       if (row.value === null || (kind !== undefined && row.value.kind !== kind)) return ok(null);
       const plan = row.value.plan;
-      if (row.value.kind === "export" && plan !== null) return ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) } });
+      if (row.value.kind === "export" && plan !== null)
+        return ok({
+          ...viewOf(row.value, config.exports, attached.notChecked),
+          progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) },
+        });
       if (row.value.counts === null) return ok(viewOf(row.value, config.exports, attached.notChecked));
       const progress = await control.progress(jobId);
-      return isErr(progress) ? progress : ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: isPlanned(row.value) ? progress.value : { ...progress.value, settled: 0 } });
+      return isErr(progress)
+        ? progress
+        : ok({
+            ...viewOf(row.value, config.exports, attached.notChecked),
+            progress: isPlanned(row.value) ? progress.value : { ...progress.value, settled: 0 },
+          });
     },
 
     async running(userId, kind) {
-      const page = await db.findMany<JobRow>(JOBS, { phase: { in: RUNNING }, ...(kind === undefined ? {} : { kind }) }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT, withTotal: true });
+      const page = await db.findMany<JobRow>(
+        JOBS,
+        { phase: { in: RUNNING }, ...(kind === undefined ? {} : { kind }) },
+        { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT, withTotal: true },
+      );
       if (isErr(page)) return page;
-      return ok({ items: page.value.items.map((row) => ({ id: row.id, kind: row.kind, phase: row.phase, createdAt: row.createdAt, mine: row.userId === userId })), total: page.value.total });
+      return ok({
+        items: page.value.items.map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          phase: row.phase,
+          createdAt: row.createdAt,
+          mine: row.userId === userId,
+        })),
+        total: page.value.total,
+      });
     },
 
     async sweep() {

@@ -6,12 +6,32 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err } from "@michaelthielemann/kestrel/result";
-import { createRevisionsDefault, documentOf, keptRevisions, restoreReportOf, snapshotFields, statusOf, survivingParent, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
+import {
+  createRevisionsDefault,
+  documentOf,
+  keptRevisions,
+  restoreReportOf,
+  snapshotFields,
+  statusOf,
+  survivingParent,
+  withoutDropped,
+  type RevisionsConfig,
+  type RevisionsDefault,
+} from "./impl.ts";
 
 const AUTHOR = { id: "u1", name: "alice" };
 
 function config(patch: Partial<RevisionsConfig> = {}): RevisionsConfig {
-  return { keep: 50, maxSnapshotBytes: 1048576, pruneOnWrite: false, statusField: "status", liveStatuses: ["published"], maxLimit: 100, workingCopies: [], ...patch };
+  return {
+    keep: 50,
+    maxSnapshotBytes: 1048576,
+    pruneOnWrite: false,
+    statusField: "status",
+    liveStatuses: ["published"],
+    maxLimit: 100,
+    workingCopies: [],
+    ...patch,
+  };
 }
 
 async function make(patch: Partial<RevisionsConfig> = {}, logger = silentLogger): Promise<RevisionsDefault> {
@@ -31,18 +51,35 @@ revisionsContractTests(async (options) => make({ keep: options.keep }));
 describe("revisions/default", () => {
   it("does not record a save that differs from the head only in null where an empty text was, at any depth", async () => {
     const revisions = await make();
-    const first = expectOk(await revisions.record(entry({ fields: { title: "A", teaser: "", body: [{ heading: "", rows: [{ label: "" }] }] } })));
-    const saved = await revisions.record(entry({ fields: { title: "A", teaser: null, body: [{ heading: null, rows: [{ label: null }] }] } }));
+    const first = expectOk(
+      await revisions.record(
+        entry({ fields: { title: "A", teaser: "", body: [{ heading: "", rows: [{ label: "" }] }] } }),
+      ),
+    );
+    const saved = await revisions.record(
+      entry({ fields: { title: "A", teaser: null, body: [{ heading: null, rows: [{ label: null }] }] } }),
+    );
     expect(expectOk(saved).id).toBe(first.id);
-    for (const teaser of [" ", "0", []]) expect(expectOk(await revisions.record(entry({ fields: { title: "A", teaser, body: [] } }))).id).not.toBe(first.id);
+    for (const teaser of [" ", "0", []])
+      expect(expectOk(await revisions.record(entry({ fields: { title: "A", teaser, body: [] } }))).id).not.toBe(
+        first.id,
+      );
   });
 
   it("records a save in which an empty text that stands for itself becomes null", async () => {
-    const revisions = await createRevisionsDefault(config(), { db: createFakePersistence(), logger: silentLogger, keptEmptyTexts: (collection, locale) => (collection === "pages" && locale === "en" ? ["teaser"] : []) });
+    const revisions = await createRevisionsDefault(config(), {
+      db: createFakePersistence(),
+      logger: silentLogger,
+      keptEmptyTexts: (collection, locale) => (collection === "pages" && locale === "en" ? ["teaser"] : []),
+    });
     const fields = (teaser: unknown, body: unknown) => ({ title: "A", teaser, body });
     const first = expectOk(await revisions.record(entry({ locale: "en", fields: fields("", [{ heading: "" }]) })));
-    expect(expectOk(await revisions.record(entry({ locale: "en", fields: fields("", [{ heading: null }]) }))).id).toBe(first.id);
-    expect(expectOk(await revisions.record(entry({ locale: "en", fields: fields(null, [{ heading: null }]) }))).id).not.toBe(first.id);
+    expect(expectOk(await revisions.record(entry({ locale: "en", fields: fields("", [{ heading: null }]) }))).id).toBe(
+      first.id,
+    );
+    expect(
+      expectOk(await revisions.record(entry({ locale: "en", fields: fields(null, [{ heading: null }]) }))).id,
+    ).not.toBe(first.id);
   });
 
   it("prunes on write when configured, keeping the newest, the head and every tip", async () => {
@@ -59,7 +96,10 @@ describe("revisions/default", () => {
 
   it("records an oversized snapshot as skipped, logs it and never fails the save", async () => {
     const warnings: Array<{ message: string; fields: Record<string, unknown> | undefined }> = [];
-    const logger = { ...silentLogger, warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }) };
+    const logger = {
+      ...silentLogger,
+      warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }),
+    };
     const revisions = await make({ maxSnapshotBytes: 32 }, logger);
     const recorded = expectOk(await revisions.record(entry({ fields: { title: "x".repeat(200), status: "draft" } })));
     expect(recorded.skipped).toBe(true);
@@ -93,7 +133,11 @@ describe("revisions/default", () => {
 
   it("marks a revision live when its status field carries a configured live value", async () => {
     const revisions = await make({ liveStatuses: ["published", "live"] });
-    expect(expectOk(await revisions.record(entry({ fields: { title: "A", status: "published" }, status: "published", live: true }))).live).toBe(true);
+    expect(
+      expectOk(
+        await revisions.record(entry({ fields: { title: "A", status: "published" }, status: "published", live: true })),
+      ).live,
+    ).toBe(true);
     expect(expectOk(await revisions.record(entry({ status: "draft" }))).live).toBe(false);
   });
 
@@ -139,7 +183,10 @@ describe("revisions/default", () => {
     const page = expectOk(await revisions.list("pages", "p1", "de"));
     expect(page.total).toBe(2);
     expect(page.items.map((item) => item.id)).toEqual([second.id, first.id]);
-    expect(page.items.map((item) => item.author)).toEqual([{ id: "u2", name: "bob" }, { id: "u2", name: "bob" }]);
+    expect(page.items.map((item) => item.author)).toEqual([
+      { id: "u2", name: "bob" },
+      { id: "u2", name: "bob" },
+    ]);
     expect(expectOk(await revisions.read("pages", "p1", first.id))?.snapshot).not.toBeNull();
   });
 
@@ -154,7 +201,10 @@ describe("revisions/default", () => {
   it("keeps a failure of the database that no repetition ends not retryable, with its reason and hint", async () => {
     const db = createFakePersistence();
     const revisions = await createRevisionsDefault(config({ workingCopies: ["pages"] }), { db, logger: silentLogger });
-    const full = storageFailure("persistence: could not read", Object.assign(new Error("disk full"), { code: "ENOSPC" }));
+    const full = storageFailure(
+      "persistence: could not read",
+      Object.assign(new Error("disk full"), { code: "ENOSPC" }),
+    );
     db.findMany = async () => err(full);
     db.findOne = async () => err(full);
     const permanent = { status: 503, retryable: false, details: { reason: "storage-full" }, cause: full };
@@ -171,10 +221,22 @@ describe("revisions/default", () => {
 });
 
 describe("retention helpers", () => {
-  const row = (id: string, parentId: string | null, patch: { live?: boolean; label?: string | null } = {}) => ({ id, parentId, live: patch.live ?? false, label: patch.label ?? null });
+  const row = (id: string, parentId: string | null, patch: { live?: boolean; label?: string | null } = {}) => ({
+    id,
+    parentId,
+    live: patch.live ?? false,
+    label: patch.label ?? null,
+  });
 
   it("keeps the newest, live, labelled, head, tip and branch-point revisions", () => {
-    const newestFirst = [row("f", "e"), row("e", "d"), row("d", "c"), row("c", "b", { label: "milestone" }), row("b", "a", { live: true }), row("a", null)];
+    const newestFirst = [
+      row("f", "e"),
+      row("e", "d"),
+      row("d", "c"),
+      row("c", "b", { label: "milestone" }),
+      row("b", "a", { live: true }),
+      row("a", null),
+    ];
     expect([...keptRevisions(newestFirst, 2, "f")].sort()).toEqual(["b", "c", "e", "f"]);
   });
 
@@ -184,7 +246,11 @@ describe("retention helpers", () => {
   });
 
   it("re-parents onto the nearest surviving ancestor", () => {
-    const parents = new Map<string, string | null>([["c", "b"], ["b", "a"], ["a", null]]);
+    const parents = new Map<string, string | null>([
+      ["c", "b"],
+      ["b", "a"],
+      ["a", null],
+    ]);
     expect(survivingParent("b", new Set(["a"]), parents)).toBe("a");
     expect(survivingParent("b", new Set<string>(), parents)).toBeNull();
   });
@@ -192,7 +258,17 @@ describe("retention helpers", () => {
 
 describe("snapshot helpers", () => {
   it("drops id, timestamps and the reading aids from a saved document", () => {
-    expect(snapshotFields({ id: "p1", createdAt: 1, updatedAt: 2, _translations: { de: true }, _locales: {}, title: "A", body: null })).toEqual({ title: "A", body: null });
+    expect(
+      snapshotFields({
+        id: "p1",
+        createdAt: 1,
+        updatedAt: 2,
+        _translations: { de: true },
+        _locales: {},
+        title: "A",
+        body: null,
+      }),
+    ).toEqual({ title: "A", body: null });
   });
 
   it("finds the document in a bare result and under result.document", () => {
@@ -213,11 +289,19 @@ describe("restore analysis", () => {
   const snapshot = { title: "A", teaser: "T", status: "draft" };
 
   it("names the fields the model lost and the ones it gained, sorted", () => {
-    expect(restoreReportOf("r1", snapshot, ["title", "status", "author", "slug"])).toEqual({ revisionId: "r1", dropped: ["teaser"], missing: ["author", "slug"] });
+    expect(restoreReportOf("r1", snapshot, ["title", "status", "author", "slug"])).toEqual({
+      revisionId: "r1",
+      dropped: ["teaser"],
+      missing: ["author", "slug"],
+    });
   });
 
   it("reports nothing when the snapshot and the model agree", () => {
-    expect(restoreReportOf("r1", snapshot, ["title", "teaser", "status"])).toEqual({ revisionId: "r1", dropped: [], missing: [] });
+    expect(restoreReportOf("r1", snapshot, ["title", "teaser", "status"])).toEqual({
+      revisionId: "r1",
+      dropped: [],
+      missing: [],
+    });
   });
 
   it("counts a field the snapshot holds as null as present", () => {

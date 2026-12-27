@@ -1,5 +1,15 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLI, CLI_DIR, MINIMAL, removeDir, tempDir } from "./harness.ts";
@@ -67,13 +77,18 @@ export default defineModule({
 });
 `;
 
-const pipeline = (name: string, step: string): string => `import { definePipeline } from "@michaelthielemann/kestrel";\nexport default definePipeline({ name: "${name}", steps: ["${step}"], public: true });\n`;
+const pipeline = (name: string, step: string): string =>
+  `import { definePipeline } from "@michaelthielemann/kestrel";\nexport default definePipeline({ name: "${name}", steps: ["${step}"], public: true });\n`;
 
 function site(): string {
   const dir = tempDir("closed-output");
   dirs.push(dir);
   mkdirSync(join(dir, "node_modules"));
-  symlinkSync(realpathSync(join(MINIMAL, "node_modules", "@michaelthielemann")), join(dir, "node_modules", "@michaelthielemann"), "dir");
+  symlinkSync(
+    realpathSync(join(MINIMAL, "node_modules", "@michaelthielemann")),
+    join(dir, "node_modules", "@michaelthielemann"),
+    "dir",
+  );
   symlinkSync(realpathSync(join(CLI_DIR, "node_modules", "zod")), join(dir, "node_modules", "zod"), "dir");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, type: "module" }));
   writeFileSync(join(dir, "kestrel.config.ts"), CONFIG);
@@ -91,7 +106,8 @@ interface End {
 
 function endOf(child: ChildProcess): Promise<End> {
   return new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) resolve({ code: child.exitCode, signal: child.signalCode });
+    if (child.exitCode !== null || child.signalCode !== null)
+      resolve({ code: child.exitCode, signal: child.signalCode });
     else child.once("exit", (code, signal) => resolve({ code, signal }));
   });
 }
@@ -103,13 +119,19 @@ async function endWithin(child: ChildProcess, ms: number): Promise<End> {
   return end;
 }
 
-const sealed = (dir: string): boolean => readdirSync(join(dir, "data", "blobs"), { recursive: true, encoding: "utf8" }).some((file) => file.endsWith("sealed.json"));
+const sealed = (dir: string): boolean =>
+  readdirSync(join(dir, "data", "blobs"), { recursive: true, encoding: "utf8" }).some((file) =>
+    file.endsWith("sealed.json"),
+  );
 
 describe("a server nobody reads the output of any more", { timeout: 120_000 }, () => {
   type Stream = "stdout" | "stderr";
 
   async function started(dir: string): Promise<{ child: ChildProcess; url: string }> {
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI], {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     children.push(child);
     let out = "";
     child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
@@ -125,12 +147,19 @@ describe("a server nobody reads the output of any more", { timeout: 120_000 }, (
   }
 
   const close = async (child: ChildProcess, ...streams: Stream[]): Promise<void> => {
-    await Promise.all(streams.map((name) => new Promise<void>((resolve) => child[name]?.once("close", resolve).destroy())));
+    await Promise.all(
+      streams.map((name) => new Promise<void>((resolve) => child[name]?.once("close", resolve).destroy())),
+    );
   };
 
-  const get = async (url: string): Promise<number> => (await fetch(url, { signal: AbortSignal.timeout(10_000) })).status;
+  const get = async (url: string): Promise<number> =>
+    (await fetch(url, { signal: AbortSignal.timeout(10_000) })).status;
 
-  for (const [streams, signal] of [[["stdout", "stderr"], "SIGTERM"], [["stdout"], "SIGINT"], [["stderr"], "SIGTERM"]] as const) {
+  for (const [streams, signal] of [
+    [["stdout", "stderr"], "SIGTERM"],
+    [["stdout"], "SIGINT"],
+    [["stderr"], "SIGTERM"],
+  ] as const) {
     it(`goes on serving with ${streams.join(" and ")} closed, and ${signal} still ends it with 0 after the last sync`, async () => {
       const dir = site();
       const { child, url } = await started(dir);
@@ -143,18 +172,28 @@ describe("a server nobody reads the output of any more", { timeout: 120_000 }, (
     });
   }
 
-  it.skipIf(!existsSync("/dev/full"))("goes on when the volume of its log is full, and SIGTERM ends it with 0 after the last sync", async () => {
-    const dir = site();
-    const full = openSync("/dev/full", "w");
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI], { cwd: dir, env: { ...process.env, WRITES_ALONE: "1" }, stdio: ["ignore", full, full] });
-    closeSync(full);
-    children.push(child);
-    const written = join(dir, "written.txt");
-    await vi.waitFor(() => expect(existsSync(written) ? readFileSync(written, "utf8").length : 0).toBeGreaterThan(20), { timeout: 60_000, interval: 20 });
-    child.kill("SIGTERM");
-    expect(await endWithin(child, 20_000)).toEqual({ code: 0, signal: null });
-    expect(sealed(dir)).toBe(true);
-  });
+  it.skipIf(!existsSync("/dev/full"))(
+    "goes on when the volume of its log is full, and SIGTERM ends it with 0 after the last sync",
+    async () => {
+      const dir = site();
+      const full = openSync("/dev/full", "w");
+      const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI], {
+        cwd: dir,
+        env: { ...process.env, WRITES_ALONE: "1" },
+        stdio: ["ignore", full, full],
+      });
+      closeSync(full);
+      children.push(child);
+      const written = join(dir, "written.txt");
+      await vi.waitFor(
+        () => expect(existsSync(written) ? readFileSync(written, "utf8").length : 0).toBeGreaterThan(20),
+        { timeout: 60_000, interval: 20 },
+      );
+      child.kill("SIGTERM");
+      expect(await endWithin(child, 20_000)).toEqual({ code: 0, signal: null });
+      expect(sealed(dir)).toBe(true);
+    },
+  );
 
   it("still ends with 1 after the last sync when something throws where nothing catches it", async () => {
     const dir = site();
@@ -168,8 +207,15 @@ describe("a server nobody reads the output of any more", { timeout: 120_000 }, (
 });
 
 describe("a command nobody reads the output of any more", { timeout: 120_000 }, () => {
-  function command(args: readonly string[], cwd: string, stdout: "pipe" | number = "pipe"): { child: ChildProcess; stderr: () => string } {
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], { cwd, stdio: ["ignore", stdout, "pipe"] });
+  function command(
+    args: readonly string[],
+    cwd: string,
+    stdout: "pipe" | number = "pipe",
+  ): { child: ChildProcess; stderr: () => string } {
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], {
+      cwd,
+      stdio: ["ignore", stdout, "pipe"],
+    });
     children.push(child);
     let stderr = "";
     child.stderr?.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
@@ -195,7 +241,15 @@ export async function runOps() {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true }));
     const ops = join(dir, "node_modules", "@michaelthielemann", "kestrel-ops");
     mkdirSync(ops, { recursive: true });
-    writeFileSync(join(ops, "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel-ops", version: "1.0.0", type: "module", exports: { "./run": "./run.js" } }));
+    writeFileSync(
+      join(ops, "package.json"),
+      JSON.stringify({
+        name: "@michaelthielemann/kestrel-ops",
+        version: "1.0.0",
+        type: "module",
+        exports: { "./run": "./run.js" },
+      }),
+    );
     writeFileSync(join(ops, "run.js"), OPS);
     return dir;
   }
@@ -216,14 +270,19 @@ export async function runOps() {
     expect(readFileSync(join(dir, "finished.txt"), "utf8")).toBe("yes");
   });
 
-  it.skipIf(!existsSync("/dev/full"))("names the cause and ends with 1 when its result could not be written", async () => {
-    const full = openSync("/dev/full", "w");
-    try {
-      const { child, stderr } = command(["--version"], MINIMAL, full);
-      expect(await endWithin(child, 60_000)).toEqual({ code: 1, signal: null });
-      expect(stderr()).toBe("kestrel: writing the output failed: no space left (ENOSPC: no space left on device, write)\nhint: free space or raise the quota\n");
-    } finally {
-      closeSync(full);
-    }
-  });
+  it.skipIf(!existsSync("/dev/full"))(
+    "names the cause and ends with 1 when its result could not be written",
+    async () => {
+      const full = openSync("/dev/full", "w");
+      try {
+        const { child, stderr } = command(["--version"], MINIMAL, full);
+        expect(await endWithin(child, 60_000)).toEqual({ code: 1, signal: null });
+        expect(stderr()).toBe(
+          "kestrel: writing the output failed: no space left (ENOSPC: no space left on device, write)\nhint: free space or raise the quota\n",
+        );
+      } finally {
+        closeSync(full);
+      }
+    },
+  );
 });

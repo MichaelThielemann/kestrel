@@ -1,4 +1,16 @@
-import { chmodSync, closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readSync, rmSync, statSync, writeSync, type Stats } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  fchmodSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeSync,
+  type Stats,
+} from "node:fs";
 import { dirname } from "node:path";
 import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 
@@ -128,7 +140,7 @@ export function copyPrivateFile(from: string, to: string, replaces: string = to)
         grant(target, to, replaced);
         const chunk = Buffer.alloc(CHUNK);
         for (let read = readSync(source, chunk); read > 0; read = readSync(source, chunk)) {
-          for (let written = 0; written < read; ) written += writeSync(target, chunk, written, read - written);
+          for (let written = 0; written < read;) written += writeSync(target, chunk, written, read - written);
         }
       } finally {
         closeSync(target);

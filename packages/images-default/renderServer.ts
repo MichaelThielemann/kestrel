@@ -29,7 +29,8 @@ export type RenderRequest =
 export type NumberedRequest = RenderRequest & { id: number };
 
 /** What a render process sends: once that it is ready, then one answer per request. */
-export type RenderMessage = { kind: "ready" } | { kind: "answer"; id: number; value: unknown } | { kind: "failure"; id: number; message: string };
+export type RenderMessage =
+  { kind: "ready" } | { kind: "answer"; id: number; value: unknown } | { kind: "failure"; id: number; message: string };
 
 function endNow(): void {
   process.kill(process.pid, "SIGKILL");
@@ -86,7 +87,8 @@ export function serveRenders(renderImage: Renderer, decode: Decoder): void {
       (value) => {
         if (request.kind !== "close") send({ kind: "answer", id: request.id, value });
       },
-      (cause: unknown) => send({ kind: "failure", id: request.id, message: cause instanceof Error ? cause.message : String(cause) }),
+      (cause: unknown) =>
+        send({ kind: "failure", id: request.id, message: cause instanceof Error ? cause.message : String(cause) }),
     );
   });
   if (process.connected) send({ kind: "ready" });

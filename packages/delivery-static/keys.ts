@@ -48,7 +48,12 @@ export function dependencyPrefix(kind: DependencyKind, depType: string, depId: s
   return `${typePrefix(depType)}${id}/`;
 }
 
-export function dependencyRowId(dep: { kind: DependencyKind; depType: string; depId: string | null }, output: OutputRef, renderId: string, n: number): string {
+export function dependencyRowId(
+  dep: { kind: DependencyKind; depType: string; depId: string | null },
+  output: OutputRef,
+  renderId: string,
+  n: number,
+): string {
   return `${dependencyPrefix(dep.kind, dep.depType, dep.depId)}${dep.kind}/${encodeSegment(output.type)}/${encodeSegment(output.docId)}/${localeSegment(output.locale)}/${encodeSegment(renderId)}/${n}`;
 }
 
@@ -57,7 +62,11 @@ export function dependencyRowId(dep: { kind: DependencyKind; depType: string; de
  * `id >= prefix` sorted by id, stopping at the first id outside the prefix, continued by `id > last` while a page
  * comes back full. The ids under one prefix form one contiguous block in binary order.
  */
-export async function scan<T extends Document>(db: Persistence, collection: string, prefix: string): Promise<Result<T[], PersistenceError | KestrelError<"VALIDATION">>> {
+export async function scan<T extends Document>(
+  db: Persistence,
+  collection: string,
+  prefix: string,
+): Promise<Result<T[], PersistenceError | KestrelError<"VALIDATION">>> {
   const out: T[] = [];
   const walked = await eachPage<T>(db, collection, { pageSize: SCAN_PAGE, from: prefix }, (rows) => {
     for (const row of rows) {

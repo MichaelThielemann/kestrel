@@ -3,7 +3,16 @@ import { connect, type AddressInfo } from "node:net";
 import { createApp, toNodeListener } from "h3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, definePipeline, ok, silentLogger, type Context, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import {
+  boot,
+  defineModule,
+  definePipeline,
+  ok,
+  silentLogger,
+  type Context,
+  type Kestrel,
+  type Logger,
+} from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createKestrelHandler, type KestrelHandlerOptions, type KestrelRunner } from "./index.ts";
 
@@ -45,7 +54,10 @@ const config = {
   ],
   http: null,
 };
-const pipelines = [definePipeline({ name: "echo", steps: ["notes.echo"] }), definePipeline({ name: "deny", steps: ["notes.deny"] })];
+const pipelines = [
+  definePipeline({ name: "echo", steps: ["notes.echo"] }),
+  definePipeline({ name: "deny", steps: ["notes.deny"] }),
+];
 
 let kestrel: Kestrel | undefined;
 let close: (() => Promise<void>) | undefined;
@@ -56,17 +68,33 @@ afterEach(async () => {
   kestrel = undefined;
 });
 
-const duration = { asymmetricMatch: (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0, toString: () => "a duration in ms" };
+const duration = {
+  asymmetricMatch: (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0,
+  toString: () => "a duration in ms",
+};
 
 let hostErrors: unknown[] = [];
 
-async function listen(runner: KestrelRunner, options: KestrelHandlerOptions, serverOptions: ServerOptions = {}): Promise<string> {
+async function listen(
+  runner: KestrelRunner,
+  options: KestrelHandlerOptions,
+  serverOptions: ServerOptions = {},
+): Promise<string> {
   hostErrors = [];
-  const app = createApp({ onError: (error, event) => { hostErrors.push(error); event.node.res.end(); } });
+  const app = createApp({
+    onError: (error, event) => {
+      hostErrors.push(error);
+      event.node.res.end();
+    },
+  });
   app.use(createKestrelHandler(runner, options));
   const server = createServer(serverOptions, toNodeListener(app));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  close = () => new Promise((resolve) => { server.closeAllConnections(); server.close(() => resolve()); });
+  close = () =>
+    new Promise((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
   return `http://127.0.0.1:${boundaryCast<AddressInfo>(server.address(), "host").port}`;
 }
 
@@ -80,10 +108,14 @@ function partialPost(base: string, headers: string, abortAfterMs?: number): Prom
   return new Promise((resolve) => {
     let received = "";
     const socket = connect(Number(port), hostname, () => {
-      socket.write(`POST /notes HTTP/1.1\r\nHost: notes.test\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n${headers}\r\n{"text":`);
+      socket.write(
+        `POST /notes HTTP/1.1\r\nHost: notes.test\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n${headers}\r\n{"text":`,
+      );
       if (abortAfterMs !== undefined) setTimeout(() => socket.destroy(), abortAfterMs);
     });
-    socket.on("data", (chunk: Buffer) => { received += chunk.toString("latin1"); });
+    socket.on("data", (chunk: Buffer) => {
+      received += chunk.toString("latin1");
+    });
     socket.on("error", () => {});
     socket.on("close", () => resolve(received));
   });
@@ -91,10 +123,14 @@ function partialPost(base: string, headers: string, abortAfterMs?: number): Prom
 
 function slowPost(base: string, pauseMs: number): Promise<number> {
   return new Promise((resolve, reject) => {
-    const req = request(`${base}/notes`, { method: "POST", headers: { "content-type": "application/json", "content-length": "15" } }, (res) => {
-      res.resume();
-      res.on("end", () => resolve(res.statusCode ?? 0));
-    });
+    const req = request(
+      `${base}/notes`,
+      { method: "POST", headers: { "content-type": "application/json", "content-length": "15" } },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode ?? 0));
+      },
+    );
     req.on("error", reject);
     req.write('{"text":');
     setTimeout(() => req.end('"slow"}'), pauseMs);
@@ -123,8 +159,27 @@ describe("kestrel-h3 request log", () => {
     const denied = await fetch(`${base}/locked`);
     expect(denied.status).toBe(403);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toEqual({ message: "http", runId: res.headers.get("x-kestrel-run-id"), requestId: "req-1", method: "GET", path: "/notes/7", pipeline: "echo", status: 200, ms: duration, ip: "127.0.0.1" });
-    expect(lines[1]).toEqual({ message: "http", runId: denied.headers.get("x-kestrel-run-id"), method: "GET", path: "/locked", pipeline: "deny", status: 403, ms: duration, ip: "127.0.0.1" });
+    expect(lines[0]).toEqual({
+      message: "http",
+      runId: res.headers.get("x-kestrel-run-id"),
+      requestId: "req-1",
+      method: "GET",
+      path: "/notes/7",
+      pipeline: "echo",
+      status: 200,
+      ms: duration,
+      ip: "127.0.0.1",
+    });
+    expect(lines[1]).toEqual({
+      message: "http",
+      runId: denied.headers.get("x-kestrel-run-id"),
+      method: "GET",
+      path: "/locked",
+      pipeline: "deny",
+      status: 403,
+      ms: duration,
+      ip: "127.0.0.1",
+    });
   });
 
   it("logs the full path under a mount path", async () => {
@@ -146,17 +201,51 @@ describe("kestrel-h3 request log", () => {
     expect(refusals.map((r) => r.status)).toEqual([404, 400, 413, 415]);
     expect(lines).toHaveLength(4);
     const [notFound, invalid, tooLarge, unsupported] = lines;
-    expect(notFound).toEqual({ message: "http", runId: refusals[0]?.headers.get("x-kestrel-run-id"), method: "GET", path: "/nowhere", status: 404, ms: duration, ip: "127.0.0.1", reason: "no route" });
-    expect(invalid).toMatchObject({ runId: refusals[1]?.headers.get("x-kestrel-run-id"), method: "POST", path: "/notes", pipeline: "echo", status: 400, reason: "invalid body: malformed JSON" });
-    expect(tooLarge).toMatchObject({ runId: refusals[2]?.headers.get("x-kestrel-run-id"), pipeline: "echo", status: 413, reason: "body exceeds 64 bytes", declaredBytes: 211 });
-    expect(unsupported).toMatchObject({ runId: refusals[3]?.headers.get("x-kestrel-run-id"), pipeline: "echo", status: 415, reason: "unsupported content type" });
+    expect(notFound).toEqual({
+      message: "http",
+      runId: refusals[0]?.headers.get("x-kestrel-run-id"),
+      method: "GET",
+      path: "/nowhere",
+      status: 404,
+      ms: duration,
+      ip: "127.0.0.1",
+      reason: "no route",
+    });
+    expect(invalid).toMatchObject({
+      runId: refusals[1]?.headers.get("x-kestrel-run-id"),
+      method: "POST",
+      path: "/notes",
+      pipeline: "echo",
+      status: 400,
+      reason: "invalid body: malformed JSON",
+    });
+    expect(tooLarge).toMatchObject({
+      runId: refusals[2]?.headers.get("x-kestrel-run-id"),
+      pipeline: "echo",
+      status: 413,
+      reason: "body exceeds 64 bytes",
+      declaredBytes: 211,
+    });
+    expect(unsupported).toMatchObject({
+      runId: refusals[3]?.headers.get("x-kestrel-run-id"),
+      pipeline: "echo",
+      status: 415,
+      reason: "unsupported content type",
+    });
   });
 
   it("logs a path with a dot segment as a refusal without resolving it", async () => {
     const { logger, lines } = collectingLogger();
     const base = await serve({ logger });
     expect(await rawGet(base, "/notes/../locked?next=1")).toBe(400);
-    expect(lines).toEqual([expect.objectContaining({ method: "GET", path: "/notes/../locked", status: 400, reason: "invalid path: dot segment" })]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        method: "GET",
+        path: "/notes/../locked",
+        status: 400,
+        reason: "invalid path: dot segment",
+      }),
+    ]);
     expect(lines[0]).not.toHaveProperty("pipeline");
   });
 
@@ -167,23 +256,60 @@ describe("kestrel-h3 request log", () => {
     form.set("note", "hi");
     const res = await fetch(`${base}/notes`, { method: "POST", body: form });
     expect(res.status).toBe(415);
-    expect(lines).toEqual([expect.objectContaining({ pipeline: "echo", status: 415, reason: "this route does not accept multipart/form-data" })]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        pipeline: "echo",
+        status: 415,
+        reason: "this route does not accept multipart/form-data",
+      }),
+    ]);
   });
 
   it("keeps bodies, cookies, header values and query strings out of the line", async () => {
     const { logger, lines } = collectingLogger();
     const base = await serve({ logger, maxBodyBytes: 512 });
-    const secretHeaders = { authorization: "Bearer tok-secret-1", cookie: "session=cookie-secret-2", "x-api-key": "key-secret-3" };
+    const secretHeaders = {
+      authorization: "Bearer tok-secret-1",
+      cookie: "session=cookie-secret-2",
+      "x-api-key": "key-secret-3",
+    };
     await fetch(`${base}/notes/1?token=query-secret-4`, { headers: secretHeaders });
-    await fetch(`${base}/notes?token=query-secret-4`, { method: "POST", headers: { ...json, ...secretHeaders }, body: JSON.stringify({ password: "body-secret-5" }) });
-    await fetch(`${base}/notes`, { method: "POST", headers: { ...json, ...secretHeaders }, body: '{"password": body-secret-6}' });
-    await fetch(`${base}/notes`, { method: "POST", headers: { "content-type": "text/secret-type-7", ...secretHeaders }, body: "body-secret-8" });
-    await fetch(`${base}/notes`, { method: "POST", headers: { ...json, ...secretHeaders }, body: JSON.stringify({ password: "body-secret-9".repeat(100) }) });
+    await fetch(`${base}/notes?token=query-secret-4`, {
+      method: "POST",
+      headers: { ...json, ...secretHeaders },
+      body: JSON.stringify({ password: "body-secret-5" }),
+    });
+    await fetch(`${base}/notes`, {
+      method: "POST",
+      headers: { ...json, ...secretHeaders },
+      body: '{"password": body-secret-6}',
+    });
+    await fetch(`${base}/notes`, {
+      method: "POST",
+      headers: { "content-type": "text/secret-type-7", ...secretHeaders },
+      body: "body-secret-8",
+    });
+    await fetch(`${base}/notes`, {
+      method: "POST",
+      headers: { ...json, ...secretHeaders },
+      body: JSON.stringify({ password: "body-secret-9".repeat(100) }),
+    });
     await fetch(`${base}/nowhere?token=query-secret-4`, { headers: secretHeaders });
     expect(lines).toHaveLength(6);
     expect(lines[2]).toMatchObject({ status: 400, reason: "invalid body: malformed JSON" });
     const written = JSON.stringify(lines);
-    for (const secret of ["tok-secret-1", "cookie-secret-2", "key-secret-3", "query-secret-4", "body-secret-5", "body-secret-6", "secret-type-7", "body-secret-8", "body-secret-9", "token="]) {
+    for (const secret of [
+      "tok-secret-1",
+      "cookie-secret-2",
+      "key-secret-3",
+      "query-secret-4",
+      "body-secret-5",
+      "body-secret-6",
+      "secret-type-7",
+      "body-secret-8",
+      "body-secret-9",
+      "token=",
+    ]) {
       expect(written).not.toContain(secret);
     }
   });
@@ -204,7 +330,9 @@ describe("kestrel-h3 request log", () => {
     const { logger, lines } = collectingLogger();
     const base = await serve({ logger });
     expect((await fetch(`${base}/notes`, { method: "POST", headers: json, body: "[1,2]" })).status).toBe(400);
-    expect(lines).toEqual([expect.objectContaining({ status: 400, pipeline: "echo", reason: "invalid body: body must be a JSON object" })]);
+    expect(lines).toEqual([
+      expect.objectContaining({ status: 400, pipeline: "echo", reason: "invalid body: body must be a JSON object" }),
+    ]);
   });
 
   it("writes the error and a line with status 500 when the handler throws, and rethrows", async () => {
@@ -217,17 +345,44 @@ describe("kestrel-h3 request log", () => {
     expect(hostErrors).toEqual([expect.objectContaining({ message: "store gone" })]);
     const runId = res.headers.get("x-kestrel-run-id");
     expect(lines).toEqual([
-      { message: "http handler failed", runId, requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "echo", error: "store gone", code: "INTERNAL", stack: expect.stringContaining("Error: store gone") as unknown },
-      expect.objectContaining({ message: "http", runId, requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "echo", status: 500, reason: "handler failed" }),
+      {
+        message: "http handler failed",
+        runId,
+        requestId: "req-500",
+        method: "GET",
+        path: "/notes/1",
+        pipeline: "echo",
+        error: "store gone",
+        code: "INTERNAL",
+        stack: expect.stringContaining("Error: store gone") as unknown,
+      },
+      expect.objectContaining({
+        message: "http",
+        runId,
+        requestId: "req-500",
+        method: "GET",
+        path: "/notes/1",
+        pipeline: "echo",
+        status: 500,
+        reason: "handler failed",
+      }),
     ]);
     expect(res.headers.get("x-request-id")).toBe("req-500");
   });
 
   it("writes the line on error from status 500 and on info below", async () => {
     const levels: string[] = [];
-    const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
+    const logger: Logger = {
+      step() {},
+      info: (m) => levels.push(`info ${m}`),
+      warn() {},
+      error: (m) => levels.push(`error ${m}`),
+    };
     kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
-    const unavailable: KestrelRunner = { triggers: kestrel.triggers, run: async (pipeline) => ({ runId: "run-2", status: pipeline === "echo" ? 503 : 200, result: {} }) };
+    const unavailable: KestrelRunner = {
+      triggers: kestrel.triggers,
+      run: async (pipeline) => ({ runId: "run-2", status: pipeline === "echo" ? 503 : 200, result: {} }),
+    };
     const base = await listen(unavailable, { logger });
     expect((await fetch(`${base}/nowhere`)).status).toBe(404);
     expect((await fetch(`${base}/notes/1`)).status).toBe(503);
@@ -236,7 +391,12 @@ describe("kestrel-h3 request log", () => {
 
   it("writes the line of a throwing handler on error", async () => {
     const levels: string[] = [];
-    const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
+    const logger: Logger = {
+      step() {},
+      info: (m) => levels.push(`info ${m}`),
+      warn() {},
+      error: (m) => levels.push(`error ${m}`),
+    };
     kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
     const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
     const base = await listen(failing, { logger });
@@ -253,7 +413,12 @@ describe("kestrel-h3 request log", () => {
     expect(await rawGet(base, target("/notes/1"))).toBe(500);
     expect(await rawGet(base, target("/notes/../locked"))).toBe(400);
     expect(await rawGet(base, target("/nowhere"))).toBe(404);
-    expect(lines.map((l) => [l.status, l.path])).toEqual([[undefined, "/notes/1"], [500, "/notes/1"], [400, "/notes/../locked"], [404, "/nowhere"]]);
+    expect(lines.map((l) => [l.status, l.path])).toEqual([
+      [undefined, "/notes/1"],
+      [500, "/notes/1"],
+      [400, "/notes/../locked"],
+      [404, "/nowhere"],
+    ]);
     const written = JSON.stringify(lines);
     for (const secret of ["alice", "hunter2", "notes.test", "query-secret"]) expect(written).not.toContain(secret);
   });
@@ -273,7 +438,19 @@ describe("kestrel-h3 request log", () => {
     await vi.waitFor(() => expect(lines).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toEqual({ message: "http", runId: expect.any(String) as unknown, requestId: "req-gone", method: "POST", path: "/notes", pipeline: "echo", status: 400, ms: duration, ip: "127.0.0.1", reason: "body not received: connection closed", declaredBytes: 1000 });
+    expect(lines[0]).toEqual({
+      message: "http",
+      runId: expect.any(String) as unknown,
+      requestId: "req-gone",
+      method: "POST",
+      path: "/notes",
+      pipeline: "echo",
+      status: 400,
+      ms: duration,
+      ip: "127.0.0.1",
+      reason: "body not received: connection closed",
+      declaredBytes: 1000,
+    });
     expect(hostErrors).toEqual([]);
   });
 
@@ -282,7 +459,13 @@ describe("kestrel-h3 request log", () => {
     const base = await serve({ logger }, { requestTimeout: 300, headersTimeout: 300, connectionsCheckingInterval: 50 });
     expect(await partialPost(base, "X-Request-Id: req-slow\r\n")).toMatch(/^HTTP\/1\.1 408 /);
     await vi.waitFor(() => expect(lines).toHaveLength(1));
-    expect(lines[0]).toMatchObject({ requestId: "req-slow", pipeline: "echo", status: 408, reason: "body not received: request timeout", declaredBytes: 1000 });
+    expect(lines[0]).toMatchObject({
+      requestId: "req-slow",
+      pipeline: "echo",
+      status: 408,
+      reason: "body not received: request timeout",
+      declaredBytes: 1000,
+    });
     expect(lines[0]?.ms).toBeGreaterThanOrEqual(150);
     expect(hostErrors).toEqual([]);
   });

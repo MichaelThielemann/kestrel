@@ -7,7 +7,15 @@ import type { Runtime } from "./runtime.ts";
 import type { TextOrigin } from "./textOrigin.ts";
 import type { Media, MediaItem } from "./types.ts";
 import { AVAILABLE, COLLECTION, IDS_CHUNK, MAX_SCAN_LIMIT, MEDIA_READ_TYPE, READY, SCAN_PAGE } from "./constants.ts";
-import { countableByStore, isReady, matchesMediaKind, mediaFileOf, safeFolder, sortItems, transientOnly } from "./helpers.ts";
+import {
+  countableByStore,
+  isReady,
+  matchesMediaKind,
+  mediaFileOf,
+  safeFolder,
+  sortItems,
+  transientOnly,
+} from "./helpers.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { publicUrlOf, publishedFileOf } from "./publicNames.ts";
 
@@ -34,14 +42,20 @@ export function createReads(rt: Runtime) {
     const key = rt.rows.localeKey(locale);
     if (isErr(key)) return key;
     const query = q?.trim() || undefined;
-    const matchesKind = (contentType: unknown): boolean => mediaKind === undefined || (typeof contentType === "string" && matchesMediaKind(contentType, mediaKind));
+    const matchesKind = (contentType: unknown): boolean =>
+      mediaKind === undefined || (typeof contentType === "string" && matchesMediaKind(contentType, mediaKind));
     if (folder !== undefined && recursive === true) {
       const prefix = safeFolder(folder);
       if (isErr(prefix)) return prefix;
       if (prefix.value !== "") {
         const found = await rt.rows.subtreeItems(prefix.value);
         if (isErr(found)) return found;
-        const matched = found.value.filter((i) => isReady(i) && (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
+        const matched = found.value.filter(
+          (i) =>
+            isReady(i) &&
+            (query === undefined || searchMatches(i, query, texts === true)) &&
+            matchesKind(i.contentType),
+        );
         const sorted = sortItems(matched, sortBy, direction);
         const offset = find.offset ?? 0;
         const sliced = find.limit === undefined ? sorted.slice(offset) : sorted.slice(offset, offset + find.limit);
@@ -55,15 +69,20 @@ export function createReads(rt: Runtime) {
       filter.folder = clean.value;
     }
     if (mediaKind === "image" || mediaKind === "video") filter.contentType = { like: `${mediaKind}/%` };
-    const sort: Record<string, "asc" | "desc"> = { [sortBy ?? "createdAt"]: direction ?? (sortBy === undefined ? "desc" : "asc") };
+    const sort: Record<string, "asc" | "desc"> = {
+      [sortBy ?? "createdAt"]: direction ?? (sortBy === undefined ? "desc" : "asc"),
+    };
     if (query !== undefined || mediaKind === "other") {
       if (query !== undefined && texts !== true) filter.filename = { like: `%${query}%` };
       const scanned = await rt.rows.itemsMatching(filter);
       if (isErr(scanned)) return scanned;
-      const matched = scanned.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
+      const matched = scanned.value.filter(
+        (i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType),
+      );
       const candidates = sortItems(matched, sortBy, direction);
       const offset = find.offset ?? 0;
-      const sliced = find.limit === undefined ? candidates.slice(offset) : candidates.slice(offset, offset + find.limit);
+      const sliced =
+        find.limit === undefined ? candidates.slice(offset) : candidates.slice(offset, offset + find.limit);
       return ok({ items: sliced.map((i) => rt.rows.resolveWith(i, key.value)), total: candidates.length });
     }
     const page = await db.findMany<Document>(COLLECTION, filter, { sort, ...find, withTotal: true });
@@ -113,7 +132,11 @@ export function createReads(rt: Runtime) {
     const byId = new Map<string, MediaFile>();
     for (let i = 0; i < unique.length; i += IDS_CHUNK) {
       const chunk = unique.slice(i, i + IDS_CHUNK);
-      const page = await db.findMany<MediaItem>(COLLECTION, { id: { in: chunk }, ...AVAILABLE }, { limit: chunk.length });
+      const page = await db.findMany<MediaItem>(
+        COLLECTION,
+        { id: { in: chunk }, ...AVAILABLE },
+        { limit: chunk.length },
+      );
       if (isErr(page)) return err(transientOnly(page.error));
       for (const row of page.value.items) byId.set(row.id, mediaFileOf(row));
     }
@@ -131,7 +154,9 @@ export function createReads(rt: Runtime) {
       const page = await db.findMany<Document>(COLLECTION, { id: { in: chunk }, ...READY }, { limit: chunk.length });
       if (isErr(page)) return err(transientOnly(page.error));
       for (const row of page.value.items) {
-        const { id, path, alt, title, description, provenance, textOrigin } = toPublicItem(rt.rows.resolveWith(row, key.value));
+        const { id, path, alt, title, description, provenance, textOrigin } = toPublicItem(
+          rt.rows.resolveWith(row, key.value),
+        );
         views.set(id, {
           id,
           path,
@@ -139,7 +164,11 @@ export function createReads(rt: Runtime) {
           title,
           description,
           provenance: { origin: provenance.origin },
-          textOrigin: { alt: kindOf(textOrigin.alt), title: kindOf(textOrigin.title), description: kindOf(textOrigin.description) },
+          textOrigin: {
+            alt: kindOf(textOrigin.alt),
+            title: kindOf(textOrigin.title),
+            description: kindOf(textOrigin.description),
+          },
         });
       }
     }
@@ -160,7 +189,8 @@ export function createReads(rt: Runtime) {
 
   const scan: Media["scan"] = async (filter, options) => {
     const { limit } = options;
-    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SCAN_LIMIT) throw new Error(`media/default: scan limit must be an integer from 1 to ${MAX_SCAN_LIMIT}, got ${limit}`);
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SCAN_LIMIT)
+      throw new Error(`media/default: scan limit must be an integer from 1 to ${MAX_SCAN_LIMIT}, got ${limit}`);
     noteRead({ kind: "type", type: MEDIA_READ_TYPE });
     const scanned = await rt.rows.scanReady(filter, options.after ?? null, limit);
     return isErr(scanned) ? err(transientOnly(scanned.error)) : scanned;
@@ -215,5 +245,21 @@ export function createReads(rt: Runtime) {
 
   const originalsReplaceable: Media["originalsReplaceable"] = () => config.replaceOriginals === true;
 
-  return { originalsReplaceable, get, list, byIds, read, serveFile, file, files, viewsOf, load, scan, count, toPublicItem, anonymousListAllowed, listLimits };
+  return {
+    originalsReplaceable,
+    get,
+    list,
+    byIds,
+    read,
+    serveFile,
+    file,
+    files,
+    viewsOf,
+    load,
+    scan,
+    count,
+    toPublicItem,
+    anonymousListAllowed,
+    listLimits,
+  };
 }

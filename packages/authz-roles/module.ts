@@ -8,7 +8,16 @@ import { RIGHTS } from "@michaelthielemann/kestrel-contracts/rights";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField, wholeMembers } from "./fields.ts";
+import {
+  cutAnswer,
+  deepFreeze,
+  FIELD_PATH,
+  parseFieldsArgument,
+  RESOURCE,
+  unsearchableField,
+  unsortableField,
+  wholeMembers,
+} from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
@@ -20,40 +29,86 @@ const UNREADABLE_FIELD = "unreadable-field" satisfies AuthzReason;
 
 const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
 
-const fieldGrants = z.record(
-  z.string().regex(RESOURCE, 'a resource is a name such as "media"'),
-  z.array(z.string().regex(FIELD_PATH, 'a field path is "name", "name.sub" or "name[].sub", e.g. "variants[].path"')).min(1),
-).meta({ keys: "names" });
+const fieldGrants = z
+  .record(
+    z.string().regex(RESOURCE, 'a resource is a name such as "media"'),
+    z
+      .array(z.string().regex(FIELD_PATH, 'a field path is "name", "name.sub" or "name[].sub", e.g. "variants[].path"'))
+      .min(1),
+  )
+  .meta({ keys: "names" });
 
 export const configSchema = z
   .object({
-    roles: z.record(z.string(), z.array(z.string().regex(/^(\*|[a-z0-9_-]+(\.[a-z0-9_-]+)*(\.\*)?)$/))).meta({ keys: "names" }),
+    roles: z
+      .record(z.string(), z.array(z.string().regex(/^(\*|[a-z0-9_-]+(\.[a-z0-9_-]+)*(\.\*)?)$/)))
+      .meta({ keys: "names" }),
     roleClaim: z.string().min(1).default("roles"),
-    anonymous: z.array(z.string().regex(READ_PERMISSION, 'anonymous may hold only read permissions such as "pages.read"; a wildcard or a permission that writes, manages or lists is for roles')).default([]),
+    anonymous: z
+      .array(
+        z
+          .string()
+          .regex(
+            READ_PERMISSION,
+            'anonymous may hold only read permissions such as "pages.read"; a wildcard or a permission that writes, manages or lists is for roles',
+          ),
+      )
+      .default([]),
     anonymousFields: fieldGrants.default({}),
     fields: z.record(z.string(), fieldGrants).meta({ keys: "names" }).default({}),
-    rolelessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"),
-    publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP trigger runs that are meant to let a caller without an identity change state, such as a login; boot fails for every other pipeline an HTTP trigger runs in which such a caller reaches a step that writes"),
-    permissionlessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"),
-    unlimitedPublicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines in publicWrites that run without ratelimit.check up front on purpose, because something in front of the server limits them; while a module registers ratelimit.check, boot fails for every other pipeline in publicWrites that does not run it before its first step outside ratelimit"),
+    rolelessPipelines: z
+      .array(z.string().min(1))
+      .default([...DEFAULT_ROLELESS_PIPELINES])
+      .describe(
+        "Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole",
+      ),
+    publicWrites: z
+      .array(z.string().min(1))
+      .default([])
+      .describe(
+        "Pipelines an HTTP trigger runs that are meant to let a caller without an identity change state, such as a login; boot fails for every other pipeline an HTTP trigger runs in which such a caller reaches a step that writes",
+      ),
+    permissionlessPipelines: z
+      .array(z.string().min(1))
+      .default([...DEFAULT_ROLELESS_PIPELINES])
+      .describe(
+        "Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning",
+      ),
+    unlimitedPublicWrites: z
+      .array(z.string().min(1))
+      .default([])
+      .describe(
+        "Pipelines in publicWrites that run without ratelimit.check up front on purpose, because something in front of the server limits them; while a module registers ratelimit.check, boot fails for every other pipeline in publicWrites that does not run it before its first step outside ratelimit",
+      ),
   })
   .strict()
   .superRefine((config, issues) => {
     for (const role of Object.keys(config.fields)) {
-      if (!Object.hasOwn(config.roles, role)) issues.addIssue({ code: "custom", path: ["fields", role], message: `fields names role "${role}", which roles does not define` });
+      if (!Object.hasOwn(config.roles, role))
+        issues.addIssue({
+          code: "custom",
+          path: ["fields", role],
+          message: `fields names role "${role}", which roles does not define`,
+        });
     }
   });
 
 function fieldsTarget(arg: string) {
   const target = parseFieldsArgument(arg);
-  if (target === undefined) throw new Error(`authz/roles: authz.fields:${arg} – write authz.fields:<resource>?shape=<item|list|array|file>, e.g. authz.fields:media?shape=list`);
+  if (target === undefined)
+    throw new Error(
+      `authz/roles: authz.fields:${arg} – write authz.fields:<resource>?shape=<item|list|array|file>, e.g. authz.fields:media?shape=list`,
+    );
   return target;
 }
 
-const noGrant = (resource: string): string => `no field grant on ${resource} for a caller without an identity or a configured role`;
+const noGrant = (resource: string): string =>
+  `no field grant on ${resource} for a caller without an identity or a configured role`;
 
 function payloadPath(ctx: Context, path: string): unknown {
-  return path.split(".").reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
+  return path
+    .split(".")
+    .reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
 }
 
 function resultBase(ctx: Context, step: string): Record<string, unknown> {
@@ -76,7 +131,8 @@ export default defineModule({
 
   steps: (authz: AuthzRoles) => ({
     require: stepFactory((permission: string) => async (ctx: Context) => {
-      if (!ctx.identity) return authz.canAnonymous(permission) ? ok(ctx) : ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
+      if (!ctx.identity)
+        return authz.canAnonymous(permission) ? ok(ctx) : ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       const allowed = await authz.can(ctx.identity, permission);
       if (isErr(allowed)) return ctx.fail(allowed.error);
       if (!allowed.value) return ctx.fail("FORBIDDEN", `missing permission ${permission}`);
@@ -96,7 +152,10 @@ export default defineModule({
 
     listRoles: async (ctx: Context) => {
       const base = resultBase(ctx, "listRoles");
-      return ok({ ...ctx, result: { ...base, roles: authz.listRoles(), grantableRoles: authz.grantableRoles(ctx.identity) } });
+      return ok({
+        ...ctx,
+        result: { ...base, roles: authz.listRoles(), grantableRoles: authz.grantableRoles(ctx.identity) },
+      });
     },
 
     fields: stepFactory((arg: string) => {
@@ -107,9 +166,17 @@ export default defineModule({
         if (tree === undefined) return ctx.fail("FORBIDDEN", noGrant(resource));
         if (shape === "list") {
           const field = unsortableField(ctx.payload.sort, tree);
-          if (field !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot sort by "${field}"`, { reason: UNREADABLE_FIELD, field });
+          if (field !== undefined)
+            return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot sort by "${field}"`, {
+              reason: UNREADABLE_FIELD,
+              field,
+            });
           const searched = unsearchableField(ctx.searchedFields, tree);
-          if (searched !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search or filter by "${searched}"`, { reason: UNREADABLE_FIELD, field: searched });
+          if (searched !== undefined)
+            return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search or filter by "${searched}"`, {
+              reason: UNREADABLE_FIELD,
+              field: searched,
+            });
         }
         if (ctx.result === undefined) return ok(ctx);
         try {
@@ -121,7 +188,10 @@ export default defineModule({
     }),
 
     keepFields: stepFactory((resource: string) => {
-      if (!RESOURCE.test(resource)) throw new Error(`authz/roles: authz.keepFields:${resource} – write authz.keepFields:<resource>, e.g. authz.keepFields:pages`);
+      if (!RESOURCE.test(resource))
+        throw new Error(
+          `authz/roles: authz.keepFields:${resource} – write authz.keepFields:<resource>, e.g. authz.keepFields:pages`,
+        );
       return async (ctx: Context) => {
         const tree = authz.fieldsFor(ctx.identity, resource);
         if (tree === "all") return ok(ctx);
@@ -138,16 +208,29 @@ export default defineModule({
       }
       const known = new Set(authz.listRoles());
       const unknown = raw.filter((role) => !known.has(correctName(role).value));
-      if (unknown.length > 0) return ctx.fail("VALIDATION", `authz.validateRoles:${path}: unknown role name(s) ${unknown.map((role) => `"${role}"`).join(", ")}`, { unknown });
+      if (unknown.length > 0)
+        return ctx.fail(
+          "VALIDATION",
+          `authz.validateRoles:${path}: unknown role name(s) ${unknown.map((role) => `"${role}"`).join(", ")}`,
+          { unknown },
+        );
       return ok(ctx);
     }),
   }),
 
   describe: (authz: AuthzRoles) => ({
-    require: (permission: string) => ({ effect: "none" as const, summary: `Requires permission ${permission}`, reads: ["identity?"], writes: [], security: "required" as const, errors: { 401: "not authenticated", 403: `missing permission ${permission}` } }),
+    require: (permission: string) => ({
+      effect: "none" as const,
+      summary: `Requires permission ${permission}`,
+      reads: ["identity?"],
+      writes: [],
+      security: "required" as const,
+      errors: { 401: "not authenticated", 403: `missing permission ${permission}` },
+    }),
     requireRole: {
       effect: "none",
-      summary: "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+      summary:
+        "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
       reads: ["identity?"],
       writes: [],
       errors: { 401: "not authenticated", 403: "this account has no role" },
@@ -159,32 +242,57 @@ export default defineModule({
       writes: ["result.pipelineAccess"],
       extendsOutput: {
         type: "object",
-        properties: { pipelineAccess: { type: "object", additionalProperties: { type: "string", enum: ["granted", "denied", "unknown"] } } },
+        properties: {
+          pipelineAccess: {
+            type: "object",
+            additionalProperties: { type: "string", enum: ["granted", "denied", "unknown"] },
+          },
+        },
         required: ["pipelineAccess"],
       },
     },
     listRoles: {
       effect: "none",
-      summary: "The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account",
+      summary:
+        "The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account",
       reads: ["identity?"],
       writes: ["result.roles", "result.grantableRoles"],
-      extendsOutput: { type: "object", properties: { roles: { type: "array", items: { type: "string" } }, grantableRoles: { type: "array", items: { type: "string" } } }, required: ["roles", "grantableRoles"] },
+      extendsOutput: {
+        type: "object",
+        properties: {
+          roles: { type: "array", items: { type: "string" } },
+          grantableRoles: { type: "array", items: { type: "string" } },
+        },
+        required: ["roles", "grantableRoles"],
+      },
     },
     fields: (arg: string) => {
       const target = parseFieldsArgument(arg);
       const resource = target?.resource ?? arg;
       const summary = `Keep only the ${resource} fields the caller may see: anonymousFields.${resource} without an identity or a configured role; otherwise everything when one of its roles has no field grant for ${resource}, else the union of its roles' grants and the anonymous one`;
       const errors = { 403: noGrant(resource) };
-      if (target === undefined) return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors };
+      if (target === undefined)
+        return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors };
       const narrows = { shape: target.shape, answers: authz.answersOf(target.resource) };
-      if (target.shape !== "list") return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors, narrows };
+      if (target.shape !== "list")
+        return {
+          effect: "none" as const,
+          summary,
+          reads: ["identity?", "result?"],
+          writes: ["result?"],
+          errors,
+          narrows,
+        };
       return {
         effect: "none" as const,
         summary: `${summary}; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched`,
         reads: ["identity?", "result?", "payload.sort?", "searchedFields?"],
         writes: ["result?"],
         query: { sort: { type: "string", description: "field name, prefix - for descending" } },
-        errors: { ...errors, 400: "a sort by a field, or a search or filter over a field, the caller's grant does not name whole" },
+        errors: {
+          ...errors,
+          400: "a sort by a field, or a search or filter over a field, the caller's grant does not name whole",
+        },
         narrows,
       };
     },

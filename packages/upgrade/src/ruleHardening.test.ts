@@ -2,7 +2,14 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineModule, ok, stepFactory, type Context, type ModuleDefinition, type PipelineDefinition } from "@michaelthielemann/kestrel";
+import {
+  defineModule,
+  ok,
+  stepFactory,
+  type Context,
+  type ModuleDefinition,
+  type PipelineDefinition,
+} from "@michaelthielemann/kestrel";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { HARDENING_RULES, queryBodyMemberRule, userCleanupGuardRule } from "./ruleHardening.ts";
@@ -30,17 +37,31 @@ function project(options: ProjectOptions = {}): LoadedProject {
   const loaded = Object.fromEntries((options.loaded ?? []).map((mod, i) => [`./loaded-${i}.ts`, mod]));
   const entries = [...(options.modules ?? []), ...Object.keys(loaded).map((use) => ({ use }))];
   return {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules: entries, triggers: (options.triggers ?? []) as never }, modules: loaded, pipelines: options.pipelines ?? [] },
+    input: {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+      config: { modules: entries, triggers: (options.triggers ?? []) as never },
+      modules: loaded,
+      pipelines: options.pipelines ?? [],
+    },
     kind: "backend",
     configFile: join(dir, "kestrel.config.ts"),
     moduleFiles: new Map(Object.entries(options.moduleFiles ?? {})),
-    pipelineFiles: (options.pipelines ?? []).map((p) => ({ file: join(dir, "pipelines", `${p.name}.ts`), pipelines: [p.name] })),
+    pipelineFiles: (options.pipelines ?? []).map((p) => ({
+      file: join(dir, "pipelines", `${p.name}.ts`),
+      pipelines: [p.name],
+    })),
   };
 }
 
 function contextFor(p: LoadedProject): RuleContext {
-  return { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map() };
+  return {
+    root: dir,
+    scratch: dir,
+    project: p,
+    bootCheck: { errors: [], warnings: [], notChecked: [] },
+    readFile: readFileOrUndefined,
+    answers: new Map(),
+  };
 }
 
 function customModule(options: { query?: string[]; input?: string[]; name?: string } = {}): ModuleDefinition {
@@ -71,7 +92,9 @@ function customModule(options: { query?: string[]; input?: string[]; name?: stri
   });
 }
 
-function factoryModule(options: { query?: string[]; input?: string[]; throwing?: boolean; staticDescription?: boolean } = {}): ModuleDefinition {
+function factoryModule(
+  options: { query?: string[]; input?: string[]; throwing?: boolean; staticDescription?: boolean } = {},
+): ModuleDefinition {
   const input = options.input ?? ["role"];
   const query = options.query;
   return defineModule({
@@ -115,28 +138,44 @@ function factoryModule(options: { query?: string[]; input?: string[]; throwing?:
 }
 
 describe("pipelines/query-body-member", () => {
-  async function scenario(source: string, options: { query?: string[]; input?: string[]; http?: boolean; steps?: string[]; trigger?: string } = {}) {
+  async function scenario(
+    source: string,
+    options: { query?: string[]; input?: string[]; http?: boolean; steps?: string[]; trigger?: string } = {},
+  ) {
     const file = join(dir, "custom.ts");
     await writeFile(file, source);
     return project({
       loaded: [customModule(options)],
       moduleFiles: { "custom/module": file },
       pipelines: [{ name: "assignRole", steps: options.steps ?? ["custom.assign"] }],
-      triggers: [options.http === false ? { event: "x.y", pipeline: "assignRole" } : { http: options.trigger ?? "POST /assign", pipeline: "assignRole" }],
+      triggers: [
+        options.http === false
+          ? { event: "x.y", pipeline: "assignRole" }
+          : { http: options.trigger ?? "POST /assign", pipeline: "assignRole" },
+      ],
     });
   }
 
   it("reports a step that reads a member of its input schema from the query without declaring it", async () => {
-    const p = await scenario('const role = ctx.query.role;\n');
+    const p = await scenario("const role = ctx.query.role;\n");
     const findings = await queryBodyMemberRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "warning", fix: { kind: "manual" }, docs: upgradingDocs("pipelines-query-body-member"), where: { pipeline: "assignRole" } });
+    expect(findings[0]).toMatchObject({
+      severity: "warning",
+      fix: { kind: "manual" },
+      docs: upgradingDocs("pipelines-query-body-member"),
+      where: { pipeline: "assignRole" },
+    });
     expect(findings[0]?.message).toContain("custom.assign");
     expect(findings[0]?.message).toContain('"role"');
   });
 
   it("recognises bracket and optional-chaining reads", async () => {
-    for (const source of ['const r = ctx.query["role"];\n', "const r = ctx.query?.role;\n", "const r = ctx.query['role'];\n"]) {
+    for (const source of [
+      'const r = ctx.query["role"];\n',
+      "const r = ctx.query?.role;\n",
+      "const r = ctx.query['role'];\n",
+    ]) {
       const findings = await queryBodyMemberRule.check(contextFor(await scenario(source)));
       expect(findings, source).toHaveLength(1);
     }
@@ -158,19 +197,37 @@ describe("pipelines/query-body-member", () => {
   });
 
   it("stays quiet when no HTTP pipeline runs the step", async () => {
-    expect(await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.query.role;\n", { http: false })))).toEqual([]);
-    expect(await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.query.role;\n", { steps: ["content.list:pages"] })))).toEqual([]);
+    expect(
+      await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.query.role;\n", { http: false }))),
+    ).toEqual([]);
+    expect(
+      await queryBodyMemberRule.check(
+        contextFor(await scenario("const role = ctx.query.role;\n", { steps: ["content.list:pages"] })),
+      ),
+    ).toEqual([]);
   });
 
   it("recognises a destructuring read from the query", async () => {
-    for (const source of ["const { role } = ctx.query;\n", "const { page, role = 'x' } = ctx.query;\n", "const { query } = ctx;\nconst { role: r } = query;\n", "const { role: r } = ctx.query;\n", 'const { "role": r } = ctx.query;\n', "const { role } = ctx?.query ?? {};\n"]) {
+    for (const source of [
+      "const { role } = ctx.query;\n",
+      "const { page, role = 'x' } = ctx.query;\n",
+      "const { query } = ctx;\nconst { role: r } = query;\n",
+      "const { role: r } = ctx.query;\n",
+      'const { "role": r } = ctx.query;\n',
+      "const { role } = ctx?.query ?? {};\n",
+    ]) {
       const findings = await queryBodyMemberRule.check(contextFor(await scenario(source)));
       expect(findings, source).toHaveLength(1);
     }
   });
 
   it("does not take a destructuring that only renames into the key for a read of it", async () => {
-    for (const source of ["const { page: role } = ctx.query;\n", "const { role } = ctx.body;\n", "const { role } = ctx.query.nested;\n", "const { roleName } = ctx.query;\n"]) {
+    for (const source of [
+      "const { page: role } = ctx.query;\n",
+      "const { role } = ctx.body;\n",
+      "const { role } = ctx.query.nested;\n",
+      "const { roleName } = ctx.query;\n",
+    ]) {
       expect(await queryBodyMemberRule.check(contextFor(await scenario(source))), source).toEqual([]);
     }
   });
@@ -178,42 +235,75 @@ describe("pipelines/query-body-member", () => {
   describe("on a route without a request body", () => {
     it("reports every input member the step does not declare in its query, without a read in the source", async () => {
       for (const trigger of ["GET /assign", "HEAD /assign", "get /assign"]) {
-        const findings = await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.payload.role;\n", { trigger })));
+        const findings = await queryBodyMemberRule.check(
+          contextFor(await scenario("const role = ctx.payload.role;\n", { trigger })),
+        );
         expect(findings, trigger).toHaveLength(1);
-        expect(findings[0]).toMatchObject({ severity: "warning", fix: { kind: "manual" }, docs: upgradingDocs("pipelines-query-body-member"), where: { pipeline: "assignRole" } });
+        expect(findings[0]).toMatchObject({
+          severity: "warning",
+          fix: { kind: "manual" },
+          docs: upgradingDocs("pipelines-query-body-member"),
+          where: { pipeline: "assignRole" },
+        });
         expect(findings[0]?.message).toContain('"role"');
         expect(findings[0]?.message).toContain(trigger);
       }
     });
 
     it("reports one finding per undeclared member", async () => {
-      const findings = await queryBodyMemberRule.check(contextFor(await scenario("", { trigger: "GET /assign", input: ["role", "page", "q"], query: ["page"] })));
-      expect(findings.map((f) => f.id).sort()).toEqual(["pipelines/query-body-member:assignRole:custom.assign:q", "pipelines/query-body-member:assignRole:custom.assign:role"]);
+      const findings = await queryBodyMemberRule.check(
+        contextFor(await scenario("", { trigger: "GET /assign", input: ["role", "page", "q"], query: ["page"] })),
+      );
+      expect(findings.map((f) => f.id).sort()).toEqual([
+        "pipelines/query-body-member:assignRole:custom.assign:q",
+        "pipelines/query-body-member:assignRole:custom.assign:role",
+      ]);
     });
 
     it("stays quiet for members the step declares in its query", async () => {
-      expect(await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.payload.role;\n", { trigger: "GET /assign", query: ["role"] })))).toEqual([]);
+      expect(
+        await queryBodyMemberRule.check(
+          contextFor(await scenario("const role = ctx.payload.role;\n", { trigger: "GET /assign", query: ["role"] })),
+        ),
+      ).toEqual([]);
     });
 
     it("reports a member once when the source reads it from the query as well", async () => {
-      const findings = await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.query.role;\n", { trigger: "GET /assign" })));
+      const findings = await queryBodyMemberRule.check(
+        contextFor(await scenario("const role = ctx.query.role;\n", { trigger: "GET /assign" })),
+      );
       expect(findings).toHaveLength(1);
     });
 
     it("applies to a pipeline that a GET trigger and another trigger both start", async () => {
       const p = await scenario("const role = ctx.payload.role;\n");
-      const both = { ...p, input: { ...p.input, config: { ...p.input.config, triggers: [...p.input.config.triggers, { http: "GET /assign", pipeline: "assignRole" }] } } };
+      const both = {
+        ...p,
+        input: {
+          ...p.input,
+          config: {
+            ...p.input.config,
+            triggers: [...p.input.config.triggers, { http: "GET /assign", pipeline: "assignRole" }],
+          },
+        },
+      };
       expect(await queryBodyMemberRule.check(contextFor(both))).toHaveLength(1);
     });
 
     it("leaves a route that takes a body to the source reads", async () => {
       for (const trigger of ["POST /assign", "PUT /assign", "PATCH /assign", "DELETE /assign"]) {
-        expect(await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.payload.role;\n", { trigger }))), trigger).toEqual([]);
+        expect(
+          await queryBodyMemberRule.check(contextFor(await scenario("const role = ctx.payload.role;\n", { trigger }))),
+          trigger,
+        ).toEqual([]);
       }
     });
 
     it("stays quiet for a GET pipeline that runs no step of the project's own modules", async () => {
-      const p = project({ pipelines: [{ name: "assignRole", steps: ["content.list:pages"] }], triggers: [{ http: "GET /pages", pipeline: "assignRole" }] });
+      const p = project({
+        pipelines: [{ name: "assignRole", steps: ["content.list:pages"] }],
+        triggers: [{ http: "GET /pages", pipeline: "assignRole" }],
+      });
       expect(await queryBodyMemberRule.check(contextFor(p))).toEqual([]);
     });
   });
@@ -240,7 +330,13 @@ ${createBody}
     async function members(source: string, step: string) {
       const file = join(dir, "members.ts");
       await writeFile(file, source);
-      const entry = (query: string[]) => ({ summary: "s", reads: [], writes: [], input: { type: "object", properties: { name: { type: "string" }, role: { type: "string" } } }, ...(query.length === 0 ? {} : { query: Object.fromEntries(query.map((k) => [k, { type: "string" }])) }) });
+      const entry = (query: string[]) => ({
+        summary: "s",
+        reads: [],
+        writes: [],
+        input: { type: "object", properties: { name: { type: "string" }, role: { type: "string" } } },
+        ...(query.length === 0 ? {} : { query: Object.fromEntries(query.map((k) => [k, { type: "string" }])) }),
+      });
       const module = defineModule({
         name: "members/local",
         provides: [],
@@ -256,27 +352,45 @@ ${createBody}
           return { list: entry(["role"]), create: entry([]) };
         },
       });
-      const p = project({ loaded: [module], moduleFiles: { "members/local": file }, pipelines: [{ name: "run", steps: [step] }], triggers: [{ http: "POST /members", pipeline: "run" }] });
+      const p = project({
+        loaded: [module],
+        moduleFiles: { "members/local": file },
+        pipelines: [{ name: "run", steps: [step] }],
+        triggers: [{ http: "POST /members", pipeline: "run" }],
+      });
       return queryBodyMemberRule.check(contextFor(p));
     }
 
     it("ignores a read of the query that belongs to another step of the same file", async () => {
-      expect(await members(twoSteps("const r = ctx.query.role;", "const r = ctx.body.role;"), "members.create")).toEqual([]);
+      expect(
+        await members(twoSteps("const r = ctx.query.role;", "const r = ctx.body.role;"), "members.create"),
+      ).toEqual([]);
     });
 
     it("still reports the step whose own function reads the key", async () => {
-      const findings = await members(twoSteps("const r = ctx.body.role;", "const r = ctx.query.role;"), "members.create");
+      const findings = await members(
+        twoSteps("const r = ctx.body.role;", "const r = ctx.query.role;"),
+        "members.create",
+      );
       expect(findings).toHaveLength(1);
       expect(findings[0]?.message).toContain('"role"');
     });
 
     it("ignores a local variable that is only named query", async () => {
-      const source = twoSteps("", 'const query = { role: ctx.body.role ?? "member" };\n        const found = query.role;');
+      const source = twoSteps(
+        "",
+        'const query = { role: ctx.body.role ?? "member" };\n        const found = query.role;',
+      );
       expect(await members(source, "members.create")).toEqual([]);
     });
 
     it("follows a query taken out of the context and an alias of it", async () => {
-      for (const body of ["const { query } = ctx;\n        const r = query.role;", "const q = ctx.query;\n        const r = q.role;", "const { role } = ctx.query ?? {};", "const r = (ctx.query as Record<string, string>).role;"]) {
+      for (const body of [
+        "const { query } = ctx;\n        const r = query.role;",
+        "const q = ctx.query;\n        const r = q.role;",
+        "const { role } = ctx.query ?? {};",
+        "const r = (ctx.query as Record<string, string>).role;",
+      ]) {
         expect(await members(twoSteps("", body), "members.create"), body).toHaveLength(1);
       }
     });
@@ -315,7 +429,16 @@ export default defineModule({
   });
 
   describe("for a step factory", () => {
-    async function factoryScenario(options: { query?: string[]; input?: string[]; throwing?: boolean; staticDescription?: boolean; steps?: string[]; source?: string } = {}) {
+    async function factoryScenario(
+      options: {
+        query?: string[];
+        input?: string[];
+        throwing?: boolean;
+        staticDescription?: boolean;
+        steps?: string[];
+        source?: string;
+      } = {},
+    ) {
       const file = join(dir, "custom.ts");
       await writeFile(file, options.source ?? "const role = ctx.query.role;\n");
       return project({
@@ -334,8 +457,13 @@ export default defineModule({
     });
 
     it("reports once per distinct argument", async () => {
-      const findings = await queryBodyMemberRule.check(contextFor(await factoryScenario({ steps: ["custom.assign:x", "custom.assign:y", "custom.assign:x"] })));
-      expect(findings.map((f) => f.id).sort()).toEqual(["pipelines/query-body-member:assignRole:custom.assign:x:role", "pipelines/query-body-member:assignRole:custom.assign:y:role"]);
+      const findings = await queryBodyMemberRule.check(
+        contextFor(await factoryScenario({ steps: ["custom.assign:x", "custom.assign:y", "custom.assign:x"] })),
+      );
+      expect(findings.map((f) => f.id).sort()).toEqual([
+        "pipelines/query-body-member:assignRole:custom.assign:x:role",
+        "pipelines/query-body-member:assignRole:custom.assign:y:role",
+      ]);
     });
 
     it("stays quiet when the step declares the key in describe().query", async () => {
@@ -344,15 +472,23 @@ export default defineModule({
 
     it("uses a static description for every argument, and for none", async () => {
       for (const steps of [["custom.assign:x"], ["custom.assign"]]) {
-        const findings = await queryBodyMemberRule.check(contextFor(await factoryScenario({ staticDescription: true, steps })));
+        const findings = await queryBodyMemberRule.check(
+          contextFor(await factoryScenario({ staticDescription: true, steps })),
+        );
         expect(findings, steps.join()).toHaveLength(1);
         expect(findings[0]?.message).toContain('"role"');
       }
-      expect(await queryBodyMemberRule.check(contextFor(await factoryScenario({ staticDescription: true, query: ["role"] })))).toEqual([]);
+      expect(
+        await queryBodyMemberRule.check(
+          contextFor(await factoryScenario({ staticDescription: true, query: ["role"] })),
+        ),
+      ).toEqual([]);
     });
 
     it("stays quiet without an argument, and when the description cannot be resolved for it", async () => {
-      expect(await queryBodyMemberRule.check(contextFor(await factoryScenario({ steps: ["custom.assign"] })))).toEqual([]);
+      expect(await queryBodyMemberRule.check(contextFor(await factoryScenario({ steps: ["custom.assign"] })))).toEqual(
+        [],
+      );
       expect(await queryBodyMemberRule.check(contextFor(await factoryScenario({ throwing: true })))).toEqual([]);
     });
   });
@@ -372,52 +508,90 @@ export default defineModule({
         throw new Error("needs the instance");
       },
     };
-    const p = project({ loaded: [throwing], moduleFiles: { "custom/module": file }, pipelines: [{ name: "assignRole", steps: ["custom.assign"] }], triggers: [{ http: "POST /assign", pipeline: "assignRole" }] });
+    const p = project({
+      loaded: [throwing],
+      moduleFiles: { "custom/module": file },
+      pipelines: [{ name: "assignRole", steps: ["custom.assign"] }],
+      triggers: [{ http: "POST /assign", pipeline: "assignRole" }],
+    });
     expect(await queryBodyMemberRule.check(contextFor(p))).toEqual([]);
   });
 
   it("names a pipeline over HTTP that runs migrations.apply, which reads dry from the body only", async () => {
-    const p = project({ pipelines: [{ name: "applyMigrations", steps: ["authn.requireUser", "migrations.apply"] }], triggers: [{ http: "POST /admin/migrations/apply", pipeline: "applyMigrations" }] });
+    const p = project({
+      pipelines: [{ name: "applyMigrations", steps: ["authn.requireUser", "migrations.apply"] }],
+      triggers: [{ http: "POST /admin/migrations/apply", pipeline: "applyMigrations" }],
+    });
     const findings = await queryBodyMemberRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "info", fix: { kind: "none" }, docs: upgradingDocs("pipelines-query-body-member") });
+    expect(findings[0]).toMatchObject({
+      severity: "info",
+      fix: { kind: "none" },
+      docs: upgradingDocs("pipelines-query-body-member"),
+    });
     expect(findings[0]?.message).toContain("dry");
   });
 
   it("stays quiet for migrations.apply outside an HTTP pipeline", async () => {
-    const p = project({ pipelines: [{ name: "applyMigrations", steps: ["migrations.apply"] }], triggers: [{ event: "boot.done", pipeline: "applyMigrations" }] });
+    const p = project({
+      pipelines: [{ name: "applyMigrations", steps: ["migrations.apply"] }],
+      triggers: [{ event: "boot.done", pipeline: "applyMigrations" }],
+    });
     expect(await queryBodyMemberRule.check(contextFor(p))).toEqual([]);
   });
 });
 
 describe("runtime/user-cleanup-guard", () => {
   const route = (steps: string[], modules: Array<{ use: string }> = [{ use: AUTHN_MULTI }], http = true) =>
-    project({ modules, pipelines: [{ name: "retryCleanup", steps }], triggers: [http ? { http: "POST /admin/users/:id/audit/anonymize", pipeline: "retryCleanup" } : { event: "user.deleted", pipeline: "retryCleanup" }] });
+    project({
+      modules,
+      pipelines: [{ name: "retryCleanup", steps }],
+      triggers: [
+        http
+          ? { http: "POST /admin/users/:id/audit/anonymize", pipeline: "retryCleanup" }
+          : { event: "user.deleted", pipeline: "retryCleanup" },
+      ],
+    });
 
   it("reports an HTTP route running audit.anonymize without authn.requireAbsentUser before it", async () => {
     const findings = await userCleanupGuardRule.check(contextFor(route(["authn.requireUser", "audit.anonymize"])));
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "warning", fix: { kind: "manual" }, docs: upgradingDocs("runtime-user-cleanup-guard"), where: { pipeline: "retryCleanup" } });
+    expect(findings[0]).toMatchObject({
+      severity: "warning",
+      fix: { kind: "manual" },
+      docs: upgradingDocs("runtime-user-cleanup-guard"),
+      where: { pipeline: "retryCleanup" },
+    });
     expect(findings[0]?.message).toContain("audit.anonymize");
     expect(findings[0]?.suggestion).toContain("authn.requireAbsentUser");
   });
 
   it("reports an HTTP route running revisions.reassignAuthor", async () => {
-    const findings = await userCleanupGuardRule.check(contextFor(route(["authn.requireUser", "authn.verifyUser:reassignTo", "revisions.reassignAuthor"])));
+    const findings = await userCleanupGuardRule.check(
+      contextFor(route(["authn.requireUser", "authn.verifyUser:reassignTo", "revisions.reassignAuthor"])),
+    );
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("revisions.reassignAuthor");
   });
 
   it("reports a guard that runs after the step", async () => {
-    expect(await userCleanupGuardRule.check(contextFor(route(["audit.anonymize", "authn.requireAbsentUser"])))).toHaveLength(1);
+    expect(
+      await userCleanupGuardRule.check(contextFor(route(["audit.anonymize", "authn.requireAbsentUser"]))),
+    ).toHaveLength(1);
   });
 
   it("stays quiet when authn.requireAbsentUser runs first", async () => {
-    expect(await userCleanupGuardRule.check(contextFor(route(["authn.requireUser", "authn.requireAbsentUser", "audit.anonymize"])))).toEqual([]);
+    expect(
+      await userCleanupGuardRule.check(
+        contextFor(route(["authn.requireUser", "authn.requireAbsentUser", "audit.anonymize"])),
+      ),
+    ).toEqual([]);
   });
 
   it("stays quiet for a pipeline only an event starts", async () => {
-    expect(await userCleanupGuardRule.check(contextFor(route(["audit.anonymize"], [{ use: AUTHN_MULTI }], false)))).toEqual([]);
+    expect(
+      await userCleanupGuardRule.check(contextFor(route(["audit.anonymize"], [{ use: AUTHN_MULTI }], false))),
+    ).toEqual([]);
   });
 
   it("tells a project without authn-multi to check the id by hand", async () => {
@@ -432,6 +606,9 @@ describe("hardening rules in the default set", () => {
   it("registers every hardening rule once", () => {
     const ids = DEFAULT_RULES.map((r) => r.id);
     for (const rule of HARDENING_RULES) expect(ids.filter((id) => id === rule.id)).toHaveLength(1);
-    expect(HARDENING_RULES.map((r) => r.id).sort()).toEqual(["pipelines/query-body-member", "runtime/user-cleanup-guard"]);
+    expect(HARDENING_RULES.map((r) => r.id).sort()).toEqual([
+      "pipelines/query-body-member",
+      "runtime/user-cleanup-guard",
+    ]);
   });
 });

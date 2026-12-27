@@ -95,7 +95,10 @@ export function createBodyBudget(options: BodyBudgetOptions): BodyBudget {
   const problem = bodyBudgetProblem(options);
   if (problem !== undefined) throw new Error(`${setting}: ${problem}`);
   const json = jsonPotBytes(options);
-  const limits: Readonly<Record<BodyPot, number>> = { json, files: maxBufferedBodyBytes === undefined ? PARALLEL_UPLOADS * maxBodyBytes : maxBufferedBodyBytes - json };
+  const limits: Readonly<Record<BodyPot, number>> = {
+    json,
+    files: maxBufferedBodyBytes === undefined ? PARALLEL_UPLOADS * maxBodyBytes : maxBufferedBodyBytes - json,
+  };
   const hints: Readonly<Record<BodyPot, string>> = {
     files: `raise ${setting} if the server has the memory for it`,
     json: `the limit is ${PARALLEL_JSON_BODIES} times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it`,
@@ -118,7 +121,13 @@ export function createBodyBudget(options: BodyBudgetOptions): BodyBudget {
         count("json", -own.json);
       };
       const check = (part: BodyPot, bytes: number): void => {
-        if (held[part] + bytes > limits[part]) throw new BodyBudgetExceeded({ pot: part, bufferedBytes: held[part], bufferLimitBytes: limits[part], hint: hints[part] });
+        if (held[part] + bytes > limits[part])
+          throw new BodyBudgetExceeded({
+            pot: part,
+            bufferedBytes: held[part],
+            bufferLimitBytes: limits[part],
+            hint: hints[part],
+          });
       };
       const take = (part: BodyPot, bytes: number): void => {
         if (released) throw new Error("the request of this body has ended");

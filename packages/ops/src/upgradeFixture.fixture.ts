@@ -35,7 +35,8 @@ export interface FixtureManifest {
   collections: Record<string, number>;
 }
 
-const manifestOf = (dir: string): FixtureManifest => boundaryCast<FixtureManifest>(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")), "json");
+const manifestOf = (dir: string): FixtureManifest =>
+  boundaryCast<FixtureManifest>(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")), "json");
 
 /** The `manifest.json` of {@link FIXTURE}. */
 export const fixture = manifestOf(FIXTURE);
@@ -44,7 +45,9 @@ export const fixture = manifestOf(FIXTURE);
 export const previousRelease = manifestOf(PREVIOUS_RELEASE);
 
 function files(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)],
+  );
 }
 
 /** Writes the blob tree of the fixture in `dir` into `bucket`, keyed as the instance wrote it. */
@@ -63,8 +66,17 @@ export function copyFixtureDatabase(file: string, dir: string = FIXTURE): void {
 export function allRows(file: string): Record<string, unknown[]> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const names = boundaryCast<Array<{ name: string }>>(db.prepare(`SELECT "name" FROM sqlite_master WHERE "type" = 'table' AND "name" NOT LIKE 'sqlite_%' ORDER BY "name"`).all(), "host");
-    return Object.fromEntries(names.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]));
+    const names = boundaryCast<Array<{ name: string }>>(
+      db
+        .prepare(
+          `SELECT "name" FROM sqlite_master WHERE "type" = 'table' AND "name" NOT LIKE 'sqlite_%' ORDER BY "name"`,
+        )
+        .all(),
+      "host",
+    );
+    return Object.fromEntries(
+      names.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]),
+    );
   } finally {
     db.close();
   }
@@ -99,11 +111,7 @@ export class FiveEightApp implements Target {
    * `clock` names the generation the app starts, as the app host's clock would; the default is this machine's clock.
    * `firstSyncAfterMs` delays writing that generation after the start; null never writes it.
    */
-  constructor(
-    store: ObjectStore,
-    clock: () => number = Date.now,
-    firstSyncAfterMs: number | null = 0,
-  ) {
+  constructor(store: ObjectStore, clock: () => number = Date.now, firstSyncAfterMs: number | null = 0) {
     this.store = store;
     this.clock = clock;
     this.firstSyncAfterMs = firstSyncAfterMs;
@@ -127,7 +135,12 @@ export class FiveEightApp implements Target {
     const newest = (await listGenerations(this.store, FIXTURE_REPLICA)).at(-1);
     if (!newest) throw new Error("the fixture replica has no generation");
     rmSync(this.file, { force: true });
-    await buildDatabase(this.store, FIXTURE_REPLICA, await completeGeneration(this.store, FIXTURE_REPLICA, newest), this.file);
+    await buildDatabase(
+      this.store,
+      FIXTURE_REPLICA,
+      await completeGeneration(this.store, FIXTURE_REPLICA, newest),
+      this.file,
+    );
     this.restoredFrom = newest.name;
     if (this.firstSyncAfterMs === 0) await snapshotOnlyGeneration(this.store, this.clock(), this.file);
     else if (this.firstSyncAfterMs !== null) {
@@ -163,14 +176,28 @@ export interface FixtureRun {
 }
 
 /** A project directory whose environment `prod` names the fixture's prefixes in `bucket` and the given target; it records the packages of `manifest`. */
-export function fixtureProject(bucket: MemoryBucket, target: () => Target, manifest: FixtureManifest = fixture): { root: string; run: (args: string[], extra?: Partial<RunOptions>) => Promise<FixtureRun>; answers: (values: Record<string, string>) => string; dispose: () => void } {
+export function fixtureProject(
+  bucket: MemoryBucket,
+  target: () => Target,
+  manifest: FixtureManifest = fixture,
+): {
+  root: string;
+  run: (args: string[], extra?: Partial<RunOptions>) => Promise<FixtureRun>;
+  answers: (values: Record<string, string>) => string;
+  dispose: () => void;
+} {
   const root = tempDir("kestrel-ops-fixture-");
   const environments = {
     environments: {
       prod: {
         target: { adapter: "fixture" },
         storage: { bucket: bucket.name },
-        app: { replicaPrefix: FIXTURE_REPLICA, mediaPrefix: "media/", deliveryPrefix: "site/", derivedPrefixes: ["media-variants/"] },
+        app: {
+          replicaPrefix: FIXTURE_REPLICA,
+          mediaPrefix: "media/",
+          deliveryPrefix: "site/",
+          derivedPrefixes: ["media-variants/"],
+        },
         backups: { prefix: FIXTURE_LOCATION },
       },
     },

@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline } from "@michaelthielemann/kestrel";
-import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
+import {
+  eventDeliveryStepTests,
+  type EventDeliveryFixture,
+} from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
 import { EVENTS, type EventData, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, ContextInput, StepResult } from "@michaelthielemann/kestrel/context";
@@ -54,7 +57,17 @@ function eventDeliveryFixture(): EventDeliveryFixture {
     return { runId: "r", status: 200 };
   };
   const instance = { bus: spyBus, reports: createRelayReports(), dead: createDeadDeliveries(0), logger: silentLogger };
-  startEventTriggers(bus, [{ event: "x.happened", pipeline: "onX1" }, { event: "x.happened", pipeline: "onX2" }], run, silentLogger, instance.reports, instance.dead);
+  startEventTriggers(
+    bus,
+    [
+      { event: "x.happened", pipeline: "onX1" },
+      { event: "x.happened", pipeline: "onX2" },
+    ],
+    run,
+    silentLogger,
+    instance.reports,
+    instance.dead,
+  );
   return {
     steps: module.steps!(instance),
     describe: module.describe!(instance),
@@ -75,7 +88,9 @@ describe("events/direct relay step", () => {
     const reports = createRelayReports();
     const instance = { bus: createEventsInmemory(), reports, logger };
     const relay = boundaryCast<(ctx: Context) => Promise<StepResult>>(module.steps!(instance).relay, "host");
-    await expect(relay(fakeCtx({ runId: "run-1", result: [1, 2, 3] }))).rejects.toThrow("events/direct: cannot add _events to a non-object result");
+    await expect(relay(fakeCtx({ runId: "run-1", result: [1, 2, 3] }))).rejects.toThrow(
+      "events/direct: cannot add _events to a non-object result",
+    );
   });
 });
 
@@ -138,7 +153,10 @@ describe("events/direct event trigger hook", () => {
     await events.emit("page.created", { id: "p2", runId: "run-b" });
     stop();
 
-    expect(inputs.map((input) => [input.parentRunId, input.requestId])).toEqual([["run-a", "req-7"], ["run-b", undefined]]);
+    expect(inputs.map((input) => [input.parentRunId, input.requestId])).toEqual([
+      ["run-a", "req-7"],
+      ["run-b", undefined],
+    ]);
     expect("requestId" in inputs[1]!).toBe(false);
   });
 
@@ -155,23 +173,54 @@ describe("events/direct event trigger hook", () => {
     await events.emit("page.created", { id: "p2" });
     stop();
 
-    expect(inputs).toMatchObject([{ trigger: { kind: "event", name: "page.created" }, parentRunId: "run-a" }, { trigger: { kind: "event", name: "page.created" } }]);
+    expect(inputs).toMatchObject([
+      { trigger: { kind: "event", name: "page.created" }, parentRunId: "run-a" },
+      { trigger: { kind: "event", name: "page.created" } },
+    ]);
   });
 
   it("logs a refused pipeline run without rejecting the emit, and leaves a run that failed to the line of the run itself", async () => {
     const errors: unknown[] = [];
-    const logger: Logger = { step() {}, info() {}, error(message, meta) { errors.push({ message, meta }); } };
+    const logger: Logger = {
+      step() {},
+      info() {},
+      error(message, meta) {
+        errors.push({ message, meta });
+      },
+    };
     const events = createEventsInmemory();
-    const run: Runner = async (pipeline) => (pipeline === "refused" ? { runId: "r1", status: 404, error: "pages/p1 not found", code: "NOT_FOUND", retryable: false, step: "content.get", details: { reason: "deleted" } } : { runId: "r2", status: 503, error: "boom", code: "TRANSIENT", retryable: true });
+    const run: Runner = async (pipeline) =>
+      pipeline === "refused"
+        ? {
+            runId: "r1",
+            status: 404,
+            error: "pages/p1 not found",
+            code: "NOT_FOUND",
+            retryable: false,
+            step: "content.get",
+            details: { reason: "deleted" },
+          }
+        : { runId: "r2", status: 503, error: "boom", code: "TRANSIENT", retryable: true };
 
-    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "refused" }, { event: "page.created", pipeline: "failed" }], run, logger);
+    const stop = startEventTriggers(
+      events,
+      [
+        { event: "page.created", pipeline: "refused" },
+        { event: "page.created", pipeline: "failed" },
+      ],
+      run,
+      logger,
+    );
     await events.emit("page.created", { runId: "run-a", requestId: "req-7" });
     await events.emit("page.created", {});
     stop();
 
     const refused = { runId: "r1", pipeline: "refused", step: "content.get", code: "NOT_FOUND", reason: "deleted" };
     expect(errors).toEqual([
-      { message: 'event "page.created" pipeline "refused" ended with 404', meta: { parentRunId: "run-a", requestId: "req-7", ...refused } },
+      {
+        message: 'event "page.created" pipeline "refused" ended with 404',
+        meta: { parentRunId: "run-a", requestId: "req-7", ...refused },
+      },
       { message: 'event "page.created" pipeline "refused" ended with 404', meta: refused },
     ]);
   });
@@ -192,7 +241,13 @@ describe("events/direct event trigger hook", () => {
 
   it("isolates a throwing pipeline from the other pipeline subscribed to the same event", async () => {
     const errors: unknown[] = [];
-    const logger: Logger = { step() {}, info() {}, error(message, meta) { errors.push({ message, meta }); } };
+    const logger: Logger = {
+      step() {},
+      info() {},
+      error(message, meta) {
+        errors.push({ message, meta });
+      },
+    };
     const events = createEventsInmemory();
     const ran: string[] = [];
     const run: Runner = async (pipeline) => {
@@ -201,17 +256,52 @@ describe("events/direct event trigger hook", () => {
       return ok;
     };
 
-    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "first" }, { event: "page.created", pipeline: "second" }], run, logger);
+    const stop = startEventTriggers(
+      events,
+      [
+        { event: "page.created", pipeline: "first" },
+        { event: "page.created", pipeline: "second" },
+      ],
+      run,
+      logger,
+    );
     const reports = createRelayReports();
-    const stopReported = startEventTriggers(events, [{ event: "page.moved", pipeline: "first" }], run, noLogger, reports);
+    const stopReported = startEventTriggers(
+      events,
+      [{ event: "page.moved", pipeline: "first" }],
+      run,
+      noLogger,
+      reports,
+    );
     await expect(events.emit("page.created", { runId: "run-a", requestId: "req-7" })).rejects.toThrow();
     await expect(events.emit("page.moved", { runId: "run-b" })).rejects.toThrow();
     stop();
     stopReported();
 
     expect(ran).toEqual(["first", "second", "first"]);
-    expect(errors).toEqual([{ message: 'event "page.created" pipeline "first" threw TypeError', meta: { parentRunId: "run-a", requestId: "req-7", pipeline: "first", error: "no such column", cause: "disk", stack: expect.stringContaining("TypeError: no such column") as unknown } }]);
-    expect(reports.take("run-b")).toEqual([{ event: "page.moved", pipeline: "first", status: "error", attempts: 1, dead: true, error: "first: unexpected TypeError" }]);
+    expect(errors).toEqual([
+      {
+        message: 'event "page.created" pipeline "first" threw TypeError',
+        meta: {
+          parentRunId: "run-a",
+          requestId: "req-7",
+          pipeline: "first",
+          error: "no such column",
+          cause: "disk",
+          stack: expect.stringContaining("TypeError: no such column") as unknown,
+        },
+      },
+    ]);
+    expect(reports.take("run-b")).toEqual([
+      {
+        event: "page.moved",
+        pipeline: "first",
+        status: "error",
+        attempts: 1,
+        dead: true,
+        error: "first: unexpected TypeError",
+      },
+    ]);
   });
 
   it("runs the pipelines subscribed to one event one at a time, in registration order", async () => {
@@ -224,7 +314,15 @@ describe("events/direct event trigger hook", () => {
       return ok;
     };
 
-    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "first" }, { event: "page.created", pipeline: "second" }], run, noLogger);
+    const stop = startEventTriggers(
+      events,
+      [
+        { event: "page.created", pipeline: "first" },
+        { event: "page.created", pipeline: "second" },
+      ],
+      run,
+      noLogger,
+    );
     await events.emit("page.created", {});
     stop();
 
@@ -234,9 +332,22 @@ describe("events/direct event trigger hook", () => {
   it("counts a delivery that answered 404 and one that threw, once each", async () => {
     const events = createEventsInmemory();
     const dead = createDeadDeliveries(0);
-    const run: Runner = async (pipeline) => (pipeline === "notFound" ? { runId: "r", status: 404, error: "gone", code: "NOT_FOUND" } : Promise.reject(new Error("boom")));
+    const run: Runner = async (pipeline) =>
+      pipeline === "notFound"
+        ? { runId: "r", status: 404, error: "gone", code: "NOT_FOUND" }
+        : Promise.reject(new Error("boom"));
 
-    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "notFound" }, { event: "page.created", pipeline: "throws" }], run, noLogger, undefined, dead);
+    const stop = startEventTriggers(
+      events,
+      [
+        { event: "page.created", pipeline: "notFound" },
+        { event: "page.created", pipeline: "throws" },
+      ],
+      run,
+      noLogger,
+      undefined,
+      dead,
+    );
     await expect(events.emit("page.created", {})).rejects.toThrow();
     stop();
 
@@ -247,7 +358,14 @@ describe("events/direct event trigger hook", () => {
     const events = createEventsInmemory();
     const dead = createDeadDeliveries(0);
 
-    const stop = startEventTriggers(events, [{ event: "page.created", pipeline: "ok" }], async () => ok, noLogger, undefined, dead);
+    const stop = startEventTriggers(
+      events,
+      [{ event: "page.created", pipeline: "ok" }],
+      async () => ok,
+      noLogger,
+      undefined,
+      dead,
+    );
     await events.emit("page.created", {});
     stop();
 
@@ -259,7 +377,14 @@ describe("events/direct event trigger hook", () => {
     const dead = createDeadDeliveries(0);
     const run: Runner = async () => ({ runId: "r", status: 500, error: "boom", code: "INTERNAL", retryable: false });
 
-    const stop = startEventTriggers(events, [{ event: "migrations.applied", pipeline: "onMigrated" }], run, noLogger, undefined, dead);
+    const stop = startEventTriggers(
+      events,
+      [{ event: "migrations.applied", pipeline: "onMigrated" }],
+      run,
+      noLogger,
+      undefined,
+      dead,
+    );
     await events.emit("migrations.applied", { migrations: ["1"] });
     stop();
 
@@ -287,10 +412,17 @@ describe("events/direct in a booted instance", () => {
           { use: "@michaelthielemann/kestrel-events-direct", config: {} },
           { use: "./probe.ts", config: {} },
         ],
-        triggers: [{ http: "POST /raise", pipeline: "raise" }, { event: "thing.happened", pipeline: "onThing" }],
+        triggers: [
+          { http: "POST /raise", pipeline: "raise" },
+          { event: "thing.happened", pipeline: "onThing" },
+        ],
         http: null,
       },
-      modules: { "@michaelthielemann/kestrel-events-inmemory": busModule, "@michaelthielemann/kestrel-events-direct": module, "./probe.ts": probe },
+      modules: {
+        "@michaelthielemann/kestrel-events-inmemory": busModule,
+        "@michaelthielemann/kestrel-events-direct": module,
+        "./probe.ts": probe,
+      },
       pipelines: [
         definePipeline({ name: "raise", steps: ["events.emit:thing.happened", "events.relay"] }),
         definePipeline({ name: "onThing", steps: ["probe.boom"] }),
@@ -354,7 +486,12 @@ describe("events/direct events raised before start", () => {
         triggers: [trigger("thing.happened"), trigger("other.happened")],
         http: null,
       },
-      modules: { "@michaelthielemann/kestrel-events-inmemory": busModule, "@michaelthielemann/kestrel-events-direct": module, "./emit.ts": emitter, "./record.ts": record },
+      modules: {
+        "@michaelthielemann/kestrel-events-inmemory": busModule,
+        "@michaelthielemann/kestrel-events-direct": module,
+        "./emit.ts": emitter,
+        "./record.ts": record,
+      },
       pipelines: [definePipeline({ name: "onThing", steps: ["probe.see"] })],
       logger: { ...silentLogger, warn: (message) => void warnings.push(message) },
       localStart,
@@ -393,7 +530,9 @@ describe("events/direct events raised before start", () => {
     await kestrel.stop();
 
     expect(seen).toEqual([]);
-    expect(warnings.filter((message) => message.startsWith("events/direct"))).toEqual(["events/direct: stopped before start(), dropped 3 event(s) that were never delivered: thing.happened (2), other.happened (1)"]);
+    expect(warnings.filter((message) => message.startsWith("events/direct"))).toEqual([
+      "events/direct: stopped before start(), dropped 3 event(s) that were never delivered: thing.happened (2), other.happened (1)",
+    ]);
     expect(warnings.join()).not.toContain("not for a log");
   });
 
@@ -421,12 +560,18 @@ describe("events/direct events raised before start", () => {
   });
 
   it("counts what was held and what was not when it stops before start()", async () => {
-    const many = [...Array.from({ length: 1000 }, (_, n) => ({ event: "thing.happened", data: { n } })), { event: "other.happened", data: { n: 1000 } }, { event: "thing.happened", data: { n: 1001 } }];
+    const many = [
+      ...Array.from({ length: 1000 }, (_, n) => ({ event: "thing.happened", data: { n } })),
+      { event: "other.happened", data: { n: 1000 } },
+      { event: "thing.happened", data: { n: 1001 } },
+    ];
     const { kestrel, warnings } = await bootEmitting(many);
 
     await kestrel.stop();
 
-    expect(warnings.at(-1)).toBe("events/direct: stopped before start(), dropped 1002 event(s) that were never delivered: thing.happened (1001), other.happened (1)");
+    expect(warnings.at(-1)).toBe(
+      "events/direct: stopped before start(), dropped 1002 event(s) that were never delivered: thing.happened (1001), other.happened (1)",
+    );
   });
 });
 
@@ -439,7 +584,12 @@ describe("events/direct events beyond the limit", () => {
     for (let n = 0; n < 3; n++) await events.emit("page.deleted", {});
     await events.emit("page.created", {});
 
-    expect(held.overflowed()).toEqual(new Map([["page.deleted", 3], ["page.created", 1]]));
+    expect(held.overflowed()).toEqual(
+      new Map([
+        ["page.deleted", 3],
+        ["page.created", 1],
+      ]),
+    );
   });
 });
 
@@ -457,7 +607,15 @@ describe("events/direct held events that are being delivered", () => {
       throw new Error("boom");
     };
 
-    const stop = startEventTriggers(createEventsInmemory(), [{ event: "page.created", pipeline: "p" }], run, silentLogger, undefined, undefined, held);
+    const stop = startEventTriggers(
+      createEventsInmemory(),
+      [{ event: "page.created", pipeline: "p" }],
+      run,
+      silentLogger,
+      undefined,
+      undefined,
+      held,
+    );
     await vi.waitFor(() => expect(seen).toEqual([1, 2, 3]));
     stop();
   });
@@ -472,11 +630,21 @@ describe("events/direct held events that are being delivered", () => {
       return { runId: "r", status: 200 };
     };
 
-    const stop = startEventTriggers(createEventsInmemory(), [{ event: "page.created", pipeline: "p" }], run, { ...silentLogger, warn: (message) => void warnings.push(message) }, undefined, undefined, held);
+    const stop = startEventTriggers(
+      createEventsInmemory(),
+      [{ event: "page.created", pipeline: "p" }],
+      run,
+      { ...silentLogger, warn: (message) => void warnings.push(message) },
+      undefined,
+      undefined,
+      held,
+    );
     stop();
     finish();
 
-    await vi.waitFor(() => expect(warnings).toEqual(["events/direct: stopped, dropped 2 event(s) raised before start(): page.created (2)"]));
+    await vi.waitFor(() =>
+      expect(warnings).toEqual(["events/direct: stopped, dropped 2 event(s) raised before start(): page.created (2)"]),
+    );
     expect(seen).toEqual([1]);
   });
 });

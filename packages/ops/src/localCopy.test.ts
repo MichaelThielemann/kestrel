@@ -42,7 +42,18 @@ describe("restore --to local --latest over an unfinished placement", () => {
       await h.app.export();
       await h.app.sync();
       failing.arm();
-      expect((await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })])).code).toBe(1);
+      expect(
+        (
+          await h.run([
+            "restore",
+            "--backup",
+            String(backup.json.id),
+            "--yes",
+            "--answers",
+            h.answers({ "access-changes": "accept" }),
+          ])
+        ).code,
+      ).toBe(1);
       const half = (await listGenerations(h.store, PREFIXES.replica)).at(-1)?.name ?? "";
       expect(half).toMatch(/^\d{8}T\d{6}Z$/);
 
@@ -52,7 +63,12 @@ describe("restore --to local --latest over an unfinished placement", () => {
       expect(copied.stderr).toContain(`generation ${half} is an unfinished placement`);
       const db = new DatabaseSync(join(out, "kestrel.db"));
       try {
-        expect(db.prepare(`SELECT "id" FROM pages ORDER BY "id"`).all().map((row) => row.id)).toEqual(["about", "contact", "home", "news"]);
+        expect(
+          db
+            .prepare(`SELECT "id" FROM pages ORDER BY "id"`)
+            .all()
+            .map((row) => row.id),
+        ).toEqual(["about", "contact", "home", "news"]);
       } finally {
         db.close();
       }
@@ -87,7 +103,12 @@ describe("restore --to local --at", () => {
       expect(copied.stdout).toContain(`rebuilt up to ${new Date(base + 10_000).toISOString()}`);
       const db = new DatabaseSync(join(out, "kestrel.db"));
       try {
-        expect(db.prepare(`SELECT "id" FROM pages ORDER BY "id"`).all().map((row) => row.id)).toEqual(["about", "contact", "home", "news"]);
+        expect(
+          db
+            .prepare(`SELECT "id" FROM pages ORDER BY "id"`)
+            .all()
+            .map((row) => row.id),
+        ).toEqual(["about", "contact", "home", "news"]);
       } finally {
         db.close();
       }
@@ -107,7 +128,15 @@ describe("restore --to local --with-media into a directory that does not exist y
       const backup = await h.run(["backup", "create", "--json"]);
       expect(backup.code).toBe(0);
       const out = join(h.root, "fresh", "copy");
-      const unanswered = await h.run(["restore", "--to", "local", out, "--backup", String(backup.json.id), "--with-media"]);
+      const unanswered = await h.run([
+        "restore",
+        "--to",
+        "local",
+        out,
+        "--backup",
+        String(backup.json.id),
+        "--with-media",
+      ]);
       expect(unanswered.code).toBe(1);
       expect(unanswered.stderr).toContain('"confirm" needs an answer');
       expect(existsSync(join(h.root, "fresh"))).toBe(false);
@@ -128,7 +157,16 @@ describe("restore --to local --with-media into a directory that does not exist y
       if (object === undefined) throw new Error("the backup's copy of an original expected");
       bucket.objects.delete(object);
       const out = join(h.root, "fresh", "copy");
-      const failed = await h.run(["restore", "--to", "local", out, "--backup", String(backup.json.id), "--with-media", "--yes"]);
+      const failed = await h.run([
+        "restore",
+        "--to",
+        "local",
+        out,
+        "--backup",
+        String(backup.json.id),
+        "--with-media",
+        "--yes",
+      ]);
       expect(failed.code).toBe(1);
       expect(failed.stderr).toContain("is missing");
       expect(existsSync(join(h.root, "fresh"))).toBe(false);
@@ -150,7 +188,16 @@ describe("restore --to local --with-media into a directory that does not exist y
       bucket.objects.delete(object);
       const out = join(h.root, "existing");
       mkdirSync(join(out, "blobs", "kept"), { recursive: true });
-      const failed = await h.run(["restore", "--to", "local", out, "--backup", String(backup.json.id), "--with-media", "--yes"]);
+      const failed = await h.run([
+        "restore",
+        "--to",
+        "local",
+        out,
+        "--backup",
+        String(backup.json.id),
+        "--with-media",
+        "--yes",
+      ]);
       expect(failed.code).toBe(1);
       expect(failed.stderr).toContain("is missing");
       expect(readdirSync(out, { recursive: true }).map(String).sort()).toEqual(["blobs", join("blobs", "kept")]);
@@ -161,7 +208,8 @@ describe("restore --to local --with-media into a directory that does not exist y
 });
 
 describe("restore --to local --scrub-accounts", () => {
-  const HASH = "scrypt$0a1b2c3d4e5f60718293a4b5c6d7e8f9$deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcdef";
+  const HASH =
+    "scrypt$0a1b2c3d4e5f60718293a4b5c6d7e8f9$deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcdef";
   const ADDRESS = "203.0.113.77";
   const SECRET = "factor-secret-marker-5521";
   const QUEUED_ADDRESS = "198.51.100.42";
@@ -170,12 +218,27 @@ describe("restore --to local --scrub-accounts", () => {
   const HEIR = "heir-editor-7781";
 
   function queue(h: ReturnType<typeof createHarness>): void {
-    h.app.run(`CREATE TABLE events_queue ("id" TEXT PRIMARY KEY, "name" TEXT, "payload" TEXT, "pipeline" TEXT, "state" TEXT)`);
+    h.app.run(
+      `CREATE TABLE events_queue ("id" TEXT PRIMARY KEY, "name" TEXT, "payload" TEXT, "pipeline" TEXT, "state" TEXT)`,
+    );
     const identity = { id: "u1", claims: { username: QUEUED_USER, roles: ["admin"] } };
-    const deleted = { event: "user.deleted", identity, ip: QUEUED_ADDRESS, params: { id: "u2" }, id: "u2", result: { ok: true, username: DELETED_USER, reassignTo: { id: "u3", name: HEIR } } };
+    const deleted = {
+      event: "user.deleted",
+      identity,
+      ip: QUEUED_ADDRESS,
+      params: { id: "u2" },
+      id: "u2",
+      result: { ok: true, username: DELETED_USER, reassignTo: { id: "u3", name: HEIR } },
+    };
     const saved = { event: "page.saved", identity, ip: QUEUED_ADDRESS, id: "home" };
-    h.app.run(`INSERT INTO events_queue VALUES ('q1', 'user.deleted', ?, 'onUserDeleted', 'done')`, JSON.stringify(deleted));
-    h.app.run(`INSERT INTO events_queue VALUES ('q2', 'page.saved', ?, 'onPageSaved', 'pending')`, JSON.stringify(saved));
+    h.app.run(
+      `INSERT INTO events_queue VALUES ('q1', 'user.deleted', ?, 'onUserDeleted', 'done')`,
+      JSON.stringify(deleted),
+    );
+    h.app.run(
+      `INSERT INTO events_queue VALUES ('q2', 'page.saved', ?, 'onPageSaved', 'pending')`,
+      JSON.stringify(saved),
+    );
   }
 
   async function seeded(name: string, options: { queue?: boolean } = {}) {
@@ -209,9 +272,16 @@ describe("restore --to local --scrub-accounts", () => {
       expect(copied.code).toBe(0);
       expect(copied.json.scrubbed).toBeNull();
       const file = join(out, "kestrel.db");
-      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "events_queue"), count(file, "pages")]).toEqual([2, 1, 1, 2, 3]);
+      expect([
+        count(file, "authn_users"),
+        count(file, "mfa_factors"),
+        count(file, "audit_entries"),
+        count(file, "events_queue"),
+        count(file, "pages"),
+      ]).toEqual([2, 1, 1, 2, 3]);
       const bytes = readFileSync(file).toString("latin1");
-      for (const marker of [HASH, ADDRESS, SECRET, QUEUED_ADDRESS, QUEUED_USER, DELETED_USER, HEIR]) expect(bytes).toContain(marker);
+      for (const marker of [HASH, ADDRESS, SECRET, QUEUED_ADDRESS, QUEUED_USER, DELETED_USER, HEIR])
+        expect(bytes).toContain(marker);
     } finally {
       await h.dispose();
     }
@@ -225,10 +295,17 @@ describe("restore --to local --scrub-accounts", () => {
       expect(copied.code).toBe(0);
       expect(copied.json.scrubbed).toEqual({ authn_users: 2, mfa_factors: 1, audit_entries: 1, events_queue: 2 });
       const file = join(out, "kestrel.db");
-      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "events_queue"), count(file, "authn_sessions")]).toEqual([0, 0, 0, 0, 0]);
+      expect([
+        count(file, "authn_users"),
+        count(file, "mfa_factors"),
+        count(file, "audit_entries"),
+        count(file, "events_queue"),
+        count(file, "authn_sessions"),
+      ]).toEqual([0, 0, 0, 0, 0]);
       expect([count(file, "pages"), count(file, "media_items")]).toEqual([3, 3]);
       const bytes = readFileSync(file).toString("latin1");
-      for (const marker of [HASH, ADDRESS, SECRET, "editor", QUEUED_ADDRESS, QUEUED_USER, DELETED_USER, HEIR]) expect(bytes).not.toContain(marker);
+      for (const marker of [HASH, ADDRESS, SECRET, "editor", QUEUED_ADDRESS, QUEUED_USER, DELETED_USER, HEIR])
+        expect(bytes).not.toContain(marker);
       expect((await h.app.status()).state).toBe("started");
     } finally {
       await h.dispose();
@@ -241,10 +318,21 @@ describe("restore --to local --scrub-accounts", () => {
       const out = join(h.root, "login");
       const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts"]);
       expect(copied.code).toBe(0);
-      expect(copied.stdout).toContain("removed 2 account(s), 1 second factor(s), 1 audit entry and 2 queued event(s) from the copy");
+      expect(copied.stdout).toContain(
+        "removed 2 account(s), 1 second factor(s), 1 audit entry and 2 queued event(s) from the copy",
+      );
       const db = createPersistenceSqlite({ file: join(out, "kestrel.db") });
       try {
-        const authn = await createAuthnMulti({ identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage", bootstrap: { username: "local-admin", passwordHash: hashPassword("local password"), roles: ["admin"] } }, db);
+        const authn = await createAuthnMulti(
+          {
+            identifier: "username",
+            minPasswordLength: 8,
+            sessionTtlSeconds: 3600,
+            adminPermission: "users.manage",
+            bootstrap: { username: "local-admin", passwordHash: hashPassword("local password"), roles: ["admin"] },
+          },
+          db,
+        );
         expect(expectOk(await authn.login({ username: "local-admin", password: "local password" }))).not.toBeNull();
         expect(expectOk(await authn.login({ username: "editor", password: "local password" }))).toBeNull();
       } finally {
@@ -259,18 +347,32 @@ describe("restore --to local --scrub-accounts", () => {
     const { h } = await seeded("scrub-recovery");
     try {
       for (const table of ["authn_recoveries", "mfa_recoveries"]) {
-        h.app.run(`CREATE TABLE ${table} ("id" TEXT PRIMARY KEY, "appliedAt" REAL, "userId" TEXT, "eventId" TEXT, "announced" INTEGER)`);
+        h.app.run(
+          `CREATE TABLE ${table} ("id" TEXT PRIMARY KEY, "appliedAt" REAL, "userId" TEXT, "eventId" TEXT, "announced" INTEGER)`,
+        );
         h.app.run(`INSERT INTO ${table} VALUES ('r1', 1, 'recovered-account-9917', 'e1', 0)`);
       }
       await h.app.sync();
       const backup = await h.run(["backup", "create", "--json"]);
       const out = join(h.root, "scrubbed-recoveries");
-      const copied = await h.run(["restore", "--to", "local", out, "--backup", String(backup.json.id), "--scrub-accounts", "--json"]);
+      const copied = await h.run([
+        "restore",
+        "--to",
+        "local",
+        out,
+        "--backup",
+        String(backup.json.id),
+        "--scrub-accounts",
+        "--json",
+      ]);
       expect(copied.code).toBe(0);
       const file = join(out, "kestrel.db");
       const db = new DatabaseSync(file, { readOnly: true });
       try {
-        for (const table of ["authn_recoveries", "mfa_recoveries"]) expect(db.prepare(`SELECT "userId", "announced" FROM ${table}`).all()).toEqual([{ userId: null, announced: 1 }]);
+        for (const table of ["authn_recoveries", "mfa_recoveries"])
+          expect(db.prepare(`SELECT "userId", "announced" FROM ${table}`).all()).toEqual([
+            { userId: null, announced: 1 },
+          ]);
       } finally {
         db.close();
       }
@@ -283,7 +385,16 @@ describe("restore --to local --scrub-accounts", () => {
   it("counts 0 queued events when the database has no event queue", async () => {
     const { h, id } = await seeded("scrub-no-queue", { queue: false });
     try {
-      const copied = await h.run(["restore", "--to", "local", join(h.root, "no-queue"), "--backup", id, "--scrub-accounts", "--json"]);
+      const copied = await h.run([
+        "restore",
+        "--to",
+        "local",
+        join(h.root, "no-queue"),
+        "--backup",
+        id,
+        "--scrub-accounts",
+        "--json",
+      ]);
       expect(copied.code).toBe(0);
       expect(copied.json.scrubbed).toEqual({ authn_users: 2, mfa_factors: 1, audit_entries: 1, events_queue: 0 });
     } finally {
@@ -295,7 +406,16 @@ describe("restore --to local --scrub-accounts", () => {
     const { h, id } = await seeded("scrub-keep");
     try {
       const out = join(h.root, "both");
-      const refused = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts", "--keep-sessions"]);
+      const refused = await h.run([
+        "restore",
+        "--to",
+        "local",
+        out,
+        "--backup",
+        id,
+        "--scrub-accounts",
+        "--keep-sessions",
+      ]);
       expect(refused.code).toBe(2);
       expect(refused.stderr).toContain("--scrub-accounts");
       expect(existsSync(out)).toBe(false);

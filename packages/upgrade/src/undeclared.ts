@@ -38,7 +38,8 @@ interface FieldCount {
   fixes: Set<string>;
 }
 
-const quoted = (name: string): string => JSON.stringify(printable(name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME)}…` : name));
+const quoted = (name: string): string =>
+  JSON.stringify(printable(name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME)}…` : name));
 const listed = (items: readonly string[], isComplete: boolean): string => {
   const shown = isComplete ? items : items.slice(0, SHOWN);
   return `${shown.join(", ")}${items.length > shown.length ? `, and ${items.length - shown.length} more, which kestrel upgrade data --all names` : ""}`;
@@ -69,7 +70,9 @@ function parsed(text: string): unknown {
 
 function* storedIn(db: DatabaseSync, table: string, columns: readonly string[]): Generator<StoredValue> {
   for (const column of columns) {
-    for (const row of db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`).iterate()) {
+    for (const row of db
+      .prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`)
+      .iterate()) {
       const { id, value } = boundaryCast<{ id: unknown; value: string }>(row, "host");
       yield { entry: String(id), place: column, value: parsed(value) };
     }
@@ -77,10 +80,20 @@ function* storedIn(db: DatabaseSync, table: string, columns: readonly string[]):
 }
 
 function* trashedIn(db: DatabaseSync, type: string, field: string): Generator<StoredValue> {
-  for (const row of db.prepare(`SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? ORDER BY documentId, locale, id`).iterate(type)) {
-    const { documentId, locale, fields } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(row, "host");
+  for (const row of db
+    .prepare(`SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? ORDER BY documentId, locale, id`)
+    .iterate(type)) {
+    const { documentId, locale, fields } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(
+      row,
+      "host",
+    );
     const kept = parsed(fields);
-    if (isRecord(kept) && kept[field] !== undefined) yield { entry: String(documentId), place: typeof locale === "string" ? `${field} in ${locale}` : field, value: kept[field] };
+    if (isRecord(kept) && kept[field] !== undefined)
+      yield {
+        entry: String(documentId),
+        place: typeof locale === "string" ? `${field} in ${locale}` : field,
+        value: kept[field],
+      };
   }
 }
 
@@ -106,20 +119,61 @@ function countOf(values: Iterable<StoredValue>, target: string, validator: Valid
 }
 
 function finding(id: string, target: string, severity: Severity, message: string, suggestion: string): Finding {
-  return { id: `${RULE}:${id}`, rule: RULE, severity, tier: "data", where: { path: target }, message, suggestion, fix: { kind: "none" }, docs: upgradingDocs("data-undeclared-content") };
+  return {
+    id: `${RULE}:${id}`,
+    rule: RULE,
+    severity,
+    tier: "data",
+    where: { path: target },
+    message,
+    suggestion,
+    fix: { kind: "none" },
+    docs: upgradingDocs("data-undeclared-content"),
+  };
 }
 
-function findingsOf(target: string, isTrash: boolean, { parts, unhidden, names, entries, unread, fixes }: FieldCount, isComplete: boolean): Finding[] {
+function findingsOf(
+  target: string,
+  isTrash: boolean,
+  { parts, unhidden, names, entries, unread, fixes }: FieldCount,
+  isComplete: boolean,
+): Finding[] {
   const [id, whose] = isTrash ? [`${target}:trash`, `"${target}" in the trash`] : [target, `"${target}"`];
   const counted = [...names].sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} (${count})`);
-  const shown = unhidden === 0 ? "" : `. ${unhidden} block(s) are hidden only by the member "hidden" among them: they become visible to visitors once their entry is saved without it`;
-  const again = "declare a name again that was taken out or changed by mistake, then run kestrel upgrade data on a new copy, which names the HTML under it that was never cleaned (data/unclean-html)";
-  const todo = isTrash ? `nothing has to be done: an entry that is brought back keeps them; ${again}` : unhidden === 0 ? `nothing has to be done: the parts stay stored, and saving an entry asks before it deletes them; ${again}` : `delete each of these hidden blocks or declare "hidden" for its type before its entry is saved; ${again}. The other parts stay stored, and saving an entry asks before it deletes them`;
+  const shown =
+    unhidden === 0
+      ? ""
+      : `. ${unhidden} block(s) are hidden only by the member "hidden" among them: they become visible to visitors once their entry is saved without it`;
+  const again =
+    "declare a name again that was taken out or changed by mistake, then run kestrel upgrade data on a new copy, which names the HTML under it that was never cleaned (data/unclean-html)";
+  const todo = isTrash
+    ? `nothing has to be done: an entry that is brought back keeps them; ${again}`
+    : unhidden === 0
+      ? `nothing has to be done: the parts stay stored, and saving an entry asks before it deletes them; ${again}`
+      : `delete each of these hidden blocks or declare "hidden" for its type before its entry is saved; ${again}. The other parts stay stored, and saving an entry asks before it deletes them`;
   return [
-    ...(parts === 0 ? [] : [finding(id, target, "info", `${parts} part(s) of ${entries.length} stored value(s) of ${whose} are no longer declared: ${listed(counted, isComplete)}; in ${listed(entries, isComplete)}${shown}`, todo)]),
+    ...(parts === 0
+      ? []
+      : [
+          finding(
+            id,
+            target,
+            "info",
+            `${parts} part(s) of ${entries.length} stored value(s) of ${whose} are no longer declared: ${listed(counted, isComplete)}; in ${listed(entries, isComplete)}${shown}`,
+            todo,
+          ),
+        ]),
     ...(unread.length === 0
       ? []
-      : [finding(`${id}:unread`, target, isTrash ? "info" : "warning", `${unread.length} stored value(s) of ${whose} are too large to look for parts that are no longer declared, so a read with ${DROP_UNDECLARED_STEP}:${target.split(".")[0] ?? target} does not deliver their entry${isTrash ? " when it is brought back" : ""}: ${listed(unread, isComplete)}`, [...fixes].join("; "))]),
+      : [
+          finding(
+            `${id}:unread`,
+            target,
+            isTrash ? "info" : "warning",
+            `${unread.length} stored value(s) of ${whose} are too large to look for parts that are no longer declared, so a read with ${DROP_UNDECLARED_STEP}:${target.split(".")[0] ?? target} does not deliver their entry${isTrash ? " when it is brought back" : ""}: ${listed(unread, isComplete)}`,
+            [...fixes].join("; "),
+          ),
+        ]),
   ];
 }
 
@@ -131,9 +185,18 @@ function findingsOf(target: string, isTrash: boolean, { parts, unhidden, names, 
  * entries in the trash are counted on their own. Values too large to be looked into are a finding of their own, a
  * `warning` outside the trash, because their entry is not delivered.
  */
-export async function undeclaredContentFindings(file: string, root: string, config: unknown, model: DataContentModel | undefined, isComplete = false): Promise<Finding[]> {
+export async function undeclaredContentFindings(
+  file: string,
+  root: string,
+  config: unknown,
+  model: DataContentModel | undefined,
+  isComplete = false,
+): Promise<Finding[]> {
   const { schemas, maxDepth, maxNodes } = isRecord(config) ? config : {};
-  const limits = { maxDepth: typeof maxDepth === "number" ? maxDepth : SIZE_LIMITS.maxDepth, maxNodes: typeof maxNodes === "number" ? maxNodes : SIZE_LIMITS.maxNodes };
+  const limits = {
+    maxDepth: typeof maxDepth === "number" ? maxDepth : SIZE_LIMITS.maxDepth,
+    maxNodes: typeof maxNodes === "number" ? maxNodes : SIZE_LIMITS.maxNodes,
+  };
   const findings: Finding[] = [];
   const keepsTrash = existingColumns(file, TRASH)?.has("fields") === true;
   const db = new DatabaseSync(file, { readOnly: true });
@@ -143,14 +206,33 @@ export async function undeclaredContentFindings(file: string, root: string, conf
       const declared = model?.types[type]?.fields[field];
       if (declared === undefined || (declared.type !== undefined && declared.type !== "json")) continue;
       const existing = existingColumns(file, type);
-      const columns = (declared.localized === true ? (model?.locales ?? []).map((locale) => localizedColumn(field, locale)) : [field]).filter((column) => IDENTIFIER.test(column) && existing?.has("id") === true && existing.has(column));
+      const columns = (
+        declared.localized === true ? (model?.locales ?? []).map((locale) => localizedColumn(field, locale)) : [field]
+      ).filter((column) => IDENTIFIER.test(column) && existing?.has("id") === true && existing.has(column));
       if (columns.length === 0 && !keepsTrash) continue;
       try {
-        const validator = await createValidator({ ...limits, schemas: { [target]: boundaryCast<string | Record<string, unknown>>(source, "json") } }, root, silentLogger);
-        findings.push(...findingsOf(target, false, countOf(storedIn(db, type, columns), target, validator), isComplete));
-        if (keepsTrash) findings.push(...findingsOf(target, true, countOf(trashedIn(db, type, field), target, validator), isComplete));
+        const validator = await createValidator(
+          { ...limits, schemas: { [target]: boundaryCast<string | Record<string, unknown>>(source, "json") } },
+          root,
+          silentLogger,
+        );
+        findings.push(
+          ...findingsOf(target, false, countOf(storedIn(db, type, columns), target, validator), isComplete),
+        );
+        if (keepsTrash)
+          findings.push(
+            ...findingsOf(target, true, countOf(trashedIn(db, type, field), target, validator), isComplete),
+          );
       } catch (thrown) {
-        findings.push(finding(`${target}:unchecked`, target, "warning", `the content of "${target}" was not searched for parts that are no longer declared, because its schema cannot be used: ${errorText(thrown)}`, "correct the schema, then run the command again"));
+        findings.push(
+          finding(
+            `${target}:unchecked`,
+            target,
+            "warning",
+            `the content of "${target}" was not searched for parts that are no longer declared, because its schema cannot be used: ${errorText(thrown)}`,
+            "correct the schema, then run the command again",
+          ),
+        );
       }
     }
   } finally {
@@ -159,7 +241,13 @@ export async function undeclaredContentFindings(file: string, root: string, conf
   return findings;
 }
 
-const findingsWith = (configs: ReadonlyMap<string, unknown>, root: string, file: string): Promise<Finding[]> => undeclaredContentFindings(file, root, configs.get("validate-jsonschema"), contentDefaultModel(configs.get("content-default")));
+const findingsWith = (configs: ReadonlyMap<string, unknown>, root: string, file: string): Promise<Finding[]> =>
+  undeclaredContentFindings(
+    file,
+    root,
+    configs.get("validate-jsonschema"),
+    contentDefaultModel(configs.get("content-default")),
+  );
 
 /** The findings of {@link undeclaredContentFindings} for the database `file` and the `modules` of a loaded project config, with the paths of its schema files below `root`. */
 export function undeclaredContentOf(modules: readonly ModuleEntry[], root: string, file: string): Promise<Finding[]> {
@@ -167,7 +255,11 @@ export function undeclaredContentOf(modules: readonly ModuleEntry[], root: strin
 }
 
 /** The findings of {@link undeclaredContentFindings} for the database `file` and the project at `root`, whose config `plugin` loads where there is no `kestrel.config.ts`. Throws when it does not load. */
-export async function undeclaredContentIn(root: string, plugin: UpgradePlugin | undefined, file: string): Promise<Finding[]> {
+export async function undeclaredContentIn(
+  root: string,
+  plugin: UpgradePlugin | undefined,
+  file: string,
+): Promise<Finding[]> {
   const { configs, problem } = await loadModuleConfigs(root, plugin);
   if (problem !== undefined) throw new Error(problem);
   return findingsWith(configs, root, file);
@@ -182,15 +274,23 @@ interface WiredPipelines {
   triggers: { http: ReadonlyArray<{ pipeline: string }> };
 }
 
-const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 function hasReader(authz: unknown, type: string, specs: readonly string[]): boolean {
   const required = specs.flatMap((spec) => (spec.startsWith(REQUIRE) ? [spec.slice(REQUIRE.length)] : []));
   if (required.some((permission) => permission.startsWith(`${type}.`) && permission !== `${type}.read`)) return false;
   if (!isRecord(authz) || !isRecord(authz.roles)) return true;
-  const callers = [...Object.values(authz.roles).map(strings), ...(specs.some((spec) => SIGNED_IN.has(spec)) ? [] : [strings(authz.anonymous)])];
-  const edits = (granted: string): boolean => granted === "*" || (granted.startsWith(`${type}.`) && granted !== `${type}.read`);
-  return callers.some((grants) => required.every((permission) => grants.some((granted) => matches(granted, permission))) && !grants.some(edits));
+  const callers = [
+    ...Object.values(authz.roles).map(strings),
+    ...(specs.some((spec) => SIGNED_IN.has(spec)) ? [] : [strings(authz.anonymous)]),
+  ];
+  const edits = (granted: string): boolean =>
+    granted === "*" || (granted.startsWith(`${type}.`) && granted !== `${type}.read`);
+  return callers.some(
+    (grants) =>
+      required.every((permission) => grants.some((granted) => matches(granted, permission))) && !grants.some(edits),
+  );
 }
 
 /**
@@ -218,7 +318,8 @@ export function undeclaredReadProblems(modules: readonly ModuleEntry[], manifest
       const type = parseStepArgument(spec.slice(read.length + 1)).target;
       const judged = fields.get(type);
       const step = `${DROP_UNDECLARED_STEP}:${type}`;
-      if (judged === undefined || specs.includes(step, index) || !hasReader(configs.get("authz-roles"), type, specs)) return [];
+      if (judged === undefined || specs.includes(step, index) || !hasReader(configs.get("authz-roles"), type, specs))
+        return [];
       return [
         {
           code: "undeclared-content-delivered",

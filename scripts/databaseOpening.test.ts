@@ -63,7 +63,18 @@ function thrownBy(open: () => { close: () => unknown }): unknown {
 }
 
 const replicationOf = (file: string) =>
-  createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86_400, retentionSeconds: 604_800, restoreOnStart: false }, createFakeBlobstore());
+  createReplicationSqlite(
+    {
+      file,
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 86_400,
+      retentionSeconds: 604_800,
+      restoreOnStart: false,
+    },
+    createFakeBlobstore(),
+  );
 
 describe("opening a database that is not in WAL mode yet while another connection works on it", () => {
   it.each(LOCKS)("lets persistence/sqlite wait while that one %s", async (_what, begin) => {

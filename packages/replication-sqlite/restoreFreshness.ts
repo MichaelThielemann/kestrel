@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { fileBirthMs, freshnessOf, readRestoreSidecar, restoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
+import {
+  fileBirthMs,
+  freshnessOf,
+  readRestoreSidecar,
+  restoredThisBoot,
+} from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -13,8 +18,13 @@ import type { ReplicaUncheckedNote, ReplicaUnusedNote } from "./noteCodes.ts";
 function holdsNoRows(file: string): boolean {
   const db = new DatabaseSync(file);
   try {
-    const tables = boundaryCast<Array<{ name: string }>>(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all(), "host");
-    return tables.every(({ name }) => db.prepare(`SELECT 1 FROM "${name.replaceAll('"', '""')}" LIMIT 1`).get() === undefined);
+    const tables = boundaryCast<Array<{ name: string }>>(
+      db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all(),
+      "host",
+    );
+    return tables.every(
+      ({ name }) => db.prepare(`SELECT 1 FROM "${name.replaceAll('"', '""')}" LIMIT 1`).get() === undefined,
+    );
   } finally {
     db.close();
   }
@@ -30,9 +40,23 @@ async function newestInReplica(blobs: Blobstore, prefix: string): Promise<string
 export function unacknowledgedRestore(file: string): PlacedRestore | null {
   const record = readRestoreSidecar(file);
   const placed = record.placed;
-  if (record.reported !== true || typeof record.restoredAtBootStartedAt !== "number" || typeof placed !== "object" || placed === null) return null;
-  if (typeof placed.generation !== "string" || typeof placed.origin !== "string" || (placed.nonce !== null && typeof placed.nonce !== "string")) return null;
-  return { applied: { generation: placed.generation, nonce: placed.nonce, restoredAt: record.restoredAtBootStartedAt }, origin: placed.origin };
+  if (
+    record.reported !== true ||
+    typeof record.restoredAtBootStartedAt !== "number" ||
+    typeof placed !== "object" ||
+    placed === null
+  )
+    return null;
+  if (
+    typeof placed.generation !== "string" ||
+    typeof placed.origin !== "string" ||
+    (placed.nonce !== null && typeof placed.nonce !== "string")
+  )
+    return null;
+  return {
+    applied: { generation: placed.generation, nonce: placed.nonce, restoredAt: record.restoredAtBootStartedAt },
+    origin: placed.origin,
+  };
 }
 
 function freshRestoreError(file: string, note?: string): string {
@@ -53,20 +77,35 @@ function freshRestoreError(file: string, note?: string): string {
  * check could not rule it out. A file the blobstore has no restore point for, or one that predates
  * this boot, is safe and only logged.
  */
-export async function checkSkippedRestore(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number, readBirth: (file: string) => number = fileBirthMs): Promise<void> {
+export async function checkSkippedRestore(
+  config: Config,
+  blobs: Blobstore,
+  logger: Logger,
+  bootStartedAt: number,
+  readBirth: (file: string) => number = fileBirthMs,
+): Promise<void> {
   if (restoredThisBoot(config.file, bootStartedAt)) {
-    logger.info("replication/sqlite: restore-on-start skipped", { file: config.file, reason: "file restored earlier in this boot" });
+    logger.info("replication/sqlite: restore-on-start skipped", {
+      file: config.file,
+      reason: "file restored earlier in this boot",
+    });
     return;
   }
   const freshness = freshnessOf(readBirth(config.file), bootStartedAt);
   if (freshness === "old") {
-    logger.info("replication/sqlite: restore-on-start skipped", { file: config.file, reason: "file present, older than this process" });
+    logger.info("replication/sqlite: restore-on-start skipped", {
+      file: config.file,
+      reason: "file present, older than this process",
+    });
     return;
   }
   let judgedByRows = false;
   if (freshness === "unknown") {
     if (!holdsNoRows(config.file)) {
-      logger.info("replication/sqlite: restore-on-start skipped", { file: config.file, reason: "file present, birth time unavailable on this file system; judged by whether any table holds a row" });
+      logger.info("replication/sqlite: restore-on-start skipped", {
+        file: config.file,
+        reason: "file present, birth time unavailable on this file system; judged by whether any table holds a row",
+      });
       return;
     }
     judgedByRows = true;
@@ -75,13 +114,24 @@ export async function checkSkippedRestore(config: Config, blobs: Blobstore, logg
   try {
     hasPoint = (await newestInReplica(blobs, config.prefix)) !== null;
   } catch (err) {
-    throw new Error(`replication/sqlite: could not check whether a restore point exists for ${config.file} before judging the skipped restore over it: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    throw new Error(
+      `replication/sqlite: could not check whether a restore point exists for ${config.file} before judging the skipped restore over it: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
   }
   if (!hasPoint) {
-    logger.info("replication/sqlite: restore-on-start skipped", { file: config.file, reason: "file present, no restore point" });
+    logger.info("replication/sqlite: restore-on-start skipped", {
+      file: config.file,
+      reason: "file present, no restore point",
+    });
     return;
   }
-  throw new Error(freshRestoreError(config.file, judgedByRows ? "birth time unavailable on this file system; judged by whether any table holds a row" : undefined));
+  throw new Error(
+    freshRestoreError(
+      config.file,
+      judgedByRows ? "birth time unavailable on this file system; judged by whether any table holds a row" : undefined,
+    ),
+  );
 }
 
 /**
@@ -89,7 +139,12 @@ export async function checkSkippedRestore(config: Config, blobs: Blobstore, logg
  * backup of the time `backedUpAt` while the replica holds data; null when the replica holds none.
  * `failed` is why the replica could not be checked, for the log.
  */
-export async function unusedReplicaNote(config: Config, blobs: Blobstore, backedUpAt: string | null, now: number): Promise<{ note: ReplicaUnusedNote | ReplicaUncheckedNote; failed?: KestrelError } | null> {
+export async function unusedReplicaNote(
+  config: Config,
+  blobs: Blobstore,
+  backedUpAt: string | null,
+  now: number,
+): Promise<{ note: ReplicaUnusedNote | ReplicaUncheckedNote; failed?: KestrelError } | null> {
   const time = Date.parse(backedUpAt ?? "");
   const facts = { code: "replica-unused", dataAt: Number.isNaN(time) ? null : time } as const;
   const text = (replica: string): string =>
@@ -98,8 +153,20 @@ export async function unusedReplicaNote(config: Config, blobs: Blobstore, backed
   try {
     generation = await newestInReplica(blobs, config.prefix);
   } catch (cause) {
-    const failed = asFailure("the replica could not be listed", cause instanceof Error && isKestrelError(cause.cause) ? cause.cause : cause);
-    return { note: { ...facts, replicaChecked: false, text: text(`the replica could not be checked (${failed.message}) and the replica was not used, because backup-blobstore is set up before this module`) }, failed };
+    const failed = asFailure(
+      "the replica could not be listed",
+      cause instanceof Error && isKestrelError(cause.cause) ? cause.cause : cause,
+    );
+    return {
+      note: {
+        ...facts,
+        replicaChecked: false,
+        text: text(
+          `the replica could not be checked (${failed.message}) and the replica was not used, because backup-blobstore is set up before this module`,
+        ),
+      },
+      failed,
+    };
   }
   if (generation === null) return null;
   const keptUntil = now + config.retentionSeconds * 1000;

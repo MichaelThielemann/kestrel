@@ -2,7 +2,10 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
-import { completenessContractTests, type RequiredPlaces } from "@michaelthielemann/kestrel-contracts/completeness.contract.test";
+import {
+  completenessContractTests,
+  type RequiredPlaces,
+} from "@michaelthielemann/kestrel-contracts/completeness.contract.test";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { boot, defineModule } from "@michaelthielemann/kestrel";
@@ -18,10 +21,16 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Schema = Record<string, unknown>;
 
-const make = (schemas: Record<string, Schema | string>, limits: { maxDepth?: number; maxNodes?: number; watch?: boolean } = {}): Promise<Validator> =>
-  createValidator({ schemas, maxDepth: 32, maxNodes: 20_000, ...limits }, dir, silentLogger);
+const make = (
+  schemas: Record<string, Schema | string>,
+  limits: { maxDepth?: number; maxNodes?: number; watch?: boolean } = {},
+): Promise<Validator> => createValidator({ schemas, maxDepth: 32, maxNodes: 20_000, ...limits }, dir, silentLogger);
 
-const ofKind = (type: string, kind: Schema): Schema => ({ ...kind, type: "object", properties: { ...boundaryCast<Schema>(kind.properties, "host"), type: { const: type } } });
+const ofKind = (type: string, kind: Schema): Schema => ({
+  ...kind,
+  type: "object",
+  properties: { ...boundaryCast<Schema>(kind.properties, "host"), type: { const: type } },
+});
 
 function schemaOf(places: RequiredPlaces): Schema {
   const properties = Object.fromEntries<Schema>([
@@ -30,15 +39,22 @@ function schemaOf(places: RequiredPlaces): Schema {
   ]);
   return {
     ...(places.required === undefined ? {} : { "x-kestrel-filled": places.required }),
-    ...(places.members === undefined && places.known === undefined && places.texts === undefined ? {} : { properties: { ...Object.fromEntries((places.known ?? []).map((name) => [name, {}])), ...properties } }),
+    ...(places.members === undefined && places.known === undefined && places.texts === undefined
+      ? {}
+      : { properties: { ...Object.fromEntries((places.known ?? []).map((name) => [name, {}])), ...properties } }),
     ...(places.known === undefined ? {} : { additionalProperties: false }),
-    ...(places.kinds === undefined ? {} : { oneOf: Object.entries(places.kinds).map(([type, kind]) => ofKind(type, schemaOf(kind))) }),
+    ...(places.kinds === undefined
+      ? {}
+      : { oneOf: Object.entries(places.kinds).map(([type, kind]) => ofKind(type, schemaOf(kind))) }),
     ...(places.entries === undefined ? {} : { items: schemaOf(places.entries) }),
   };
 }
 
 completenessContractTests(async (fields) => ({
-  completeness: await make(Object.fromEntries(Object.entries(fields).map(([target, places]) => [target, schemaOf(places)])), { maxNodes: 200 }),
+  completeness: await make(
+    Object.fromEntries(Object.entries(fields).map(([target, places]) => [target, schemaOf(places)])),
+    { maxNodes: 200 },
+  ),
   oversized: Array.from({ length: 201 }, () => ({})),
 }));
 
@@ -54,11 +70,29 @@ const CARD: Schema = {
         title: { type: "string" },
         kind: { anyOf: [{ type: "string" }, { type: "null" }] },
         caption: { anyOf: [{ type: "string" }, { type: "null" }] },
-        rows: { anyOf: [{ type: "array", items: { type: "object", properties: { label: { type: "string" } }, required: ["label"], "x-kestrel-filled": ["label"] } }, { type: "null" }] },
+        rows: {
+          anyOf: [
+            {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { label: { type: "string" } },
+                required: ["label"],
+                "x-kestrel-filled": ["label"],
+              },
+            },
+            { type: "null" },
+          ],
+        },
       },
       required: ["title"],
       "x-kestrel-filled": ["title"],
-      allOf: [{ if: { properties: { kind: { const: "photo" } }, required: ["kind"] }, then: { "x-kestrel-filled": ["caption"] } }],
+      allOf: [
+        {
+          if: { properties: { kind: { const: "photo" } }, required: ["kind"] },
+          then: { "x-kestrel-filled": ["caption"] },
+        },
+      ],
       additionalProperties: false,
     },
     off: { const: true },
@@ -68,14 +102,32 @@ const CARD: Schema = {
   "x-kestrel-filled": ["props"],
   additionalProperties: false,
 };
-const BOX: Schema = { type: "object", properties: { type: { const: "box" }, off: { const: true }, children: { type: "array", items: { $ref: "#/$defs/node" } } }, required: ["type"], additionalProperties: false };
+const BOX: Schema = {
+  type: "object",
+  properties: {
+    type: { const: "box" },
+    off: { const: true },
+    children: { type: "array", items: { $ref: "#/$defs/node" } },
+  },
+  required: ["type"],
+  additionalProperties: false,
+};
 const TREE: Schema = {
   type: "array",
   items: { $ref: "#/$defs/node" },
-  $defs: { node: { oneOf: [CARD, BOX], "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] } } },
+  $defs: {
+    node: {
+      oneOf: [CARD, BOX],
+      "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] },
+    },
+  },
 };
 
-const card = (props: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({ type: "card", props: { title: "a", ...props }, ...rest });
+const card = (props: Record<string, unknown>, rest: Record<string, unknown> = {}) => ({
+  type: "card",
+  props: { title: "a", ...props },
+  ...rest,
+});
 
 describe("x-kestrel-filled", () => {
   it("is not looked at by the check of a write, which answers as without it", async () => {
@@ -87,17 +139,33 @@ describe("x-kestrel-filled", () => {
 
   it("finds empty places through $ref, a union by type, an optional list and a condition", async () => {
     const validator = await make({ "notes.body": TREE });
-    const value = [{ type: "box", children: [card({ title: "", kind: "photo", rows: [{ label: "x" }, { label: "" }] })] }, card({ kind: "text" }), { type: "card" }];
-    expect(paths(validator, value)).toEqual(["/0/children/0/props/title", "/0/children/0/props/rows/1/label", "/0/children/0/props/caption", "/2/props"]);
+    const value = [
+      { type: "box", children: [card({ title: "", kind: "photo", rows: [{ label: "x" }, { label: "" }] })] },
+      card({ kind: "text" }),
+      { type: "card" },
+    ];
+    expect(paths(validator, value)).toEqual([
+      "/0/children/0/props/title",
+      "/0/children/0/props/rows/1/label",
+      "/0/children/0/props/caption",
+      "/2/props",
+    ]);
   });
 
   it("names a place once when two parts of the schema ask for it", async () => {
-    const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], allOf: [{ "x-kestrel-filled": ["a", "b"] }] } });
+    const validator = await make({
+      "notes.body": { "x-kestrel-filled": ["a"], allOf: [{ "x-kestrel-filled": ["a", "b"] }] },
+    });
     expect(validator.gaps("notes.body", { a: "" }, 10)).toEqual({ paths: ["/a", "/b"], total: 2 });
   });
 
   it("finds nothing in a value that fills one alternative of a union", async () => {
-    const either: Schema = { anyOf: [{ type: "object", "x-kestrel-filled": ["url"] }, { type: "object", "x-kestrel-filled": ["page"] }] };
+    const either: Schema = {
+      anyOf: [
+        { type: "object", "x-kestrel-filled": ["url"] },
+        { type: "object", "x-kestrel-filled": ["page"] },
+      ],
+    };
     const validator = await make({ "notes.body": either });
     expect(paths(validator, { url: "", page: "p" })).toEqual([]);
     expect(paths(validator, { url: "" })).toEqual(["/url", "/page"]);
@@ -115,7 +183,9 @@ describe("x-kestrel-filled", () => {
     try {
       expect(paths(validator, {}, "notes.period")).toEqual(["/from"]);
       writeFileSync(file, JSON.stringify({ "x-kestrel-filled": ["from", "to"] }));
-      await vi.waitFor(() => expect(paths(validator, {}, "notes.period")).toEqual(["/from", "/to"]), { timeout: 10_000 });
+      await vi.waitFor(() => expect(paths(validator, {}, "notes.period")).toEqual(["/from", "/to"]), {
+        timeout: 10_000,
+      });
       writeFileSync(file, JSON.stringify({ "x-kestrel-filled": "to" }));
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(paths(validator, {}, "notes.period")).toEqual(["/from", "/to"]);
@@ -125,11 +195,18 @@ describe("x-kestrel-filled", () => {
   });
 
   it("fails the start for a keyword of the wrong form", async () => {
-    for (const names of ["title", [], [1], ["a", "a"]]) await expect(make({ "notes.body": { "x-kestrel-filled": names } })).rejects.toThrow(SchemaLoadError);
-    await expect(make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": "off" } })).rejects.toThrow(SchemaLoadError);
+    for (const names of ["title", [], [1], ["a", "a"]])
+      await expect(make({ "notes.body": { "x-kestrel-filled": names } })).rejects.toThrow(SchemaLoadError);
+    await expect(
+      make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": "off" } }),
+    ).rejects.toThrow(SchemaLoadError);
     await expect(make({ "notes.body": { "x-kestrel-filled-unless": "off" } })).rejects.toThrow(SchemaLoadError);
-    await expect(make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { type: "nothing" } } })).rejects.toThrow(SchemaLoadError);
-    await expect(make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { $ref: "#/$defs/gone" } } })).rejects.toThrow(SchemaLoadError);
+    await expect(
+      make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { type: "nothing" } } }),
+    ).rejects.toThrow(SchemaLoadError);
+    await expect(
+      make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { $ref: "#/$defs/gone" } } }),
+    ).rejects.toThrow(SchemaLoadError);
   });
 });
 
@@ -137,22 +214,37 @@ describe("x-kestrel-filled-unless", () => {
   it("asks for nothing in an object the condition matches, at any depth below it", async () => {
     const validator = await make({ "notes.body": TREE });
     const empty = card({ title: "" }, { children: [card({ title: "" })] });
-    expect(paths(validator, [{ ...empty, off: true }, { type: "card", off: true }, { type: "box", off: true, children: [empty] }])).toEqual([]);
+    expect(
+      paths(validator, [
+        { ...empty, off: true },
+        { type: "card", off: true },
+        { type: "box", off: true, children: [empty] },
+      ]),
+    ).toEqual([]);
     expect(paths(validator, [{ ...empty, off: true }, empty])).toEqual(["/1/props/title", "/1/children/0/props/title"]);
   });
 
   it("covers only what lies below the object, not a neighbour whose path starts alike", async () => {
     const validator = await make({ "notes.body": TREE });
-    const many = Array.from({ length: 12 }, (_, index) => ({ ...card({ title: "" }), ...(index === 1 ? { off: true } : {}) }));
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      ...card({ title: "" }),
+      ...(index === 1 ? { off: true } : {}),
+    }));
     expect(paths(validator, many)).toEqual(many.flatMap((_, index) => (index === 1 ? [] : [`/${index}/props/title`])));
   });
 
   it("leaves an alternative that holds an exempt object as good as it is", async () => {
     const off: Schema = { properties: { off: { const: true } }, required: ["off"] };
-    const items: Schema = { type: "array", items: { type: "object", "x-kestrel-filled": ["label"], "x-kestrel-filled-unless": off } };
+    const items: Schema = {
+      type: "array",
+      items: { type: "object", "x-kestrel-filled": ["label"], "x-kestrel-filled-unless": off },
+    };
     const link: Schema = { type: "object", properties: { items }, "x-kestrel-filled": ["url"] };
     const page: Schema = { type: "object", properties: { items }, "x-kestrel-filled": ["page"] };
-    for (const [first, second] of [[link, page], [page, link]]) {
+    for (const [first, second] of [
+      [link, page],
+      [page, link],
+    ]) {
       const validator = await make({ "notes.body": { anyOf: [first, second] } });
       expect(paths(validator, { url: "u", items: [{ off: true }] })).toEqual([]);
       expect(paths(validator, { items: [{ off: true }] })).toEqual(["/page", "/url"]);
@@ -161,8 +253,14 @@ describe("x-kestrel-filled-unless", () => {
   });
 
   it("does not turn a condition of the schema round that looks at an exempt object", async () => {
-    const entry: Schema = { type: "object", required: ["kind"], "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] } };
-    const validator = await make({ "notes.body": { if: { properties: { entry }, required: ["entry"] }, then: { "x-kestrel-filled": ["title"] } } });
+    const entry: Schema = {
+      type: "object",
+      required: ["kind"],
+      "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] },
+    };
+    const validator = await make({
+      "notes.body": { if: { properties: { entry }, required: ["entry"] }, then: { "x-kestrel-filled": ["title"] } },
+    });
     expect(paths(validator, { entry: { kind: "a" } })).toEqual(["/title"]);
     expect(paths(validator, { entry: { kind: "a", off: true } })).toEqual(["/title"]);
     expect(paths(validator, { entry: { off: true } })).toEqual([]);
@@ -172,30 +270,57 @@ describe("x-kestrel-filled-unless", () => {
     const off: Schema = { properties: { off: { const: true } }, required: ["off"] };
     const entries: Schema[] = [
       { type: "object", "x-kestrel-filled": ["label"], "x-kestrel-filled-unless": off },
-      { type: "object", properties: { inner: { type: "object", "x-kestrel-filled": ["label"] } }, "x-kestrel-filled-unless": off },
+      {
+        type: "object",
+        properties: { inner: { type: "object", "x-kestrel-filled": ["label"] } },
+        "x-kestrel-filled-unless": off,
+      },
       { allOf: [{ "x-kestrel-filled": ["label"] }, { "x-kestrel-filled-unless": off }] },
     ];
     for (const entry of entries) {
-      const validator = await make({ "notes.body": { if: { properties: { entry } }, then: { "x-kestrel-filled": ["x"] }, else: { "x-kestrel-filled": ["y"] } } });
+      const validator = await make({
+        "notes.body": {
+          if: { properties: { entry } },
+          then: { "x-kestrel-filled": ["x"] },
+          else: { "x-kestrel-filled": ["y"] },
+        },
+      });
       expect(paths(validator, { entry: { off: true, inner: {} } }), JSON.stringify(entry)).toEqual(["/x"]);
     }
   });
 
   it("speaks of objects only, so a list or a text is never exempt", async () => {
-    const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { required: ["off"] }, items: { "x-kestrel-filled": ["label"] } } });
+    const validator = await make({
+      "notes.body": {
+        "x-kestrel-filled": ["a"],
+        "x-kestrel-filled-unless": { required: ["off"] },
+        items: { "x-kestrel-filled": ["label"] },
+      },
+    });
     expect(paths(validator, [{}])).toEqual(["/0/label"]);
     expect(paths(validator, "text")).toEqual([]);
   });
 
   it("holds for an object whatever part of the schema names the exemption", async () => {
-    const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], allOf: [{ "x-kestrel-filled": ["b"] }, { "x-kestrel-filled-unless": { required: ["off"] } }] } });
+    const validator = await make({
+      "notes.body": {
+        "x-kestrel-filled": ["a"],
+        allOf: [{ "x-kestrel-filled": ["b"] }, { "x-kestrel-filled-unless": { required: ["off"] } }],
+      },
+    });
     expect(paths(validator, { off: 1 })).toEqual([]);
     expect(paths(validator, {})).toEqual(["/a", "/b"]);
   });
 
   it("adds nothing to what the check of a write accepts", async () => {
     const schema: Schema = { type: "object", properties: { a: { type: "string" } }, unevaluatedProperties: false };
-    const keyed = await make({ "notes.body": { ...schema, "x-kestrel-filled": ["a", "off"], "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] } } });
+    const keyed = await make({
+      "notes.body": {
+        ...schema,
+        "x-kestrel-filled": ["a", "off"],
+        "x-kestrel-filled-unless": { properties: { off: { const: true } }, required: ["off"] },
+      },
+    });
     const plain = await make({ "notes.body": schema });
     for (const value of [{ a: "" }, { a: "x", off: true }, { off: 1 }, {}, "text"]) {
       expect(keyed.check("notes.body", value)).toEqual(plain.check("notes.body", value));
@@ -215,7 +340,10 @@ describe("x-kestrel-filled-unless", () => {
     for (const schema of schemas) {
       const plain = await make({ "notes.body": schema });
       const keyed = await make({ "notes.body": { ...schema, ...keywords } });
-      for (const value of ["text", [1], 5, {}, { a: "x", c: 1 }]) expect(keyed.check("notes.body", value), JSON.stringify([schema, value])).toEqual(plain.check("notes.body", value));
+      for (const value of ["text", [1], 5, {}, { a: "x", c: 1 }])
+        expect(keyed.check("notes.body", value), JSON.stringify([schema, value])).toEqual(
+          plain.check("notes.body", value),
+        );
     }
   });
 
@@ -225,7 +353,13 @@ describe("x-kestrel-filled-unless", () => {
   });
 
   it("reads a condition that points into the schema", async () => {
-    const validator = await make({ "notes.body": { "x-kestrel-filled": ["a"], "x-kestrel-filled-unless": { $ref: "#/$defs/off" }, $defs: { off: { required: ["off"] } } } });
+    const validator = await make({
+      "notes.body": {
+        "x-kestrel-filled": ["a"],
+        "x-kestrel-filled-unless": { $ref: "#/$defs/off" },
+        $defs: { off: { required: ["off"] } },
+      },
+    });
     expect(paths(validator, { off: 1 })).toEqual([]);
     expect(paths(validator, {})).toEqual(["/a"]);
   });
@@ -239,8 +373,13 @@ describe("x-kestrel-filled-unless", () => {
 
 describe("two providers of completeness@1", () => {
   it("answer the same places in the same order for the same values", async () => {
-    const row: RequiredPlaces = { required: ["label", "count"], members: { rows: { entries: { required: ["label"] } } } };
-    const places: RequiredPlaces = { entries: { ...row, members: { ...row.members, range: { required: ["from", "to"] } } } };
+    const row: RequiredPlaces = {
+      required: ["label", "count"],
+      members: { rows: { entries: { required: ["label"] } } },
+    };
+    const places: RequiredPlaces = {
+      entries: { ...row, members: { ...row.members, range: { required: ["from", "to"] } } },
+    };
     const validator = await make({ "notes.body": schemaOf(places) });
     const fake = createFakeCompleteness({ "notes.body": places });
     let seed = 7;
@@ -257,7 +396,9 @@ describe("two providers of completeness@1", () => {
         ["rows", depth === 0 ? [] : Array.from({ length: next(4) }, () => entry(depth - 1))],
       ];
       const start = next(members.length);
-      return Object.fromEntries([...members.slice(start), ...members.slice(0, start)].filter(([, value]) => value !== undefined));
+      return Object.fromEntries(
+        [...members.slice(start), ...members.slice(0, start)].filter(([, value]) => value !== undefined),
+      );
     };
     let total = 0;
     for (let run = 0; run < 300; run += 1) {
@@ -285,7 +426,14 @@ describe("validate/jsonschema as a provider of completeness@1", () => {
       },
     });
     const kestrel = await boot({
-      config: { modules: [{ use: "./reader", config: {} }, { use: "./validate", config: { schemas: { "notes.body": TREE } } }], triggers: [], http: null },
+      config: {
+        modules: [
+          { use: "./reader", config: {} },
+          { use: "./validate", config: { schemas: { "notes.body": TREE } } },
+        ],
+        triggers: [],
+        http: null,
+      },
       modules: { "./reader": reader, "./validate": module },
       pipelines: [],
       logger: silentLogger,

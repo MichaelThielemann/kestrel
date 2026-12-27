@@ -27,7 +27,9 @@ export function startedPrevious(run: Pick<UpdateRun, "records">): StartedPreviou
   const start = later.find((r) => r.step === "start" && r.state === "started");
   const { generation, nonce } = promoted.data;
   if (start === undefined || typeof generation !== "string" || typeof nonce !== "string") return null;
-  const droplet = later.filter((r) => r.step === "restore-droplet" && (r.state === "done" || r.state === "skipped")).at(-1)?.data.droplet;
+  const droplet = later
+    .filter((r) => r.step === "restore-droplet" && (r.state === "done" || r.state === "skipped"))
+    .at(-1)?.data.droplet;
   return { generation, nonce, droplet: typeof droplet === "string" ? droplet : null, startedAt: start.at };
 }
 
@@ -56,8 +58,10 @@ export function stoppedVersions(run: UpdateRun): Readonly<Record<string, string>
  * process ended: while such a generation is the newest, what that app saved was never shipped.
  */
 export function sealedBeforeStops(run: UpdateRun): string[] {
-  return run.records.filter((r) => r.step === "stop").flatMap((r) => {
-    const names: unknown[] = Array.isArray(r.data.sealedBefore) ? r.data.sealedBefore : [];
-    return names.filter((name) => typeof name === "string");
-  });
+  return run.records
+    .filter((r) => r.step === "stop")
+    .flatMap((r) => {
+      const names: unknown[] = Array.isArray(r.data.sealedBefore) ? r.data.sealedBefore : [];
+      return names.filter((name) => typeof name === "string");
+    });
 }

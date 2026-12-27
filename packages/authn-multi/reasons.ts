@@ -4,7 +4,8 @@ export const AUTHN_REASONS = {
   username: "another account holds the name",
   "too-long": "the name or a role has more characters than allowed; `field` names it and `limit` the number",
   "account-beyond-rights": "the account has rights the caller does not have, so the caller may not change it",
-  "role-beyond-rights": "a role grants rights the caller does not have, so the caller may not give it to an account; `roles` names each",
+  "role-beyond-rights":
+    "a role grants rights the caller does not have, so the caller may not give it to an account; `roles` names each",
   "roles-fixed": "the pipeline fixes the roles of the accounts it creates, and the request names some",
   unknown: "the failure names no reason of this list",
 } as const;

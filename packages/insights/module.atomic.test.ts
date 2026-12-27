@@ -23,7 +23,11 @@ const store = defineModule({
   describe: () => ({
     safe: { summary: "safe", reads: [], writes: [], atomicSafe: true },
   }),
-  atomicScope: async (_instance, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => ({
+  atomicScope: async (
+    _instance,
+    info: AtomicScopeInfo,
+    body: () => Promise<AtomicVerdict>,
+  ): Promise<AtomicOutcome> => ({
     kind: "settled",
     verdict: await body(),
   }),
@@ -37,7 +41,7 @@ describe("the manifest of a grouped instance validates against insights.readMani
     ];
     const kestrel = await boot({
       config: { modules: [{ use: "store" }, { use: "insights" }], triggers: [], http: null },
-      modules: { "store": store, "insights": insightsModule },
+      modules: { store: store, insights: insightsModule },
       pipelines,
       logger: silentLogger,
       validateOutput: true,

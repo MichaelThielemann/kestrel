@@ -16,11 +16,27 @@ afterEach(() => {
 function memory(): Blobstore {
   const blobs = new Map<string, Uint8Array>();
   return {
-    async put(key, data) { blobs.set(key, new Uint8Array(data)); return ok(); },
-    async get(key) { return ok(blobs.get(key) ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move() { return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([key]) => key.startsWith(prefix ?? "")).map(([key, data]) => ({ key, size: data.byteLength }))); },
+    async put(key, data) {
+      blobs.set(key, new Uint8Array(data));
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key) ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move() {
+      return ok();
+    },
+    async list(prefix) {
+      return ok(
+        [...blobs]
+          .filter(([key]) => key.startsWith(prefix ?? ""))
+          .map(([key, data]) => ({ key, size: data.byteLength })),
+      );
+    },
   };
 }
 
@@ -49,7 +65,14 @@ function fresh(): { dir: string; file: string } {
 async function boot(file: string, blobs: Blobstore) {
   const logged: string[] = [];
   const log = (message: string): void => void logged.push(message);
-  const deps = { get: <T>(): T => boundaryCast<T>(blobs, "host"), logger: { step() {}, debug() {}, info: log, warn: log, error: log }, bootStartedAt: Date.now(), eventTriggers: [], find: () => undefined, root: dirname(file) };
+  const deps = {
+    get: <T>(): T => boundaryCast<T>(blobs, "host"),
+    logger: { step() {}, debug() {}, info: log, warn: log, error: log },
+    bootStartedAt: Date.now(),
+    eventTriggers: [],
+    find: () => undefined,
+    root: dirname(file),
+  };
   const instance = await module.setup(module.configSchema.parse({ file, siteId: "site" }), deps);
   return { instance, logged, health: () => module.health?.(instance), stop: async () => module.teardown?.(instance) };
 }

@@ -2,5 +2,6 @@
 export const REFERENCES_INSTANCE_STATE = {
   references_index: "the references found in the stored documents and whether their targets exist",
   references_meta: "the configuration the index was built with and whether it is complete",
-  references_outdated: "the entries a process with another configuration has saved since, whose references are read again",
+  references_outdated:
+    "the entries a process with another configuration has saved since, whose references are read again",
 } as const;

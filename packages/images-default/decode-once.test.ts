@@ -8,13 +8,24 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, ITEMS, VARIANTS, createImages } from "./impl.ts";
+import {
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_MAX_ATTEMPTS,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  ITEMS,
+  VARIANTS,
+  createImages,
+} from "./impl.ts";
 import type { Config, Variant } from "./impl.ts";
 import { createSessions, decodePixels, type Decoder, type Pixels, type SessionRequest, type Watch } from "./session.ts";
 import { render as renderOriginal, type Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
-type MemoryBlobstore = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; onPut: { current: (key: string) => void } };
+type MemoryBlobstore = Blobstore & {
+  blobs: Map<string, { data: Uint8Array; contentType: string }>;
+  onPut: { current: (key: string) => void };
+};
 
 function memoryBlobstore(): MemoryBlobstore {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -27,15 +38,38 @@ function memoryBlobstore(): MemoryBlobstore {
       blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
       return ok();
     },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: 5 };
+const baseConfig: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  chunk: 20,
+  staleAfterMs: 60000,
+  maxAttempts: DEFAULT_MAX_ATTEMPTS,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: 5,
+};
 
 const THUMB: Size = { name: "thumb", width: 320, fit: "inside", format: "webp", quality: 82 };
 const SMALL: Size = { name: "small", width: 640, fit: "inside", format: "webp", quality: 82 };
@@ -85,13 +119,22 @@ async function setup(pictures: Record<string, Uint8Array>, options: Options = {}
   const db = createFakePersistence();
   const media = createFakeMedia();
   const clock = { now: 1000 };
-  for (const [id, data] of Object.entries(pictures)) media.add({ id, contentType: options.contentType ?? "image/jpeg", data, filename: "photo.jpg", createdAt: 1000 });
+  for (const [id, data] of Object.entries(pictures))
+    media.add({ id, contentType: options.contentType ?? "image/jpeg", data, filename: "photo.jpg", createdAt: 1000 });
   const images = await createImages(
     { ...baseConfig, sizes: options.sizes ?? [THUMB, SMALL], ...options.config },
-    { blobs, db, media, logger: noLogger, ...(options.decode ? { decode: options.decode } : {}), ...(options.render ? { render: options.render } : {}) },
+    {
+      blobs,
+      db,
+      media,
+      logger: noLogger,
+      ...(options.decode ? { decode: options.decode } : {}),
+      ...(options.render ? { render: options.render } : {}),
+    },
     () => clock.now,
   );
-  const rows = async (id = "m1"): Promise<Map<string, Variant>> => new Map(expectOk(await db.findMany<Variant>(VARIANTS, { mediaId: id })).items.map((row) => [row.size, row]));
+  const rows = async (id = "m1"): Promise<Map<string, Variant>> =>
+    new Map(expectOk(await db.findMany<Variant>(VARIANTS, { mediaId: id })).items.map((row) => [row.size, row]));
   const states = async (id = "m1"): Promise<string[]> => [...(await rows(id)).values()].map((row) => row.state);
   return { blobs, db, clock, images, rows, states };
 }
@@ -136,12 +179,25 @@ describe("images/default: the original is decoded once per run", () => {
   });
 
   it.each([
-    ["a grey picture, which decodes to three channels", "image/jpeg", 3, () => solid().toColourspace("b-w").jpeg().toBuffer()],
-    ["a grey picture with transparency, which decodes to four", "image/png", 4, () => solid().toColourspace("b-w").ensureAlpha(0.5).png().toBuffer()],
+    [
+      "a grey picture, which decodes to three channels",
+      "image/jpeg",
+      3,
+      () => solid().toColourspace("b-w").jpeg().toBuffer(),
+    ],
+    [
+      "a grey picture with transparency, which decodes to four",
+      "image/png",
+      4,
+      () => solid().toColourspace("b-w").ensureAlpha(0.5).png().toBuffer(),
+    ],
     ["a picture with transparency", "image/png", 4, () => solid().ensureAlpha(0.5).png().toBuffer()],
   ])("counts the decoded bytes of %s", async (_what, contentType, channels, make) => {
     const data = await make();
-    for (const [decodeOnceMaxBytes, decodes] of [[WIDTH * HEIGHT * channels - 1, 0], [WIDTH * HEIGHT * channels, 1]] as const) {
+    for (const [decodeOnceMaxBytes, decodes] of [
+      [WIDTH * HEIGHT * channels - 1, 0],
+      [WIDTH * HEIGHT * channels, 1],
+    ] as const) {
       const { decode, count } = counting();
       const w = await setup({ m1: data }, { decode, contentType, config: { decodeOnceMaxBytes } });
       expectOk(await w.images.generate("m1"));
@@ -153,10 +209,17 @@ describe("images/default: the original is decoded once per run", () => {
   it.each([
     ["a progressive jpeg", "image/jpeg", () => solid().jpeg({ progressive: true }).toBuffer()],
     ["an interlaced png", "image/png", () => solid().png({ progressive: true }).toBuffer()],
-    ["a jpeg turned by its EXIF orientation", "image/jpeg", () => solid().withMetadata({ orientation: 6 }).jpeg().toBuffer()],
+    [
+      "a jpeg turned by its EXIF orientation",
+      "image/jpeg",
+      () => solid().withMetadata({ orientation: 6 }).jpeg().toBuffer(),
+    ],
   ])("reserves twice the decoded bytes for %s", async (_what, contentType, make) => {
     const data = await make();
-    for (const [decodeOnceMaxBytes, decodes] of [[PICTURE * 2 - 1, 0], [PICTURE * 2, 1]] as const) {
+    for (const [decodeOnceMaxBytes, decodes] of [
+      [PICTURE * 2 - 1, 0],
+      [PICTURE * 2, 1],
+    ] as const) {
       const { decode, count } = counting();
       const w = await setup({ m1: data }, { decode, contentType, config: { decodeOnceMaxBytes } });
       expectOk(await w.images.generate("m1"));
@@ -165,9 +228,14 @@ describe("images/default: the original is decoded once per run", () => {
   });
 
   it("has the default budget when the option is missing", async () => {
-    const data = await sharp({ create: { width: 6000, height: 4500, channels: 3, background: "#336699" } }).jpeg({ progressive: true }).toBuffer();
+    const data = await sharp({ create: { width: 6000, height: 4500, channels: 3, background: "#336699" } })
+      .jpeg({ progressive: true })
+      .toBuffer();
     const { decode, count } = counting();
-    const w = await setup({ m1: data }, { decode, config: boundaryCast<Partial<Config>>({ decodeOnceMaxBytes: undefined }, "host") });
+    const w = await setup(
+      { m1: data },
+      { decode, config: boundaryCast<Partial<Config>>({ decodeOnceMaxBytes: undefined }, "host") },
+    );
     expectOk(await w.images.generate("m1"));
     expect(count()).toBe(0);
     expect(await w.states()).toEqual(["done", "done"]);
@@ -179,7 +247,14 @@ describe("images/default: the original is decoded once per run", () => {
     const data = await jpeg();
     const render: Renderer = async (input, _size, planned) => {
       inputs.push(input.byteLength);
-      return { data: new Uint8Array([1]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
+      return {
+        data: new Uint8Array([1]),
+        width: planned.width,
+        height: planned.height,
+        format: planned.format,
+        ext: planned.format,
+        contentType: `image/${planned.format}`,
+      };
     };
     const w = await setup({ m1: data }, { decode, render });
     expectOk(await w.images.generate("m1"));
@@ -251,7 +326,10 @@ describe("images/default: the budget for decoded pictures", () => {
       }
       return decodePixels(data, options);
     });
-    const w = await setup({ m1: await holder(), m2: await other(), m3: await jpeg(), m4: await other() }, { decode, config: { decodeOnceMaxBytes: PICTURE * 3 } });
+    const w = await setup(
+      { m1: await holder(), m2: await other(), m3: await jpeg(), m4: await other() },
+      { decode, config: { decodeOnceMaxBytes: PICTURE * 3 } },
+    );
     const first = w.images.generate("m1");
     await started.passed;
     expectOk(await w.images.generate("m2"));
@@ -274,8 +352,18 @@ describe("images/default: the budget for decoded pictures", () => {
   };
 
   it.each<[string, Decoder, Partial<Config>]>([
-    ["the decode failed", async () => { throw new Error("broken pixels"); }, {}],
-    ["the decode handed over no usable pixels", async () => ({ data: new Uint8Array(1), width: WIDTH, height: HEIGHT, channels: 3 }), {}],
+    [
+      "the decode failed",
+      async () => {
+        throw new Error("broken pixels");
+      },
+      {},
+    ],
+    [
+      "the decode handed over no usable pixels",
+      async () => ({ data: new Uint8Array(1), width: WIDTH, height: HEIGHT, channels: 3 }),
+      {},
+    ],
   ])("is free again after %s", async (_why, first, config) => {
     const { decode, count } = counting(failingOnce(first));
     const data = await jpeg();
@@ -289,14 +377,19 @@ describe("images/default: the budget for decoded pictures", () => {
   it("keeps the share of a decode that timed out until that decode settles", async () => {
     const release = gate();
     const settled = gate();
-    const { decode, count } = counting(failingOnce(async (data, options) => {
-      await release.passed;
-      const pixels = await decodePixels(data, options);
-      settled.open();
-      return pixels;
-    }));
+    const { decode, count } = counting(
+      failingOnce(async (data, options) => {
+        await release.passed;
+        const pixels = await decodePixels(data, options);
+        settled.open();
+        return pixels;
+      }),
+    );
     const data = await jpeg();
-    const w = await setup({ m1: data, m2: data, m3: data }, { decode, config: { decodeOnceMaxBytes: PICTURE, renderTimeoutMs: 100 } });
+    const w = await setup(
+      { m1: data, m2: data, m3: data },
+      { decode, config: { decodeOnceMaxBytes: PICTURE, renderTimeoutMs: 100 } },
+    );
     expectOk(await w.images.generate("m1"));
     expectOk(await w.images.generate("m2"));
     expect(count()).toBe(1);
@@ -321,10 +414,20 @@ describe("images/default: the budget for decoded pictures", () => {
   });
 
   it("is given no more than the decoded picture takes when the header promised less", async () => {
-    const bigger: Decoder = (data, options) => decodePixels(data, options).then(async () => {
-      const side = 2000;
-      return { data: new Uint8Array(await sharp({ create: { width: side, height: side, channels: 3, background: "#000000" } }).raw().toBuffer()), width: side, height: side, channels: 3 };
-    });
+    const bigger: Decoder = (data, options) =>
+      decodePixels(data, options).then(async () => {
+        const side = 2000;
+        return {
+          data: new Uint8Array(
+            await sharp({ create: { width: side, height: side, channels: 3, background: "#000000" } })
+              .raw()
+              .toBuffer(),
+          ),
+          width: side,
+          height: side,
+          channels: 3,
+        };
+      });
     const { decode, count } = counting(bigger);
     const data = await jpeg();
     const w = await setup({ m1: data, m2: data }, { decode, config: { decodeOnceMaxBytes: PICTURE } });
@@ -338,7 +441,9 @@ describe("images/default: the budget for decoded pictures", () => {
 });
 
 describe("images/default: a decode that fails", () => {
-  const throws: Decoder = async () => { throw new Error("broken pixels"); };
+  const throws: Decoder = async () => {
+    throw new Error("broken pixels");
+  };
 
   it("renders every size from the original in the same run", async () => {
     const { decode, count } = counting(throws);
@@ -355,7 +460,8 @@ describe("images/default: a decode that fails", () => {
     expectOk(await w.images.plan(["m1"]));
     expectOk(await w.images.generate("m1"));
     expect(count()).toBe(1);
-    for (const row of (await w.rows()).values()) expect(row).toMatchObject({ state: "error", attempts: 1, errorCode: "render-failed" });
+    for (const row of (await w.rows()).values())
+      expect(row).toMatchObject({ state: "error", attempts: 1, errorCode: "render-failed" });
   });
 
   it("has given the budget back before it renders from the original", async () => {
@@ -381,7 +487,12 @@ describe("images/default: a decode that fails", () => {
     expectOk(await w.images.generate("m1"));
     expect(count()).toBe(1);
     const rows = await w.rows();
-    expect(rows.get("thumb")).toMatchObject({ state: "error", attempts: 1, errorCode: "render-timeout", error: "render timed out after 100ms" });
+    expect(rows.get("thumb")).toMatchObject({
+      state: "error",
+      attempts: 1,
+      errorCode: "render-timeout",
+      error: "render timed out after 100ms",
+    });
     expect(rows.get("small")).toMatchObject({ state: "pending", attempts: 0 });
     expect(w.blobs.blobs.size).toBe(0);
   });
@@ -407,7 +518,9 @@ describe("images/default: a decode that fails", () => {
     takeOver = async () => {
       if (taken) return;
       taken = true;
-      expectOk(await w.db.updateMany(ITEMS, { mediaId: "m1" }, { writer: "someone-else", writerUntil: w.clock.now + 60000 }));
+      expectOk(
+        await w.db.updateMany(ITEMS, { mediaId: "m1" }, { writer: "someone-else", writerUntil: w.clock.now + 60000 }),
+      );
     };
     let written = 0;
     w.blobs.onPut.current = () => {
@@ -457,7 +570,10 @@ describe("images/default: the decoded pixels are freed", () => {
   }
 
   const watch = (signal: AbortSignal = new AbortController().signal): Watch => ({ signal, started: () => {} });
-  const request = (signal: AbortSignal = new AbortController().signal): SessionRequest => ({ decodeOnce: true, ...watch(signal) });
+  const request = (signal: AbortSignal = new AbortController().signal): SessionRequest => ({
+    decodeOnce: true,
+    ...watch(signal),
+  });
 
   it("frees them when the run ends", async () => {
     const { decode, kept } = keeping();
@@ -502,7 +618,11 @@ describe("images/default: the decoded pixels are freed", () => {
 
   it("leaves pixels alone that are only a part of a larger buffer", async () => {
     const shared = new Uint8Array(PICTURE + 8);
-    const open = createSessions(renderOriginal, async () => ({ data: shared.subarray(8), width: WIDTH, height: HEIGHT, channels: 3 }), PICTURE);
+    const open = createSessions(
+      renderOriginal,
+      async () => ({ data: shared.subarray(8), width: WIDTH, height: HEIGHT, channels: 3 }),
+      PICTURE,
+    );
     (await open(await jpeg(), request())).close();
     expect(shared.byteLength).toBe(PICTURE + 8);
   });
@@ -538,9 +658,17 @@ describe("images/default: the picture decoded once looks as read per render", ()
   ];
 
   it.each([
-    ["a jpeg turned by its EXIF orientation", "image/jpeg", () => gradient().withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer()],
+    [
+      "a jpeg turned by its EXIF orientation",
+      "image/jpeg",
+      () => gradient().withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer(),
+    ],
     ["a png with transparency", "image/png", () => gradient().ensureAlpha(0.4).png().toBuffer()],
-    ["a jpeg with a P3 colour profile", "image/jpeg", () => gradient().withIccProfile("p3").jpeg({ quality: 95 }).toBuffer()],
+    [
+      "a jpeg with a P3 colour profile",
+      "image/jpeg",
+      () => gradient().withIccProfile("p3").jpeg({ quality: 95 }).toBuffer(),
+    ],
     ["a grey jpeg", "image/jpeg", () => gradient().toColourspace("b-w").jpeg().toBuffer()],
     ["a progressive jpeg", "image/jpeg", () => gradient().jpeg({ progressive: true }).toBuffer()],
   ])("for %s", async (_what, contentType, make) => {
@@ -559,8 +687,19 @@ describe("images/default: the picture decoded once looks as read per render", ()
     for (const size of sizes) {
       const row = once.rows.get(size.name)!;
       expect(row.state, size.name).toBe("done");
-      const [a, b] = await Promise.all([sharp(once.bytes(size.name)).metadata(), sharp(each.bytes(size.name)).metadata()]);
-      expect([a.width, a.height, a.format, a.channels, a.space, a.hasProfile, a.orientation], size.name).toEqual([b.width, b.height, b.format, b.channels, b.space, b.hasProfile, b.orientation]);
+      const [a, b] = await Promise.all([
+        sharp(once.bytes(size.name)).metadata(),
+        sharp(each.bytes(size.name)).metadata(),
+      ]);
+      expect([a.width, a.height, a.format, a.channels, a.space, a.hasProfile, a.orientation], size.name).toEqual([
+        b.width,
+        b.height,
+        b.format,
+        b.channels,
+        b.space,
+        b.hasProfile,
+        b.orientation,
+      ]);
       expect([a.width, a.height], size.name).toEqual([row.width, row.height]);
       expect(await difference(once.bytes(size.name), each.bytes(size.name)), size.name).toBeLessThan(5);
     }

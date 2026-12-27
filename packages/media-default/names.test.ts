@@ -31,7 +31,11 @@ function cpuMs(run: () => void): number {
 
 describe("an uploaded name with a long run of hyphens", () => {
   it("is corrected in the time its length takes", () => {
-    expect(cpuMs(() => { correctUploadName(`a${"-".repeat(1 << 16)}b.png`, "image/png"); })).toBeLessThan(500);
+    expect(
+      cpuMs(() => {
+        correctUploadName(`a${"-".repeat(1 << 16)}b.png`, "image/png");
+      }),
+    ).toBeLessThan(500);
   });
 });
 
@@ -48,14 +52,22 @@ describe("correctFileName", () => {
 
   it("runs where node's modules and its globals are missing", async () => {
     const { href } = new URL("./names.ts", import.meta.url);
-    const { stdout } = await run(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", WITHOUT_NODE(href, 'correctFileName("Über uns.PNG")')]);
+    const { stdout } = await run(process.execPath, [
+      "--disable-warning=ExperimentalWarning",
+      "--input-type=module",
+      "-e",
+      WITHOUT_NODE(href, 'correctFileName("Über uns.PNG")'),
+    ]);
     expect(JSON.parse(stdout)).toEqual({ value: "Ueber-uns.PNG", changes: ["address-form"] });
   }, 30_000);
 });
 
 describe("correctUploadName", () => {
   it("answers the name an upload stores and what changed", () => {
-    expect(correctUploadName("Über uns.PNG", "image/png")).toEqual({ value: "Ueber-uns.png", changes: ["address-form"] });
+    expect(correctUploadName("Über uns.PNG", "image/png")).toEqual({
+      value: "Ueber-uns.png",
+      changes: ["address-form"],
+    });
     expect(correctUploadName("logo.svg", "image/svg+xml", true)).toEqual({ value: "logo.svg", changes: [] });
     expect(correctUploadName("logo.svg", "image/svg+xml").value).toBe(nameFor("logo.svg", "image/svg+xml"));
   });
@@ -82,7 +94,27 @@ describe("judgeFileName", () => {
 });
 
 describe("extensionIn", () => {
-  it.each(["a.jpg", "a.b.jpg", ".jpg", "..jpg", "a..jpg", "a.", ".", "..", "", "a", "a/b.jpg", "a/.jpg", "a.jpg/", "a.jpg/b", "/.jpg", "a.jpg//", "a.JPG", "a.jpg ", "a\\.jpg"])("finds the extension of %j that node finds", (name) => {
+  it.each([
+    "a.jpg",
+    "a.b.jpg",
+    ".jpg",
+    "..jpg",
+    "a..jpg",
+    "a.",
+    ".",
+    "..",
+    "",
+    "a",
+    "a/b.jpg",
+    "a/.jpg",
+    "a.jpg/",
+    "a.jpg/b",
+    "/.jpg",
+    "a.jpg//",
+    "a.JPG",
+    "a.jpg ",
+    "a\\.jpg",
+  ])("finds the extension of %j that node finds", (name) => {
     expect(extensionIn(name)).toBe(extname(name).toLowerCase() === ".jpg" ? extname(name) : "");
   });
 });

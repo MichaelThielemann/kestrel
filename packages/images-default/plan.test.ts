@@ -12,7 +12,7 @@ describe("plannedFormat and plannedExt", () => {
     expect(plannedExt(webpSize, "image/png")).toBe("webp");
   });
 
-  it("for format \"original\", matches jpeg, png, webp and avif content types", () => {
+  it('for format "original", matches jpeg, png, webp and avif content types', () => {
     expect(plannedFormat(originalSize, "image/jpeg")).toBe("jpeg");
     expect(plannedFormat(originalSize, "image/png")).toBe("png");
     expect(plannedFormat(originalSize, "image/webp")).toBe("webp");
@@ -35,56 +35,91 @@ describe("plannedFormat and plannedExt", () => {
 
 describe("plannedDimensions", () => {
   it("inside without height: limited by the original when it is smaller than W", () => {
-    expect(plannedDimensions({ name: "s", width: 1024, fit: "inside", format: "webp", quality: 82 }, 500, 300)).toEqual({ width: 500, height: 300 });
+    expect(plannedDimensions({ name: "s", width: 1024, fit: "inside", format: "webp", quality: 82 }, 500, 300)).toEqual(
+      { width: 500, height: 300 },
+    );
   });
 
   it("inside without height: limited by W when the original is larger", () => {
-    expect(plannedDimensions({ name: "s", width: 1024, fit: "inside", format: "webp", quality: 82 }, 2000, 1000)).toEqual({ width: 1024, height: 512 });
+    expect(
+      plannedDimensions({ name: "s", width: 1024, fit: "inside", format: "webp", quality: 82 }, 2000, 1000),
+    ).toEqual({ width: 1024, height: 512 });
   });
 
   it("inside with height: width-limited", () => {
-    expect(plannedDimensions({ name: "s", width: 800, height: 800, fit: "inside", format: "webp", quality: 82 }, 2000, 1000)).toEqual({ width: 800, height: 400 });
+    expect(
+      plannedDimensions({ name: "s", width: 800, height: 800, fit: "inside", format: "webp", quality: 82 }, 2000, 1000),
+    ).toEqual({ width: 800, height: 400 });
   });
 
   it("inside with height: height-limited", () => {
-    expect(plannedDimensions({ name: "s", width: 2000, height: 400, fit: "inside", format: "webp", quality: 82 }, 1000, 2000)).toEqual({ width: 200, height: 400 });
+    expect(
+      plannedDimensions(
+        { name: "s", width: 2000, height: 400, fit: "inside", format: "webp", quality: 82 },
+        1000,
+        2000,
+      ),
+    ).toEqual({ width: 200, height: 400 });
   });
 
   it("inside with height: a smaller original is never enlarged", () => {
-    expect(plannedDimensions({ name: "s", width: 2000, height: 2000, fit: "inside", format: "webp", quality: 82 }, 500, 300)).toEqual({ width: 500, height: 300 });
+    expect(
+      plannedDimensions({ name: "s", width: 2000, height: 2000, fit: "inside", format: "webp", quality: 82 }, 500, 300),
+    ).toEqual({ width: 500, height: 300 });
   });
 
   it("cover: crops to the declared aspect from a larger original", () => {
-    expect(plannedDimensions({ name: "s", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 }, 2000, 2000)).toEqual({ width: 320, height: 200 });
+    expect(
+      plannedDimensions({ name: "s", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 }, 2000, 2000),
+    ).toEqual({ width: 320, height: 200 });
   });
 
   it("cover: keeps the declared aspect without enlarging when the original is smaller in one dimension", () => {
-    expect(plannedDimensions({ name: "s", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 }, 160, 200)).toEqual({ width: 160, height: 100 });
+    expect(
+      plannedDimensions({ name: "s", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 }, 160, 200),
+    ).toEqual({ width: 160, height: 100 });
   });
 
   it("cover: keeps the declared aspect without enlarging when the original is smaller in both dimensions", () => {
-    expect(plannedDimensions({ name: "s", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 }, 100, 100)).toEqual({ width: 100, height: 63 });
+    expect(
+      plannedDimensions({ name: "s", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 }, 100, 100),
+    ).toEqual({ width: 100, height: 63 });
   });
 
   it("every value is at least 1", () => {
-    expect(plannedDimensions({ name: "s", width: 2000, fit: "inside", format: "webp", quality: 82 }, 1, 1000)).toEqual({ width: 1, height: 1000 });
+    expect(plannedDimensions({ name: "s", width: 2000, fit: "inside", format: "webp", quality: 82 }, 1, 1000)).toEqual({
+      width: 1,
+      height: 1000,
+    });
   });
 
   it("cover with a crop: plans from the crop, so a crop smaller than the size gives a smaller variant of the same ratio", () => {
     const cover: Size = { name: "s", width: 1600, height: 900, fit: "cover", format: "webp", quality: 82 };
-    expect(plannedDimensions(cover, 4000, 3000, { left: 0, top: 0, width: 3200, height: 1800 })).toEqual({ width: 1600, height: 900 });
-    expect(plannedDimensions(cover, 4000, 3000, { left: 100, top: 100, width: 800, height: 450 })).toEqual({ width: 800, height: 450 });
+    expect(plannedDimensions(cover, 4000, 3000, { left: 0, top: 0, width: 3200, height: 1800 })).toEqual({
+      width: 1600,
+      height: 900,
+    });
+    expect(plannedDimensions(cover, 4000, 3000, { left: 100, top: 100, width: 800, height: 450 })).toEqual({
+      width: 800,
+      height: 450,
+    });
     expect(plannedDimensions(cover, 4000, 3000, null)).toEqual(plannedDimensions(cover, 4000, 3000));
   });
 
   it("inside ignores a crop", () => {
     const inside: Size = { name: "s", width: 1024, fit: "inside", format: "webp", quality: 82 };
-    expect(plannedDimensions(inside, 2000, 1000, { left: 0, top: 0, width: 500, height: 500 })).toEqual({ width: 1024, height: 512 });
+    expect(plannedDimensions(inside, 2000, 1000, { left: 0, top: 0, width: 500, height: 500 })).toEqual({
+      width: 1024,
+      height: 512,
+    });
   });
 });
 
 describe("orientedOriginalDimensions", () => {
-  const grey = (width: number, height: number): Promise<Buffer> => sharp(Buffer.alloc(width * height), { raw: { width, height, channels: 1 } }).png().toBuffer();
+  const grey = (width: number, height: number): Promise<Buffer> =>
+    sharp(Buffer.alloc(width * height), { raw: { width, height, channels: 1 } })
+      .png()
+      .toBuffer();
 
   it("reads an original of the 50-megapixel camera class with the default limit", async () => {
     expect(await orientedOriginalDimensions(await grey(8192, 6144))).toEqual({ width: 8192, height: 6144 });
@@ -97,12 +132,17 @@ describe("orientedOriginalDimensions", () => {
   }, 30_000);
 
   it("reads plain width and height with no orientation tag", async () => {
-    const data = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#000" } }).jpeg().toBuffer();
+    const data = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#000" } })
+      .jpeg()
+      .toBuffer();
     expect(await orientedOriginalDimensions(data)).toEqual({ width: 300, height: 200 });
   });
 
   it("swaps width and height for a rotated EXIF orientation", async () => {
-    const data = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#000" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const data = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#000" } })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
     expect(await orientedOriginalDimensions(data)).toEqual({ width: 200, height: 300 });
   });
 
@@ -111,7 +151,9 @@ describe("orientedOriginalDimensions", () => {
   });
 
   it("returns null for an interlaced PNG above the pixel limit and reads it at the limit", async () => {
-    const data = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#336699" } }).png({ progressive: true }).toBuffer();
+    const data = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#336699" } })
+      .png({ progressive: true })
+      .toBuffer();
     expect(await orientedOriginalDimensions(data, 119_999)).toBeNull();
     expect(await orientedOriginalDimensions(data, 120_000)).toEqual({ width: 400, height: 300 });
     expect(await orientedOriginalDimensions(data)).toEqual({ width: 400, height: 300 });

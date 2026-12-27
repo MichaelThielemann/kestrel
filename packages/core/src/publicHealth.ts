@@ -24,7 +24,9 @@ export function publicProgress(modules: InstanceHealth["modules"]): PublicProgre
 }
 
 /** The status and the body of `http.healthPath`: `ok`, `restartRequired`, and `progress` while a module works on something in the background. */
-export function publicHealth({ ok, restartRequired, modules = [] }: HealthReading = { ok: true, restartRequired: false }): [status: number, body: Record<string, unknown>] {
+export function publicHealth(
+  { ok, restartRequired, modules = [] }: HealthReading = { ok: true, restartRequired: false },
+): [status: number, body: Record<string, unknown>] {
   const progress = publicProgress(modules);
   return [restartRequired ? 503 : 200, { ok, restartRequired, ...(progress.length === 0 ? {} : { progress }) }];
 }

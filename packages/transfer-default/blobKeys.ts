@@ -15,7 +15,17 @@ export function blobKeyTemplates(input: unknown): BlobKeyTemplate[] {
   const config = configSchema.parse(input);
   return [
     { name: "part of an uploaded file", option: "prefix", prefix: config.prefix, pattern: "uploads/{job}/{part}" },
-    { name: "part of an export archive", option: "prefix", prefix: config.prefix, pattern: "uploads/{job}/{archive}/{part}" },
-    { name: "media file staged by an import", option: "prefix", prefix: config.prefix, pattern: "jobs/{job}/files/{file}/{chunk}" },
+    {
+      name: "part of an export archive",
+      option: "prefix",
+      prefix: config.prefix,
+      pattern: "uploads/{job}/{archive}/{part}",
+    },
+    {
+      name: "media file staged by an import",
+      option: "prefix",
+      prefix: config.prefix,
+      pattern: "jobs/{job}/files/{file}/{chunk}",
+    },
   ];
 }

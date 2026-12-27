@@ -6,7 +6,13 @@ import { expectErr, expectOk } from "../testing/result.ts";
 import { createAdvancing, type Advancing } from "./jobs.advancing.ts";
 import { RESTS, type JobState } from "./jobs.steps.ts";
 
-const jobState = (id: string, more: Partial<JobState> = {}): JobState => ({ id, phase: "running", generation: 0, updatedAt: 0, ...more });
+const jobState = (id: string, more: Partial<JobState> = {}): JobState => ({
+  id,
+  phase: "running",
+  generation: 0,
+  updatedAt: 0,
+  ...more,
+});
 
 describe("passes over the running jobs", () => {
   let jobs: JobState[];
@@ -25,17 +31,21 @@ describe("passes over the running jobs", () => {
     most = 0;
     step = () => Promise.resolve(ok({ goesOn: false, took: 0 }));
     const logger: Logger = { ...silentLogger, error: (message) => void lines.push(message) };
-    advancing = createAdvancing(logger, { failed: "advancing failed", next: "the next one tries again", held: "a later one tries again" }, async () => {
-      most = Math.max(most, ++underWay);
-      for (const job of [...jobs]) {
-        await advancing.step(job, () => {
-          taken.push(job.id);
-          return step(job.id);
-        });
-      }
-      underWay--;
-      return ok({ jobs: jobs.length, cut: false });
-    });
+    advancing = createAdvancing(
+      logger,
+      { failed: "advancing failed", next: "the next one tries again", held: "a later one tries again" },
+      async () => {
+        most = Math.max(most, ++underWay);
+        for (const job of [...jobs]) {
+          await advancing.step(job, () => {
+            taken.push(job.id);
+            return step(job.id);
+          });
+        }
+        underWay--;
+        return ok({ jobs: jobs.length, cut: false });
+      },
+    );
   });
 
   const nudged = async (jobId?: string): Promise<string[]> => {
@@ -65,7 +75,10 @@ describe("passes over the running jobs", () => {
 
   it("leave a job that failed or rests out until a request, and hold up no other one", async () => {
     jobs = [jobState("full"), jobState("quiet"), jobState("other")];
-    step = (id) => Promise.resolve(id === "full" ? err(failure("TRANSIENT", "full")) : ok(id === "quiet" ? RESTS : { goesOn: false, took: 0 }));
+    step = (id) =>
+      Promise.resolve(
+        id === "full" ? err(failure("TRANSIENT", "full")) : ok(id === "quiet" ? RESTS : { goesOn: false, took: 0 }),
+      );
     expect(await nudged()).toEqual(["full", "quiet", "other"]);
     expect(await nudged()).toEqual(["other"]);
     expect(await nudged("full")).toEqual(["full", "other"]);

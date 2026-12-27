@@ -1,11 +1,40 @@
-
 import { findAll, isAstNode, parseTs, span, type AstNode } from "./ast.ts";
 import type { SourceRule, SourceRuleContext } from "./plugin.ts";
 import type { Edit } from "./report.ts";
 import { projectSourceFiles } from "./projectFiles.ts";
 import { finding, upgradingDocs } from "./ruleHelpers.ts";
-const DESCRIPTION_DROPPING = new Set(["strict", "passthrough", "strip", "catchall", "extend", "merge", "partial", "required", "pick", "omit", "safeExtend", "or", "and", "extract", "exclude", "rest"]);
-const WRAPPERS = new Set(["optional", "default", "prefault", "nullable", "nullish", "array", "catch", "readonly", "nonoptional", "exactOptional", "pipe", "transform"]);
+const DESCRIPTION_DROPPING = new Set([
+  "strict",
+  "passthrough",
+  "strip",
+  "catchall",
+  "extend",
+  "merge",
+  "partial",
+  "required",
+  "pick",
+  "omit",
+  "safeExtend",
+  "or",
+  "and",
+  "extract",
+  "exclude",
+  "rest",
+]);
+const WRAPPERS = new Set([
+  "optional",
+  "default",
+  "prefault",
+  "nullable",
+  "nullish",
+  "array",
+  "catch",
+  "readonly",
+  "nonoptional",
+  "exactOptional",
+  "pipe",
+  "transform",
+]);
 const ZOD_IMPORT = /["']zod["']/;
 
 function importedName(specifier: AstNode): string | undefined {
@@ -21,9 +50,16 @@ function zodNamespaces(root: AstNode): Set<string> {
     if (decl.importKind === "type" || !isAstNode(decl.source) || decl.source.value !== "zod") continue;
     const specifiers: unknown[] = Array.isArray(decl.specifiers) ? decl.specifiers : [];
     for (const specifier of specifiers) {
-      if (!isAstNode(specifier) || specifier.importKind === "type" || !isAstNode(specifier.local) || typeof specifier.local.name !== "string") continue;
+      if (
+        !isAstNode(specifier) ||
+        specifier.importKind === "type" ||
+        !isAstNode(specifier.local) ||
+        typeof specifier.local.name !== "string"
+      )
+        continue;
       const isNamespace = specifier.type === "ImportNamespaceSpecifier" || specifier.type === "ImportDefaultSpecifier";
-      if (isNamespace || (specifier.type === "ImportSpecifier" && importedName(specifier) === "z")) names.add(specifier.local.name);
+      if (isNamespace || (specifier.type === "ImportSpecifier" && importedName(specifier) === "z"))
+        names.add(specifier.local.name);
     }
   }
   return names;
@@ -42,7 +78,8 @@ function memberCall(node: AstNode): MemberCall | undefined {
   const callee = node.callee;
   if (!isAstNode(callee) || callee.type !== "MemberExpression" || callee.computed === true) return undefined;
   const { object, property } = callee;
-  if (!isAstNode(object) || !isAstNode(property) || property.type !== "Identifier" || typeof property.name !== "string") return undefined;
+  if (!isAstNode(object) || !isAstNode(property) || property.type !== "Identifier" || typeof property.name !== "string")
+    return undefined;
   const args = Array.isArray(node.arguments) ? node.arguments.filter((a): a is AstNode => isAstNode(a)) : [];
   return { call: node, object, property, name: property.name, args };
 }
@@ -57,11 +94,21 @@ function describeOrderEdits(file: string, source: string, root: AstNode): Edit[]
   for (const call of calls) {
     if (call.name !== "describe" || call.args.length !== 1) continue;
     let last = call;
-    for (let next = byReceiver.get(last.call); next !== undefined && DESCRIPTION_DROPPING.has(next.name); next = byReceiver.get(last.call)) last = next;
+    for (
+      let next = byReceiver.get(last.call);
+      next !== undefined && DESCRIPTION_DROPPING.has(next.name);
+      next = byReceiver.get(last.call)
+    )
+      last = next;
     if (last === call) continue;
     const describeEnd = span(call.call).end;
     edits.push({ file, start: span(call.object).end, end: describeEnd, text: "" });
-    edits.push({ file, start: span(last.call).end, end: span(last.call).end, text: `.${source.slice(span(call.property).start, describeEnd)}` });
+    edits.push({
+      file,
+      start: span(last.call).end,
+      end: span(last.call).end,
+      text: `.${source.slice(span(call.property).start, describeEnd)}`,
+    });
   }
   return edits;
 }
@@ -80,7 +127,11 @@ function overwrittenSecretCount(root: AstNode): number {
   let count = 0;
   for (const call of calls) {
     if (!isSecretMark(call)) continue;
-    for (let next = byReceiver.get(call.call); next !== undefined && !WRAPPERS.has(next.name); next = byReceiver.get(next.call)) {
+    for (
+      let next = byReceiver.get(call.call);
+      next !== undefined && !WRAPPERS.has(next.name);
+      next = byReceiver.get(next.call)
+    ) {
       if (next.name !== "describe") continue;
       if (next.args.length === 1 && !isSecretMark(next)) count++;
       break;
@@ -114,7 +165,10 @@ function zodFiles(ctx: SourceRuleContext): ZodFile[] {
   return out;
 }
 
-function scanZodFiles(ctx: SourceRuleContext, scan: (file: string, source: string, root: AstNode, namespaces: ReadonlySet<string>) => Edit[]): Array<{ file: string; edits: Edit[] }> {
+function scanZodFiles(
+  ctx: SourceRuleContext,
+  scan: (file: string, source: string, root: AstNode, namespaces: ReadonlySet<string>) => Edit[],
+): Array<{ file: string; edits: Edit[] }> {
   return zodFiles(ctx)
     .map(({ file, source, root, namespaces }) => ({ file, edits: scan(file, source, root, namespaces) }))
     .filter(({ edits }) => edits.length > 0);
@@ -155,4 +209,3 @@ export const zodDescribeOrderRule: SourceRule = {
     return [...moved, ...overwritten];
   },
 };
-

@@ -4,7 +4,16 @@ import { PREFIXES } from "../harness.fixture.ts";
 import { buildDatabase, listGenerations, promote } from "../replica.ts";
 import { appClock } from "../serverTime.ts";
 import { abort } from "./abort.ts";
-import { continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, type Scenario } from "./scenario.fixture.ts";
+import {
+  continueRun,
+  createScenario,
+  deployUntil,
+  guardStarts,
+  newestOrigin,
+  rowsOf,
+  runOf,
+  type Scenario,
+} from "./scenario.fixture.ts";
 import { nextCommandNow } from "./status.ts";
 import { UPDATE_EXIT, type DeployStep } from "./types.ts";
 
@@ -21,12 +30,20 @@ async function scenario(): Promise<Scenario> {
 
 const promotedGenerations = async (s: Scenario): Promise<string[]> => {
   const out: string[] = [];
-  for (const g of await listGenerations(s.h.store, PREFIXES.replica)) if (g.files["origin.json"] !== undefined) out.push(g.name);
+  for (const g of await listGenerations(s.h.store, PREFIXES.replica))
+    if (g.files["origin.json"] !== undefined) out.push(g.name);
   return out;
 };
 
 describe("update abort", () => {
-  for (const step of ["stage", "precopy", "stop", "seal", "cutover-backup", "migrate"] as const satisfies readonly DeployStep[]) {
+  for (const step of [
+    "stage",
+    "precopy",
+    "stop",
+    "seal",
+    "cutover-backup",
+    "migrate",
+  ] as const satisfies readonly DeployStep[]) {
     it(`after ${step}, before the promotion, starts the previous release on the unchanged replica`, async () => {
       const s = await scenario();
       const violations = guardStarts(s);
@@ -38,7 +55,9 @@ describe("update abort", () => {
       expect(outcome).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
       expect((await s.h.target.status()).state).toBe("started");
       expect(s.h.target.current).toBe(s.previousDroplet);
-      expect(s.h.target.actions.slice(before)).toEqual(["stop", "seal", "cutover-backup", "migrate"].includes(step) ? ["start"] : []);
+      expect(s.h.target.actions.slice(before)).toEqual(
+        ["stop", "seal", "cutover-backup", "migrate"].includes(step) ? ["start"] : [],
+      );
       expect(await promotedGenerations(s)).toEqual([]);
       expect(violations).toEqual([]);
       const last = (await runOf(s, deployed.runId)).records.at(-1);
@@ -83,7 +102,17 @@ describe("update abort", () => {
     const violations = guardStarts(s);
     const deployed = await deployUntil(s, "migrate");
     const clock = await appClock(deployed.ctx);
-    await promote({ store: s.h.store, prefix: PREFIXES.replica, target: s.h.target, database: deployed.ctx.workspace.path("migrated.db"), origin: { kind: "upgrade", source: "unrecorded" }, serverNow: clock.now, skewMs: clock.skewMs, clock: Date.now, poll: { delayMs: 5 } });
+    await promote({
+      store: s.h.store,
+      prefix: PREFIXES.replica,
+      target: s.h.target,
+      database: deployed.ctx.workspace.path("migrated.db"),
+      origin: { kind: "upgrade", source: "unrecorded" },
+      serverNow: clock.now,
+      skewMs: clock.skewMs,
+      clock: Date.now,
+      poll: { delayMs: 5 },
+    });
     const { ctx, run } = await continueRun(s, deployed.runId, "update abort");
     expect(run.promoted).toBeNull();
     const outcome = await abort(ctx, run);
@@ -101,13 +130,25 @@ describe("update abort", () => {
       if (newest === undefined) throw new Error("no generation");
       const database = deployed.ctx.workspace.path("restored.db");
       await buildDatabase(s.h.store, PREFIXES.replica, newest, database);
-      const placed = await promote({ store: s.h.store, prefix: PREFIXES.replica, target: s.h.target, database, origin: { kind: "restore", source: "prod-other" }, serverNow: clock.now, skewMs: clock.skewMs, clock: Date.now, poll: { delayMs: 5 } });
+      const placed = await promote({
+        store: s.h.store,
+        prefix: PREFIXES.replica,
+        target: s.h.target,
+        database,
+        origin: { kind: "restore", source: "prod-other" },
+        serverNow: clock.now,
+        skewMs: clock.skewMs,
+        clock: Date.now,
+        poll: { delayMs: 5 },
+      });
       const { ctx, run } = await continueRun(s, deployed.runId, "update abort");
       if (saves) {
         await s.h.target.start();
         s.h.target.app?.run(`INSERT INTO pages VALUES ('kept', 'Saved by hand', '')`);
         await s.h.target.app?.sync();
-        expect(await nextCommandNow(ctx, run, "update deploy")).toBe(`kestrel update abort --env prod --run ${deployed.runId}`);
+        expect(await nextCommandNow(ctx, run, "update deploy")).toBe(
+          `kestrel update abort --env prod --run ${deployed.runId}`,
+        );
       }
       expect(await abort(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
       expect(s.h.target.app?.restoredFrom).toBe(placed.generation);
@@ -159,7 +200,9 @@ describe("update abort", () => {
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written while halted");
     expect((await listBackups(first.ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
 
-    const { ctx, run } = await continueRun(s, deployed.runId, "update abort", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
+    const { ctx, run } = await continueRun(s, deployed.runId, "update abort", {
+      answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" },
+    });
     const outcome = await abort(ctx, run);
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.done);
     expect(s.h.output.info.join("\n")).toContain("pages: 1 newer row(s) dropped");

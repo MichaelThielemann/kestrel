@@ -1,5 +1,11 @@
 import { isSchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
-import { ADDRESS_MARK, FILLED_MARKS, HTML_MARK, REFERENCE_MARKS, type SchemaMark } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
+import {
+  ADDRESS_MARK,
+  FILLED_MARKS,
+  HTML_MARK,
+  REFERENCE_MARKS,
+  type SchemaMark,
+} from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
 import { isRecord } from "./guards.ts";
@@ -32,7 +38,15 @@ export const schemaMarkRule: Rule = {
         return schemaWalk(schema, matchesPattern)
           .unread(marks)
           .map(({ place, message, hint }, index) =>
-            finding(`${ID}:${token}:${target}:${place}:${index}`, ID, `${target}: ${message}; from 7.0.0 on the start fails with it`, hint, { file, module: entry.use, path: `${target} ${place}` }, undefined, upgradingDocs("validate-schema-mark")),
+            finding(
+              `${ID}:${token}:${target}:${place}:${index}`,
+              ID,
+              `${target}: ${message}; from 7.0.0 on the start fails with it`,
+              hint,
+              { file, module: entry.use, path: `${target} ${place}` },
+              undefined,
+              upgradingDocs("validate-schema-mark"),
+            ),
           );
       });
     });

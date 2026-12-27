@@ -10,25 +10,63 @@ const svg = (inside: string, attributes = "") => `<svg xmlns="http://www.w3.org/
 const removedFrom = (text: string) => {
   const { svg: cleaned, removed } = cleanSvg(text);
   expect(cleaned).toBe(sanitizeSvg(text));
-  return removed.map(({ element, attribute, count }) => `${count} ${attribute === undefined ? "" : `${attribute} on `}<${element}>`);
+  return removed.map(
+    ({ element, attribute, count }) => `${count} ${attribute === undefined ? "" : `${attribute} on `}<${element}>`,
+  );
 };
 
 describe("what cleaning took out of an SVG", () => {
   it("counts elements by name, those inside of a removed one too, and attributes by name and element", () => {
-    expect(removedFrom(svg('<rect onload="a()"/><script>b()</script><rect onload="c()" data-name="d"/><foreignObject><div onclick="e()">f</div></foreignObject><image href="/g.png"/>'))).toEqual(["2 onload on <rect>", "1 data-name on <rect>", "1 <script>", "1 <foreignObject>", "1 <div>", "1 <image>"]);
+    expect(
+      removedFrom(
+        svg(
+          '<rect onload="a()"/><script>b()</script><rect onload="c()" data-name="d"/><foreignObject><div onclick="e()">f</div></foreignObject><image href="/g.png"/>',
+        ),
+      ),
+    ).toEqual([
+      "2 onload on <rect>",
+      "1 data-name on <rect>",
+      "1 <script>",
+      "1 <foreignObject>",
+      "1 <div>",
+      "1 <image>",
+    ]);
   });
 
   it("counts a reference to another document", () => {
-    expect(removedFrom(svg('<use href="https://a.example/b.svg#c"/><use href="#d"/><rect fill="url(//a.example/e)" stroke="url(#f)"/>'))).toEqual(["1 href on <use>", "1 fill on <rect>"]);
+    expect(
+      removedFrom(
+        svg(
+          '<use href="https://a.example/b.svg#c"/><use href="#d"/><rect fill="url(//a.example/e)" stroke="url(#f)"/>',
+        ),
+      ),
+    ).toEqual(["1 href on <use>", "1 fill on <rect>"]);
   });
 
   it("counts a style only when a part of it is not carried over to the elements", () => {
-    expect(removedFrom(svg('<style>.a{fill:red}</style><rect class="a" style="stroke:blue;stroke-width:2"/>'))).toEqual([]);
-    expect(removedFrom(svg('<style type="text/css">.a{fill:red;}\n/* b */ .b,.c{opacity:.5}</style><rect class="a"/>'))).toEqual([]);
+    expect(removedFrom(svg('<style>.a{fill:red}</style><rect class="a" style="stroke:blue;stroke-width:2"/>'))).toEqual(
+      [],
+    );
+    expect(
+      removedFrom(svg('<style type="text/css">.a{fill:red;}\n/* b */ .b,.c{opacity:.5}</style><rect class="a"/>')),
+    ).toEqual([]);
     expect(removedFrom(svg("<style/><style> </style><rect style=''/>"))).toEqual([]);
-    for (const css of ["rect{fill:red}", "@import url(a.css);", "@media print{.a{fill:red}}", ".a{cursor:pointer}", ".a{fill:url(//a.example/b)}", ".a{fill:red;.b{fill:blue}}", ".a{", ".a:hover{fill:red}"]) expect(removedFrom(svg(`<style>.z{fill:red}</style><style>${css}</style>`)), css).toEqual(["1 <style>"]);
+    for (const css of [
+      "rect{fill:red}",
+      "@import url(a.css);",
+      "@media print{.a{fill:red}}",
+      ".a{cursor:pointer}",
+      ".a{fill:url(//a.example/b)}",
+      ".a{fill:red;.b{fill:blue}}",
+      ".a{",
+      ".a:hover{fill:red}",
+    ])
+      expect(removedFrom(svg(`<style>.z{fill:red}</style><style>${css}</style>`)), css).toEqual(["1 <style>"]);
     expect(removedFrom(svg('<style type="text/less">.a{fill:red}</style>'))).toEqual(["1 <style>"]);
-    for (const style of ["cursor:pointer", "fill:red;enable-background:new", "fill:url(//a.example/b)", "}{"]) expect(removedFrom(svg(`<rect style="fill:red"/><rect style="${style}"/>`)), style).toEqual(["1 style on <rect>"]);
+    for (const style of ["cursor:pointer", "fill:red;enable-background:new", "fill:url(//a.example/b)", "}{"])
+      expect(removedFrom(svg(`<rect style="fill:red"/><rect style="${style}"/>`)), style).toEqual([
+        "1 style on <rect>",
+      ]);
   });
 
   it("finds nothing in a file that is only spelled another way, and nothing in a cleaned one", () => {
@@ -44,7 +82,10 @@ describe("what cleaning took out of an SVG", () => {
   it("keeps the text of a CDATA section, and reads no markup in it", () => {
     const kept: [string, string][] = [
       ["<text><![CDATA[Label]]></text>", "<text>Label</text>"],
-      ["<text>a<![CDATA[b > c & <b onclick='d()'>e</b> &amp;]]>f</text>", "<text>ab &gt; c &amp; &lt;b onclick='d()'&gt;e&lt;/b&gt; &amp;amp;f</text>"],
+      [
+        "<text>a<![CDATA[b > c & <b onclick='d()'>e</b> &amp;]]>f</text>",
+        "<text>ab &gt; c &amp; &lt;b onclick='d()'&gt;e&lt;/b&gt; &amp;amp;f</text>",
+      ],
       ["<text><![CDATA[a]]b]>c]]><![CDATA[]]><![CDATA[d]]></text>", "<text>a]]b]&gt;cd</text>"],
       ["<!-- <![CDATA[ --><text>a</text><!-- ]]> -->", "<text>a</text>"],
       ["<text>a &lt;![CDATA[b]]&gt;</text>", "<text>a &lt;![CDATA[b]]&gt;</text>"],
@@ -53,8 +94,14 @@ describe("what cleaning took out of an SVG", () => {
       expect(cleanSvg(svg(inside)), inside).toEqual({ svg: svg(stored), removed: [] });
       expect(removedFrom(svg(stored)), stored).toEqual([]);
     }
-    expect(cleanSvg("<svg><text><![CDATA[a</text><script>b()</script></svg>")).toEqual({ svg: "<svg><text>a&lt;/text&gt;&lt;script&gt;b()&lt;/script&gt;&lt;/svg&gt;</text></svg>", removed: [] });
-    expect(cleanSvg(svg('<script><![CDATA["</script><rect onload=c()/>"]]></script>'))).toEqual({ svg: svg(""), removed: [{ element: "script", count: 1 }] });
+    expect(cleanSvg("<svg><text><![CDATA[a</text><script>b()</script></svg>")).toEqual({
+      svg: "<svg><text>a&lt;/text&gt;&lt;script&gt;b()&lt;/script&gt;&lt;/svg&gt;</text></svg>",
+      removed: [],
+    });
+    expect(cleanSvg(svg('<script><![CDATA["</script><rect onload=c()/>"]]></script>'))).toEqual({
+      svg: svg(""),
+      removed: [{ element: "script", count: 1 }],
+    });
     expect(removedFrom(svg("<style><![CDATA[.a{fill:red}/* > */]]></style><rect class='a'/>"))).toEqual([]);
   });
 
@@ -67,7 +114,9 @@ describe("what cleaning took out of an SVG", () => {
 
   it("takes a time that grows with the length of the file", () => {
     const measure = (count: number): number => {
-      const text = svg(Array.from({ length: count }, (_, i) => `<x${i} y${i}="1"/><rect y${i}="1"/><!-- a --><![CDATA[b]]>`).join(""));
+      const text = svg(
+        Array.from({ length: count }, (_, i) => `<x${i} y${i}="1"/><rect y${i}="1"/><!-- a --><![CDATA[b]]>`).join(""),
+      );
       const start = performance.now();
       cleanSvg(text);
       return performance.now() - start;
@@ -82,13 +131,31 @@ describe("sanitize.svg", () => {
   const files = [
     { field: "file", filename: "a.svg", contentType: "image/svg+xml", data: encode(svg("<rect/>")) },
     { field: "file", filename: "b.png", contentType: "image/png", data: encode("<script>") },
-    { field: "file", filename: "c.svg", contentType: "image/svg+xml", data: encode(svg("<rect/><script>steal()</script>")) },
+    {
+      field: "file",
+      filename: "c.svg",
+      contentType: "image/svg+xml",
+      data: encode(svg("<rect/><script>steal()</script>")),
+    },
   ];
   const clean = async (own: Partial<Context> = {}): Promise<Context> => {
-    const steps = boundaryCast<Record<string, (ctx: Context) => Promise<{ value: Context }>>>(module.steps!(configSchema.parse({})), "host");
-    return (await steps.svg!({ ...createContext({ trigger: { kind: "http", name: "test" }, body: {}, payload: {} }), files, ...own })).value;
+    const steps = boundaryCast<Record<string, (ctx: Context) => Promise<{ value: Context }>>>(
+      module.steps!(configSchema.parse({})),
+      "host",
+    );
+    return (
+      await steps.svg!({
+        ...createContext({ trigger: { kind: "http", name: "test" }, body: {}, payload: {} }),
+        files,
+        ...own,
+      })
+    ).value;
   };
-  const correction = { path: "/files/2", changes: ["disallowed-markup"], markup: { removed: [{ element: "script", count: 1 }], total: 1 } };
+  const correction = {
+    path: "/files/2",
+    changes: ["disallowed-markup"],
+    markup: { removed: [{ element: "script", count: 1 }], total: 1 },
+  };
 
   it("notes each file something was taken out of, by its place", async () => {
     const ctx = await clean();
@@ -104,7 +171,10 @@ describe("sanitize.svg", () => {
   });
 
   it("declares that it notes corrections", () => {
-    const described = boundaryCast<Record<string, { writes: string[] }>>(module.describe!(boundaryCast({}, "host")), "host");
+    const described = boundaryCast<Record<string, { writes: string[] }>>(
+      module.describe!(boundaryCast({}, "host")),
+      "host",
+    );
     expect(described.svg?.writes).toEqual(["files", NOTES_CORRECTIONS]);
   });
 });

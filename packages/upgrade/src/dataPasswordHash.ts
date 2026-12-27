@@ -29,12 +29,21 @@ function unusableAccounts(file: string): Unusable[] {
   if (columns === undefined || !columns.has("passwordHash") || !columns.has("username")) return [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = boundaryCast<UserRow[]>(db.prepare(`SELECT id, username, passwordHash FROM ${COLLECTION} ORDER BY username, id`).all(), "host");
+    const rows = boundaryCast<UserRow[]>(
+      db.prepare(`SELECT id, username, passwordHash FROM ${COLLECTION} ORDER BY username, id`).all(),
+      "host",
+    );
     return rows.flatMap((row) => {
       if (typeof row.passwordHash !== "string") return [];
       const checked = checkPasswordHash(row.passwordHash);
       if (checked.ok || checked.kind !== "unusable") return [];
-      return [{ name: `${String(row.username)} (${String(row.id)})`, reason: checked.reason, signedIn: readFromFirstThreeParts(row.passwordHash) }];
+      return [
+        {
+          name: `${String(row.username)} (${String(row.id)})`,
+          reason: checked.reason,
+          signedIn: readFromFirstThreeParts(row.passwordHash),
+        },
+      ];
     });
   } finally {
     db.close();
@@ -45,7 +54,10 @@ function describeAccounts(accounts: Unusable[]): { why: string; shown: string } 
   const reasons = new Map<string, number>();
   for (const { reason } of accounts) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
   const why = [...reasons].map(([reason, count]) => `${reason}: ${count}`).join("; ");
-  const names = accounts.slice(0, SHOWN).map((account) => account.name).join(", ");
+  const names = accounts
+    .slice(0, SHOWN)
+    .map((account) => account.name)
+    .join(", ");
   return { why, shown: accounts.length > SHOWN ? `${names}, and ${accounts.length - SHOWN} more` : names };
 }
 
@@ -70,7 +82,8 @@ export function passwordHashFindings(file: string): Finding[] {
       tier: "data",
       where: { path: COLLECTION },
       message: `${breaking.length} account(s) of ${COLLECTION} have a stored password hash that checks no password (${why}) and cannot sign in from 7.0: ${shown}`,
-      suggestion: "give each account a new password: another admin with authn.setPassword, or `kestrel user set-password <name>` with the server stopped; a 6.x release read a hash with further parts from its first three, so these accounts signed in until the update",
+      suggestion:
+        "give each account a new password: another admin with authn.setPassword, or `kestrel user set-password <name>` with the server stopped; a 6.x release read a hash with further parts from its first three, so these accounts signed in until the update",
       fix: { kind: "none" },
       docs: upgradingDocs("data-password-hash"),
     });
@@ -85,7 +98,8 @@ export function passwordHashFindings(file: string): Finding[] {
       tier: "data",
       where: { path: COLLECTION },
       message: `${already.length} account(s) of ${COLLECTION} have a stored password hash that checks no password (${why}) and already fail to sign in on 6.x: ${shown}`,
-      suggestion: "give each account a new password: another admin with authn.setPassword, or `kestrel user set-password <name>` with the server stopped",
+      suggestion:
+        "give each account a new password: another admin with authn.setPassword, or `kestrel user set-password <name>` with the server stopped",
       fix: { kind: "none" },
       docs: upgradingDocs("data-password-hash"),
     });

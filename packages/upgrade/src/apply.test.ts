@@ -15,7 +15,12 @@ describe("applyEdits", () => {
 
   it("lets an edit that fully contains an already-accepted one take its place", () => {
     const source = '  "a": "5.8.0",\n  "b": "1.0.0"\n';
-    const bump = { file: "f", start: source.indexOf("5.8.0"), end: source.indexOf("5.8.0") + "5.8.0".length, text: "6.0.0" };
+    const bump = {
+      file: "f",
+      start: source.indexOf("5.8.0"),
+      end: source.indexOf("5.8.0") + "5.8.0".length,
+      text: "6.0.0",
+    };
     const removeWholeLine = { file: "f", start: 0, end: source.indexOf("\n") + 1, text: "" };
     const { text, applied, conflicted } = applyEdits(source, [bump, removeWholeLine]);
     expect(text).toBe('  "b": "1.0.0"\n');

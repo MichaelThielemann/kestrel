@@ -11,7 +11,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
-const run = (h: Harness, args: string[]): Promise<RunOutcome> => h.run(args, { poll: { delayMs: 5, attempts: 200, sleep: passTime } });
+const run = (h: Harness, args: string[]): Promise<RunOutcome> =>
+  h.run(args, { poll: { delayMs: 5, attempts: 200, sleep: passTime } });
 
 async function changedSinceBackup(store: ObjectStore) {
   const h = createHarness({ store });
@@ -25,7 +26,8 @@ async function changedSinceBackup(store: ObjectStore) {
   await passTime(10_000);
   h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
   await h.app.sync();
-  const restore = (...source: string[]) => run(h, ["restore", ...source, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+  const restore = (...source: string[]) =>
+    run(h, ["restore", ...source, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
   return { h, between, id: String(backup.json.id), restore };
 }
 

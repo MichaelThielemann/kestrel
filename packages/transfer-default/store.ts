@@ -1,6 +1,11 @@
 import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
-import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type {
+  FoundRef,
+  ImportCheckStatus,
+  ImportPathCheck,
+  TransferReportLine,
+} from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { BrokenSummary, IncompleteSummary, OverwritePlan, OverwriteSummary, UndeclaredSummary } from "./plan.ts";
 import type { Part } from "./source.ts";
@@ -54,7 +59,14 @@ export const JOBS_SCHEMA: Schema = {
 };
 
 /** The secondary indexes of {@link ENTRIES}. */
-export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "pass", "wave", "n"], ["jobId", "n"], ["jobId", "state", "updatedAt"], ["runId"], ["jobId", "collection", "sourceId"], ["jobId", "outcome", "n"]];
+export const ENTRIES_INDEXES: readonly (readonly string[])[] = [
+  ["jobId", "state", "pass", "wave", "n"],
+  ["jobId", "n"],
+  ["jobId", "state", "updatedAt"],
+  ["runId"],
+  ["jobId", "collection", "sourceId"],
+  ["jobId", "outcome", "n"],
+];
 
 /** The schema of {@link ENTRIES} this release reads and writes. */
 export const ENTRIES_SCHEMA: Schema = {
@@ -94,7 +106,20 @@ export const ENTRIES_SCHEMA: Schema = {
  * Where a job is: receiving parts, received whole, being staged, staged, refused for good, in its check pass, checked,
  * importing, relinking the entries whose cycle was cut, reading an export, packing its archive, finished, or cancelled.
  */
-export type Phase = "uploading" | "uploaded" | "staging" | "staged" | "failed" | "checking" | "checked" | "importing" | "relinking" | "exporting" | "packing" | "finished" | "cancelled";
+export type Phase =
+  | "uploading"
+  | "uploaded"
+  | "staging"
+  | "staged"
+  | "failed"
+  | "checking"
+  | "checked"
+  | "importing"
+  | "relinking"
+  | "exporting"
+  | "packing"
+  | "finished"
+  | "cancelled";
 
 /** The phases of an upload that is still open: it takes parts, or waits to be staged. */
 export const OPEN: Phase[] = ["uploading", "uploaded"];
@@ -376,4 +401,30 @@ export const UNSCHEDULED = { ...UNJUDGED, generation: 0 } as const satisfies Par
 export const NOTHING_STORED = 0;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, removeUndeclared: false, omitHiddenBlockFields: null, hiddenBlocks: null, undeclared: null, overwrite: null, broken: null, incomplete: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = {
+  mode: null,
+  conflictMode: null,
+  includeBroken: false,
+  removeHiddenBlocks: false,
+  removeUndeclared: false,
+  omitHiddenBlockFields: null,
+  hiddenBlocks: null,
+  undeclared: null,
+  overwrite: null,
+  broken: null,
+  incomplete: null,
+  nonce: null,
+  generation: 0,
+  wave: null,
+  waves: null,
+  planned: false,
+  busyAt: 0,
+  summary: null,
+  finishedAt: null,
+  kind: "import",
+  plan: null,
+  runId: null,
+  claimedAt: null,
+  attempts: 0,
+  exportLock: null,
+} as const satisfies Partial<JobRow>;

@@ -25,8 +25,21 @@ function loadedUrls(file: string): string[] {
     const trace = join(dir, "trace.txt");
     writeFileSync(hook, HOOK);
     writeFileSync(trace, "");
-    execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", pathToFileURL(hook).href, "--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(file).href)});`], { env: { ...process.env, LOAD_TRACE_FILE: trace } });
-    return readFileSync(trace, "utf8").split("\n").filter((line) => line !== "");
+    execFileSync(
+      process.execPath,
+      [
+        "--disable-warning=ExperimentalWarning",
+        "--import",
+        pathToFileURL(hook).href,
+        "--input-type=module",
+        "-e",
+        `await import(${JSON.stringify(pathToFileURL(file).href)});`,
+      ],
+      { env: { ...process.env, LOAD_TRACE_FILE: trace } },
+    );
+    return readFileSync(trace, "utf8")
+      .split("\n")
+      .filter((line) => line !== "");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

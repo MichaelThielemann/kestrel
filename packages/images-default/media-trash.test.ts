@@ -8,7 +8,17 @@ import type { Introspection, Manifest } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, VARIANTS, createImages, whenIdle, type Config } from "./impl.ts";
+import {
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  HIDDEN,
+  VARIANTS,
+  createImages,
+  whenIdle,
+  type Config,
+} from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
@@ -17,28 +27,90 @@ function memoryBlobs(): MemoryBlobs {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
-const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids", trashRetentionDays: 30 };
-const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: DEFAULT_RENDER_CONCURRENCY, sizes: [{ name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 }] };
-const renderer: Renderer = async (_data, size, planned) => ({ data: new Uint8Array([7, size.name.length, planned.width]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
+const MEDIA_CONFIG: MediaConfig = {
+  allowedTypes: ["image/*"],
+  deniedTypes: [],
+  maxBytes: 1_000_000,
+  locales: [],
+  prefix: "media/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+  trashRetentionDays: 30,
+};
+const IMAGES_CONFIG: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  chunk: 2,
+  staleAfterMs: 60000,
+  maxAttempts: 1,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: DEFAULT_RENDER_CONCURRENCY,
+  sizes: [{ name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 }],
+};
+const renderer: Renderer = async (_data, size, planned) => ({
+  data: new Uint8Array([7, size.name.length, planned.width]),
+  width: planned.width,
+  height: planned.height,
+  format: planned.format,
+  ext: planned.format,
+  contentType: `image/${planned.format}`,
+});
 const serving: Manifest = {
   core: { version: "0.0.0" },
   contracts: [],
   modules: [],
   steps: [],
-  pipelines: [{ name: "serveImageVariant", steps: [{ spec: "images.serve", name: "images.serve", module: "images/default", description: { summary: "", reads: [], writes: [] } }] }],
+  pipelines: [
+    {
+      name: "serveImageVariant",
+      steps: [
+        {
+          spec: "images.serve",
+          name: "images.serve",
+          module: "images/default",
+          description: { summary: "", reads: [], writes: [] },
+        },
+      ],
+    },
+  ],
   triggers: { http: [], events: [], crons: [] },
   warnings: [],
 };
-const introspection: Introspection = { describe: () => serving, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+const introspection: Introspection = {
+  describe: () => serving,
+  observe: () => () => {},
+  health: () => ({ ok: true, restartRequired: false, modules: [] }),
+};
 
 describe("images/default with a media-default item in the trash", () => {
   it("keeps the item's variant rows and private variants hidden across a restart of both and images.syncPublic, and serves them again after restore", async () => {
@@ -46,7 +118,9 @@ describe("images/default with a media-default item in the trash", () => {
     const blobs = memoryBlobs();
     const media = await createMediaDefault(MEDIA_CONFIG, blobs, store, quiet);
     const images = await createImages(IMAGES_CONFIG, { blobs, db: store, media, logger: quiet, render: renderer });
-    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#446688" } }).jpeg().toBuffer();
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#446688" } })
+      .jpeg()
+      .toBuffer();
     const item = expectOk(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: photo })).item;
     expect(expectOk(await images.generate(item.id)).map((row) => row.state)).toEqual(["done"]);
     const privateVariant = `media-variants/${item.id}/thumb.webp`;
@@ -60,13 +134,23 @@ describe("images/default with a media-default item in the trash", () => {
     await images.close();
 
     const restartedMedia = await createMediaDefault(MEDIA_CONFIG, blobs, store, quiet);
-    const restarted = await createImages(IMAGES_CONFIG, { blobs, db: store, media: restartedMedia, logger: quiet, render: renderer });
+    const restarted = await createImages(IMAGES_CONFIG, {
+      blobs,
+      db: store,
+      media: restartedMedia,
+      logger: quiet,
+      render: renderer,
+    });
     restarted.attach(introspection);
     await whenIdle(restarted);
     expectOk(await restarted.syncPublic());
     await whenIdle(restarted);
 
-    expect(expectOk(await store.findMany<{ id: string; size: string; state: string }>(VARIANTS, { mediaId: item.id })).items.map((row) => [row.size, row.state])).toEqual([["thumb", "done"]]);
+    expect(
+      expectOk(
+        await store.findMany<{ id: string; size: string; state: string }>(VARIANTS, { mediaId: item.id }),
+      ).items.map((row) => [row.size, row.state]),
+    ).toEqual([["thumb", "done"]]);
     expect(blobs.blobs.has(privateVariant)).toBe(true);
     expect(blobs.blobs.has(item.key)).toBe(true);
     expect(expectOk(await restarted.exists(item.id))).toBe(true);
@@ -87,7 +171,9 @@ describe("images/default with a media-default item in the trash", () => {
     const blobs = memoryBlobs();
     const media = await createMediaDefault(MEDIA_CONFIG, blobs, store, quiet);
     const images = await createImages(IMAGES_CONFIG, { blobs, db: store, media, logger: quiet, render: renderer });
-    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#884466" } }).jpeg().toBuffer();
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#884466" } })
+      .jpeg()
+      .toBuffer();
     const item = expectOk(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: photo })).item;
     expectOk(await images.generate(item.id));
     expectOk(await images.hide(expectOk(await media.trash([item.id])).ids));
@@ -109,7 +195,9 @@ describe("images/default with a media-default item in the trash", () => {
     const blobs = memoryBlobs();
     const media = await createMediaDefault(MEDIA_CONFIG, blobs, store, quiet);
     const images = await createImages(IMAGES_CONFIG, { blobs, db: store, media, logger: quiet, render: renderer });
-    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#668844" } }).jpeg().toBuffer();
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#668844" } })
+      .jpeg()
+      .toBuffer();
     const item = expectOk(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: photo })).item;
     expectOk(await images.generate(item.id));
     const first = expectOk(await media.trash([item.id]));
@@ -134,7 +222,9 @@ describe("images/default with a media-default item in the trash", () => {
     const blobs = memoryBlobs();
     const media = await createMediaDefault(MEDIA_CONFIG, blobs, store, quiet);
     const images = await createImages(IMAGES_CONFIG, { blobs, db: store, media, logger: quiet, render: renderer });
-    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#448866" } }).jpeg().toBuffer();
+    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#448866" } })
+      .jpeg()
+      .toBuffer();
     const item = expectOk(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: photo })).item;
     expectOk(await images.generate(item.id));
 

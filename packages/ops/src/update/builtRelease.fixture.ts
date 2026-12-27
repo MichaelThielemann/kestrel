@@ -25,21 +25,33 @@ else {
 }
 `;
 
-
 /**
  * Writes a stored content model with the extra field `legacy` into the database of `app`: the built release boots on a
  * scratch database once, and its `content_model` table and row are copied over.
  */
 export async function seedStoredModel(app: FakeApp | null, script: string, scratch: string): Promise<void> {
-  execFileSync(process.execPath, [script], { env: { DB: scratch, MODEL_FIELDS: '{"title":"text","legacy":"text"}', PATH: process.env.PATH ?? "" }, stdio: "pipe" });
+  execFileSync(process.execPath, [script], {
+    env: { DB: scratch, MODEL_FIELDS: '{"title":"text","legacy":"text"}', PATH: process.env.PATH ?? "" },
+    stdio: "pipe",
+  });
   const source = new DatabaseSync(scratch, { readOnly: true });
-  for (const row of source.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'content_model' AND sql IS NOT NULL").all()) app?.run(String(Reflect.get(row, "sql")));
+  for (const row of source
+    .prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'content_model' AND sql IS NOT NULL")
+    .all())
+    app?.run(String(Reflect.get(row, "sql")));
   for (const row of source.prepare("SELECT * FROM content_model").all()) {
     const columns = Object.keys(row);
-    app?.run(`INSERT INTO content_model (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, ...columns.map((c) => {
-      const value: unknown = Reflect.get(row, c);
-      return typeof value === "bigint" ? Number(value) : typeof value === "string" || typeof value === "number" ? value : null;
-    }));
+    app?.run(
+      `INSERT INTO content_model (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+      ...columns.map((c) => {
+        const value: unknown = Reflect.get(row, c);
+        return typeof value === "bigint"
+          ? Number(value)
+          : typeof value === "string" || typeof value === "number"
+            ? value
+            : null;
+      }),
+    );
   }
   source.close();
   await app?.sync();

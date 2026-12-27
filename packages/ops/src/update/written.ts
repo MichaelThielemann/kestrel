@@ -19,28 +19,38 @@ export interface Written {
  * no entry was changed: an entry changes only when a person is made anonymous, which a rollback would undo. A named
  * table that only `current` has is one the release added; one that only `start` has lost its rows and counts as content.
  */
-export function compareWritten(current: string, start: string, since: number, instanceState: readonly string[]): Written {
+export function compareWritten(
+  current: string,
+  start: string,
+  since: number,
+  instanceState: readonly string[],
+): Written {
   const loss = lossReport(current, start, since);
   const [present, shared] = [tableNames(current), sharedTables(current, start)];
   const types = contentTables(current);
   const written: Written = { loss, content: [], bookkeeping: [] };
   for (const [table, diff] of Object.entries(loss.tables)) {
     if (table === SESSIONS_TABLE) continue;
-    const kept = (present.has(table) && instanceState.includes(table) && !types.has(table)) || (shared.has(table) && table === AUDIT_TABLE && diff.changed === 0);
+    const kept =
+      (present.has(table) && instanceState.includes(table) && !types.has(table)) ||
+      (shared.has(table) && table === AUDIT_TABLE && diff.changed === 0);
     written[kept ? "bookkeeping" : "content"].push(table);
   }
   return written;
 }
 
-const listed = (parts: readonly string[]): string => parts.reduce((text, part) => (text === "" ? part : fixedText`${text}, ${part}`), "");
+const listed = (parts: readonly string[]): string =>
+  parts.reduce((text, part) => (text === "" ? part : fixedText`${text}, ${part}`), "");
 
 /** `tables` of `loss` with the number of rows that were added, changed and removed. */
 export function rowsOf(loss: Pick<LossReport, "tables">, tables: readonly string[]): string {
-  return listed(tables.map((table) => {
-    const diff = loss.tables[table] ?? { added: 0, changed: 0, removed: 0 };
-    const counts = (["added", "changed", "removed"] as const).filter((what) => diff[what] > 0);
-    return fixedText`${table} (${listed(counts.map((what) => fixedText`${diff[what]} ${literal(what)}`))})`;
-  }));
+  return listed(
+    tables.map((table) => {
+      const diff = loss.tables[table] ?? { added: 0, changed: 0, removed: 0 };
+      const counts = (["added", "changed", "removed"] as const).filter((what) => diff[what] > 0);
+      return fixedText`${table} (${listed(counts.map((what) => fixedText`${diff[what]} ${literal(what)}`))})`;
+    }),
+  );
 }
 
 /**
@@ -49,7 +59,8 @@ export function rowsOf(loss: Pick<LossReport, "tables">, tables: readonly string
  * could not be read again after it (`unread`) or no instance ran any more after the release had stopped in order at that
  * time (`ended`), or no database (`none`), since the replica could not be read at all.
  */
-export type BackupHolds = { state: "complete" } | { state: "until"; since: number; cause: "unsealed" | "unread" | "ended" } | { state: "none" };
+export type BackupHolds =
+  { state: "complete" } | { state: "until"; since: number; cause: "unsealed" | "unread" | "ended" } | { state: "none" };
 
 /** What a journal records as {@link BackupHolds}, null when `value` is none. */
 export function backupHoldsFrom(value: unknown): BackupHolds | null {
@@ -58,7 +69,13 @@ export function backupHoldsFrom(value: unknown): BackupHolds | null {
   if (state === "complete" || state === "none") return { state };
   const since: unknown = Reflect.get(value, "since");
   const cause: unknown = Reflect.get(value, "cause");
-  if (state !== "until" || typeof since !== "number" || Number.isNaN(new Date(since).getTime()) || (cause !== "unsealed" && cause !== "unread" && cause !== "ended")) return null;
+  if (
+    state !== "until" ||
+    typeof since !== "number" ||
+    Number.isNaN(new Date(since).getTime()) ||
+    (cause !== "unsealed" && cause !== "unread" && cause !== "ended")
+  )
+    return null;
   return { state, since, cause };
 }
 
@@ -70,7 +87,8 @@ export interface WrittenRows {
 
 /** The rows of `written` as the journal records them. */
 export function writtenRows({ loss, content, bookkeeping }: Written): WrittenRows {
-  const of = (tables: readonly string[]): LossReport["tables"] => Object.fromEntries(Object.entries(loss.tables).filter(([table]) => tables.includes(table)));
+  const of = (tables: readonly string[]): LossReport["tables"] =>
+    Object.fromEntries(Object.entries(loss.tables).filter(([table]) => tables.includes(table)));
   return { content: of(content), bookkeeping: of(bookkeeping) };
 }
 
@@ -110,15 +128,23 @@ const unknownAfter = (cause: "unsealed" | "unread" | "ended", earlier: boolean):
     const saved = fixedText`what an instance that started after that saved before its first sync`;
     return fixedText`; the release had stopped in order at that time and no instance ran, so ${earlier ? fixedText`this backup lacks ${saved}` : fixedText`${saved} is not known and in no backup`}`;
   }
-  const why = cause === "unsealed" ? fixedText`${literal(earlier ? "that" : "the")} stop left no seal` : fixedText`the replica could not be read again after ${literal(earlier ? "that" : "the")} stop`;
-  return earlier ? fixedText`; ${why}, so this backup lacks what the release saved between that time and the stop` : fixedText`; ${why}, so what the release saved after that is not known and in no backup`;
+  const why =
+    cause === "unsealed"
+      ? fixedText`${literal(earlier ? "that" : "the")} stop left no seal`
+      : fixedText`the replica could not be read again after ${literal(earlier ? "that" : "the")} stop`;
+  return earlier
+    ? fixedText`; ${why}, so this backup lacks what the release saved between that time and the stop`
+    : fixedText`; ${why}, so what the release saved after that is not known and in no backup`;
 };
 
 function heldBy({ backupId, holds }: StoppedApp, earlier: boolean): string {
-  if (holds === null) return fixedText`; the pre-restore backup of ${literal(earlier ? "an earlier attempt" : "the stopped app")} is ${literal(backupId)}`;
+  if (holds === null)
+    return fixedText`; the pre-restore backup of ${literal(earlier ? "an earlier attempt" : "the stopped app")} is ${literal(backupId)}`;
   const backup = fixedText`; the pre-restore backup ${literal(backupId)}${literal(earlier ? " of an earlier attempt" : "")} holds`;
-  if (holds.state === "complete") return fixedText`${backup} the ${literal(earlier ? "state at its stop" : "stopped state")}`;
-  if (holds.state === "none") return fixedText`${backup} the originals and delivery keys but no database, since the replica could not be read`;
+  if (holds.state === "complete")
+    return fixedText`${backup} the ${literal(earlier ? "state at its stop" : "stopped state")}`;
+  if (holds.state === "none")
+    return fixedText`${backup} the originals and delivery keys but no database, since the replica could not be read`;
   return fixedText`${backup} what the replica ${literal(earlier ? "showed" : "shows")} up to ${literal(new Date(holds.since).toISOString())}${unknownAfter(holds.cause, earlier)}`;
 }
 
@@ -134,7 +160,9 @@ function discardedOf(app: StoppedApp, earlier: boolean, only: boolean): string {
     return fixedText`; of the ${literal(earlier ? "state at the stop of an earlier attempt" : "stopped state")} it discarded ${discarded}, ${backup} that state`;
   }
   const until = literal(new Date(holds.since).toISOString());
-  const shown = earlier ? fixedText`what the replica showed up to ${until}, before the stop of an earlier attempt,` : fixedText`what the replica shows up to ${until}`;
+  const shown = earlier
+    ? fixedText`what the replica showed up to ${until}, before the stop of an earlier attempt,`
+    : fixedText`what the replica shows up to ${until}`;
   return fixedText`; of ${shown} it discarded ${discarded}, ${backup} that state${unknownAfter(holds.cause, earlier)}`;
 }
 
@@ -144,7 +172,8 @@ const joined = (parts: readonly string[]): string => parts.reduce((text, part) =
  * The end of the message of a rollback that did not finish: the backup of every attempt in `stopped`, oldest first, and
  * what it holds. It says nothing about what was discarded, since that may be nothing yet.
  */
-export const heldText = (stopped: readonly StoppedApp[]): string => joined(stopped.map((app, i) => heldBy(app, i < stopped.length - 1)));
+export const heldText = (stopped: readonly StoppedApp[]): string =>
+  joined(stopped.map((app, i) => heldBy(app, i < stopped.length - 1)));
 
 /**
  * The end of the message of a finished rollback: for every attempt in `stopped`, oldest first, the rows the rollback

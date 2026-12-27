@@ -13,8 +13,17 @@ import { err, ok } from "../packages/core/src/result.ts";
 import backupBlobstore, { configSchema as backupConfigSchema } from "../packages/backup-blobstore/module.ts";
 import { checksumKey as backupChecksumKey, type Backup } from "../packages/backup-blobstore/impl.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
-import { checksumDocument, checksumKey as replicaChecksumKey, type Replication } from "../packages/replication-sqlite/impl.ts";
-import { fileBirthMs, freshnessOf, reportedRestoreAt, restoreSidecar } from "../packages/contracts/src/helpers/restore-sidecar.ts";
+import {
+  checksumDocument,
+  checksumKey as replicaChecksumKey,
+  type Replication,
+} from "../packages/replication-sqlite/impl.ts";
+import {
+  fileBirthMs,
+  freshnessOf,
+  reportedRestoreAt,
+  restoreSidecar,
+} from "../packages/contracts/src/helpers/restore-sidecar.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 
 function placeChecksummed(blobs: Map<string, Uint8Array>, key: string, data: Uint8Array): void {
@@ -49,7 +58,11 @@ function fakeBlobs(): Blobstore & { blobs: Map<string, Uint8Array>; calls: strin
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: blobs.get(key)?.byteLength ?? 0 })));
+      return ok(
+        [...blobs.keys()]
+          .filter((k) => k.startsWith(prefix))
+          .map((key) => ({ key, size: blobs.get(key)?.byteLength ?? 0 })),
+      );
     },
   };
 }
@@ -100,18 +113,32 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
 
       const run = async (): Promise<[Replication | Backup, Replication | Backup]> => {
         if (order === "replication-first") {
-          const r = boundaryCast<Replication>(await replicationSqlite.setup(replicationConfig, deps(blobs, dir, bootStartedAt)), "host");
-          const b = boundaryCast<Backup>(await backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt)), "host");
+          const r = boundaryCast<Replication>(
+            await replicationSqlite.setup(replicationConfig, deps(blobs, dir, bootStartedAt)),
+            "host",
+          );
+          const b = boundaryCast<Backup>(
+            await backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt)),
+            "host",
+          );
           return [r, b];
         }
-        const b = boundaryCast<Backup>(await backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt)), "host");
-        const r = boundaryCast<Replication>(await replicationSqlite.setup(replicationConfig, deps(blobs, dir, bootStartedAt)), "host");
+        const b = boundaryCast<Backup>(
+          await backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt)),
+          "host",
+        );
+        const r = boundaryCast<Replication>(
+          await replicationSqlite.setup(replicationConfig, deps(blobs, dir, bootStartedAt)),
+          "host",
+        );
         return [b, r];
       };
 
       const [first] = await run();
       expect(existsSync(file)).toBe(true);
-      expect(blobs.calls.filter((c) => c.startsWith("get:") && !c.endsWith(".json") && !c.includes("sha256"))).toHaveLength(1);
+      expect(
+        blobs.calls.filter((c) => c.startsWith("get:") && !c.endsWith(".json") && !c.includes("sha256")),
+      ).toHaveLength(1);
       if ("close" in first) first.close();
     });
   }
@@ -126,8 +153,14 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY)");
     db.close();
 
-    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, restoreOnStart: false, siteId: "test-site" }), deps(blobs, dir, Date.now()));
-    const backup = await backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }), deps(blobs, dir, Date.now()));
+    const replication = await replicationSqlite.setup(
+      replicationConfigSchema.parse({ file, restoreOnStart: false, siteId: "test-site" }),
+      deps(blobs, dir, Date.now()),
+    );
+    const backup = await backupBlobstore.setup(
+      backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }),
+      deps(blobs, dir, Date.now()),
+    );
     expect(existsSync(lockFile)).toBe(true);
 
     await backupBlobstore.teardown!(backup);
@@ -144,14 +177,30 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     const db = new DatabaseSync(file);
     db.close();
 
-    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, restoreOnStart: false, siteId: "test-site", allowConcurrentProcesses: true }), deps(blobs, dir, Date.now()));
-    const refused = backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }), deps(blobs, dir, Date.now()));
+    const replication = await replicationSqlite.setup(
+      replicationConfigSchema.parse({
+        file,
+        restoreOnStart: false,
+        siteId: "test-site",
+        allowConcurrentProcesses: true,
+      }),
+      deps(blobs, dir, Date.now()),
+    );
+    const refused = backupBlobstore.setup(
+      backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }),
+      deps(blobs, dir, Date.now()),
+    );
 
     await expect(refused).rejects.toMatchObject({ code: "invalid-module-config", module: "backup/blobstore" });
-    await expect(refused).rejects.toThrow(/backup\/blobstore is configured without allowConcurrentProcesses for .*, but replication\/sqlite names the same database file allowConcurrentProcesses: true/);
+    await expect(refused).rejects.toThrow(
+      /backup\/blobstore is configured without allowConcurrentProcesses for .*, but replication\/sqlite names the same database file allowConcurrentProcesses: true/,
+    );
     await replicationSqlite.teardown!(replication);
     expect(existsSync(instanceLockFile(file) ?? "")).toBe(false);
-    const backup = await backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }), deps(blobs, dir, Date.now()));
+    const backup = await backupBlobstore.setup(
+      backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }),
+      deps(blobs, dir, Date.now()),
+    );
     await backupBlobstore.teardown!(backup);
   });
 
@@ -169,7 +218,9 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     placeChecksummed(blobs.blobs, "backups/db", emptySqliteDb());
     const backupConfig = backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" });
 
-    await expect(backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt))).rejects.toThrow(/was created during this start-up while the backup holds a restore point/);
+    await expect(backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt))).rejects.toThrow(
+      /was created during this start-up while the backup holds a restore point/,
+    );
   });
 
   it("restores a WAL database that was backed up from its snapshot, with every row, and leaves the sidecar in its established form", async () => {
@@ -180,7 +231,9 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     const blobs = fakeBlobs();
 
     const live = new DatabaseSync(file);
-    live.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE pages (id INTEGER PRIMARY KEY, title TEXT NOT NULL)");
+    live.exec(
+      "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE pages (id INTEGER PRIMARY KEY, title TEXT NOT NULL)",
+    );
     const insert = live.prepare("INSERT INTO pages (title) VALUES (?)");
     for (let i = 0; i < 200; i += 1) insert.run(`page ${i}`);
     expect(statSync(`${file}-wal`).size).toBeGreaterThan(0);
@@ -195,16 +248,24 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     for (const name of [file, `${file}-wal`, `${file}-shm`, snapshot]) rmSync(name, { force: true });
 
     const bootStartedAt = Date.now();
-    const restored = await backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), deps(blobs, dir, bootStartedAt));
+    const restored = await backupBlobstore.setup(
+      backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }),
+      deps(blobs, dir, bootStartedAt),
+    );
     try {
       const check = new DatabaseSync(file);
       expect(check.prepare("SELECT COUNT(*) AS n FROM pages").get()).toEqual({ n: 200 });
       expect(check.prepare("SELECT title FROM pages WHERE id = 200").get()).toEqual({ title: "page 199" });
       check.close();
-      expect(readFileSync(restoreSidecar(file), "utf8")).toBe(`{"restoredAtBootStartedAt":${bootStartedAt},"reported":true}`);
+      expect(readFileSync(restoreSidecar(file), "utf8")).toBe(
+        `{"restoredAtBootStartedAt":${bootStartedAt},"reported":true}`,
+      );
       expect(reportedRestoreAt(file)).toBe(bootStartedAt);
       placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
-      const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), deps(blobs, dir, bootStartedAt));
+      const replication = await replicationSqlite.setup(
+        replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }),
+        deps(blobs, dir, bootStartedAt),
+      );
       await replicationSqlite.teardown!(replication);
     } finally {
       await backupBlobstore.teardown!(restored);
@@ -214,7 +275,11 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
   const SIDECARS: Array<[string, (boot: number) => string]> = [
     ["plain", (boot) => `{"restoredAtBootStartedAt":${boot}}`],
     ["reported", (boot) => `{"restoredAtBootStartedAt":${boot},"reported":true}`],
-    ["placed", (boot) => `{"restoredAtBootStartedAt":${boot},"reported":true,"placed":{"generation":"20260101T000000Z","nonce":null,"origin":"{}"}}`],
+    [
+      "placed",
+      (boot) =>
+        `{"restoredAtBootStartedAt":${boot},"reported":true,"placed":{"generation":"20260101T000000Z","nonce":null,"origin":"{}"}}`,
+    ],
   ];
 
   for (const [form, content] of SIDECARS) {
@@ -233,8 +298,14 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
         placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
         const start = async (): Promise<unknown> =>
           module === "backup"
-            ? backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), deps(blobs, dir, bootStartedAt))
-            : replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), deps(blobs, dir, bootStartedAt));
+            ? backupBlobstore.setup(
+                backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }),
+                deps(blobs, dir, bootStartedAt),
+              )
+            : replicationSqlite.setup(
+                replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }),
+                deps(blobs, dir, bootStartedAt),
+              );
 
         await expect(start()).rejects.toThrow(/was created during this start-up/);
         writeFileSync(restoreSidecar(file), content(bootStartedAt));

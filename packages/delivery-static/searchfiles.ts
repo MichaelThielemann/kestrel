@@ -7,8 +7,34 @@ import { nextTurn, sha256, sha256InSlices } from "./encoding.ts";
 import type { IndexEntry } from "./entries.ts";
 import { unusableHtml } from "./helpers.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
-import { createOwnedFiles, filesDigest, isCertain, leftAsTheyAre, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFilePut, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps, type OwnedFileVersion } from "./ownedfiles.ts";
-import { cutAtWord, SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY, searchContentOf, searchEntryOf, searchFileName, searchLinePieces, searchPageOf, type SearchContent, type SearchPage, type SearchText } from "./search.ts";
+import {
+  createOwnedFiles,
+  filesDigest,
+  isCertain,
+  leftAsTheyAre,
+  recordedDigest,
+  stoppedFailure,
+  WRITE_ROUNDS,
+  type OwnedFilePut,
+  type OwnedFileRecord,
+  type OwnedFileRecords,
+  type OwnedFilesConfig,
+  type OwnedFilesDeps,
+  type OwnedFileVersion,
+} from "./ownedfiles.ts";
+import {
+  cutAtWord,
+  SEARCH_CONTENT_TYPE,
+  SEARCH_DIRECTORY,
+  searchContentOf,
+  searchEntryOf,
+  searchFileName,
+  searchLinePieces,
+  searchPageOf,
+  type SearchContent,
+  type SearchPage,
+  type SearchText,
+} from "./search.ts";
 import type { SearchCollection } from "./search-format.ts";
 import type { SearchCollectionPlan } from "./searchplan.ts";
 import { createSearchSources } from "./searchsources.ts";
@@ -111,7 +137,10 @@ function copied(text: string): string {
 }
 
 function ownerOf(entry: IndexEntry): string {
-  return sha256([entry.path, entry.type, entry.docId, ...(entry.sharedWith ?? [])].join("\u0000")).slice(0, OWNER_CHARS);
+  return sha256([entry.path, entry.type, entry.docId, ...(entry.sharedWith ?? [])].join("\u0000")).slice(
+    0,
+    OWNER_CHARS,
+  );
 }
 
 function ownerAt(owners: string, index: number): string {
@@ -152,10 +181,20 @@ interface StoredFile {
 }
 
 function anchoredOn(path: string, collections: readonly SearchCollection[]): Pick<SearchPage, "anchored"> {
-  return { anchored: new Map(collections.flatMap(({ source }) => (source?.page === path && source.anchor !== undefined ? [[source.anchor, source.anchored ?? []] as const] : []))) };
+  return {
+    anchored: new Map(
+      collections.flatMap(({ source }) =>
+        source?.page === path && source.anchor !== undefined ? [[source.anchor, source.anchored ?? []] as const] : [],
+      ),
+    ),
+  };
 }
 
-function isLineOf(entry: IndexEntry, { line, index }: { line: string; index: number }, version: OwnedFileVersion | undefined): "recorded" | "titled" | null {
+function isLineOf(
+  entry: IndexEntry,
+  { line, index }: { line: string; index: number },
+  version: OwnedFileVersion | undefined,
+): "recorded" | "titled" | null {
   const recorded = version === undefined ? "" : ownerAt(version.owners, index);
   if (recorded === ownerOf(entry)) return "recorded";
   return recorded === "" && isTitledAs(line, entry) ? "titled" : null;
@@ -174,25 +213,64 @@ export interface SearchFiles {
   digest(): Promise<Result<string | null, KestrelError>>;
 }
 
-export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDeps, cache: SearchTextCache = new SearchTextCache()): SearchFiles {
+export function createSearchFiles(
+  config: SearchFilesConfig,
+  deps: SearchFilesDeps,
+  cache: SearchTextCache = new SearchTextCache(),
+): SearchFiles {
   const { blobs, logger } = deps;
   const names = new Set(deps.locales.map(searchFileName));
-  const owned: OwnedFilesConfig = { directory: `${config.prefix}${SEARCH_DIRECTORY}`, contentType: SEARCH_CONTENT_TYPE, precompress: config.precompress, claimTtlMs: config.claimTtlMs };
-  const ownedDeps: OwnedFilesDeps = { blobs, logger, records: deps.records, now: () => deps.now(), copiesReady: deps.copiesReady, stopping: () => deps.stopping() };
+  const owned: OwnedFilesConfig = {
+    directory: `${config.prefix}${SEARCH_DIRECTORY}`,
+    contentType: SEARCH_CONTENT_TYPE,
+    precompress: config.precompress,
+    claimTtlMs: config.claimTtlMs,
+  };
+  const ownedDeps: OwnedFilesDeps = {
+    blobs,
+    logger,
+    records: deps.records,
+    now: () => deps.now(),
+    copiesReady: deps.copiesReady,
+    stopping: () => deps.stopping(),
+  };
   const files = createOwnedFiles(owned, ownedDeps);
-  const sources = createSearchSources(config.collections ?? [], { logger, defaultLocale: deps.defaultLocale, unlistedPaths: config.unlistedPaths ?? [] });
+  const sources = createSearchSources(config.collections ?? [], {
+    logger,
+    defaultLocale: deps.defaultLocale,
+    unlistedPaths: config.unlistedPaths ?? [],
+  });
 
   type Content = { collections: SearchCollection[]; lines: string[]; owners: string };
-  const put = (name: string, locale: string, { collections, lines, owners }: Content, basis: OwnedFileRecord): Promise<Result<OwnedFilePut, KestrelError>> => files.put(name, searchLinePieces(locale, lines, collections), owners, basis);
+  const put = (
+    name: string,
+    locale: string,
+    { collections, lines, owners }: Content,
+    basis: OwnedFileRecord,
+  ): Promise<Result<OwnedFilePut, KestrelError>> =>
+    files.put(name, searchLinePieces(locale, lines, collections), owners, basis);
 
-  const matches = (page: PageText | undefined, entry: IndexEntry, anchors: readonly string[]): page is PageText => page !== undefined && anchors.every((anchor) => page.anchored.has(anchor)) && entry.revision !== undefined && entry.htmlKey !== undefined && page.revision === entry.revision && page.key === entry.htmlKey && !holdsForeignPage(entry, page.hash);
+  const matches = (page: PageText | undefined, entry: IndexEntry, anchors: readonly string[]): page is PageText =>
+    page !== undefined &&
+    anchors.every((anchor) => page.anchored.has(anchor)) &&
+    entry.revision !== undefined &&
+    entry.htmlKey !== undefined &&
+    page.revision === entry.revision &&
+    page.key === entry.htmlKey &&
+    !holdsForeignPage(entry, page.hash);
 
   const listSizes = (): (() => Promise<ReadonlyMap<string, number>>) => {
     let sizes: Promise<ReadonlyMap<string, number>> | undefined;
-    return () => (sizes ??= blobs.list(config.prefix).then((listed) => (isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size])))));
+    return () =>
+      (sizes ??= blobs
+        .list(config.prefix)
+        .then((listed) => (isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size])))));
   };
 
-  type PageReader = (entry: IndexEntry, anchors: readonly string[]) => Promise<Result<PageText | "missing" | "foreign", KestrelError>>;
+  type PageReader = (
+    entry: IndexEntry,
+    anchors: readonly string[],
+  ) => Promise<Result<PageText | "missing" | "foreign", KestrelError>>;
 
   const pageReader = (): PageReader => {
     const read = new Map<string, PageText>();
@@ -201,7 +279,11 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       const own = read.get(entry.rowId);
       if (matches(own, entry, anchors)) return ok(own);
       const cached = cache.get(entry.rowId);
-      if (matches(cached, entry, anchors) && entry.htmlKey !== undefined && (await sizes()).get(entry.htmlKey) === cached.size) {
+      if (
+        matches(cached, entry, anchors) &&
+        entry.htmlKey !== undefined &&
+        (await sizes()).get(entry.htmlKey) === cached.size
+      ) {
         read.set(entry.rowId, cached);
         return ok(cached);
       }
@@ -211,24 +293,48 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
       if (holdsForeignPage(entry, stored.value.hash)) return ok("foreign");
       const { text: html, hash } = stored.value;
       const { content: found, anchored } = searchPageOf(html, anchors);
-      if (found === null) logger.info("delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
-      const page: PageText = { headings: (found?.headings ?? []).map(copied), text: copied(cutAtWord(found?.text ?? "", config.maxTextChars)), excluded: found === null, anchored: new Map([...anchored].map(([anchor, ids]) => [anchor, ids.map(copied)])), revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(html), hash };
+      if (found === null)
+        logger.info(
+          "delivery/static: the delivered page has a robots meta with noindex, the search index leaves it out",
+          { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path },
+        );
+      const page: PageText = {
+        headings: (found?.headings ?? []).map(copied),
+        text: copied(cutAtWord(found?.text ?? "", config.maxTextChars)),
+        excluded: found === null,
+        anchored: new Map([...anchored].map(([anchor, ids]) => [anchor, ids.map(copied)])),
+        revision: entry.revision,
+        key: entry.htmlKey,
+        size: Buffer.byteLength(html),
+        hash,
+      };
       read.set(entry.rowId, page);
       await nextTurn();
       return ok(page);
     };
   };
 
-  const readStored = async (name: string, locale: string, record: OwnedFileRecord): Promise<Result<StoredFile | null, KestrelError>> => {
+  const readStored = async (
+    name: string,
+    locale: string,
+    record: OwnedFileRecord,
+  ): Promise<Result<StoredFile | null, KestrelError>> => {
     const stored = await blobs.get(files.keyOf(name));
     if (isErr(stored) && stored.error.code !== "NOT_FOUND") return stored;
     const body = isErr(stored) ? null : stored.value;
     if (body === null) return ok(null);
     const hash = await sha256InSlices(body);
-    return ok({ version: record.find((candidate) => candidate.hash === hash), content: searchContentOf(new TextDecoder().decode(body), locale) });
+    return ok({
+      version: record.find((candidate) => candidate.hash === hash),
+      content: searchContentOf(new TextDecoder().decode(body), locale),
+    });
   };
 
-  const writeLocale = async (locale: string, readPage: PageReader, round = 1): Promise<Result<{ entries: number; hash: string }, KestrelError>> => {
+  const writeLocale = async (
+    locale: string,
+    readPage: PageReader,
+    round = 1,
+  ): Promise<Result<{ entries: number; hash: string }, KestrelError>> => {
     await nextTurn();
     if (deps.stopping()) return err(stoppedFailure());
     const name = searchFileName(locale);
@@ -239,7 +345,9 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     cache.keepOnly(rowIdsOf(collected.value.entries));
     const before = collected.value.waiting === 0 ? ok(null) : await readStored(name, locale, basis.value);
     if (isErr(before)) return before;
-    const keptLines = new Map((before.value?.content?.lines ?? []).map(({ url, line }, index) => [url, { line, index }]));
+    const keptLines = new Map(
+      (before.value?.content?.lines ?? []).map(({ url, line }, index) => [url, { line, index }]),
+    );
     const lines: string[] = [];
     let owners = "";
     const listed = new Map<string, Pick<SearchPage, "anchored">>();
@@ -278,15 +386,36 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
         continue;
       }
       listed.set(entry.path, page.value);
-      lines.push(JSON.stringify(searchEntryOf({ url: entry.path, title: entry.title, description: entry.description, collection: sources.names.has(entry.type) ? entry.type : undefined }, page.value)));
+      lines.push(
+        JSON.stringify(
+          searchEntryOf(
+            {
+              url: entry.path,
+              title: entry.title,
+              description: entry.description,
+              collection: sources.names.has(entry.type) ? entry.type : undefined,
+            },
+            page.value,
+          ),
+        ),
+      );
       owners += ownerOf(entry);
     }
-    const written = await put(name, locale, { collections: sources.collections(locale, collected.value, { listed, left }), lines, owners }, basis.value);
+    const written = await put(
+      name,
+      locale,
+      { collections: sources.collections(locale, collected.value, { listed, left }), lines, owners },
+      basis.value,
+    );
     if (isErr(written)) return written;
     const { stored, bytes, hash, again } = written.value;
     if (again && round < WRITE_ROUNDS) return writeLocale(locale, readPage, round + 1);
     if (stored && bytes > config.warnBytes) {
-      logWarn(logger, `delivery/static: the search index file ${SEARCH_DIRECTORY}${name} has ${bytes} bytes, more than search.warnBytes (${config.warnBytes}); search.maxTextChars bounds the text per page`, { file: `${SEARCH_DIRECTORY}${name}`, bytes, entries: lines.length });
+      logWarn(
+        logger,
+        `delivery/static: the search index file ${SEARCH_DIRECTORY}${name} has ${bytes} bytes, more than search.warnBytes (${config.warnBytes}); search.maxTextChars bounds the text per page`,
+        { file: `${SEARCH_DIRECTORY}${name}`, bytes, entries: lines.length },
+      );
     }
     return ok({ entries: lines.length, hash });
   };
@@ -301,7 +430,14 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     if (isErr(waits)) return waits;
     if (waits.value) {
       const recorded = await deps.records.all();
-      return isErr(recorded) ? recorded : ok({ entries: 0, skipped: true, seen, ...leftAsTheyAre([...recorded.value].filter(([name]) => isWritten(name))) });
+      return isErr(recorded)
+        ? recorded
+        : ok({
+            entries: 0,
+            skipped: true,
+            seen,
+            ...leftAsTheyAre([...recorded.value].filter(([name]) => isWritten(name))),
+          });
     }
     const readPage = pageReader();
     const anchors = sources.anchors(collected.value);
@@ -323,7 +459,11 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     return ok({ entries, seen, files: filesDigest(hashes) });
   };
 
-  const pruneLocale = async (locale: string, listing: Listing, relist: () => Promise<Result<Listing, KestrelError>>): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {
+  const pruneLocale = async (
+    locale: string,
+    listing: Listing,
+    relist: () => Promise<Result<Listing, KestrelError>>,
+  ): Promise<Result<{ behind: boolean; again?: boolean }, KestrelError>> => {
     const name = searchFileName(locale);
     const record = await files.record(name);
     if (isErr(record)) return record;
@@ -352,7 +492,13 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     }
     const kept = ({ entries, waiting }: Listing): Content & { urls: Set<string>; behind: boolean } => {
       const current = new Map(entries.filter((entry) => entry.locale === locale).map((entry) => [entry.path, entry]));
-      const result = { collections: isAttributed || waiting > 0 ? (content?.collections ?? []) : [], lines: [] as string[], owners: "", urls: new Set<string>(), behind: lines === null };
+      const result = {
+        collections: isAttributed || waiting > 0 ? (content?.collections ?? []) : [],
+        lines: [] as string[],
+        owners: "",
+        urls: new Set<string>(),
+        behind: lines === null,
+      };
       for (const [index, { url, line }] of (lines ?? []).entries()) {
         const entry = current.get(url);
         if (entry === undefined) continue;
@@ -383,7 +529,12 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     const fresh = await relist();
     if (isErr(fresh)) return fresh;
     left = kept(fresh.value);
-    const written = await put(name, locale, { ...left, collections: sources.without(left.collections, locale, left.urls, fresh.value) }, record.value);
+    const written = await put(
+      name,
+      locale,
+      { ...left, collections: sources.without(left.collections, locale, left.urls, fresh.value) },
+      record.value,
+    );
     return isErr(written) ? written : ok({ behind: left.behind, again: written.value.again });
   };
 
@@ -432,10 +583,18 @@ export function createSearchFiles(config: SearchFilesConfig, deps: SearchFilesDe
     isOwn: (name, body) => searchContentOf(new TextDecoder().decode(body), name.replace(/\.json$/, "")) !== null,
     names: async () => {
       const stored = await storedNames(blobs, owned.directory);
-      return isErr(stored) ? stored : ok([...stored.value].filter((name) => names.has(name) || name === searchFileName("")));
+      return isErr(stored)
+        ? stored
+        : ok([...stored.value].filter((name) => names.has(name) || name === searchFileName("")));
     },
     writtenAtStart: false,
   });
 
-  return { exportAll, prune, compare, removeLeftovers: () => files.locked(() => files.removeOthers(isWritten)), digest };
+  return {
+    exportAll,
+    prune,
+    compare,
+    removeLeftovers: () => files.locked(() => files.removeOthers(isWritten)),
+    digest,
+  };
 }

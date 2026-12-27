@@ -39,7 +39,8 @@ function linkPositions(whole: unknown, out: Position[]): void {
   };
   const here = (): Place | null => {
     for (let level = 0; level < containers.length; level++) {
-      if (places[level] === undefined) places[level] = level === 0 ? null : { key: memberKey(level - 1), parent: places[level - 1] ?? null };
+      if (places[level] === undefined)
+        places[level] = level === 0 ? null : { key: memberKey(level - 1), parent: places[level - 1] ?? null };
     }
     const top = containers.length - 1;
     return top < 0 ? null : { key: memberKey(top), parent: places[top] ?? null };
@@ -55,7 +56,12 @@ function linkPositions(whole: unknown, out: Position[]): void {
       return;
     }
     if (!Array.isArray(value) && !isRecord(value)) return;
-    if (isRecord(value) && value.type === "internal" && typeof value.collection === "string" && typeof value.id === "string") {
+    if (
+      isRecord(value) &&
+      value.type === "internal" &&
+      typeof value.collection === "string" &&
+      typeof value.id === "string"
+    ) {
       const found = here();
       out.push({ target: value.collection, id: value.id, path: () => [...pathOf(found), "id"], kind: "id" });
     }
@@ -85,10 +91,13 @@ function linkPositions(whole: unknown, out: Position[]): void {
 function positions(def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): Position[] {
   const out: Position[] = [];
   if (def.type === "ref") {
-    if (typeof value === "string" && value !== "") out.push({ target: def.to ?? "", id: value, path: () => [], kind: "id" });
+    if (typeof value === "string" && value !== "")
+      out.push({ target: def.to ?? "", id: value, path: () => [], kind: "id" });
   } else if (def.type === "json" || def.type === "richtext") {
     linkPositions(value, out);
-    if (schema !== undefined) for (const { target, id, path } of schemaRefPositions(schema, value)) out.push({ target, id, path: () => path, kind: "id" });
+    if (schema !== undefined)
+      for (const { target, id, path } of schemaRefPositions(schema, value))
+        out.push({ target, id, path: () => path, kind: "id" });
   }
   return out;
 }
@@ -161,7 +170,12 @@ export const fieldWalk = {
   },
 
   /** What {@link fieldWalk.refs} and {@link fieldWalk.rewrite} answer, from one walk over the value. */
-  remap(def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined, lookup: Lookup): { refs: FieldRef[]; value: unknown } {
+  remap(
+    def: FieldDefinition,
+    value: unknown,
+    schema: Record<string, unknown> | undefined,
+    lookup: Lookup,
+  ): { refs: FieldRef[]; value: unknown } {
     const found = positions(def, value, schema);
     return { refs: deduped(found), value: rewritten(value, found, lookup) };
   },

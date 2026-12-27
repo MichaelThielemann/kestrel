@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -17,17 +20,45 @@ function memoryBlobs(): MemoryBlobs {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
 const DAY = 86_400_000;
-const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1000, locales: ["de", "en"], defaultLocale: "de", prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids", trashRetentionDays: 30 };
+const CONFIG: Config = {
+  allowedTypes: ["*"],
+  deniedTypes: [],
+  maxBytes: 1000,
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  prefix: "media/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  uploadStaleAfterMs: 900000,
+  anonymousList: "ids",
+  trashRetentionDays: 30,
+};
 
 interface Env {
   media: Media;
@@ -64,7 +95,12 @@ describe("media/default trash: the library no longer shows a trashed item", () =
     const kept = await put(media, "kept.png", "photos/2024");
     const gone = await put(media, "gone.png", "photos/2024");
     const alone = await put(media, "alone.png", "solo");
-    expect(expectOk(await media.trash([gone.id, alone.id]))).toEqual({ ids: [gone.id, alone.id], unchanged: [], skipped: [], trashVersions: { [gone.id]: 1, [alone.id]: 1 } });
+    expect(expectOk(await media.trash([gone.id, alone.id]))).toEqual({
+      ids: [gone.id, alone.id],
+      unchanged: [],
+      skipped: [],
+      trashVersions: { [gone.id]: 1, [alone.id]: 1 },
+    });
 
     expect(expectOk(await media.get(gone.id))).toBeNull();
     expect(expectOk(await media.list()).items.map((i) => i.id)).toEqual([kept.id]);
@@ -76,7 +112,11 @@ describe("media/default trash: the library no longer shows a trashed item", () =
     expect(expectOk(await media.byIds([gone.id, kept.id])).map((i) => i.id)).toEqual([kept.id]);
     expect(expectOk(await media.read(gone.id))).toBeNull();
     expect(expectOk(await media.serveFile(gone.id, gone.filename))).toBeNull();
-    expect(expectOk(await media.folders())).toEqual([{ folder: "photos", count: 0 }, { folder: "photos/2024", count: 1 }, { folder: "solo", count: 0 }]);
+    expect(expectOk(await media.folders())).toEqual([
+      { folder: "photos", count: 0 },
+      { folder: "photos/2024", count: 1 },
+      { folder: "solo", count: 0 },
+    ]);
     expect(expectOk(await media.folderItems("photos", true))).toEqual({ path: "photos", ids: [kept.id] });
     expect(expectOk(await media.folderItems("solo", false))).toEqual({ path: "solo", ids: [] });
     expect(expectOk(await media.createFolder("photos/2024"))).toEqual({ folder: "photos/2024", count: 1 });
@@ -108,7 +148,11 @@ describe("media/default trash: the library no longer shows a trashed item", () =
     expect(expectOk(await media.file(gone.id))).toMatchObject({ id: gone.id, filename: "gone.png" });
     expect(expectOk(await media.files([gone.id, kept.id])).map((f) => f.id)).toEqual([gone.id, kept.id]);
     expect(expectOk(await media.load(gone.id))?.data).toEqual(bytes("gone.png".length));
-    expect(expectOk(await media.scan({}, { limit: 10 })).items.map((f) => f.id).sort()).toEqual([gone.id, kept.id].sort());
+    expect(
+      expectOk(await media.scan({}, { limit: 10 }))
+        .items.map((f) => f.id)
+        .sort(),
+    ).toEqual([gone.id, kept.id].sort());
     expect(expectOk(await media.count({}))).toBe(2);
     expect(expectOk(await media.count({ types: ["image/*"] }))).toBe(2);
     expect(expectOk(await media.count({ excludeTypes: ["video/*"] }))).toBe(2);
@@ -119,7 +163,12 @@ describe("media/default trash: the library no longer shows a trashed item", () =
     const item = await put(media, "a.png");
     expectOk(await media.trash([item.id]));
     expectOk(await blobs.put(copyKeyOf(item.id, item.filename), new Uint8Array([1]), { contentType: "image/png" }));
-    expect(expectOk(await media.trash([item.id, "no-such-id"]))).toEqual({ ids: [item.id], unchanged: [item.id], skipped: [{ id: "no-such-id", reason: "not_found" }], trashVersions: { [item.id]: 1 } });
+    expect(expectOk(await media.trash([item.id, "no-such-id"]))).toEqual({
+      ids: [item.id],
+      unchanged: [item.id],
+      skipped: [{ id: "no-such-id", reason: "not_found" }],
+      trashVersions: { [item.id]: 1 },
+    });
     expect(blobs.blobs.has(copyKeyOf(item.id, item.filename))).toBe(false);
   });
 
@@ -150,7 +199,12 @@ describe("media/default trash and restore repeated after a partial failure", () 
     expect(partial.ids).toEqual([a.id]);
     expect(partial.failed).toEqual([{ id: b.id, message: "store busy" }]);
     expect((await rowOf(db, a.id))?.status).toBe("trashed");
-    expect(expectOk(await media.trash([a.id, b.id]))).toEqual({ ids: [a.id, b.id], unchanged: [a.id], skipped: [], trashVersions: { [a.id]: 1, [b.id]: 1 } });
+    expect(expectOk(await media.trash([a.id, b.id]))).toEqual({
+      ids: [a.id, b.id],
+      unchanged: [a.id],
+      skipped: [],
+      trashVersions: { [a.id]: 1, [b.id]: 1 },
+    });
   });
 
   it("a repeated restore hands every id that is ready on in ids, also those the failed run already brought back", async () => {
@@ -171,7 +225,13 @@ describe("media/default trash and restore repeated after a partial failure", () 
     expect(partial.ids).toEqual([a.id]);
     expect(partial.failed).toEqual([{ id: b.id, message: "store busy" }]);
     expect((await rowOf(db, a.id))?.status).toBe("ready");
-    expect(expectOk(await media.restore([a.id, b.id]))).toEqual({ ids: [a.id, b.id], unchanged: [a.id], skipped: [], renamed: [], trashVersions: { [a.id]: 2, [b.id]: 2 } });
+    expect(expectOk(await media.restore([a.id, b.id]))).toEqual({
+      ids: [a.id, b.id],
+      unchanged: [a.id],
+      skipped: [],
+      renamed: [],
+      trashVersions: { [a.id]: 2, [b.id]: 2 },
+    });
   });
 
   it("a repeated trashFolder hands on the items it trashed, also when the folder is gone", async () => {
@@ -179,8 +239,18 @@ describe("media/default trash and restore repeated after a partial failure", () 
     const a = await put(media, "a.png", "trip");
     const b = await put(media, "b.png", "trip/day1");
     expectOk(await media.trashFolder("trip"));
-    expect(expectOk(await media.trashFolder("trip"))).toEqual({ path: "trip", ids: [a.id, b.id], unchanged: [a.id, b.id], trashVersions: { [a.id]: 1, [b.id]: 1 } });
-    expect(expectOk(await media.trashFolder("trip/day1"))).toEqual({ path: "trip/day1", ids: [b.id], unchanged: [b.id], trashVersions: { [b.id]: 1 } });
+    expect(expectOk(await media.trashFolder("trip"))).toEqual({
+      path: "trip",
+      ids: [a.id, b.id],
+      unchanged: [a.id, b.id],
+      trashVersions: { [a.id]: 1, [b.id]: 1 },
+    });
+    expect(expectOk(await media.trashFolder("trip/day1"))).toEqual({
+      path: "trip/day1",
+      ids: [b.id],
+      unchanged: [b.id],
+      trashVersions: { [b.id]: 1 },
+    });
   });
 
   it("a trashFolder repeated after a public copy could not be removed hands on the items the failed run trashed", async () => {
@@ -221,7 +291,12 @@ describe("media/default trash and restore repeated after a partial failure", () 
       return deleteMany(collection, filter);
     };
     expectErr(await media.trashFolder("trip"), "TRANSIENT");
-    expect(expectOk(await media.trashFolder("trip"))).toEqual({ path: "trip", ids: [a.id, b.id], unchanged: [a.id, b.id], trashVersions: { [a.id]: 1, [b.id]: 1 } });
+    expect(expectOk(await media.trashFolder("trip"))).toEqual({
+      path: "trip",
+      ids: [a.id, b.id],
+      unchanged: [a.id, b.id],
+      trashVersions: { [a.id]: 1, [b.id]: 1 },
+    });
     expect(expectOk(await media.folders())).toEqual([]);
   });
 });
@@ -292,9 +367,20 @@ describe("media/default trash: the name is free at once", () => {
     expect(second.id).not.toBe(first.id);
 
     const restored = expectOk(await media.restore([first.id]));
-    expect(restored).toEqual({ ids: [first.id], unchanged: [], skipped: [], renamed: [{ id: first.id, from: "photo.png", to: "photo-2.png" }], trashVersions: { [first.id]: 2 } });
+    expect(restored).toEqual({
+      ids: [first.id],
+      unchanged: [],
+      skipped: [],
+      renamed: [{ id: first.id, from: "photo.png", to: "photo-2.png" }],
+      trashVersions: { [first.id]: 2 },
+    });
     const back = expectOk(await media.get(first.id));
-    expect(back).toMatchObject({ filename: "photo-2.png", folder: "album", key: first.key, location: "album/photo-2.png" });
+    expect(back).toMatchObject({
+      filename: "photo-2.png",
+      folder: "album",
+      key: first.key,
+      location: "album/photo-2.png",
+    });
     expect(media.toPublicItem(back!).path).toBe(media.toPublicItem(first).path);
     expect(expectOk(await media.get(second.id))).toMatchObject({ filename: "photo.png", location: "album/photo.png" });
     expect(blobs.blobs.get(copyKeyOf(first.id, "photo.png"))?.data).toEqual(bytes(1));
@@ -306,14 +392,21 @@ describe("media/default trash: the name is free at once", () => {
     expectOk(await media.trash([first.id]));
     await put(media, "photo.png", "", bytes(2));
     await put(media, "photo-2.png", "", bytes(3));
-    expect(expectOk(await media.restore([first.id])).renamed).toEqual([{ id: first.id, from: "photo.png", to: "photo-3.png" }]);
+    expect(expectOk(await media.restore([first.id])).renamed).toEqual([
+      { id: first.id, from: "photo.png", to: "photo-3.png" },
+    ]);
   });
 });
 
 describe("media/default restore", () => {
   it("brings back the same id, key, path, texts and provenance, ready, with its public copy and its folder row", async () => {
     const { media, blobs, db } = await setup();
-    const item = expectOk(await media.upload({ filename: "a.png", contentType: "image/png", data: bytes(4) }, "deep/er", { origin: "ai", tool: "painter" })).item;
+    const item = expectOk(
+      await media.upload({ filename: "a.png", contentType: "image/png", data: bytes(4) }, "deep/er", {
+        origin: "ai",
+        tool: "painter",
+      }),
+    ).item;
     expectOk(await media.update(item.id, { alt: "Ein Bild" }, "de"));
     expectOk(await media.update(item.id, { alt: "A picture" }, "en"));
     expectOk(await media.trash([item.id]));
@@ -321,9 +414,25 @@ describe("media/default restore", () => {
     expectOk(await media.removeFolder("deep"));
     expect(expectOk(await db.count(FOLDERS, {}))).toBe(0);
 
-    expect(expectOk(await media.restore([item.id]))).toEqual({ ids: [item.id], unchanged: [], skipped: [], renamed: [], trashVersions: { [item.id]: 2 } });
+    expect(expectOk(await media.restore([item.id]))).toEqual({
+      ids: [item.id],
+      unchanged: [],
+      skipped: [],
+      renamed: [],
+      trashVersions: { [item.id]: 2 },
+    });
     const back = expectOk(await media.get(item.id, "en"));
-    expect(back).toMatchObject({ id: item.id, key: item.key, filename: "a.png", folder: "deep/er", location: "deep/er/a.png", status: "ready", alt: "A picture", provenance: { origin: "ai", tool: "painter" }, trashedAt: null });
+    expect(back).toMatchObject({
+      id: item.id,
+      key: item.key,
+      filename: "a.png",
+      folder: "deep/er",
+      location: "deep/er/a.png",
+      status: "ready",
+      alt: "A picture",
+      provenance: { origin: "ai", tool: "painter" },
+      trashedAt: null,
+    });
     expect(expectOk(await media.get(item.id, "de"))?.alt).toBe("Ein Bild");
     expect(blobs.blobs.get(copyKeyOf(item.id, "a.png"))?.data).toEqual(bytes(4));
     expect(expectOk(await media.folders()).map((f) => f.folder)).toEqual(["deep", "deep/er"]);
@@ -334,7 +443,13 @@ describe("media/default restore", () => {
     const { media, blobs } = await setup();
     const item = await put(media, "a.png");
     blobs.blobs.delete(copyKeyOf(item.id, item.filename));
-    expect(expectOk(await media.restore([item.id, "no-such-id"]))).toEqual({ ids: [item.id], unchanged: [item.id], skipped: [{ id: "no-such-id", reason: "not_found" }], renamed: [], trashVersions: { [item.id]: 0 } });
+    expect(expectOk(await media.restore([item.id, "no-such-id"]))).toEqual({
+      ids: [item.id],
+      unchanged: [item.id],
+      skipped: [{ id: "no-such-id", reason: "not_found" }],
+      renamed: [],
+      trashVersions: { [item.id]: 0 },
+    });
     expect(blobs.blobs.has(copyKeyOf(item.id, item.filename))).toBe(true);
   });
 
@@ -362,12 +477,19 @@ describe("media/default restore around other writes", () => {
     const item = await put(media, "a.png", "box");
     expectOk(await media.trash([item.id]));
     const putBlob = blobs.put.bind(blobs);
-    blobs.put = async (key, data, options) => (key.startsWith("media/") ? err(failure("TRANSIENT", "store down")) : putBlob(key, data, options));
+    blobs.put = async (key, data, options) =>
+      key.startsWith("media/") ? err(failure("TRANSIENT", "store down")) : putBlob(key, data, options);
     expectErr(await media.upload({ filename: "a.png", contentType: "image/png", data: bytes(8) }, "box"), "TRANSIENT");
     blobs.put = putBlob;
     expect(expectOk(await db.count(COLLECTION, { location: "box/a.png", status: "failed" }))).toBe(1);
 
-    expect(expectOk(await media.restore([item.id]))).toEqual({ ids: [item.id], unchanged: [], skipped: [], renamed: [], trashVersions: { [item.id]: 2 } });
+    expect(expectOk(await media.restore([item.id]))).toEqual({
+      ids: [item.id],
+      unchanged: [],
+      skipped: [],
+      renamed: [],
+      trashVersions: { [item.id]: 2 },
+    });
     expect(expectOk(await media.get(item.id))).toMatchObject({ filename: "a.png", location: "box/a.png" });
     expect(expectOk(await media.list({ folder: "box" })).items.map((i) => i.id)).toEqual([item.id]);
   });
@@ -391,7 +513,11 @@ describe("media/default restore around other writes", () => {
     expect(renamedMidway).toBe(true);
     expect(await rowOf(db, item.id)).toMatchObject({ status: "ready", folder: "new", location: "new/a.png" });
     expect(expectOk(await media.folders()).map((f) => f.folder)).toEqual(["new"]);
-    expect(expectOk(await media.list({ folder: "new" })).items.map((i) => i.id).sort()).toEqual([item.id, neighbour.id].sort());
+    expect(
+      expectOk(await media.list({ folder: "new" }))
+        .items.map((i) => i.id)
+        .sort(),
+    ).toEqual([item.id, neighbour.id].sort());
   });
 
   it("follows a folder rename that runs while it looks for a free name", async () => {
@@ -410,8 +536,17 @@ describe("media/default restore around other writes", () => {
     };
     expect(expectOk(await media.restore([item.id])).ids).toEqual([item.id]);
     expect(renamedMidway).toBe(true);
-    expect(await rowOf(db, item.id)).toMatchObject({ status: "ready", folder: "new", location: "new/a.png", filename: "a.png" });
-    expect(expectOk(await media.list({ folder: "new" })).items.map((i) => i.id).sort()).toEqual([item.id, neighbour.id].sort());
+    expect(await rowOf(db, item.id)).toMatchObject({
+      status: "ready",
+      folder: "new",
+      location: "new/a.png",
+      filename: "a.png",
+    });
+    expect(
+      expectOk(await media.list({ folder: "new" }))
+        .items.map((i) => i.id)
+        .sort(),
+    ).toEqual([item.id, neighbour.id].sort());
     expect(expectOk(await media.list({ folder: "old" })).total).toBe(0);
   });
 });
@@ -429,9 +564,15 @@ describe("media/default listTrash", () => {
 
     const all = expectOk(await media.listTrash());
     expect(all.total).toBe(2);
-    expect(all.items.map((i) => [i.id, i.folder, i.trashedAt, i.expiresAt])).toEqual([[newer.id, "", 9_000, 9_000 + 30 * DAY], [older.id, "x", 5_000, 5_000 + 30 * DAY]]);
+    expect(all.items.map((i) => [i.id, i.folder, i.trashedAt, i.expiresAt])).toEqual([
+      [newer.id, "", 9_000, 9_000 + 30 * DAY],
+      [older.id, "x", 5_000, 5_000 + 30 * DAY],
+    ]);
     expect(expectOk(await media.listTrash({ q: "old" })).items.map((i) => i.id)).toEqual([older.id]);
-    expect(expectOk(await media.listTrash({ limit: 1, offset: 1 }))).toMatchObject({ total: 2, items: [{ id: older.id }] });
+    expect(expectOk(await media.listTrash({ limit: 1, offset: 1 }))).toMatchObject({
+      total: 2,
+      items: [{ id: older.id }],
+    });
   });
 });
 
@@ -460,7 +601,9 @@ describe("media/default search ignores case", () => {
     await put(media, "other.png", "album/2024");
     expect(expectOk(await media.list({ q: "Photo" })).items.map((i) => i.id)).toEqual([photo.id]);
     expect(expectOk(await media.list({ q: "PHOTO.PNG" })).items.map((i) => i.id)).toEqual([photo.id]);
-    expect(expectOk(await media.list({ folder: "album", recursive: true, q: "Photo" })).items.map((i) => i.id)).toEqual([photo.id]);
+    expect(expectOk(await media.list({ folder: "album", recursive: true, q: "Photo" })).items.map((i) => i.id)).toEqual(
+      [photo.id],
+    );
     expectOk(await media.trash([photo.id]));
     expect(expectOk(await media.listTrash({ q: "pHoTo" })).items.map((i) => i.id)).toEqual([photo.id]);
   });
@@ -486,7 +629,13 @@ describe("media/default purge", () => {
     const live = await put(media, "live.png");
     const gone = await put(media, "gone.png");
     expectOk(await media.trash([gone.id]));
-    expect(expectOk(await media.purge([gone.id, live.id, "no-such-id"]))).toEqual({ ids: [gone.id], skipped: [{ id: live.id, reason: "not_trashed" }, { id: "no-such-id", reason: "not_found" }] });
+    expect(expectOk(await media.purge([gone.id, live.id, "no-such-id"]))).toEqual({
+      ids: [gone.id],
+      skipped: [
+        { id: live.id, reason: "not_trashed" },
+        { id: "no-such-id", reason: "not_found" },
+      ],
+    });
     expect(await rowOf(db, gone.id)).toBeNull();
     expect([...blobs.blobs.keys()].filter((key) => key.includes(gone.id))).toEqual([]);
     expect(expectOk(await media.file(gone.id))).toBeNull();
@@ -528,7 +677,10 @@ describe("media/default purge", () => {
     const item = await put(media, "a.png");
     expectOk(await media.trash([item.id]));
     expectOk(await media.restore([item.id]));
-    expect(expectOk(await media.purge([item.id]))).toEqual({ ids: [], skipped: [{ id: item.id, reason: "not_trashed" }] });
+    expect(expectOk(await media.purge([item.id]))).toEqual({
+      ids: [],
+      skipped: [{ id: item.id, reason: "not_trashed" }],
+    });
     expect(expectOk(await media.get(item.id))).not.toBeNull();
   });
 
@@ -547,7 +699,10 @@ describe("media/default purge", () => {
     expect(expectOk(await media.trashIds({ expired: true }))).toEqual([]);
     clock.now = 3 * DAY;
     expect(expectOk(await media.trashIds({ expired: true }))).toEqual([early.id]);
-    expect(expectOk(await media.purge(expectOk(await media.trashIds({ expired: true }))))).toEqual({ ids: [early.id], skipped: [] });
+    expect(expectOk(await media.purge(expectOk(await media.trashIds({ expired: true }))))).toEqual({
+      ids: [early.id],
+      skipped: [],
+    });
     expect(expectOk(await media.trashIds())).toEqual([late.id]);
   });
 });
@@ -593,10 +748,24 @@ describe("media/default folders around trashed items", () => {
     const other = await put(media, "c.png", "tripping");
     clock.now = 4_000;
     const trashed = expectOk(await media.trashFolder("trip"));
-    expect(trashed).toEqual({ path: "trip", ids: [a.id, b.id], unchanged: [], trashVersions: { [a.id]: 1, [b.id]: 1 } });
+    expect(trashed).toEqual({
+      path: "trip",
+      ids: [a.id, b.id],
+      unchanged: [],
+      trashVersions: { [a.id]: 1, [b.id]: 1 },
+    });
     expect(expectOk(await media.folders()).map((f) => f.folder)).toEqual(["tripping"]);
     expect(expectOk(await db.count(FOLDERS, { path: { like: "trip/%" } }))).toBe(0);
-    expect(expectOk(await media.listTrash()).items.map((i) => [i.id, i.trashedAt]).sort()).toEqual([[a.id, 4_000], [b.id, 4_000]].sort());
+    expect(
+      expectOk(await media.listTrash())
+        .items.map((i) => [i.id, i.trashedAt])
+        .sort(),
+    ).toEqual(
+      [
+        [a.id, 4_000],
+        [b.id, 4_000],
+      ].sort(),
+    );
     expect(expectOk(await media.get(other.id))).not.toBeNull();
 
     expectOk(await media.restore([b.id]));
@@ -614,7 +783,12 @@ describe("media/default trashFolder with items that are not ready", () => {
     expectOk(await db.updateMany(COLLECTION, { id: failed.id }, { status: "failed" }));
     expectOk(await db.updateMany(COLLECTION, { id: abandoned.id }, { status: "uploading", updatedAt: clock.now }));
     clock.now += CONFIG.uploadStaleAfterMs;
-    expect(expectOk(await media.trashFolder("shoot"))).toEqual({ path: "shoot", ids: [ready.id], unchanged: [], trashVersions: { [ready.id]: 1 } });
+    expect(expectOk(await media.trashFolder("shoot"))).toEqual({
+      path: "shoot",
+      ids: [ready.id],
+      unchanged: [],
+      trashVersions: { [ready.id]: 1 },
+    });
     expect(await rowOf(db, failed.id)).toBeNull();
     expect(await rowOf(db, abandoned.id)).toBeNull();
     expect(blobs.blobs.has(failed.key)).toBe(false);
@@ -718,7 +892,9 @@ describe("media/default trash text search", () => {
     expectOk(await media.trash([plain.id, described.id]));
 
     expect(expectOk(await media.listTrash({ q: "rathaus" })).total).toBe(0);
-    expect(expectOk(await media.listTrash({ q: "rathaus", texts: true })).items.map((i) => i.id)).toEqual([described.id]);
+    expect(expectOk(await media.listTrash({ q: "rathaus", texts: true })).items.map((i) => i.id)).toEqual([
+      described.id,
+    ]);
     expect(expectOk(await media.listTrash({ q: "plain", texts: true })).items.map((i) => i.id)).toEqual([plain.id]);
   });
 });

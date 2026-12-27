@@ -57,7 +57,10 @@ describe("render slots", () => {
     expect(seen.granted).toEqual(["c1", "q1", "c2", "q2", "q3"]);
   });
 
-  it.each([[true, ["q", "c"]], [false, ["c", "q"]]])("count a slot taken without a wait as a turn (by a request: %s)", async (request, expected) => {
+  it.each([
+    [true, ["q", "c"]],
+    [false, ["c", "q"]],
+  ])("count a slot taken without a wait as a turn (by a request: %s)", async (request, expected) => {
     const slots = createSlots(1, 1000, quiet);
     slots.take("before", !request)!.release();
     const running = slots.take("running", request)!;
@@ -107,7 +110,11 @@ describe("render slots", () => {
     const running = slots.take("a", false)!;
     const waits = [slots.wait("b", true), slots.wait("c", false)];
     slots.stop();
-    expect(await Promise.all([...waits, slots.wait("d", true)].map((place) => place.granted))).toEqual([null, null, null]);
+    expect(await Promise.all([...waits, slots.wait("d", true)].map((place) => place.granted))).toEqual([
+      null,
+      null,
+      null,
+    ]);
     running.release();
     expect(slots.take("e", true)).toBeNull();
   });
@@ -117,9 +124,11 @@ describe("render slots", () => {
     const slots = createSlots(1, 10_000, (id) => overdue.push(id));
     const slot = slots.take("a", false)!;
     let finish = (): void => {};
-    slot.abandon(new Promise<void>((_resolve, reject) => {
-      finish = () => reject(new Error("stopped"));
-    }));
+    slot.abandon(
+      new Promise<void>((_resolve, reject) => {
+        finish = () => reject(new Error("stopped"));
+      }),
+    );
     expect(slot.busy()).toBe(true);
     slot.release();
     const seen = order({ b: slots.wait("b", false) });

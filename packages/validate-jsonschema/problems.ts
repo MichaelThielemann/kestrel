@@ -14,13 +14,31 @@ function cutInTheMiddle(text: string, most: number): string {
   return text.length <= most ? text : `${text.slice(0, most / 2)}…${text.slice(-most / 2)}`;
 }
 
-const shortPlace = (place: string): string => (place.length <= NAME_SHOWN ? place : place.split("/").map((name) => cutInTheMiddle(name, NAME_SHOWN)).join("/"));
+const shortPlace = (place: string): string =>
+  place.length <= NAME_SHOWN
+    ? place
+    : place
+        .split("/")
+        .map((name) => cutInTheMiddle(name, NAME_SHOWN))
+        .join("/");
 
 /** `problems` and `unknownProperties` with every long name and message cut in the middle, as an answer lists them. */
-export function answerable<U extends { path: string; property: string }>({ problems, unknownProperties }: { problems: readonly Problem[]; unknownProperties: readonly U[] }): { problems: Problem[]; unknownProperties: Array<{ path: string; property: string }> } {
+export function answerable<U extends { path: string; property: string }>({
+  problems,
+  unknownProperties,
+}: {
+  problems: readonly Problem[];
+  unknownProperties: readonly U[];
+}): { problems: Problem[]; unknownProperties: Array<{ path: string; property: string }> } {
   return {
-    problems: problems.map(({ path, message }) => ({ path: shortPlace(path), message: cutInTheMiddle(message, MESSAGE_SHOWN) })),
-    unknownProperties: unknownProperties.map(({ path, property }) => ({ path: shortPlace(path), property: cutInTheMiddle(property, NAME_SHOWN) })),
+    problems: problems.map(({ path, message }) => ({
+      path: shortPlace(path),
+      message: cutInTheMiddle(message, MESSAGE_SHOWN),
+    })),
+    unknownProperties: unknownProperties.map(({ path, property }) => ({
+      path: shortPlace(path),
+      property: cutInTheMiddle(property, NAME_SHOWN),
+    })),
   };
 }
 
@@ -31,8 +49,10 @@ function reportsNothing(e: ErrorObject): boolean {
 
 function messageOf(e: ErrorObject): string {
   if (e.keyword === "oneOf") return "does not match the schema: more than one alternative of oneOf matches";
-  if (e.keyword === "discriminator") return `unknown type ${JSON.stringify((e.params as { tagValue?: unknown }).tagValue)}`;
-  if (e.keyword === "additionalProperties") return `unexpected property "${String((e.params as { additionalProperty?: string }).additionalProperty)}"`;
+  if (e.keyword === "discriminator")
+    return `unknown type ${JSON.stringify((e.params as { tagValue?: unknown }).tagValue)}`;
+  if (e.keyword === "additionalProperties")
+    return `unexpected property "${String((e.params as { additionalProperty?: string }).additionalProperty)}"`;
   return e.message ?? e.keyword;
 }
 
@@ -43,7 +63,10 @@ function messageOf(e: ErrorObject): string {
  * the place of every problem below it long, and comparing places of more than 16,383 characters takes time with the square
  * of their number. Then, and where `errors` left some out, `total` counts what was read and `atLeast` is set.
  */
-export function format(errors: ErrorList, listed: number = LISTED): { problems: Problem[]; total?: number; atLeast?: true } {
+export function format(
+  errors: ErrorList,
+  listed: number = LISTED,
+): { problems: Problem[]; total?: number; atLeast?: true } {
   const out: (Problem & { nullBranch: boolean })[] = [];
   const seen = new Set<string>();
   let read = 0;
@@ -63,10 +86,19 @@ export function format(errors: ErrorList, listed: number = LISTED): { problems: 
     out.push({ ...problem, nullBranch: e.keyword === "type" && (e.params as { type?: unknown }).type === "null" });
   }
   const above = placesAbove(out);
-  const problems = out.filter((p) => !p.nullBranch || !above.has(p.path)).map(({ path, message }) => ({ path, message }));
-  if (problems.length === 0) return { problems: [{ path: "/", message: "does not match the schema: cause unknown; compare the value with the schema" }] };
+  const problems = out
+    .filter((p) => !p.nullBranch || !above.has(p.path))
+    .map(({ path, message }) => ({ path, message }));
+  if (problems.length === 0)
+    return {
+      problems: [{ path: "/", message: "does not match the schema: cause unknown; compare the value with the schema" }],
+    };
   if (!isCut && problems.length <= listed) return { problems };
-  return { problems: problems.length > listed ? first(problems, listed) : problems, total: problems.length, ...(isCut ? { atLeast: true as const } : {}) };
+  return {
+    problems: problems.length > listed ? first(problems, listed) : problems,
+    total: problems.length,
+    ...(isCut ? { atLeast: true as const } : {}),
+  };
 }
 
 function placesAbove(problems: readonly Problem[]): Set<string> {

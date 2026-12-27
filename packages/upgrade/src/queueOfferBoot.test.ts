@@ -24,7 +24,12 @@ const notes = defineModule({
     onCreated: async (ctx: Context): Promise<Result<Context, never>> => ok(ctx),
   }),
   describe: () => ({
-    create: { summary: "create a note", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+    create: {
+      summary: "create a note",
+      reads: [],
+      writes: ["result"],
+      output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    },
     onCreated: { summary: "react to note.created", reads: [], writes: [] },
   }),
 });
@@ -42,11 +47,24 @@ describe("the queue offer's switch boots, on both sides", () => {
   it("boots on events-direct (before the switch)", async () => {
     kestrel = await boot({
       config: {
-        modules: [{ use: "events-inmemory", config: {} }, { use: "events-direct", config: {} }, { use: "persistence-sqlite", config: { file: ":memory:", acquireTimeoutMs: 15000 } }, { use: "notes", config: {} }],
-        triggers: [{ http: "POST /notes", pipeline: "createNote" }, { event: "note.created", pipeline: "onNoteCreated" }],
+        modules: [
+          { use: "events-inmemory", config: {} },
+          { use: "events-direct", config: {} },
+          { use: "persistence-sqlite", config: { file: ":memory:", acquireTimeoutMs: 15000 } },
+          { use: "notes", config: {} },
+        ],
+        triggers: [
+          { http: "POST /notes", pipeline: "createNote" },
+          { event: "note.created", pipeline: "onNoteCreated" },
+        ],
         http: null,
       },
-      modules: { "events-inmemory": eventsInmemory, "events-direct": eventsDirect, "persistence-sqlite": persistenceSqlite, "notes": notes },
+      modules: {
+        "events-inmemory": eventsInmemory,
+        "events-direct": eventsDirect,
+        "persistence-sqlite": persistenceSqlite,
+        notes: notes,
+      },
       pipelines: [createNote, onNoteCreated],
       logger: silentLogger,
     });
@@ -63,10 +81,18 @@ describe("the queue offer's switch boots, on both sides", () => {
           { use: "persistence-sqlite", config: { file: ":memory:", acquireTimeoutMs: 15000 } },
           { use: "notes", config: {} },
         ],
-        triggers: [{ http: "POST /notes", pipeline: "createNote" }, { event: "note.created", pipeline: "onNoteCreated" }],
+        triggers: [
+          { http: "POST /notes", pipeline: "createNote" },
+          { event: "note.created", pipeline: "onNoteCreated" },
+        ],
         http: null,
       },
-      modules: { "events-inmemory": eventsInmemory, "events-queue": eventsQueue, "persistence-sqlite": persistenceSqlite, "notes": notes },
+      modules: {
+        "events-inmemory": eventsInmemory,
+        "events-queue": eventsQueue,
+        "persistence-sqlite": persistenceSqlite,
+        notes: notes,
+      },
       pipelines: [createNote, onNoteCreated],
       logger: silentLogger,
     });

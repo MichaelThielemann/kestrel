@@ -20,7 +20,13 @@ export default definePipeline({
 `,
       );
       const pipelines = scanExamplePipelines(root);
-      expect(pipelines).toEqual([{ file: join(pipelinesDir, "createPage.ts"), name: "createPage", steps: ["authn.requireUser", "content.create", "references.index", "events.emit"] }]);
+      expect(pipelines).toEqual([
+        {
+          file: join(pipelinesDir, "createPage.ts"),
+          name: "createPage",
+          steps: ["authn.requireUser", "content.create", "references.index", "events.emit"],
+        },
+      ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

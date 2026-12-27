@@ -28,10 +28,21 @@ async function missingEnv(ctx: EnvContext, release: ReleaseConfiguration | null)
   const missing = Object.keys(required).filter((name) => !(brought?.[name] ?? onApp(name)));
   if (missing.length === 0) return null;
   const names = literal(missing.join(", "));
-  const text = brought === undefined
-    ? fixedText`the app's own variables hold no value for ${names}, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop`
-    : fixedText`the app's own variables and the configuration of the release, the two places looked at, hold no value for ${names}; unless the app gets one from elsewhere, such as a variable group, a bound service or the start command, the release refuses to start after the stop`;
-  return { text, told: brought !== undefined, hint: missing.map((name) => required[name] || fixedText`set ${literal(name)} on the app of ${literal(ctx.envName)}, or in the configuration of the release`).join("; ") };
+  const text =
+    brought === undefined
+      ? fixedText`the app's own variables hold no value for ${names}, and the target does not tell whether the configuration of the release sets one; without one the release refuses to start after the stop`
+      : fixedText`the app's own variables and the configuration of the release, the two places looked at, hold no value for ${names}; unless the app gets one from elsewhere, such as a variable group, a bound service or the start command, the release refuses to start after the stop`;
+  return {
+    text,
+    told: brought !== undefined,
+    hint: missing
+      .map(
+        (name) =>
+          required[name] ||
+          fixedText`set ${literal(name)} on the app of ${literal(ctx.envName)}, or in the configuration of the release`,
+      )
+      .join("; "),
+  };
 }
 
 /**

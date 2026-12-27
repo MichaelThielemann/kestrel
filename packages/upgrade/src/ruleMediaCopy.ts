@@ -27,8 +27,16 @@ interface RepairNames {
   httpPath: string;
 }
 
-const MEDIA_REPAIR_NAMES: RepairNames = { repair: "repairPublicMedia", sync: "syncPublicMedia", httpPath: "/admin/media/repair-public" };
-const IMAGES_REPAIR_NAMES: RepairNames = { repair: "repairPublicImages", sync: "syncPublicImages", httpPath: "/admin/images/repair-public" };
+const MEDIA_REPAIR_NAMES: RepairNames = {
+  repair: "repairPublicMedia",
+  sync: "syncPublicMedia",
+  httpPath: "/admin/media/repair-public",
+};
+const IMAGES_REPAIR_NAMES: RepairNames = {
+  repair: "repairPublicImages",
+  sync: "syncPublicImages",
+  httpPath: "/admin/images/repair-public",
+};
 
 function pipelineNameTaken(ctx: RuleContext, name: string): boolean {
   return ctx.project.input.pipelines.some((def) => def.name === name);
@@ -51,7 +59,9 @@ export const mediaRepairRule: Rule = {
   check(ctx) {
     const mediaPublicCopy = publicCopyConfigured(ctx, "media-default");
     const imagesPublicCopy = hasModule(ctx, "images-default") && publicCopyConfigured(ctx, "images-default");
-    const wanted = [mediaPublicCopy && "media.syncPublic", imagesPublicCopy && "images.syncPublic"].filter((step) => step !== false);
+    const wanted = [mediaPublicCopy && "media.syncPublic", imagesPublicCopy && "images.syncPublic"].filter(
+      (step) => step !== false,
+    );
     const syncSteps = wanted.filter((step) => !runsStep(ctx, step));
     if (syncSteps.length === 0) return [];
 
@@ -62,19 +72,51 @@ export const mediaRepairRule: Rule = {
     const docs = upgradingDocs("pipelines-media-repair");
     const dir = pipelinesDirOf(ctx);
     const configSource = ctx.readFile(ctx.project.configFile);
-    const nameClash = pipelineNameTaken(ctx, names.repair) || pipelineNameTaken(ctx, names.sync) || httpTriggerTaken(ctx, names.httpPath);
+    const nameClash =
+      pipelineNameTaken(ctx, names.repair) ||
+      pipelineNameTaken(ctx, names.sync) ||
+      httpTriggerTaken(ctx, names.httpPath);
     if (dir === undefined || configSource === undefined || nameClash) {
-      return [finding(MEDIA_REPAIR_RULE_ID, MEDIA_REPAIR_RULE_ID, message, `${suggestion} by hand`, {}, undefined, docs, "info")];
+      return [
+        finding(
+          MEDIA_REPAIR_RULE_ID,
+          MEDIA_REPAIR_RULE_ID,
+          message,
+          `${suggestion} by hand`,
+          {},
+          undefined,
+          docs,
+          "info",
+        ),
+      ];
     }
     const triggerEdit = insertTriggers(ctx.project.configFile, configSource, [
       `{ http: "POST ${names.httpPath}", pipeline: "${names.repair}" }`,
       `{ cron: "45 3 * * *", pipeline: "${names.sync}" }`,
     ]);
     const { edits, missing } = combineEditParts({
-      [`${names.repair} pipeline file`]: [createPipelineFile(join(dir, `${names.repair}.ts`), { name: names.repair, steps: ["authn.requireUser", "authz.require:media.manage", ...syncSteps] })],
-      [`${names.sync} pipeline file`]: [createPipelineFile(join(dir, `${names.sync}.ts`), { name: names.sync, steps: syncSteps })],
+      [`${names.repair} pipeline file`]: [
+        createPipelineFile(join(dir, `${names.repair}.ts`), {
+          name: names.repair,
+          steps: ["authn.requireUser", "authz.require:media.manage", ...syncSteps],
+        }),
+      ],
+      [`${names.sync} pipeline file`]: [
+        createPipelineFile(join(dir, `${names.sync}.ts`), { name: names.sync, steps: syncSteps }),
+      ],
       "the HTTP and cron triggers": triggerEdit === undefined ? undefined : [triggerEdit],
     });
-    return [finding(MEDIA_REPAIR_RULE_ID, MEDIA_REPAIR_RULE_ID, message, missing.length > 0 ? `${suggestion} by hand; could not locate: ${missing.join(", ")}` : suggestion, {}, edits, docs, "info")];
+    return [
+      finding(
+        MEDIA_REPAIR_RULE_ID,
+        MEDIA_REPAIR_RULE_ID,
+        message,
+        missing.length > 0 ? `${suggestion} by hand; could not locate: ${missing.join(", ")}` : suggestion,
+        {},
+        edits,
+        docs,
+        "info",
+      ),
+    ];
   },
 };

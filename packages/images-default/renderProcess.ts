@@ -54,7 +54,11 @@ export interface RenderProcesses {
 
 /** The file a render process runs: `renderChild` beside this one, with the same ending. */
 export function renderFile(): string {
-  return fileURLToPath(import.meta.url.endsWith(".ts") ? new URL("./renderChild.ts", import.meta.url) : new URL("./renderChild.js", import.meta.url));
+  return fileURLToPath(
+    import.meta.url.endsWith(".ts")
+      ? new URL("./renderChild.ts", import.meta.url)
+      : new URL("./renderChild.js", import.meta.url),
+  );
 }
 
 function environment(): NodeJS.ProcessEnv {
@@ -82,9 +86,16 @@ type Dimensions = { width: number; height: number };
 
 const isNothing: Fits<undefined> = (value) => value === undefined;
 const isBoolean: Fits<boolean> = (value) => typeof value === "boolean";
-const isHeader: Fits<Dimensions | null> = (value): value is Dimensions | null => value === null || (isRecord(value) && Number.isSafeInteger(value.width) && Number.isSafeInteger(value.height));
+const isHeader: Fits<Dimensions | null> = (value): value is Dimensions | null =>
+  value === null || (isRecord(value) && Number.isSafeInteger(value.width) && Number.isSafeInteger(value.height));
 const isRendered: Fits<Rendered> = (value): value is Rendered =>
-  isRecord(value) && value.data instanceof Uint8Array && typeof value.width === "number" && typeof value.height === "number" && typeof value.format === "string" && typeof value.ext === "string" && typeof value.contentType === "string";
+  isRecord(value) &&
+  value.data instanceof Uint8Array &&
+  typeof value.width === "number" &&
+  typeof value.height === "number" &&
+  typeof value.format === "string" &&
+  typeof value.ext === "string" &&
+  typeof value.contentType === "string";
 
 interface Child {
   readonly ended: boolean;
@@ -99,7 +110,12 @@ interface Child {
 
 function forkChild(file: string, settings: RenderSettings): ChildProcess {
   try {
-    return fork(file, [JSON.stringify(settings)], { env: environment(), execArgv: [], serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    return fork(file, [JSON.stringify(settings)], {
+      env: environment(),
+      execArgv: [],
+      serialization: "advanced",
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+    });
   } catch (cause) {
     throw new RenderCrashed(`the render process could not be started: ${errorMessage(cause)}`);
   }
@@ -146,7 +162,8 @@ function startChild(file: string, settings: RenderSettings): Child {
       return;
     }
     const asked = typeof message.id === "number" ? waiting.get(message.id) : undefined;
-    if (asked !== undefined && message.kind === "failure" && typeof message.message === "string") asked.reject(new Error(message.message));
+    if (asked !== undefined && message.kind === "failure" && typeof message.message === "string")
+      asked.reject(new Error(message.message));
     else if (asked === undefined || message.kind !== "answer" || !asked.answer(message.value)) misfit();
   });
   child.on("error", (cause) => {
@@ -155,8 +172,14 @@ function startChild(file: string, settings: RenderSettings): Child {
     if (child.pid === undefined) leave();
   });
   child.on("exit", (code, signal) => {
-    if (signal === OVER_LIMIT_SIGNAL && settings.memoryLimitMb !== undefined) end(`the render process went over memoryLimitMb (${settings.memoryLimitMb} MB)`, "render-over-memory");
-    else end(signal === null ? `the render process ended with exit code ${code}` : `the render process was ended by ${signal}`);
+    if (signal === OVER_LIMIT_SIGNAL && settings.memoryLimitMb !== undefined)
+      end(`the render process went over memoryLimitMb (${settings.memoryLimitMb} MB)`, "render-over-memory");
+    else
+      end(
+        signal === null
+          ? `the render process ended with exit code ${code}`
+          : `the render process was ended by ${signal}`,
+      );
     leave();
   });
   child.on("disconnect", () => {
@@ -214,9 +237,17 @@ function startChild(file: string, settings: RenderSettings): Child {
 }
 
 /** Starts the render processes of one instance and waits until a first one is ready, so an instance that cannot render fails at its start. One process serves one picture at a time; a further one starts when all are busy, and one without work ends after a while. */
-export async function startRenderProcesses({ headerLimitMs, file = renderFile(), startLimitMs = START_LIMIT_MS, idleLimitMs = IDLE_LIMIT_MS, ...settings }: RenderProcessOptions): Promise<RenderProcesses> {
+export async function startRenderProcesses({
+  headerLimitMs,
+  file = renderFile(),
+  startLimitMs = START_LIMIT_MS,
+  idleLimitMs = IDLE_LIMIT_MS,
+  ...settings
+}: RenderProcessOptions): Promise<RenderProcesses> {
   if (!existsSync(file)) {
-    throw new Error(`images/default: isolation.process is on, but the file of the render process is missing: ${file} – a bundler or a copy of the installation left it out; keep it in the folder of the module's other files together with the files and packages it imports, or turn isolation.process off`);
+    throw new Error(
+      `images/default: isolation.process is on, but the file of the render process is missing: ${file} – a bundler or a copy of the installation left it out; keep it in the folder of the module's other files together with the files and packages it imports, or turn isolation.process off`,
+    );
   }
   const children = new Set<Child>();
   const idle: Array<{ child: Child; timer: ReturnType<typeof setTimeout> }> = [];
@@ -229,7 +260,10 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
     void child.exited.then(() => children.delete(child));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new RenderCrashed(`the render process was not ready after ${startLimitMs / 1000} s`)), startLimitMs);
+      timer = setTimeout(
+        () => reject(new RenderCrashed(`the render process was not ready after ${startLimitMs / 1000} s`)),
+        startLimitMs,
+      );
     });
     try {
       await Promise.race([child.ready, late]);
@@ -302,20 +336,29 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
     };
   };
 
-  async function readHeader(original: Uint8Array, limitInputPixels: number): Promise<{ width: number; height: number } | null> {
+  async function readHeader(
+    original: Uint8Array,
+    limitInputPixels: number,
+  ): Promise<{ width: number; height: number } | null> {
     const child = await take();
     try {
-      return await child.ask({ kind: "header", original, limitInputPixels }, isHeader, AbortSignal.timeout(headerLimitMs));
+      return await child.ask(
+        { kind: "header", original, limitInputPixels },
+        isHeader,
+        AbortSignal.timeout(headerLimitMs),
+      );
     } finally {
       giveBack(child);
     }
   }
 
   const header: RenderProcesses["header"] = (original, limitInputPixels) => {
-    const read = lastHeader.then(() => readHeader(original, limitInputPixels)).catch((cause: unknown) => {
-      if (cause instanceof RenderCrashed) return readHeader(original, limitInputPixels);
-      throw cause;
-    });
+    const read = lastHeader
+      .then(() => readHeader(original, limitInputPixels))
+      .catch((cause: unknown) => {
+        if (cause instanceof RenderCrashed) return readHeader(original, limitInputPixels);
+        throw cause;
+      });
     lastHeader = read.catch(() => undefined);
     return read;
   };
@@ -334,7 +377,10 @@ export async function startRenderProcesses({ headerLimitMs, file = renderFile(),
   try {
     giveBack(await start());
   } catch (cause) {
-    throw new Error(`images/default: isolation.process is on, but the render process does not start: ${errorMessage(cause)}; its file is ${file}, and what it wrote is in this process's error output`, { cause });
+    throw new Error(
+      `images/default: isolation.process is on, but the render process does not start: ${errorMessage(cause)}; its file is ${file}, and what it wrote is in this process's error output`,
+      { cause },
+    );
   }
   return { open, header, close };
 }

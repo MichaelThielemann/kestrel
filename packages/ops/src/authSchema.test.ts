@@ -22,8 +22,24 @@ describe("the access tables of the login modules", () => {
   beforeEach(async () => {
     dir = tempDir("kestrel-ops-auth-");
     db = createPersistenceSqlite({ file: join(dir, "live.db") });
-    authn = await createAuthnMulti({ identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage" }, db, () => NOW);
-    mfa = await createMfaTotp({ issuer: "Example", secretKey: KEY, enforce: "all", recoveryCodes: 4, maxFailures: 10, lockSeconds: 900, requireEnrollmentCode: false }, db, () => NOW);
+    authn = await createAuthnMulti(
+      { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage" },
+      db,
+      () => NOW,
+    );
+    mfa = await createMfaTotp(
+      {
+        issuer: "Example",
+        secretKey: KEY,
+        enforce: "all",
+        recoveryCodes: 4,
+        maxFailures: 10,
+        lockSeconds: 900,
+        requireEnrollmentCode: false,
+      },
+      db,
+      () => NOW,
+    );
   });
   afterEach(() => {
     db.close();
@@ -43,7 +59,8 @@ describe("the access tables of the login modules", () => {
       handle.close();
     }
   };
-  const user = async (username: string, roles: string[]) => expectOk(await authn.createUser({ username, password: PASSWORD, roles }));
+  const user = async (username: string, roles: string[]) =>
+    expectOk(await authn.createUser({ username, password: PASSWORD, roles }));
   const enroll = async (id: string, username: string): Promise<void> => {
     const identity = { id, claims: { username, roles: [] as string[] } };
     const started = expectOk(await mfa.startSetup(identity));
@@ -66,7 +83,14 @@ describe("the access tables of the login modules", () => {
     const current = await snapshot("current.db");
 
     const report = lossReport(current, backup, 0);
-    expect(report.access).toEqual({ checked: true, created: ["intern"], deleted: [], deactivated: ["editor"], rolesChanged: ["boss"], mfaReset: ["mia"] });
+    expect(report.access).toEqual({
+      checked: true,
+      created: ["intern"],
+      deleted: [],
+      deactivated: ["editor"],
+      rolesChanged: ["boss"],
+      mfaReset: ["mia"],
+    });
     expect(hasAccessChanges(report)).toBe(true);
     expect(report.tables["authn_sessions"]).toEqual({ added: 1, changed: 0, removed: 0 });
 

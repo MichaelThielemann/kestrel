@@ -31,10 +31,18 @@ export function consentCount(raw: unknown): number | "malformed" | undefined {
 }
 
 /** The JSON Schema of a number of documents a delete agrees to, with what they are. */
-export const consentSchema = (what: string) => ({ type: "integer", minimum: 0, description: `how many documents ${what} at most, as the refusal names it in details.total; with more of them the delete is refused again` }) as const;
+export const consentSchema = (what: string) =>
+  ({
+    type: "integer",
+    minimum: 0,
+    description: `how many documents ${what} at most, as the refusal names it in details.total; with more of them the delete is refused again`,
+  }) as const;
 
 /** The JSON Schema of {@link BREAK_REFERENCES} in the body of a request that purges several items: one number per id. */
-export const REFERENCES_CONSENT_PER_ID = { type: "object", additionalProperties: consentSchema("may be left with a broken reference") } as const;
+export const REFERENCES_CONSENT_PER_ID = {
+  type: "object",
+  additionalProperties: consentSchema("may be left with a broken reference"),
+} as const;
 
 declare global {
   namespace Kestrel {
@@ -87,17 +95,37 @@ export interface DeleteRefusal {
 export const DELETE_REFUSAL_SCHEMA = {
   type: "object",
   properties: {
-    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "cascadeTooLarge" (it would move more paths than allowed), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete", "parentMissing", "cycle" and the other parent reasons, "taken", "reserved", "locale" (for a translation), or a reason of another step' },
+    reason: {
+      type: "string",
+      description:
+        'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "cascadeTooLarge" (it would move more paths than allowed), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete", "parentMissing", "cycle" and the other parent reasons, "taken", "reserved", "locale" (for a translation), or a reason of another step',
+    },
     step: { type: "string", description: "the step of the delete pipeline that refuses" },
-    type: { type: "string", description: "the type of the blocking document; for a mount, the single type that stores the assignment" },
-    id: { type: "string", description: 'the id of the blocking document; absent for a mount and for a refusal that stands for several documents' },
+    type: {
+      type: "string",
+      description: "the type of the blocking document; for a mount, the single type that stores the assignment",
+    },
+    id: {
+      type: "string",
+      description:
+        "the id of the blocking document; absent for a mount and for a refusal that stands for several documents",
+    },
     locale: { type: "string", description: "the locale concerned, for the delete of a translation" },
     count: { type: "integer", description: "how many documents of this type the refusal stands for" },
-    ids: { type: "array", items: { type: "string" }, maxItems: DELETE_REFUSAL_IDS, description: "a sample of them, the first in the order of their paths" },
+    ids: {
+      type: "array",
+      items: { type: "string" },
+      maxItems: DELETE_REFUSAL_IDS,
+      description: "a sample of them, the first in the order of their paths",
+    },
     cost: { type: "integer", description: "how many paths the delete would move; for cascadeTooLarge only" },
     maxCascade: { type: "integer", description: "the most paths one change may move; for cascadeTooLarge only" },
     collection: { type: "string", description: "the mounted collection; present for a mount only" },
-    consent: { type: "string", description: "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final" },
+    consent: {
+      type: "string",
+      description:
+        "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final",
+    },
   },
   required: ["reason", "step", "type"],
 };
@@ -115,13 +143,22 @@ export type DeletePipelineRuns = (deletedBy: string, spec: string) => boolean;
  * pipeline as `?deletedBy=<pipeline>`. Throws, which fails the boot when called from `attach`, when one of them
  * names a pipeline the manifest does not have.
  */
-export function deletePipelineSteps(manifest: RefusalPipelines, module: string, askingSteps: readonly string[]): DeletePipelineRuns {
-  const specs = new Map(manifest.pipelines.map((pipeline) => [pipeline.name, new Set(pipeline.steps.map((step) => step.spec))]));
+export function deletePipelineSteps(
+  manifest: RefusalPipelines,
+  module: string,
+  askingSteps: readonly string[],
+): DeletePipelineRuns {
+  const specs = new Map(
+    manifest.pipelines.map((pipeline) => [pipeline.name, new Set(pipeline.steps.map((step) => step.spec))]),
+  );
   for (const pipeline of manifest.pipelines) {
     for (const step of pipeline.steps) {
       if (!askingSteps.includes(step.name)) continue;
       const deletedBy = parseStepArgument(step.spec.slice(step.name.length + 1)).raw.deletedBy;
-      if (deletedBy !== undefined && !specs.has(deletedBy)) throw new Error(`${module}: pipeline "${pipeline.name}": ${step.spec} names the delete pipeline "${deletedBy}", which does not exist`);
+      if (deletedBy !== undefined && !specs.has(deletedBy))
+        throw new Error(
+          `${module}: pipeline "${pipeline.name}": ${step.spec} names the delete pipeline "${deletedBy}", which does not exist`,
+        );
     }
   }
   return (deletedBy, spec) => specs.get(deletedBy)?.has(spec) === true;
@@ -150,7 +187,8 @@ export const ADDS_TO_TRANSLATION = "result.translation.refusals?";
 /** `result.translation` as a step that adds to it reads it, `undefined` when no step started it. */
 export function translationOf(result: unknown): TranslationRefusals | undefined {
   const translation = isRecord(result) ? result.translation : undefined;
-  if (!isRecord(translation) || typeof translation.locale !== "string" || !Array.isArray(translation.refusals)) return undefined;
+  if (!isRecord(translation) || typeof translation.locale !== "string" || !Array.isArray(translation.refusals))
+    return undefined;
   return { locale: translation.locale, refusals: boundaryCast<DeleteRefusal[]>(translation.refusals, "json") };
 }
 
@@ -168,42 +206,81 @@ export interface MissingTranslationStep {
 
 type ManifestStep = TranslationPipelines["pipelines"][number]["steps"][number];
 
-const argumentOf = (step: ManifestStep) => parseStepArgument(step.spec.includes(":") ? step.spec.slice(step.name.length + 1) : "");
+const argumentOf = (step: ManifestStep) =>
+  parseStepArgument(step.spec.includes(":") ? step.spec.slice(step.name.length + 1) : "");
 
 function removedTypes(manifest: TranslationPipelines, deletedBy: string): string[] {
-  const contentModules = new Set(manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
+  const contentModules = new Set(
+    manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name),
+  );
   const steps = manifest.pipelines.find((pipeline) => pipeline.name === deletedBy)?.steps ?? [];
-  return steps.filter((step) => contentChangeOf(step, contentModules) === "removeTranslation").map((step) => argumentOf(step).target);
+  return steps
+    .filter((step) => contentChangeOf(step, contentModules) === "removeTranslation")
+    .map((step) => argumentOf(step).target);
 }
 
 /**
  * Every step that starts `result.translation` for a delete pipeline without the step `adds` after it, for the types
  * `refusing` names: those whose translation that pipeline removes and `adds` could refuse. `left` ends the message.
  */
-export function missingTranslationAnswers(manifest: TranslationPipelines, adds: string, refusing: (deletedBy: string, removed: readonly string[]) => readonly string[], check: string, left: string): MissingTranslationStep[] {
+export function missingTranslationAnswers(
+  manifest: TranslationPipelines,
+  adds: string,
+  refusing: (deletedBy: string, removed: readonly string[]) => readonly string[],
+  check: string,
+  left: string,
+): MissingTranslationStep[] {
   return manifest.pipelines.flatMap((pipeline) =>
     pipeline.steps.flatMap((step, i) => {
-      const deletedBy = step.description.writes.includes(STARTS_TRANSLATION) ? argumentOf(step).raw.deletedBy : undefined;
+      const deletedBy = step.description.writes.includes(STARTS_TRANSLATION)
+        ? argumentOf(step).raw.deletedBy
+        : undefined;
       if (deletedBy === undefined) return [];
-      const covered = pipeline.steps.slice(i + 1).flatMap((later) => (later.name === adds && argumentOf(later).raw.deletedBy === deletedBy ? [argumentOf(later).target] : []));
+      const covered = pipeline.steps
+        .slice(i + 1)
+        .flatMap((later) =>
+          later.name === adds && argumentOf(later).raw.deletedBy === deletedBy ? [argumentOf(later).target] : [],
+        );
       return refusing(deletedBy, removedTypes(manifest, deletedBy))
         .filter((type) => !covered.includes(type))
-        .map((type) => ({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without ${adds}:${type}?deletedBy=${deletedBy} after it; ${left}`, hint: `add ${adds}:${type}?deletedBy=${deletedBy} after ${step.spec}` }));
+        .map((type) => ({
+          check,
+          pipeline: pipeline.name,
+          message: `pipeline "${pipeline.name}" runs ${step.spec} without ${adds}:${type}?deletedBy=${deletedBy} after it; ${left}`,
+          hint: `add ${adds}:${type}?deletedBy=${deletedBy} after ${step.spec}`,
+        }));
     }),
   );
 }
 
 /** Every step that adds to `result.translation` with no `starts` step for the same delete pipeline before it, whose answer is therefore dropped. */
-export function unstartedTranslationAnswers(manifest: TranslationPipelines, starts: string, check: string): MissingTranslationStep[] {
+export function unstartedTranslationAnswers(
+  manifest: TranslationPipelines,
+  starts: string,
+  check: string,
+): MissingTranslationStep[] {
   return manifest.pipelines.flatMap((pipeline) => {
     const missing = pipeline.steps.flatMap((step, i) => {
-      const deletedBy = step.description.writes.includes(ADDS_TO_TRANSLATION) ? argumentOf(step).raw.deletedBy : undefined;
+      const deletedBy = step.description.writes.includes(ADDS_TO_TRANSLATION)
+        ? argumentOf(step).raw.deletedBy
+        : undefined;
       if (deletedBy === undefined) return [];
-      const started = pipeline.steps.slice(0, i).flatMap((earlier) => (earlier.name === starts && argumentOf(earlier).raw.deletedBy === deletedBy ? [argumentOf(earlier).target] : []));
+      const started = pipeline.steps
+        .slice(0, i)
+        .flatMap((earlier) =>
+          earlier.name === starts && argumentOf(earlier).raw.deletedBy === deletedBy
+            ? [argumentOf(earlier).target]
+            : [],
+        );
       return removedTypes(manifest, deletedBy)
         .filter((type) => !started.includes(type))
         .map((type) => `${starts}:${type}?deletedBy=${deletedBy}`);
     });
-    return [...new Set(missing)].map((spec) => ({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" lacks ${spec} before the steps that add to its answer, so it says nothing about the delete of a translation`, hint: `run ${spec} before them` }));
+    return [...new Set(missing)].map((spec) => ({
+      check,
+      pipeline: pipeline.name,
+      message: `pipeline "${pipeline.name}" lacks ${spec} before the steps that add to its answer, so it says nothing about the delete of a translation`,
+      hint: `run ${spec} before them`,
+    }));
   });
 }

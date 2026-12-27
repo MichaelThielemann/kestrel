@@ -14,7 +14,16 @@ import { createDeliveryStatic, PATHS_CHANGED, STATUS, type Delivery, type Status
 import { configSchema } from "./module.ts";
 
 const model: ContentModel = {
-  types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } } } },
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text" },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
+  },
 };
 
 const site: Site = {
@@ -32,7 +41,10 @@ function fakeContent() {
     get: async (_type, id) => ok((id === undefined ? undefined : rows.get(id)) ?? null),
     async list(_type, filter = {}, options = {}) {
       const all = [...rows.values()].filter((row) => matchesFilter(row, filter));
-      return ok({ items: all.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? all.length)), total: all.length });
+      return ok({
+        items: all.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? all.length)),
+        total: all.length,
+      });
     },
     create: unused,
     set: unused,
@@ -40,7 +52,8 @@ function fakeContent() {
     remove: unused,
     removeTranslation: unused,
   };
-  const put = (id: string, slug: string, status = "published") => rows.set(id, { id, createdAt: 1, updatedAt: 1, slug, title: id, status });
+  const put = (id: string, slug: string, status = "published") =>
+    rows.set(id, { id, createdAt: 1, updatedAt: 1, slug, title: id, status });
   return { content, put };
 }
 
@@ -58,7 +71,8 @@ function fakeBlobs(): Blobstore & { files: Map<string, string> } {
       return ok();
     },
     move: () => Promise.reject(new Error("n/a")),
-    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, size: value.length }))),
+    list: async (prefix) =>
+      ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, size: value.length }))),
   };
 }
 
@@ -76,7 +90,14 @@ afterEach(async () => {
   for (const delivery of open.splice(0)) await delivery.close();
 });
 
-async function harness({ render = "events", redirectedFiles, db = createFakePersistence(), emit, withoutEvents, localStart = false }: Options = {}) {
+async function harness({
+  render = "events",
+  redirectedFiles,
+  db = createFakePersistence(),
+  emit,
+  withoutEvents,
+  localStart = false,
+}: Options = {}) {
   const { content, put } = fakeContent();
   const blobs = fakeBlobs();
   const raised: unknown[] = [];
@@ -85,7 +106,17 @@ async function harness({ render = "events", redirectedFiles, db = createFakePers
   const withheld = new Map<string, RenderWithheld>();
   const renderer: Renderer = {
     formats: () => ["html"],
-    render: async ({ path, document }) => (failing.has(path) ? err(renderFailed("boom")) : ok(withheld.get(path) ?? { kind: "rendered", data: `<main>${String(document.title)} at ${path}</main>`, contentType: "text/html", extension: "html" })),
+    render: async ({ path, document }) =>
+      failing.has(path)
+        ? err(renderFailed("boom"))
+        : ok(
+            withheld.get(path) ?? {
+              kind: "rendered",
+              data: `<main>${String(document.title)} at ${path}</main>`,
+              contentType: "text/html",
+              extension: "html",
+            },
+          ),
   };
   const events = {
     emit: async (name: string, data: Record<string, unknown>) => {
@@ -96,11 +127,28 @@ async function harness({ render = "events", redirectedFiles, db = createFakePers
     on: () => () => {},
   };
   const logger: Logger = { step() {}, info() {}, error: (message) => void errors.push(message) };
-  const config = configSchema.parse({ types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render, indexesDelayMs: 40, backoffSeconds: [0] }, ...(redirectedFiles === undefined ? {} : { redirectedFiles }) });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger, localStart, ...(withoutEvents === true ? {} : { events }) });
+  const config = configSchema.parse({
+    types: { pages: {} },
+    precompress: false,
+    sitemap: false,
+    robots: false,
+    dependencies: { render, indexesDelayMs: 40, backoffSeconds: [0] },
+    ...(redirectedFiles === undefined ? {} : { redirectedFiles }),
+  });
+  const delivery = await createDeliveryStatic(config, {
+    content,
+    site,
+    renderer,
+    blobs,
+    db,
+    logger,
+    localStart,
+    ...(withoutEvents === true ? {} : { events }),
+  });
   open.push(delivery);
   const publish = async (id: string) => expectOk(await delivery.publish("pages", id))[0];
-  const servedAt = async (...ids: string[]) => expectOk(await delivery.deliveredPaths(ids.map((docId) => ({ type: "pages", docId, locale: "" }))));
+  const servedAt = async (...ids: string[]) =>
+    expectOk(await delivery.deliveredPaths(ids.map((docId) => ({ type: "pages", docId, locale: "" }))));
   return { delivery, put, blobs, db, raised, errors, failing, withheld, publish, servedAt };
 }
 
@@ -119,8 +167,23 @@ describe("delivery/static: where a page is served", () => {
     for (const id of ["live", "moved", "draft", "never", "away"]) await publish(id);
     put("moved", "after");
     await publish("moved");
-    expect(await servedAt("never", "live", "moved", "draft", "away", "unknown", "live")).toEqual([at(null), at("/live"), at("/before"), at(null), at(null), at(null), at("/live")]);
-    expect(expectOk(await delivery.deliveredPaths([{ type: "news", docId: "live", locale: "" }, { type: "pages", docId: "live", locale: "fr" }]))).toEqual([{ delivered: false }, { delivered: false }]);
+    expect(await servedAt("never", "live", "moved", "draft", "away", "unknown", "live")).toEqual([
+      at(null),
+      at("/live"),
+      at("/before"),
+      at(null),
+      at(null),
+      at(null),
+      at("/live"),
+    ]);
+    expect(
+      expectOk(
+        await delivery.deliveredPaths([
+          { type: "news", docId: "live", locale: "" },
+          { type: "pages", docId: "live", locale: "fr" },
+        ]),
+      ),
+    ).toEqual([{ delivered: false }, { delivered: false }]);
   });
 
   it("names the address of a withheld page while its files are kept", async () => {
@@ -145,9 +208,18 @@ describe("delivery/static: where a page is served", () => {
   it("answers TRANSIENT when the status cannot be read", async () => {
     const db = createFakePersistence();
     let broken = false;
-    const { delivery } = await harness({ db: { ...db, findMany: findManyOf(async (collection, filter, options) => (broken ? err(failure("TRANSIENT", "the disk does not answer")) : db.findMany(collection, filter, options))) } });
+    const { delivery } = await harness({
+      db: {
+        ...db,
+        findMany: findManyOf(async (collection, filter, options) =>
+          broken ? err(failure("TRANSIENT", "the disk does not answer")) : db.findMany(collection, filter, options),
+        ),
+      },
+    });
     broken = true;
-    expect(expectErr(await delivery.deliveredPaths([{ type: "pages", docId: "p", locale: "" }]), "TRANSIENT").message).toContain("the disk does not answer");
+    expect(
+      expectErr(await delivery.deliveredPaths([{ type: "pages", docId: "p", locale: "" }]), "TRANSIENT").message,
+    ).toContain("the disk does not answer");
     broken = false;
   });
 });
@@ -189,22 +261,28 @@ describe("delivery/static: delivery.pathsChanged", () => {
 
   it("is raised again when nobody could take it", async () => {
     let refused = 0;
-    const { put, publish, raised, errors } = await harness({ render: "background", emit: async () => (refused++ === 0 ? Promise.reject(new Error("the queue is closed")) : undefined) });
+    const { put, publish, raised, errors } = await harness({
+      render: "background",
+      emit: async () => (refused++ === 0 ? Promise.reject(new Error("the queue is closed")) : undefined),
+    });
     put("p", "one");
     await publish("p");
     await expect.poll(() => raised, { timeout: 5000 }).toHaveLength(2);
     expect(errors).toEqual(["delivery/static: delivery.pathsChanged could not be raised and is raised again"]);
   });
 
-  it.each(["background", "events"] as const)("is raised once after a start that asks for it, but in no local start (%s)", async (render) => {
-    const { delivery, raised } = await harness({ render });
-    const local = await harness({ render, localStart: true });
-    for (const started of [delivery, delivery, local.delivery]) started.announcePathsAfterStart();
-    expect(raised).toEqual([]);
-    await expect.poll(() => raised, { timeout: 5000 }).toEqual([{ coalesceKey: "paths" }]);
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect([raised.length, local.raised.length]).toEqual([1, 0]);
-  });
+  it.each(["background", "events"] as const)(
+    "is raised once after a start that asks for it, but in no local start (%s)",
+    async (render) => {
+      const { delivery, raised } = await harness({ render });
+      const local = await harness({ render, localStart: true });
+      for (const started of [delivery, delivery, local.delivery]) started.announcePathsAfterStart();
+      expect(raised).toEqual([]);
+      await expect.poll(() => raised, { timeout: 5000 }).toEqual([{ coalesceKey: "paths" }]);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect([raised.length, local.raised.length]).toEqual([1, 0]);
+    },
+  );
 
   it("is left out without an events module", async () => {
     const { put, publish, errors } = await harness({ render: "background", withoutEvents: true });
@@ -225,12 +303,17 @@ describe("delivery/static: a page rendered at an address another page still name
     expect(await publish("old")).toMatchObject({ state: "error", path: "/x", failedPath: "/y" });
     put("new", "x");
     expect(await publish("new")).toMatchObject({ state: "live", path: "/x" });
-    expect(expectOk(await delivery.status("pages", "old"))).toMatchObject([{ state: "error", path: null, failedPath: "/y", reason: "render-failed", stale: true }]);
+    expect(expectOk(await delivery.status("pages", "old"))).toMatchObject([
+      { state: "error", path: null, failedPath: "/y", reason: "render-failed", stale: true },
+    ]);
     expect(await servedAt("old", "new")).toEqual([at(null), at("/x")]);
     expect(await publish("old")).toMatchObject({ state: "error", path: null });
     failing.clear();
     expect(await publish("old")).toMatchObject({ state: "live", path: "/y" });
-    expect([...blobs.files].sort()).toEqual([["x/index.html", "<main>new at /x</main>"], ["y/index.html", "<main>old at /y</main>"]]);
+    expect([...blobs.files].sort()).toEqual([
+      ["x/index.html", "<main>new at /x</main>"],
+      ["y/index.html", "<main>old at /y</main>"],
+    ]);
   });
 
   it("does not let a page keep an address whose file another one has replaced before its own render failed", async () => {
@@ -253,7 +336,10 @@ describe("delivery/static: a page rendered at an address another page still name
     await publish("second");
     failing.add("/x");
     expect(await publish("second")).toMatchObject({ state: "error", path: "/x" });
-    expect(expectOk(await db.findOne<StatusRow>(STATUS, { docId: "first" }))).toMatchObject({ state: "live", path: "/x" });
+    expect(expectOk(await db.findOne<StatusRow>(STATUS, { docId: "first" }))).toMatchObject({
+      state: "live",
+      path: "/x",
+    });
     expect(await publish("first")).toMatchObject({ state: "live", path: "/y" });
     expect(blobs.files.get("x/index.html")).toBe("<main>second at /x</main>");
   });

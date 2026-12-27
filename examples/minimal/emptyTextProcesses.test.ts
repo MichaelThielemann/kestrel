@@ -25,41 +25,68 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const dropIndexes = (dataDir: string): void => withDatabase(dataDir, (db) => db.exec(Object.keys(INDEXES).map((table) => `DROP TABLE IF EXISTS "${table}"`).join("; ")));
+const dropIndexes = (dataDir: string): void =>
+  withDatabase(dataDir, (db) =>
+    db.exec(
+      Object.keys(INDEXES)
+        .map((table) => `DROP TABLE IF EXISTS "${table}"`)
+        .join("; "),
+    ),
+  );
 
 async function dataOf6x(): Promise<string> {
   const dataDir = tempDir("kestrel-minimal-processes-");
   dirs.push(dataDir);
   await (await started(dataDir)).stop();
   withDatabase(dataDir, (db) => {
-    db.prepare(`
+    db.prepare(
+      `
       WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
       INSERT INTO pages (id, createdAt, updatedAt, slug__de, title__de, status__de, body__de, seo__de, slug__en, title__en, status__en, body__en, parent)
       SELECT printf('00000000-0000-4000-8000-%012d', i), 1, 2, 'seite-' || i, 'Seite ' || i, 'draft', ?, '{"title":""}', 'page-' || i, '', 'draft', ?, iif(i % 10 = 0, NULL, printf('00000000-0000-4000-8000-%012d', i - i % 10)) FROM n
-    `).run(PAGES - 1, JSON.stringify(HERO), JSON.stringify(HERO));
+    `,
+    ).run(PAGES - 1, JSON.stringify(HERO), JSON.stringify(HERO));
     db.exec("DELETE FROM kestrel_storage_versions WHERE module = 'content/default'; DROP TABLE content_model");
   });
   dropIndexes(dataDir);
   return dataDir;
 }
 
-function processOf(dataDir: string, name: string, first: number): Promise<{ savedMeanwhile: number; warned: string[] }> {
-  const child = spawn(process.execPath, ["--no-warnings", PROCESS, dataDir, name, String(first), String(SAVED)], { stdio: ["ignore", "pipe", "pipe"] });
+function processOf(
+  dataDir: string,
+  name: string,
+  first: number,
+): Promise<{ savedMeanwhile: number; warned: string[] }> {
+  const child = spawn(process.execPath, ["--no-warnings", PROCESS, dataDir, name, String(first), String(SAVED)], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   children.push(child);
   let [output, errors] = ["", ""];
   child.stdout.on("data", (data: Buffer) => void (output += data.toString()));
   child.stderr.on("data", (data: Buffer) => void (errors += data.toString()));
   return new Promise((resolve, reject) => {
     child.on("error", reject);
-    child.on("close", (code) => (code === 0 ? resolve(boundaryCast(JSON.parse(output.trim().split("\n").at(-1) ?? ""), "json")) : reject(new Error(errors))));
+    child.on("close", (code) =>
+      code === 0
+        ? resolve(boundaryCast(JSON.parse(output.trim().split("\n").at(-1) ?? ""), "json"))
+        : reject(new Error(errors)),
+    );
   });
 }
 
 const OF_THE_ROW = new Set(["id", "createdAt", "updatedAt", "checkedAt"]);
 const indexes = (dataDir: string): Record<string, string[]> =>
-  Object.fromEntries(["site_paths", "site_docs", "references_index"].map((table) => [table, rowsOf(dataDir, table).map((row) => JSON.stringify(Object.entries(row).filter(([column]) => !OF_THE_ROW.has(column)))).sort()]));
+  Object.fromEntries(
+    ["site_paths", "site_docs", "references_index"].map((table) => [
+      table,
+      rowsOf(dataDir, table)
+        .map((row) => JSON.stringify(Object.entries(row).filter(([column]) => !OF_THE_ROW.has(column))))
+        .sort(),
+    ]),
+  );
 
-const isNulled = ({ body__de, body__en, title__en }: Json): boolean => !`${String(body__de)}${String(body__en)}`.includes('""') && title__en === "";
+const isNulled = ({ body__de, body__en, title__en }: Json): boolean =>
+  !`${String(body__de)}${String(body__en)}`.includes('""') && title__en === "";
 
 describe("examples/minimal: a database of 6.x with empty texts in thousands of pages", { timeout: 300_000 }, () => {
   it("is converted by two processes that start at once and save meanwhile, without losing a save, a path or a reference", async () => {
@@ -71,7 +98,10 @@ describe("examples/minimal: a database of 6.x with empty texts in thousands of p
     expect(pages).toHaveLength(PAGES);
     expect(pages.filter((row) => !isNulled(row))).toEqual([]);
     const saved = pages.filter(({ title__de }) => /^(eins|zwei) /.test(String(title__de)));
-    expect(saved.map(({ slug__de }) => slug__de)).toEqual([...Array.from({ length: SAVED }, (_, i) => `eins-${100 + i}`), ...Array.from({ length: SAVED }, (_, i) => `zwei-${2900 + i}`)]);
+    expect(saved.map(({ slug__de }) => slug__de)).toEqual([
+      ...Array.from({ length: SAVED }, (_, i) => `eins-${100 + i}`),
+      ...Array.from({ length: SAVED }, (_, i) => `zwei-${2900 + i}`),
+    ]);
     expect(pages.filter(({ updatedAt }) => updatedAt !== 2)).toEqual(saved);
 
     const kept = indexes(dataDir);
@@ -86,7 +116,8 @@ describe("examples/minimal: a database of 6.x with empty texts in thousands of p
 
   it("is complete in the replica that was written while it was converted", async () => {
     const dataDir = await dataOf6x();
-    const config = (use: string, own: Json): Json => (use === "replication-sqlite" ? { ...own, file: join(dataDir, "kestrel.db") } : own);
+    const config = (use: string, own: Json): Json =>
+      use === "replication-sqlite" ? { ...own, file: join(dataDir, "kestrel.db") } : own;
     const site = await serving(dataDir, { config });
     let synced = 0;
     for (; !isConverted(dataDir); synced++) await site.scheduled("replicate");
@@ -98,7 +129,9 @@ describe("examples/minimal: a database of 6.x with empty texts in thousands of p
     const other = tempDir("kestrel-minimal-restored-");
     dirs.push(other);
     cpSync(join(dataDir, "blobs"), join(other, "blobs"), { recursive: true });
-    const restored = await started(other, { config: (use, own) => (use === "replication-sqlite" ? { ...own, file: join(other, "kestrel.db") } : own) });
+    const restored = await started(other, {
+      config: (use, own) => (use === "replication-sqlite" ? { ...own, file: join(other, "kestrel.db") } : own),
+    });
     await restored.stop();
     expect(rowsOf(other, "pages")).toEqual(rowsOf(dataDir, "pages"));
   });

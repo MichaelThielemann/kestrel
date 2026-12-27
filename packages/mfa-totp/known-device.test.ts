@@ -31,12 +31,27 @@ async function bootOnce(accountLimit: number, enforce: "all" | "none") {
     config: {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
-        { use: "@michaelthielemann/kestrel-authn-multi", config: { hashFormat: "scrypt", bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD, { format: "scrypt" }) } } },
+        {
+          use: "@michaelthielemann/kestrel-authn-multi",
+          config: {
+            hashFormat: "scrypt",
+            bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD, { format: "scrypt" }) },
+          },
+        },
         { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY, enforce } },
         {
           use: "@michaelthielemann/kestrel-ratelimit-memory",
           config: {
-            buckets: { loginAccount: { limit: accountLimit, windowSeconds: 300, maxBlockSeconds: 900, key: "username", counts: "failures", knownDevices: { limit: 10, windowSeconds: 300, maxBlockSeconds: 900 } } },
+            buckets: {
+              loginAccount: {
+                limit: accountLimit,
+                windowSeconds: 300,
+                maxBlockSeconds: 900,
+                key: "username",
+                counts: "failures",
+                knownDevices: { limit: 10, windowSeconds: 300, maxBlockSeconds: 900 },
+              },
+            },
             deviceCookies: { secretKey: DEVICE_KEY },
           },
         },
@@ -44,9 +59,17 @@ async function bootOnce(accountLimit: number, enforce: "all" | "none") {
       triggers: [],
       http: null,
     },
-    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": module, "@michaelthielemann/kestrel-ratelimit-memory": ratelimit },
+    modules: {
+      "@michaelthielemann/kestrel-persistence-sqlite": persistence,
+      "@michaelthielemann/kestrel-authn-multi": authnMulti,
+      "@michaelthielemann/kestrel-mfa-totp": module,
+      "@michaelthielemann/kestrel-ratelimit-memory": ratelimit,
+    },
     pipelines: [
-      definePipeline({ name: "login", steps: ["ratelimit.check:loginAccount", "authn.login", "mfa.check", "ratelimit.rememberDevice:loginAccount"] }),
+      definePipeline({
+        name: "login",
+        steps: ["ratelimit.check:loginAccount", "authn.login", "mfa.check", "ratelimit.rememberDevice:loginAccount"],
+      }),
       definePipeline({ name: "setup", steps: ["ratelimit.check:loginAccount", "mfa.startSetup"] }),
       definePipeline({ name: "createUser", steps: ["authn.createUser"] }),
     ],
@@ -55,7 +78,12 @@ async function bootOnce(accountLimit: number, enforce: "all" | "none") {
   let address = 0;
   const post = (pipeline: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
     address += 1;
-    return kestrel.run(pipeline, { trigger: { kind: "http", name: "POST /login" }, ip: `198.51.100.${address % 250}`, headers, body });
+    return kestrel.run(pipeline, {
+      trigger: { kind: "http", name: "POST /login" },
+      ip: `198.51.100.${address % 250}`,
+      headers,
+      body,
+    });
   };
   const started = await post("setup", { username: "owner", password: PASSWORD });
   const { secret } = boundaryCast<{ secret: string }>(started.result, "json");
@@ -73,7 +101,9 @@ async function bootOnce(accountLimit: number, enforce: "all" | "none") {
   expect(enrolled.status).toBe(200);
   expect(enrolled.headers?.["set-cookie"]).toMatch(/^__Host-kestrel_token=/);
   const deviceCookie = enrolled.cookies?.[0] ?? "";
-  expect(deviceCookie).toMatch(/^__Host-kestrel_device=[^;]+; Path=\/; Max-Age=\d+; HttpOnly; Secure; SameSite=Strict$/);
+  expect(deviceCookie).toMatch(
+    /^__Host-kestrel_device=[^;]+; Path=\/; Max-Age=\d+; HttpOnly; Secure; SameSite=Strict$/,
+  );
   return { kestrel, post, code, wrong, device: { cookie: deviceCookie.split(";")[0] ?? "" } };
 }
 
@@ -92,12 +122,22 @@ async function listDevice(site: Awaited<ReturnType<typeof bootSite>>): Promise<{
   return { cookie: (signedIn.cookies?.[0] ?? "").split(";")[0] ?? "" };
 }
 
-async function lookalikeCookies(site: Awaited<ReturnType<typeof bootSite>>, names: string[], perName: number): Promise<{ cookie: string }[]> {
+async function lookalikeCookies(
+  site: Awaited<ReturnType<typeof bootSite>>,
+  names: string[],
+  perName: number,
+): Promise<{ cookie: string }[]> {
   const { kestrel, post } = site;
   const db = boundaryCast<Persistence>(kestrel.contracts.get(PERSISTENCE), "host");
   const cookies: { cookie: string }[] = [];
   for (const name of names) {
-    const created = await db.createOne(USERS, { username: name, passwordHash: hashPassword("the look-alike's own password", { format: "scrypt" }), roles: [], active: true, createdAt: 0 });
+    const created = await db.createOne(USERS, {
+      username: name,
+      passwordHash: hashPassword("the look-alike's own password", { format: "scrypt" }),
+      roles: [],
+      active: true,
+      createdAt: 0,
+    });
     expect(created.ok).toBe(true);
     for (let i = 0; i < perName; i++) {
       const signedIn = await post("login", { username: name, password: "the look-alike's own password" });
@@ -128,7 +168,9 @@ describe("sign-in from a known device", () => {
     const site = await bootSite(100);
     const { kestrel, post, code, wrong, device } = site;
     await listDevice(site);
-    const wave = await Promise.all(Array.from({ length: 20 }, () => post("login", { username: "owner", password: PASSWORD, code: wrong() })));
+    const wave = await Promise.all(
+      Array.from({ length: 20 }, () => post("login", { username: "owner", password: PASSWORD, code: wrong() })),
+    );
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429 && result.code === "RATE_LIMITED")).toHaveLength(10);
     expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) })).status).toBe(429);
@@ -144,10 +186,14 @@ describe("sign-in from a known device", () => {
     const { kestrel, post, code, wrong, device } = site;
     await listDevice(site);
     const cookies = await lookalikeCookies(site, ["Owner", "OWNER", "ｏｗｎｅｒ", "oWnEr"], 5);
-    const wave = await Promise.all(cookies.map((cookie) => post("login", { username: "owner", password: PASSWORD, code: wrong() }, cookie)));
+    const wave = await Promise.all(
+      cookies.map((cookie) => post("login", { username: "owner", password: PASSWORD, code: wrong() }, cookie)),
+    );
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429 && result.code === "RATE_LIMITED")).toHaveLength(10);
-    expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, cookies[0])).status).toBe(429);
+    expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, cookies[0])).status).toBe(
+      429,
+    );
     expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, device)).status).toBe(200);
     await kestrel.stop();
   });
@@ -156,7 +202,11 @@ describe("sign-in from a known device", () => {
     const site = await bootSite(10, "none");
     const { kestrel, post, code, device } = site;
     const cookies = await lookalikeCookies(site, ["Owner", "ｏｗｎｅｒ"], 10);
-    const wave = await Promise.all(cookies.flatMap((cookie) => Array.from({ length: 3 }, () => post("login", { username: "owner", password: "a wrong guess" }, cookie))));
+    const wave = await Promise.all(
+      cookies.flatMap((cookie) =>
+        Array.from({ length: 3 }, () => post("login", { username: "owner", password: "a wrong guess" }, cookie)),
+      ),
+    );
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429)).toHaveLength(50);
     expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, device)).status).toBe(200);
@@ -171,7 +221,9 @@ describe("sign-in from a known device", () => {
     expect(other.status).toBe(200);
     const unlisted = { cookie: (other.cookies?.[0] ?? "").split(";")[0] ?? "" };
     vi.setSystemTime(MID_STEP + 2 * STEP_MS);
-    await Promise.all(Array.from({ length: 20 }, () => post("login", { username: "owner", password: PASSWORD, code: wrong() })));
+    await Promise.all(
+      Array.from({ length: 20 }, () => post("login", { username: "owner", password: PASSWORD, code: wrong() })),
+    );
     expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, unlisted)).status).toBe(429);
     expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, renewed)).status).toBe(200);
     await kestrel.stop();
@@ -215,7 +267,15 @@ describe("boot with known devices", () => {
           {
             use: "@michaelthielemann/kestrel-ratelimit-memory",
             config: {
-              buckets: { loginAccount: { limit: 5, windowSeconds: 300, key: "username", counts: "failures", ...(knownDevices ? { knownDevices: { limit: 10, windowSeconds: 300 } } : {}) } },
+              buckets: {
+                loginAccount: {
+                  limit: 5,
+                  windowSeconds: 300,
+                  key: "username",
+                  counts: "failures",
+                  ...(knownDevices ? { knownDevices: { limit: 10, windowSeconds: 300 } } : {}),
+                },
+              },
               ...(knownDevices ? { deviceCookies: { secretKey: DEVICE_KEY } } : {}),
             },
           },
@@ -223,8 +283,23 @@ describe("boot with known devices", () => {
         triggers: [],
         http: null,
       },
-      modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": module, "@michaelthielemann/kestrel-ratelimit-memory": ratelimit },
-      pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:loginAccount", "authn.login", "mfa.check", ...(knownDevices ? ["ratelimit.rememberDevice:loginAccount"] : [])] })],
+      modules: {
+        "@michaelthielemann/kestrel-persistence-sqlite": persistence,
+        "@michaelthielemann/kestrel-authn-multi": authnMulti,
+        "@michaelthielemann/kestrel-mfa-totp": module,
+        "@michaelthielemann/kestrel-ratelimit-memory": ratelimit,
+      },
+      pipelines: [
+        definePipeline({
+          name: "login",
+          steps: [
+            "ratelimit.check:loginAccount",
+            "authn.login",
+            "mfa.check",
+            ...(knownDevices ? ["ratelimit.rememberDevice:loginAccount"] : []),
+          ],
+        }),
+      ],
       logger: silentLogger,
     });
     const warnings = kestrel.warnings.filter((warning) => warning.code === "unwritten-optional-read");
@@ -237,6 +312,8 @@ describe("boot with known devices", () => {
   });
 
   it("warns that nothing writes knownDevice when no bucket counts known devices", async () => {
-    expect(await warningsFor(false)).toEqual([expect.objectContaining({ pipeline: "login", step: "mfa.check", key: "knownDevice" })]);
+    expect(await warningsFor(false)).toEqual([
+      expect.objectContaining({ pipeline: "login", step: "mfa.check", key: "knownDevice" }),
+    ]);
   });
 });

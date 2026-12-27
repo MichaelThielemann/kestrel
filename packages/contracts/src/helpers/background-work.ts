@@ -67,7 +67,7 @@ async function eachGrowingPage<T extends { id: string }, R, E>(
   visit: (items: T[]) => Promise<Result<"stop" | void, E>>,
 ): Promise<Result<void, R | E>> {
   let after: string | undefined;
-  for (let limit = adapts ? FIRST_PAGE : PAGE; ; ) {
+  for (let limit = adapts ? FIRST_PAGE : PAGE; ;) {
     await pace();
     const asked = performance.now();
     const page = await read(after === undefined ? {} : { id: { gt: after } }, { sort: { id: "asc" }, limit });
@@ -95,8 +95,14 @@ export async function eachEntryPage<E = never>(
   { pace, locale, filter = {} }: { pace: Pace; locale?: string | undefined; filter?: Filter },
   visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, E>>,
 ): Promise<Result<void, ContentError | E>> {
-  if ("id" in filter) return err(failure("VALIDATION", "eachEntryPage: the filter must not name id, which pages the walk"));
-  return eachGrowingPage((behind, options) => content.list(type, { ...filter, ...behind }, { ...(locale === undefined ? {} : { locale }), ...options }), { pace, adapts: Object.keys(filter).length === 0 }, visit);
+  if ("id" in filter)
+    return err(failure("VALIDATION", "eachEntryPage: the filter must not name id, which pages the walk"));
+  return eachGrowingPage(
+    (behind, options) =>
+      content.list(type, { ...filter, ...behind }, { ...(locale === undefined ? {} : { locale }), ...options }),
+    { pace, adapts: Object.keys(filter).length === 0 },
+    visit,
+  );
 }
 
 /** {@link eachEntryPage} for the stored rows of `collection`. */
@@ -106,7 +112,11 @@ export function eachRowPage<E = never>(
   { pace }: { pace: Pace },
   visit: (rows: Document[]) => Promise<Result<"stop" | void, E>>,
 ): Promise<Result<void, PersistenceError | E>> {
-  return eachGrowingPage<Document, PersistenceError, E>((filter, options) => db.findMany(collection, filter, options), { pace }, visit);
+  return eachGrowingPage<Document, PersistenceError, E>(
+    (filter, options) => db.findMany(collection, filter, options),
+    { pace },
+    visit,
+  );
 }
 
 /** Lets a walk over an index and the saves that write to it take turns entry by entry; see {@link createEntryTurns}. */
@@ -151,31 +161,50 @@ export function createEntryTurns(): EntryTurns {
 
 /** Removes the rows of `index` whose entry, named by `fromType` and `fromId`, is gone or of none of `types`. An error `stopped` answers ends it, and so does one of `mayDrop`, which is asked after the rows were read and ahead of each removal. */
 export async function dropRowsOfMissing<E = never>(
-  { db, index, content, types, pace, mayDrop }: { db: Persistence; index: string; content: Pick<Content, "get">; types: readonly string[]; pace: Pace; mayDrop?: () => Promise<Result<void, E>> },
+  {
+    db,
+    index,
+    content,
+    types,
+    pace,
+    mayDrop,
+  }: {
+    db: Persistence;
+    index: string;
+    content: Pick<Content, "get">;
+    types: readonly string[];
+    pace: Pace;
+    mayDrop?: () => Promise<Result<void, E>>;
+  },
   stopped: () => E | null = () => null,
 ): Promise<Result<void, ContentError | PersistenceError | KestrelError<"VALIDATION"> | E>> {
   const stored = new Set<string>();
-  return eachPage<Document & { fromType: string; fromId: string }, ContentError | PersistenceError | E>(db, index, { pageSize: PAGE }, async (rows) => {
-    const orphans: string[] = [];
-    const missing = new Set<string>();
-    for (const { id, fromType, fromId } of rows) {
-      const key = `${fromType}\u0000${fromId}`;
-      if (!stored.has(key) && !missing.has(key)) {
-        await pace();
-        const end = stopped();
-        if (end !== null) return err(end);
-        const doc = types.includes(fromType) ? await content.get(fromType, fromId) : ok(null);
-        if (isErr(doc)) return doc;
-        (doc.value?.id === fromId ? stored : missing).add(key);
+  return eachPage<Document & { fromType: string; fromId: string }, ContentError | PersistenceError | E>(
+    db,
+    index,
+    { pageSize: PAGE },
+    async (rows) => {
+      const orphans: string[] = [];
+      const missing = new Set<string>();
+      for (const { id, fromType, fromId } of rows) {
+        const key = `${fromType}\u0000${fromId}`;
+        if (!stored.has(key) && !missing.has(key)) {
+          await pace();
+          const end = stopped();
+          if (end !== null) return err(end);
+          const doc = types.includes(fromType) ? await content.get(fromType, fromId) : ok(null);
+          if (isErr(doc)) return doc;
+          (doc.value?.id === fromId ? stored : missing).add(key);
+        }
+        if (missing.has(key)) orphans.push(id);
       }
-      if (missing.has(key)) orphans.push(id);
-    }
-    if (orphans.length === 0) return ok();
-    const may = await mayDrop?.();
-    if (may !== undefined && isErr(may)) return may;
-    const deleted = await db.deleteMany(index, { id: { in: orphans } });
-    return isErr(deleted) ? deleted : ok();
-  });
+      if (orphans.length === 0) return ok();
+      const may = await mayDrop?.();
+      if (may !== undefined && isErr(may)) return may;
+      const deleted = await db.deleteMany(index, { id: { in: orphans } });
+      return isErr(deleted) ? deleted : ok();
+    },
+  );
 }
 
 /** Work a start begins and may go on with beside the server; see {@link createBesideWork}. */
@@ -184,7 +213,10 @@ export interface BesideWork<T> {
    * Waits for `first` for at most `waitMs`, one second by default. When it takes longer, `late` is called and the work
    * goes on. A failure within that time is thrown as `refused` words it and so fails the start.
    */
-  start: <E>(first: () => Promise<Result<T, E>>, options: { late: () => void; refused: (error: E) => Error; waitMs?: number }) => Promise<void>;
+  start: <E>(
+    first: () => Promise<Result<T, E>>,
+    options: { late: () => void; refused: (error: E) => Error; waitMs?: number },
+  ) => Promise<void>;
   /** Runs `work` beside the server, whatever request or atomic group the call comes from. */
   follow: (work: () => Promise<Result<T, unknown>>) => void;
   /** Logs `error`, with which the work failed, and tries it again after a growing pause until it succeeds. */
@@ -202,7 +234,19 @@ export interface BesideWork<T> {
  * 5 s, then after twice as long each time up to 5 min, as long as it is `due`; `failed` is the line each failure logs,
  * with its cause and `retryInMs`.
  */
-export function createBesideWork<T>({ again, due, done, failed, logger }: { again: () => Promise<Result<T, unknown>>; due?: () => boolean; done: (value: T) => void; failed: string; logger: Logger }): BesideWork<T> {
+export function createBesideWork<T>({
+  again,
+  due,
+  done,
+  failed,
+  logger,
+}: {
+  again: () => Promise<Result<T, unknown>>;
+  due?: () => boolean;
+  done: (value: T) => void;
+  failed: string;
+  logger: Logger;
+}): BesideWork<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let wake = (): void => {};
   let ended = false;
@@ -267,11 +311,15 @@ export function createBesideWork<T>({ again, due, done, failed, logger }: { agai
       if (failure === null) return;
       const { cause } = failure;
       const message: unknown = Reflect.get(Object(cause), "message");
-      throw cause instanceof Error ? cause : new Error(typeof message === "string" ? message : String(cause), { cause });
+      throw cause instanceof Error
+        ? cause
+        : new Error(typeof message === "string" ? message : String(cause), { cause });
     },
     async start(first, { late, refused, waitMs = START_WAIT_MS }) {
       const running = first();
-      const result = await (waitMs === Number.POSITIVE_INFINITY ? running : Promise.race([running, sleep(waitMs)]).finally(() => clearTimeout(timer)));
+      const result = await (waitMs === Number.POSITIVE_INFINITY
+        ? running
+        : Promise.race([running, sleep(waitMs)]).finally(() => clearTimeout(timer)));
       if (result === null) {
         late();
         return goOn(running);

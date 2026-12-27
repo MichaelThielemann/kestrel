@@ -38,7 +38,11 @@ export function wholeMembers(tree: FieldTree): string[] {
 }
 
 function segmentsOf(path: string): Array<{ name: string; list: boolean }> {
-  return path.split(".").map((segment) => (segment.endsWith("[]") ? { name: segment.slice(0, -2), list: true } : { name: segment, list: false }));
+  return path
+    .split(".")
+    .map((segment) =>
+      segment.endsWith("[]") ? { name: segment.slice(0, -2), list: true } : { name: segment, list: false },
+    );
 }
 
 /** Builds the tree of a grant's paths; a whole grant of a member wins over any subtree of it. */
@@ -96,7 +100,10 @@ function cutValue(value: unknown, tree: FieldTree): unknown {
   return Object.fromEntries(kept);
 }
 
-function cutHeaders(headers: Record<string, string>, grant: FieldTree | true | undefined): Record<string, string> | undefined {
+function cutHeaders(
+  headers: Record<string, string>,
+  grant: FieldTree | true | undefined,
+): Record<string, string> | undefined {
   if (grant === undefined) return undefined;
   if (grant === true) return { ...headers };
   const names = new Set([...grant.keys()].map((name) => name.toLowerCase()));
@@ -194,7 +201,12 @@ export function answerShape(fold: JsonSchema | undefined, binary: boolean): Answ
 /** The shape `authz.fields` has to name behind `steps`, `item` where the declared output leaves it open. */
 export function expectedShape(steps: ReadonlyArray<{ description: StepDescription }>): AnswerShape {
   const descriptions = steps.map((step) => step.description);
-  return answerShape(resolveOutputSchema(descriptions), descriptions.some((description) => description.binary === true)) ?? "item";
+  return (
+    answerShape(
+      resolveOutputSchema(descriptions),
+      descriptions.some((description) => description.binary === true),
+    ) ?? "item"
+  );
 }
 
 function branchFits(schema: JsonSchema, shape: AnswerShape): boolean {
@@ -218,7 +230,11 @@ export function shapeFits(fold: JsonSchema | undefined, binary: boolean, shape: 
 
 /** Whether every branch of `fold` is a list envelope that declares no member besides `items` and `total`. */
 export function isBareList(fold: JsonSchema): boolean {
-  return branchesOf(fold).every((branch) => branchShape(branch) === "list" && Object.keys(propertiesOf(branch) ?? {}).every((key) => key === "items" || key === "total"));
+  return branchesOf(fold).every(
+    (branch) =>
+      branchShape(branch) === "list" &&
+      Object.keys(propertiesOf(branch) ?? {}).every((key) => key === "items" || key === "total"),
+  );
 }
 
 /** The item schemas of an answer declared by `fold` and cut as `shape`. */
@@ -234,7 +250,12 @@ export function itemSchemas(fold: JsonSchema | undefined, shape: AnswerShape): J
 
 export type PathDeclaration = { declared: true } | { declared: false; hint?: string };
 
-function declaredFrom(schemas: readonly JsonSchema[], segments: ReadonlyArray<{ name: string; list: boolean }>, index: number, prefix: string): PathDeclaration {
+function declaredFrom(
+  schemas: readonly JsonSchema[],
+  segments: ReadonlyArray<{ name: string; list: boolean }>,
+  index: number,
+  prefix: string,
+): PathDeclaration {
   const segment = segments[index]!;
   const path = prefix === "" ? segment.name : `${prefix}.${segment.name}`;
   let hint: string | undefined;

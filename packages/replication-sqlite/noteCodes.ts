@@ -3,22 +3,33 @@ import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-
 
 /** The stable codes of the notes the replication reports in its health and in `replication.readStatus`, with the situation each one stands for. */
 export const REPLICATION_NOTE_CODES = {
-  "wal-lost": "the database, its write-ahead log or its shared memory file was removed or replaced under the running process; the health is not ok, and asks for a restart once everything written is in the replica",
-  "earlier-loss": "an earlier process lost files of the database and did not write its log back; a generation of the replica may hold later writes",
+  "wal-lost":
+    "the database, its write-ahead log or its shared memory file was removed or replaced under the running process; the health is not ok, and asks for a restart once everything written is in the replica",
+  "earlier-loss":
+    "an earlier process lost files of the database and did not write its log back; a generation of the replica may hold later writes",
   "files-check-failed": "the database files could not be checked",
   "restore-prepared": "a restore is prepared and waits for a restart on this disk",
-  "replica-unused": "the missing database was filled from the backup of backup-blobstore, which is set up before replication-sqlite, although the replica holds data",
-  "restore-superseded": "a restore of backup-blobstore was not applied because one of replication-sqlite was prepared too; its file is kept",
-  "restore-applied": "a restore that backup-blobstore had prepared was applied by this module; a database that was there is kept",
-  "restore-rejected": "the prepared restore failed its check at the start and was set aside; the database is the one from before",
-  "empty-start": "the replica held no snapshot at start, so the database started empty; expected on a first start, a wrong blobstore or prefix on any other",
+  "replica-unused":
+    "the missing database was filled from the backup of backup-blobstore, which is set up before replication-sqlite, although the replica holds data",
+  "restore-superseded":
+    "a restore of backup-blobstore was not applied because one of replication-sqlite was prepared too; its file is kept",
+  "restore-applied":
+    "a restore that backup-blobstore had prepared was applied by this module; a database that was there is kept",
+  "restore-rejected":
+    "the prepared restore failed its check at the start and was set aside; the database is the one from before",
+  "empty-start":
+    "the replica held no snapshot at start, so the database started empty; expected on a first start, a wrong blobstore or prefix on any other",
   "sync-behind": "no sync has succeeded for several sync intervals",
-  "write-back-failed": "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
+  "write-back-failed":
+    "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
-  "restore-elsewhere": "another process writes into the same replica, and a listing showed origin.json, which marks a placed restore, in a generation newer than the one this process had then; the replica does not say which of the two processes is to go on",
-  "superseded-generation": "the missing database was restored from a generation whose process had written a snapshot over the sealed one of another process; what only the other process saved is in that one",
+  "restore-elsewhere":
+    "another process writes into the same replica, and a listing showed origin.json, which marks a placed restore, in a generation newer than the one this process had then; the replica does not say which of the two processes is to go on",
+  "superseded-generation":
+    "the missing database was restored from a generation whose process had written a snapshot over the sealed one of another process; what only the other process saved is in that one",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
-  "local-start": "the process is a local start on a copy of the data; the database is neither restored from the replica nor replicated into it",
+  "local-start":
+    "the process is a local start on a copy of the data; the database is neither restored from the replica nor replicated into it",
   "lock-check-failed": "the instance lock could not be checked",
   "lock-lost": "the instance lock is lost, so the process no longer holds the database alone; the health is not ok",
 } as const;
@@ -96,7 +107,13 @@ export interface SupersededGenerationNote {
 /** The note about a restore the start dealt with, with the facts `describeRestore` of the contracts package answers. */
 export type RestoreStartNote = RestoreFacts & { text: string };
 
-type NoteWithFacts = WriteBackFailedNote | RestorePreparedNote | ReplicaUnusedNote | ReplicaUncheckedNote | SupersededGenerationNote | RestoreStartNote;
+type NoteWithFacts =
+  | WriteBackFailedNote
+  | RestorePreparedNote
+  | ReplicaUnusedNote
+  | ReplicaUncheckedNote
+  | SupersededGenerationNote
+  | RestoreStartNote;
 
 /** A note that states nothing beyond its code and text. */
 export interface PlainNote {
@@ -115,7 +132,15 @@ const only = (value: boolean): object => ({ type: "boolean", enum: [value] });
 const RESTORE_FILES = { preparedBy: MODULE, preparedFile: STRING, markerFile: STRING };
 
 const FACTS: Record<NoteWithFacts["code"], ReadonlyArray<Record<string, object>>> = {
-  "write-back-failed": [{ since: NUMBER, reason: { type: "string", enum: Object.keys(STORAGE_REASONS) }, failing: { type: "boolean" }, walBytes: NUMBER, shippedUntil: NUMBER_OR_NULL }],
+  "write-back-failed": [
+    {
+      since: NUMBER,
+      reason: { type: "string", enum: Object.keys(STORAGE_REASONS) },
+      failing: { type: "boolean" },
+      walBytes: NUMBER,
+      shippedUntil: NUMBER_OR_NULL,
+    },
+  ],
   "restore-prepared": [
     { deferred: only(false), ...RESTORE_FILES, generation: STRING, restoreTo: NUMBER },
     { deferred: only(true), ...RESTORE_FILES },
@@ -126,7 +151,9 @@ const FACTS: Record<NoteWithFacts["code"], ReadonlyArray<Record<string, object>>
   ],
   "restore-superseded": [{ setAsideFile: STRING }],
   "restore-rejected": [{ preparedBy: MODULE, setAsideFile: STRING }],
-  "superseded-generation": [{ generation: STRING, supersededGeneration: STRING, sealedAt: NUMBER_OR_NULL, keptUntil: NUMBER_OR_NULL }],
+  "superseded-generation": [
+    { generation: STRING, supersededGeneration: STRING, sealedAt: NUMBER_OR_NULL, keptUntil: NUMBER_OR_NULL },
+  ],
   "replica-unused": [
     { dataAt: NUMBER_OR_NULL, replicaChecked: only(true), generation: STRING, keptUntil: NUMBER },
     { dataAt: NUMBER_OR_NULL, replicaChecked: only(false) },

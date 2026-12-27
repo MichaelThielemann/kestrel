@@ -7,7 +7,12 @@ import type { Document, Persistence, PersistenceError, Schema } from "../persist
 export const STORAGE_VERSIONS = "kestrel_storage_versions";
 
 /** The schema of {@link STORAGE_VERSIONS}; `module` is unique. */
-export const STORAGE_VERSIONS_SCHEMA: Schema = { module: { type: "string", unique: true }, version: "string", migrations: "json", updatedAt: "number" };
+export const STORAGE_VERSIONS_SCHEMA: Schema = {
+  module: { type: "string", unique: true },
+  version: "string",
+  migrations: "json",
+  updatedAt: "number",
+};
 
 /** The command a refusal names for running storage migrations offline on a copy of the data. */
 export const OFFLINE_COMMAND = "kestrel upgrade migrate --db <file> --blobs-dir <dir>";
@@ -21,7 +26,9 @@ export const UPDATE_COMMAND = "kestrel update";
  * `STORAGE_MIGRATION_FAILED`: a migration's `apply` or `verify` failed, or the version collection holds rows
  * this helper did not write. The other codes come from the persistence or the blob store.
  */
-export type ShapeMigrationError = KestrelError<"STORAGE_REFUSED" | "STORAGE_MIGRATION_FAILED" | "CONFLICT" | "NOT_FOUND" | "TRANSIENT">;
+export type ShapeMigrationError = KestrelError<
+  "STORAGE_REFUSED" | "STORAGE_MIGRATION_FAILED" | "CONFLICT" | "NOT_FOUND" | "TRANSIENT"
+>;
 
 /**
  * `auto` runs without a question (a question it declares falls back to its default), `ask` needs an answer for each
@@ -152,7 +159,14 @@ export interface MigrationRun {
    * order. `dependency-pending`: a module this one depends on is not finished. `blob-writes`: the migration writes blobs
    * and the run had `blobWrites: false`. `needs-answer`: an `ask` migration with a question the run has no answer for.
    */
-  blocked?: "cleanup" | "not-selected" | "plan-only" | "blob-writes" | "earlier-pending" | "dependency-pending" | "needs-answer";
+  blocked?:
+    | "cleanup"
+    | "not-selected"
+    | "plan-only"
+    | "blob-writes"
+    | "earlier-pending"
+    | "dependency-pending"
+    | "needs-answer";
   /** What `plan` counted; absent when nothing was found or the run had `plan: false`. */
   plan?: MigrationPlan;
   /** What `apply` did; present only when the migration was applied. */
@@ -225,7 +239,8 @@ function refused(message: string, details: Record<string, unknown>): ShapeMigrat
 
 function parts(version: string): [number, number, number] {
   const match = VERSION.exec(version);
-  if (match === null) throw new Error(`shape-migrations: "${version}" is not a version of the form <major>.<minor>.<patch>`);
+  if (match === null)
+    throw new Error(`shape-migrations: "${version}" is not a version of the form <major>.<minor>.<patch>`);
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
@@ -265,7 +280,11 @@ export function blobOpsOf(blobs: Blobstore): BlobOps {
 }
 
 /** The sha256 of the blob at `key`, from `head` when the store knows it, else from reading the bytes; `Ok(null)` when it is missing. */
-export async function blobSha256(ctx: Pick<MigrationContext, "blobs" | "blobOps">, key: string, head?: BlobHead | null): Promise<Result<string | null, BlobstoreError>> {
+export async function blobSha256(
+  ctx: Pick<MigrationContext, "blobs" | "blobOps">,
+  key: string,
+  head?: BlobHead | null,
+): Promise<Result<string | null, BlobstoreError>> {
   const known = head === undefined ? await ctx.blobOps.head(key) : ok(head);
   if (isErr(known)) return known;
   if (known.value === null) return ok(null);
@@ -276,10 +295,18 @@ export async function blobSha256(ctx: Pick<MigrationContext, "blobs" | "blobOps"
 }
 
 /** The answer to `question` in `ctx`, or its default; an answer outside its choices is refused. */
-export function answerOf(ctx: Pick<MigrationContext, "answers">, question: MigrationQuestion): Result<string, ShapeMigrationError> {
+export function answerOf(
+  ctx: Pick<MigrationContext, "answers">,
+  question: MigrationQuestion,
+): Result<string, ShapeMigrationError> {
   const given = ctx.answers[question.id];
   if (given === undefined) return ok(question.default);
-  if (!question.choices.includes(given)) return err(refused(`answer "${given}" to ${question.id} is not one of ${question.choices.join(", ")}`, { question: question.id }));
+  if (!question.choices.includes(given))
+    return err(
+      refused(`answer "${given}" to ${question.id} is not one of ${question.choices.join(", ")}`, {
+        question: question.id,
+      }),
+    );
   return ok(given);
 }
 
@@ -291,7 +318,8 @@ export function orderStorages(storages: readonly ModuleStorage[]): ModuleStorage
   const ordered: ModuleStorage[] = [];
   const visit = (storage: ModuleStorage): void => {
     if (done.has(storage.module)) return;
-    if (visiting.has(storage.module)) throw new Error(`shape-migrations: modules depend on each other in a cycle through ${storage.module}`);
+    if (visiting.has(storage.module))
+      throw new Error(`shape-migrations: modules depend on each other in a cycle through ${storage.module}`);
     visiting.add(storage.module);
     for (const name of [...(storage.dependsOn ?? [])].sort()) {
       const dependency = byName.get(name);
@@ -301,38 +329,62 @@ export function orderStorages(storages: readonly ModuleStorage[]): ModuleStorage
     done.add(storage.module);
     ordered.push(storage);
   };
-  for (const storage of [...storages].sort((a, b) => (a.module < b.module ? -1 : a.module > b.module ? 1 : 0))) visit(storage);
+  for (const storage of [...storages].sort((a, b) => (a.module < b.module ? -1 : a.module > b.module ? 1 : 0)))
+    visit(storage);
   return ordered;
 }
 
 /** A module's migrations ordered by `introducedIn`, then by id, the cleanup migrations after all others. */
 export function orderMigrations(migrations: readonly ShapeMigration[]): ShapeMigration[] {
   const last = (m: ShapeMigration): number => (m.kind === "cleanup" ? 1 : 0);
-  return [...migrations].sort((a, b) => last(a) - last(b) || compareVersions(a.introducedIn, b.introducedIn) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return [...migrations].sort(
+    (a, b) =>
+      last(a) - last(b) || compareVersions(a.introducedIn, b.introducedIn) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
 }
 
 function unanswered(migration: ShapeMigration, answers: Readonly<Record<string, string>>): string[] {
-  return migration.kind === "ask" ? (migration.questions ?? []).filter((q) => answers[q.id] === undefined).map((q) => q.id) : [];
+  return migration.kind === "ask"
+    ? (migration.questions ?? []).filter((q) => answers[q.id] === undefined).map((q) => q.id)
+    : [];
 }
 
 function isStorageVersion(row: Document): row is StorageVersion {
-  return typeof row.module === "string" && typeof row.version === "string" && VERSION.test(row.version) && Array.isArray(row.migrations) && row.migrations.every((m) => typeof m === "string");
+  return (
+    typeof row.module === "string" &&
+    typeof row.version === "string" &&
+    VERSION.test(row.version) &&
+    Array.isArray(row.migrations) &&
+    row.migrations.every((m) => typeof m === "string")
+  );
 }
 
 /**
  * Prepares {@link STORAGE_VERSIONS} and returns its rows by module. A row without a string `module`, a `<major>.<minor>.<patch>`
  * version and a list of migration ids was not written by this helper: the collection name is taken, and the run fails instead of guessing.
  */
-export async function readStorageVersions(db: Persistence): Promise<Result<Map<string, StorageVersion>, ShapeMigrationError>> {
+export async function readStorageVersions(
+  db: Persistence,
+): Promise<Result<Map<string, StorageVersion>, ShapeMigrationError>> {
   const prepared = await db.ensureCollection(STORAGE_VERSIONS, STORAGE_VERSIONS_SCHEMA);
   if (isErr(prepared)) return prepared;
   const rows = new Map<string, StorageVersion>();
   let cursor: string | null = null;
   for (;;) {
-    const page: Result<{ items: Document[] }, PersistenceError> = await db.findMany<Document>(STORAGE_VERSIONS, cursor === null ? {} : { id: { gt: cursor } }, { sort: { id: "asc" }, limit: PAGE });
+    const page: Result<{ items: Document[] }, PersistenceError> = await db.findMany<Document>(
+      STORAGE_VERSIONS,
+      cursor === null ? {} : { id: { gt: cursor } },
+      { sort: { id: "asc" }, limit: PAGE },
+    );
     if (isErr(page)) return page;
     for (const row of page.value.items) {
-      if (!isStorageVersion(row)) return err(storageMigrationFailed(`collection "${STORAGE_VERSIONS}" holds a row (${row.id}) that is not a storage version row; another component uses this collection name`, { collection: STORAGE_VERSIONS, id: row.id }));
+      if (!isStorageVersion(row))
+        return err(
+          storageMigrationFailed(
+            `collection "${STORAGE_VERSIONS}" holds a row (${row.id}) that is not a storage version row; another component uses this collection name`,
+            { collection: STORAGE_VERSIONS, id: row.id },
+          ),
+        );
       rows.set(row.module, row);
     }
     if (page.value.items.length < PAGE) return ok(rows);
@@ -340,21 +392,42 @@ export async function readStorageVersions(db: Persistence): Promise<Result<Map<s
   }
 }
 
-async function writeVersion(db: Persistence, existing: StorageVersion | undefined, module: string, version: string, migrations: string[], at: number): Promise<Result<void, ShapeMigrationError>> {
+async function writeVersion(
+  db: Persistence,
+  existing: StorageVersion | undefined,
+  module: string,
+  version: string,
+  migrations: string[],
+  at: number,
+): Promise<Result<void, ShapeMigrationError>> {
   const merged = [...new Set([...(existing?.migrations ?? []), ...migrations])];
-  const written = existing === undefined
-    ? await db.createOne<StorageVersion>(STORAGE_VERSIONS, { module, version, migrations: merged, updatedAt: at })
-    : await db.updateOne<StorageVersion>(STORAGE_VERSIONS, existing.id, { version, migrations: merged, updatedAt: at });
+  const written =
+    existing === undefined
+      ? await db.createOne<StorageVersion>(STORAGE_VERSIONS, { module, version, migrations: merged, updatedAt: at })
+      : await db.updateOne<StorageVersion>(STORAGE_VERSIONS, existing.id, {
+          version,
+          migrations: merged,
+          updatedAt: at,
+        });
   return isErr(written) ? written : ok();
 }
 
-const noBlob = <T>(): Promise<Result<T, BlobstoreError>> => Promise.resolve(err(failure("TRANSIENT", "shape-migrations: this run was given no blob store, and a migration reached for one")));
+const noBlob = <T>(): Promise<Result<T, BlobstoreError>> =>
+  Promise.resolve(
+    err(failure("TRANSIENT", "shape-migrations: this run was given no blob store, and a migration reached for one")),
+  );
 
 const NO_BLOBSTORE: Blobstore = { put: noBlob, get: noBlob, remove: noBlob, move: noBlob, list: noBlob };
 
 function contextOf(options: RunOptions): MigrationContext {
   const blobs = options.blobs ?? NO_BLOBSTORE;
-  return { db: options.db, blobs, blobOps: options.blobOps ?? blobOpsOf(blobs), answers: options.answers ?? {}, now: options.now ?? Date.now };
+  return {
+    db: options.db,
+    blobs,
+    blobOps: options.blobOps ?? blobOpsOf(blobs),
+    answers: options.answers ?? {},
+    now: options.now ?? Date.now,
+  };
 }
 
 /**
@@ -378,11 +451,21 @@ export async function runShapeMigrations(options: RunOptions): Promise<Result<Ru
   for (const storage of orderStorages(options.storages)) {
     const row = versions.value.get(storage.module);
     const stored = row?.version ?? null;
-    const run: ModuleRun = { module: storage.module, stored, version: storage.version, state: "current", migrations: [] };
+    const run: ModuleRun = {
+      module: storage.module,
+      stored,
+      version: storage.version,
+      state: "current",
+      migrations: [],
+    };
     modules.push(run);
     const listed = new Set(row?.migrations ?? []);
-    const candidates = orderMigrations(storage.migrations).filter((m) => !listed.has(m.id) && (stored === null || m.kind === "cleanup" || compareVersions(m.introducedIn, stored) > 0));
-    if (stored !== null && compareVersions(stored, storage.version) === 0 && !candidates.some((m) => kinds.has(m.kind))) continue;
+    const candidates = orderMigrations(storage.migrations).filter(
+      (m) =>
+        !listed.has(m.id) && (stored === null || m.kind === "cleanup" || compareVersions(m.introducedIn, stored) > 0),
+    );
+    if (stored !== null && compareVersions(stored, storage.version) === 0 && !candidates.some((m) => kinds.has(m.kind)))
+      continue;
     if (stored !== null && compareVersions(stored, storage.version) > 0) {
       run.state = "too-new";
       unfinished.add(storage.module);
@@ -400,7 +483,15 @@ export async function runShapeMigrations(options: RunOptions): Promise<Result<Ru
     for (const migration of candidates) {
       const detected = await migration.detect(ctx);
       if (isErr(detected)) return detected;
-      const entry: MigrationRun = { id: migration.id, introducedIn: migration.introducedIn, kind: migration.kind, blobWrites: migration.blobWrites, unanswered: unanswered(migration, ctx.answers), state: "not-needed", detected: detected.value };
+      const entry: MigrationRun = {
+        id: migration.id,
+        introducedIn: migration.introducedIn,
+        kind: migration.kind,
+        blobWrites: migration.blobWrites,
+        unanswered: unanswered(migration, ctx.answers),
+        state: "not-needed",
+        detected: detected.value,
+      };
       run.migrations.push(entry);
       const selected = kinds.has(migration.kind);
       if (detected.value.pending === 0) {
@@ -408,13 +499,21 @@ export async function runShapeMigrations(options: RunOptions): Promise<Result<Ru
         continue;
       }
       entry.state = "pending";
-      const blocked: MigrationRun["blocked"] = !selected ? (migration.kind === "cleanup" ? "cleanup" : "not-selected")
-        : !options.apply ? "plan-only"
-        : waiting ? "earlier-pending"
-        : dependencyPending ? "dependency-pending"
-        : migration.blobWrites && !options.blobWrites ? "blob-writes"
-        : entry.unanswered.length > 0 ? "needs-answer"
-        : undefined;
+      const blocked: MigrationRun["blocked"] = !selected
+        ? migration.kind === "cleanup"
+          ? "cleanup"
+          : "not-selected"
+        : !options.apply
+          ? "plan-only"
+          : waiting
+            ? "earlier-pending"
+            : dependencyPending
+              ? "dependency-pending"
+              : migration.blobWrites && !options.blobWrites
+                ? "blob-writes"
+                : entry.unanswered.length > 0
+                  ? "needs-answer"
+                  : undefined;
       if (options.plan !== false) {
         const planned = await migration.plan(ctx);
         if (isErr(planned)) return planned;
@@ -431,7 +530,17 @@ export async function runShapeMigrations(options: RunOptions): Promise<Result<Ru
       const verified = migration.verify === undefined ? await migration.detect(ctx) : await migration.verify(ctx);
       if (isErr(verified)) return verified;
       if (verified.value.pending > 0) {
-        return err(storageMigrationFailed(`${storage.module}: ${migration.id} left ${verified.value.pending} item(s) in the old form (e.g. ${verified.value.sample.slice(0, 3).join(", ")}); run it again, or restore the copy it ran on`, { module: storage.module, migration: migration.id, pending: verified.value.pending, sample: verified.value.sample }));
+        return err(
+          storageMigrationFailed(
+            `${storage.module}: ${migration.id} left ${verified.value.pending} item(s) in the old form (e.g. ${verified.value.sample.slice(0, 3).join(", ")}); run it again, or restore the copy it ran on`,
+            {
+              module: storage.module,
+              migration: migration.id,
+              pending: verified.value.pending,
+              sample: verified.value.sample,
+            },
+          ),
+        );
       }
       entry.state = "applied";
       applied.push(migration.id);
@@ -454,22 +563,27 @@ export async function runShapeMigrations(options: RunOptions): Promise<Result<Ru
 }
 
 function pendingText(migration: MigrationRun): string {
-  const sample = migration.detected.sample.length === 0 ? "" : `, e.g. ${migration.detected.sample.slice(0, 3).join(", ")}`;
+  const sample =
+    migration.detected.sample.length === 0 ? "" : `, e.g. ${migration.detected.sample.slice(0, 3).join(", ")}`;
   return `${migration.id} (introduced in ${migration.introducedIn}; ${migration.detected.pending} item(s)${sample})`;
 }
 
 /** The refusal for a module the run left `pending`, `too-old` or `too-new`, naming the migrations and the command that runs them; `null` otherwise. */
 export function refusalOf(run: ModuleRun, mode: StorageMigrationsMode): string | null {
-  if (run.state === "too-new") return `${run.module}: the stored data has storage version ${run.stored ?? "?"}, newer than ${run.version} of this release; start the release that wrote it, or restore the backup taken before the update`;
-  if (run.state === "too-old") return `${run.module}: the stored data has storage version ${run.stored ?? "?"}, older than this release converts; update through ${majorOf(run.version) - 1}.x first`;
+  if (run.state === "too-new")
+    return `${run.module}: the stored data has storage version ${run.stored ?? "?"}, newer than ${run.version} of this release; start the release that wrote it, or restore the backup taken before the update`;
+  if (run.state === "too-old")
+    return `${run.module}: the stored data has storage version ${run.stored ?? "?"}, older than this release converts; update through ${majorOf(run.version) - 1}.x first`;
   if (run.state !== "pending") return null;
   const waiting = run.migrations.filter((m) => m.state === "pending" && m.blocked !== "cleanup");
   const offlineOnly = waiting.filter((m) => m.blobWrites || m.unanswered.length > 0);
   const listed = waiting.map(pendingText).join("; ");
   const them = waiting.length === 1 ? "it" : "them";
   const offline = `run ${them} on a copy of the data with \`${OFFLINE_COMMAND}\`, or let \`${UPDATE_COMMAND}\` run ${them}`;
-  if (mode === "apply" && offlineOnly.length > 0) return `${run.module}: the stored data needs storage migration ${listed}; a migration that ${offlineOnly.some((m) => m.blobWrites) ? "writes blobs" : "asks a question"} never runs at start-up – ${offline}, then start this release`;
-  if (offlineOnly.length > 0) return `${run.module}: the stored data needs storage migration ${listed}; ${offline}, then start this release`;
+  if (mode === "apply" && offlineOnly.length > 0)
+    return `${run.module}: the stored data needs storage migration ${listed}; a migration that ${offlineOnly.some((m) => m.blobWrites) ? "writes blobs" : "asks a question"} never runs at start-up – ${offline}, then start this release`;
+  if (offlineOnly.length > 0)
+    return `${run.module}: the stored data needs storage migration ${listed}; ${offline}, then start this release`;
   return `${run.module}: the stored data needs storage migration ${listed}; set storageMigrations: "apply" to run ${them} at start-up, or ${offline}`;
 }
 
@@ -481,17 +595,40 @@ export function refusalOf(run: ModuleRun, mode: StorageMigrationsMode): string |
  * that needs nothing the module's version row is recorded. The refusal is `STORAGE_REFUSED`, its message names
  * the migration ids and the command that runs them. A module that keeps no blobs passes no `blobs`.
  */
-export async function guardStorage(storage: ModuleStorage, options: { db: Persistence; blobs?: Blobstore; mode: StorageMigrationsMode; now?: () => number }): Promise<Result<ModuleRun, ShapeMigrationError>> {
-  const report = await runShapeMigrations({ storages: [storage], db: options.db, ...(options.blobs === undefined ? {} : { blobs: options.blobs }), apply: options.mode === "apply", recordWhenCurrent: true, plan: false, blobWrites: false, ...(options.now === undefined ? {} : { now: options.now }) });
+export async function guardStorage(
+  storage: ModuleStorage,
+  options: { db: Persistence; blobs?: Blobstore; mode: StorageMigrationsMode; now?: () => number },
+): Promise<Result<ModuleRun, ShapeMigrationError>> {
+  const report = await runShapeMigrations({
+    storages: [storage],
+    db: options.db,
+    ...(options.blobs === undefined ? {} : { blobs: options.blobs }),
+    apply: options.mode === "apply",
+    recordWhenCurrent: true,
+    plan: false,
+    blobWrites: false,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
   if (isErr(report)) return report;
   const run = report.value.modules[0]!;
   const refusal = refusalOf(run, options.mode);
-  if (refusal !== null) return err(refused(refusal, { module: run.module, stored: run.stored, version: run.version, migrations: run.migrations.filter((m) => m.state === "pending" && m.blocked !== "cleanup").map((m) => m.id) }));
+  if (refusal !== null)
+    return err(
+      refused(refusal, {
+        module: run.module,
+        stored: run.stored,
+        version: run.version,
+        migrations: run.migrations.filter((m) => m.state === "pending" && m.blocked !== "cleanup").map((m) => m.id),
+      }),
+    );
   return ok(run);
 }
 
 /** The storage-shape version row of `module`, or `Ok(null)` when it has none. */
-export async function storageVersionOf(db: Persistence, module: string): Promise<Result<StorageVersion | null, ShapeMigrationError>> {
+export async function storageVersionOf(
+  db: Persistence,
+  module: string,
+): Promise<Result<StorageVersion | null, ShapeMigrationError>> {
   const versions = await readStorageVersions(db);
   if (isErr(versions)) return versions;
   return ok(versions.value.get(module) ?? null);

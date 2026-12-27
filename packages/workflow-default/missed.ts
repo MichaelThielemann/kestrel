@@ -27,7 +27,10 @@ export interface MissedSchedules {
   load(id: string): Promise<Result<ScheduleRow | null, WorkflowError>>;
 }
 
-export function createMissedSchedules(config: Pick<WorkflowConfig, "dueBatch" | "claimSeconds">, deps: { db: Persistence; now?: () => number }): MissedSchedules {
+export function createMissedSchedules(
+  config: Pick<WorkflowConfig, "dueBatch" | "claimSeconds">,
+  deps: { db: Persistence; now?: () => number },
+): MissedSchedules {
   const { db } = deps;
   const clock = deps.now ?? (() => Date.now());
   const unannounced = { state: "missed", announced: false };
@@ -35,11 +38,19 @@ export function createMissedSchedules(config: Pick<WorkflowConfig, "dueBatch" | 
     async claim() {
       const now = clock();
       const claimedUntil = now + config.claimSeconds * 1000;
-      const open = await db.findMany<ScheduleRow>(SCHEDULES, { ...unannounced, claimedUntil: { lt: now } }, { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch });
+      const open = await db.findMany<ScheduleRow>(
+        SCHEDULES,
+        { ...unannounced, claimedUntil: { lt: now } },
+        { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch },
+      );
       if (isErr(open)) return storageFailure(open.error);
       const won: ScheduleRow[] = [];
       for (const row of open.value.items) {
-        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { ...unannounced, id: row.id, claimedUntil: { lt: now } }, { claimedUntil });
+        const claimed = await db.updateMany<ScheduleRow>(
+          SCHEDULES,
+          { ...unannounced, id: row.id, claimedUntil: { lt: now } },
+          { claimedUntil },
+        );
         if (isErr(claimed)) return storageFailure(claimed.error);
         if (claimed.value === 1) won.push(row);
       }
@@ -47,7 +58,11 @@ export function createMissedSchedules(config: Pick<WorkflowConfig, "dueBatch" | 
     },
 
     async recordAnnounced(row) {
-      const recorded = await db.updateMany<ScheduleRow>(SCHEDULES, { ...unannounced, id: row.id }, { announced: true, claimedUntil: 0 });
+      const recorded = await db.updateMany<ScheduleRow>(
+        SCHEDULES,
+        { ...unannounced, id: row.id },
+        { announced: true, claimedUntil: 0 },
+      );
       return isErr(recorded) ? storageFailure(recorded.error) : ok();
     },
 
@@ -61,13 +76,27 @@ export function createMissedSchedules(config: Pick<WorkflowConfig, "dueBatch" | 
 
 function eventBlock(block: TransitionBlock | null): { code: string; details: Record<string, unknown> } {
   const stored = isRecord(block?.details) ? block.details : {};
-  return { code: block?.code ?? "invalid", details: Object.fromEntries(Object.entries(EVENT_DETAILS).flatMap(([key, type]) => (typeof stored[key] === type ? [[key, stored[key]]] : []))) };
+  return {
+    code: block?.code ?? "invalid",
+    details: Object.fromEntries(
+      Object.entries(EVENT_DETAILS).flatMap(([key, type]) => (typeof stored[key] === type ? [[key, stored[key]]] : [])),
+    ),
+  };
 }
 
 /** The payload of {@link MISSED_EVENT} for `row`. It names no person, and of the stored reason only the code, `locale`, `total` and `latenessSeconds`. */
 export function missedEvent(row: ScheduleRow): EventData {
   const params = { id: row.documentId, locale: row.locale };
-  return { eventId: row.id, ...params, collection: row.collection, transition: row.transition, scheduleId: row.id, plannedAt: row.at, blocked: eventBlock(row.blocked), params };
+  return {
+    eventId: row.id,
+    ...params,
+    collection: row.collection,
+    transition: row.transition,
+    scheduleId: row.id,
+    plannedAt: row.at,
+    blocked: eventBlock(row.blocked),
+    params,
+  };
 }
 
 /** What the steps that report missed schedules need of the module instance. */
@@ -80,8 +109,12 @@ export interface MissedInstance {
 export function emitMissedStep(workflow: MissedInstance): Step {
   return async (ctx) => {
     const { events, missed } = workflow;
-    if (events === undefined) throw new Error("workflow.emitMissed: no events@1 provider (boot's workflow check refuses the pipeline)");
-    if (ctx.result !== undefined && !isRecord(ctx.result)) throw new Error(`workflow.emitMissed: expected ctx.result to be an object or undefined, got ${typeof ctx.result}`);
+    if (events === undefined)
+      throw new Error("workflow.emitMissed: no events@1 provider (boot's workflow check refuses the pipeline)");
+    if (ctx.result !== undefined && !isRecord(ctx.result))
+      throw new Error(
+        `workflow.emitMissed: expected ctx.result to be an object or undefined, got ${typeof ctx.result}`,
+      );
     const claimed = await missed.claim();
     if (isErr(claimed)) return ctx.fail(claimed.error);
     const failed: { scheduleId: string; message: string }[] = [];
@@ -105,7 +138,8 @@ export function loadMissedStep(workflow: MissedInstance, collection: string): St
   return async (ctx) => {
     if (ctx.payload.collection !== collection) return ctx.done({ skipped: "collection" satisfies MissedSkip });
     const scheduleId = ctx.payload.scheduleId;
-    if (typeof scheduleId !== "string") return ctx.fail("VALIDATION", "workflow.loadMissed: no scheduleId in the event payload");
+    if (typeof scheduleId !== "string")
+      return ctx.fail("VALIDATION", "workflow.loadMissed: no scheduleId in the event payload");
     const row = await workflow.missed.load(scheduleId);
     if (isErr(row)) return ctx.fail(row.error);
     if (row.value === null) return ctx.done({ skipped: "gone" satisfies MissedSkip });
@@ -122,7 +156,14 @@ export const MISSED_OUTPUT: JsonSchema = {
       type: "object",
       properties: {
         emitted: { type: "number" },
-        failed: { type: "array", items: { type: "object", properties: { scheduleId: { type: "string" }, message: { type: "string" } }, required: ["scheduleId", "message"] } },
+        failed: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { scheduleId: { type: "string" }, message: { type: "string" } },
+            required: ["scheduleId", "message"],
+          },
+        },
       },
       required: ["emitted", "failed"],
     },
@@ -130,4 +171,8 @@ export const MISSED_OUTPUT: JsonSchema = {
   required: ["missed"],
 };
 /** The answer of a run `workflow.loadMissed` ended. */
-export const MISSED_SKIPPED: JsonSchema = { type: "object", properties: { skipped: { type: "string", enum: ["collection", "gone", "no-planner"] satisfies MissedSkip[] } }, required: ["skipped"] };
+export const MISSED_SKIPPED: JsonSchema = {
+  type: "object",
+  properties: { skipped: { type: "string", enum: ["collection", "gone", "no-planner"] satisfies MissedSkip[] } },
+  required: ["skipped"],
+};

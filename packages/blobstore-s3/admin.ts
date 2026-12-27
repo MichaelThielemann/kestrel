@@ -1,14 +1,34 @@
 import { randomUUID } from "node:crypto";
-import { CopyObjectCommand, DeleteObjectCommand, HeadBucketCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { customFailure, failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import {
+  STORAGE_REASONS,
+  storageFailure,
+  storageReasonOf,
+} from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createClient, type Config } from "./impl.ts";
 
 /** The client surface the admin operations use; `S3Client` satisfies it, tests pass a fake. */
 export interface S3AdminLike {
-  send(command: ListObjectsV2Command | HeadObjectCommand | HeadBucketCommand | CopyObjectCommand | PutObjectCommand | DeleteObjectCommand): Promise<unknown>;
+  send(
+    command:
+      | ListObjectsV2Command
+      | HeadObjectCommand
+      | HeadBucketCommand
+      | CopyObjectCommand
+      | PutObjectCommand
+      | DeleteObjectCommand,
+  ): Promise<unknown>;
 }
 
 /** `TRANSIENT` after the SDK's own retries; `NOT_FOUND` for a missing source. Anything else (a denied request, a missing bucket) throws as a wiring bug. */
@@ -36,7 +56,9 @@ export interface ObjectInfo {
  * carries `details.destinationWritten: true` and `details.destinationRemoved`; the destination is unverified when
  * it was not removed. A `TRANSIENT` from the copy request itself carries no details, and the destination may exist.
  */
-export type S3CopyError = KestrelError<"NOT_FOUND" | "TRANSIENT" | "PAYLOAD_TOO_LARGE" | "PRECONDITION_FAILED" | "VERIFY_FAILED">;
+export type S3CopyError = KestrelError<
+  "NOT_FOUND" | "TRANSIENT" | "PAYLOAD_TOO_LARGE" | "PRECONDITION_FAILED" | "VERIFY_FAILED"
+>;
 
 export interface CopyOptions {
   /**
@@ -207,21 +229,41 @@ function statusOf(cause: unknown): number | undefined {
 
 type PreconditionReason = "store-refused" | "source-changed" | "source-missing";
 
-function preconditionFailed(key: string, details: { expectedEtag: string; foundEtag: string | null; reason: PreconditionReason; destinationWritten: boolean; destinationRemoved?: boolean }): S3CopyError {
-  return customFailure("PRECONDITION_FAILED", 412, `blobstore/s3 admin: ${JSON.stringify(key)} no longer has the expected ETag`, { details });
+function preconditionFailed(
+  key: string,
+  details: {
+    expectedEtag: string;
+    foundEtag: string | null;
+    reason: PreconditionReason;
+    destinationWritten: boolean;
+    destinationRemoved?: boolean;
+  },
+): S3CopyError {
+  return customFailure(
+    "PRECONDITION_FAILED",
+    412,
+    `blobstore/s3 admin: ${JSON.stringify(key)} no longer has the expected ETag`,
+    { details },
+  );
 }
 
 const PLAIN_MD5_ETAG = /^[0-9a-f]{32}$/i;
 
 function hasCustomEtag(response: { ServerSideEncryption?: string; SSECustomerAlgorithm?: string }): boolean {
-  return response.SSECustomerAlgorithm !== undefined || (response.ServerSideEncryption !== undefined && response.ServerSideEncryption !== "AES256");
+  return (
+    response.SSECustomerAlgorithm !== undefined ||
+    (response.ServerSideEncryption !== undefined && response.ServerSideEncryption !== "AES256")
+  );
 }
 
 function errorName(cause: unknown): string {
   return boundaryCast<{ name?: string }>(cause, "host").name ?? "Error";
 }
 
-async function classify(stale: () => Promise<unknown>, matching: () => Promise<unknown>): Promise<Result<CapabilityProbe, S3AdminError>> {
+async function classify(
+  stale: () => Promise<unknown>,
+  matching: () => Promise<unknown>,
+): Promise<Result<CapabilityProbe, S3AdminError>> {
   try {
     await stale();
     return ok({ supported: false, outcome: "ignored" });
@@ -254,7 +296,11 @@ function isNotFound(cause: unknown): boolean {
  * verification, object metadata and probes of what the store enforces. Keys are relative to `config.prefix`;
  * a client with an empty prefix addresses the whole bucket.
  */
-export function createS3Admin(config: Config, client: S3AdminLike = createClient(config), options: S3AdminOptions = {}): S3Admin {
+export function createS3Admin(
+  config: Config,
+  client: S3AdminLike = createClient(config),
+  options: S3AdminOptions = {},
+): S3Admin {
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const verifyAttempts = options.verifyAttempts ?? DEFAULT_VERIFY_ATTEMPTS;
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -274,19 +320,35 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
       let token: string | undefined;
       do {
         const page = boundaryCast<{ Contents?: ListedItem[]; IsTruncated?: boolean; NextContinuationToken?: string }>(
-          await client.send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: config.prefix + prefix, ContinuationToken: token })),
+          await client.send(
+            new ListObjectsV2Command({
+              Bucket: config.bucket,
+              Prefix: config.prefix + prefix,
+              ContinuationToken: token,
+            }),
+          ),
           "host",
         );
         for (const item of page.Contents ?? []) {
           if (item.Key === undefined) continue;
-          out.push({ key: relativeKey(item.Key), size: item.Size ?? 0, etag: normalizeEtag(item.ETag ?? ""), lastModified: item.LastModified?.getTime() ?? null });
+          out.push({
+            key: relativeKey(item.Key),
+            size: item.Size ?? 0,
+            etag: normalizeEtag(item.ETag ?? ""),
+            lastModified: item.LastModified?.getTime() ?? null,
+          });
         }
         token = page.NextContinuationToken;
         if (token === undefined || token === "") {
-          if (page.IsTruncated === true) throw new Error(`blobstore/s3 admin: the store reported a truncated listing of ${JSON.stringify(prefix)} without a continuation token`);
+          if (page.IsTruncated === true)
+            throw new Error(
+              `blobstore/s3 admin: the store reported a truncated listing of ${JSON.stringify(prefix)} without a continuation token`,
+            );
           token = undefined;
         } else if (seenTokens.has(token)) {
-          throw new Error(`blobstore/s3 admin: the store repeated a continuation token while listing ${JSON.stringify(prefix)}`);
+          throw new Error(
+            `blobstore/s3 admin: the store repeated a continuation token while listing ${JSON.stringify(prefix)}`,
+          );
         } else {
           seenTokens.add(token);
         }
@@ -308,7 +370,10 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
     }
   }
 
-  async function withScratch<T, E extends KestrelError>(keys: readonly string[], body: () => Promise<Result<T, E>>): Promise<Result<T, E>> {
+  async function withScratch<T, E extends KestrelError>(
+    keys: readonly string[],
+    body: () => Promise<Result<T, E>>,
+  ): Promise<Result<T, E>> {
     let outcome: { value: Result<T, E> } | { failure: unknown };
     try {
       outcome = { value: await body() };
@@ -335,26 +400,46 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
       await client.send(new HeadBucketCommand({ Bucket: config.bucket }));
       bucketVerified = true;
     } catch (cause) {
-      if (statusOf(cause) === 404) throw new Error(`blobstore/s3 admin: bucket ${JSON.stringify(config.bucket)} does not exist`, { cause });
+      if (statusOf(cause) === 404)
+        throw new Error(`blobstore/s3 admin: bucket ${JSON.stringify(config.bucket)} does not exist`, { cause });
     }
   }
 
-  function write(key: string, body: Uint8Array, conditions: { ifNoneMatch?: string; ifMatch?: string } = {}): Promise<unknown> {
-    return client.send(new PutObjectCommand({
-      Bucket: config.bucket,
-      Key: fullKey(key),
-      Body: body,
-      ...(conditions.ifNoneMatch === undefined ? {} : { IfNoneMatch: conditions.ifNoneMatch }),
-      ...(conditions.ifMatch === undefined ? {} : { IfMatch: conditions.ifMatch }),
-    }));
+  function write(
+    key: string,
+    body: Uint8Array,
+    conditions: { ifNoneMatch?: string; ifMatch?: string } = {},
+  ): Promise<unknown> {
+    return client.send(
+      new PutObjectCommand({
+        Bucket: config.bucket,
+        Key: fullKey(key),
+        Body: body,
+        ...(conditions.ifNoneMatch === undefined ? {} : { IfNoneMatch: conditions.ifNoneMatch }),
+        ...(conditions.ifMatch === undefined ? {} : { IfMatch: conditions.ifMatch }),
+      }),
+    );
   }
 
-  async function readHead(key: string): Promise<Result<{ info: ObjectInfo | null; customEtag: boolean }, S3AdminError>> {
+  async function readHead(
+    key: string,
+  ): Promise<Result<{ info: ObjectInfo | null; customEtag: boolean }, S3AdminError>> {
     const target = fullKey(key);
     try {
-      const out = boundaryCast<{ ContentLength?: number; ETag?: string; LastModified?: Date; ServerSideEncryption?: string; SSECustomerAlgorithm?: string }>(await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: target })), "host");
+      const out = boundaryCast<{
+        ContentLength?: number;
+        ETag?: string;
+        LastModified?: Date;
+        ServerSideEncryption?: string;
+        SSECustomerAlgorithm?: string;
+      }>(await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: target })), "host");
       return ok({
-        info: { key, size: out.ContentLength ?? 0, etag: normalizeEtag(out.ETag ?? ""), lastModified: out.LastModified?.getTime() ?? null },
+        info: {
+          key,
+          size: out.ContentLength ?? 0,
+          etag: normalizeEtag(out.ETag ?? ""),
+          lastModified: out.LastModified?.getTime() ?? null,
+        },
         customEtag: hasCustomEtag(out),
       });
     } catch (cause) {
@@ -382,9 +467,12 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
       const listed = await listDetailed(key);
       if (!listed.ok) return listed;
       const modified = listed.value.find((item) => item.key === key)?.lastModified;
-      if (modified !== null && modified !== undefined) return ok({ serverMs: modified, localMs, skewMs: modified - localMs });
+      if (modified !== null && modified !== undefined)
+        return ok({ serverMs: modified, localMs, skewMs: modified - localMs });
     }
-    return err(failure("TRANSIENT", `blobstore/s3 admin: the clock probe object did not appear in ${observeAttempts} listings`));
+    return err(
+      failure("TRANSIENT", `blobstore/s3 admin: the clock probe object did not appear in ${observeAttempts} listings`),
+    );
   }
 
   async function serverTime(): Promise<Result<ServerClock, S3AdminError>> {
@@ -412,11 +500,21 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
     const fresh = `${scratch}fresh`;
     const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
     const currentEtag = async (): Promise<string> => {
-      const out = boundaryCast<{ ETag?: string }>(await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: fullKey(original) })), "host");
+      const out = boundaryCast<{ ETag?: string }>(
+        await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: fullKey(original) })),
+        "host",
+      );
       return `"${normalizeEtag(out.ETag ?? "")}"`;
     };
     const copyFromOriginal = (condition: string): Promise<unknown> =>
-      client.send(new CopyObjectCommand({ Bucket: config.bucket, Key: fullKey(copied), CopySource: `${config.bucket}/${fullKey(original).split("/").map(encodeURIComponent).join("/")}`, CopySourceIfMatch: condition }));
+      client.send(
+        new CopyObjectCommand({
+          Bucket: config.bucket,
+          Key: fullKey(copied),
+          CopySource: `${config.bucket}/${fullKey(original).split("/").map(encodeURIComponent).join("/")}`,
+          CopySourceIfMatch: condition,
+        }),
+      );
     return withScratch([original, copied, fresh], async () => {
       const created = await guarded("write the capability probe", () => write(original, bytes("one")));
       if (!created.ok) return created;
@@ -435,7 +533,11 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
         async () => copyFromOriginal(await currentEtag()),
       );
       if (!copySourceIfMatch.ok) return copySourceIfMatch;
-      return ok({ conditionalCreate: conditionalCreate.value, conditionalOverwrite: conditionalOverwrite.value, copySourceIfMatch: copySourceIfMatch.value });
+      return ok({
+        conditionalCreate: conditionalCreate.value,
+        conditionalOverwrite: conditionalOverwrite.value,
+        copySourceIfMatch: copySourceIfMatch.value,
+      });
     });
   }
 
@@ -456,28 +558,49 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
     probeCapabilities,
 
     async copy(from, to, copyOptions = {}) {
-      if (fullKey(from) === fullKey(to)) throw new Error(`blobstore/s3 admin: cannot copy ${JSON.stringify(from)} onto itself`);
+      if (fullKey(from) === fullKey(to))
+        throw new Error(`blobstore/s3 admin: cannot copy ${JSON.stringify(from)} onto itself`);
       const source = await readHead(from);
       if (!source.ok) return source;
-      if (source.value.info === null) return err(failure("NOT_FOUND", `blobstore/s3 admin: ${JSON.stringify(from)} not found`));
+      if (source.value.info === null)
+        return err(failure("NOT_FOUND", `blobstore/s3 admin: ${JSON.stringify(from)} not found`));
       const expected = source.value.info;
       if (expected.size > MAX_SINGLE_COPY_BYTES) {
-        return err(failure("PAYLOAD_TOO_LARGE", `blobstore/s3 admin: ${JSON.stringify(from)} is ${expected.size} bytes, above the ${MAX_SINGLE_COPY_BYTES} bytes one copy request moves`));
+        return err(
+          failure(
+            "PAYLOAD_TOO_LARGE",
+            `blobstore/s3 admin: ${JSON.stringify(from)} is ${expected.size} bytes, above the ${MAX_SINGLE_COPY_BYTES} bytes one copy request moves`,
+          ),
+        );
       }
       const ifMatch = copyOptions.ifMatch === undefined ? undefined : normalizeEtag(copyOptions.ifMatch);
-      const refused = (reason: PreconditionReason, foundEtag: string | null, destinationWritten: boolean, destinationRemoved?: boolean): S3CopyError =>
-        preconditionFailed(from, { expectedEtag: ifMatch ?? "", foundEtag, reason, destinationWritten, ...(destinationRemoved === undefined ? {} : { destinationRemoved }) });
-      if (ifMatch !== undefined && expected.etag !== ifMatch) return err(refused("source-changed", expected.etag, false));
+      const refused = (
+        reason: PreconditionReason,
+        foundEtag: string | null,
+        destinationWritten: boolean,
+        destinationRemoved?: boolean,
+      ): S3CopyError =>
+        preconditionFailed(from, {
+          expectedEtag: ifMatch ?? "",
+          foundEtag,
+          reason,
+          destinationWritten,
+          ...(destinationRemoved === undefined ? {} : { destinationRemoved }),
+        });
+      if (ifMatch !== undefined && expected.etag !== ifMatch)
+        return err(refused("source-changed", expected.etag, false));
 
       const sourcePath = `${config.bucket}/${fullKey(from).split("/").map(encodeURIComponent).join("/")}`;
       const send = (conditionHeader: boolean): Promise<unknown> =>
-        client.send(new CopyObjectCommand({
-          Bucket: config.bucket,
-          Key: fullKey(to),
-          CopySource: sourcePath,
-          MetadataDirective: "COPY",
-          ...(conditionHeader && ifMatch !== undefined ? { CopySourceIfMatch: `"${ifMatch}"` } : {}),
-        }));
+        client.send(
+          new CopyObjectCommand({
+            Bucket: config.bucket,
+            Key: fullKey(to),
+            CopySource: sourcePath,
+            MetadataDirective: "COPY",
+            ...(conditionHeader && ifMatch !== undefined ? { CopySourceIfMatch: `"${ifMatch}"` } : {}),
+          }),
+        );
       const checkedByStore = ifMatch !== undefined && copyOptions.sourceCheck !== "compare";
       const sendChecked = async (): Promise<{ response: unknown } | { refusal: S3CopyError | S3AdminError }> => {
         if (!checkedByStore) return { response: await send(false) };
@@ -490,7 +613,13 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
         }
         const current = await head(from);
         if (!current.ok) return { refusal: current.error };
-        return { refusal: refused(current.value === null ? "source-missing" : "store-refused", current.value?.etag ?? null, false) };
+        return {
+          refusal: refused(
+            current.value === null ? "source-missing" : "store-refused",
+            current.value?.etag ?? null,
+            false,
+          ),
+        };
       };
       let response: unknown;
       try {
@@ -499,15 +628,27 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
         response = sent.response;
       } catch (cause) {
         if (statusOf(cause) === 412) return err(refused("store-refused", null, false));
-        if (isNotFound(cause)) return err(failure("NOT_FOUND", `blobstore/s3 admin: ${JSON.stringify(from)} not found`, { cause }));
-        if (isTransient(cause)) return err(describeFailure(`copy ${JSON.stringify(from)} to ${JSON.stringify(to)}`, cause));
+        if (isNotFound(cause))
+          return err(failure("NOT_FOUND", `blobstore/s3 admin: ${JSON.stringify(from)} not found`, { cause }));
+        if (isTransient(cause))
+          return err(describeFailure(`copy ${JSON.stringify(from)} to ${JSON.stringify(to)}`, cause));
         throw cause;
       }
-      const copied = boundaryCast<{ CopyObjectResult?: { ETag?: string }; ServerSideEncryption?: string; SSECustomerAlgorithm?: string }>(response, "host");
-      const expectedEtag = copied.CopyObjectResult?.ETag === undefined ? null : normalizeEtag(copied.CopyObjectResult.ETag);
+      const copied = boundaryCast<{
+        CopyObjectResult?: { ETag?: string };
+        ServerSideEncryption?: string;
+        SSECustomerAlgorithm?: string;
+      }>(response, "host");
+      const expectedEtag =
+        copied.CopyObjectResult?.ETag === undefined ? null : normalizeEtag(copied.CopyObjectResult.ETag);
 
       if (ifMatch !== undefined) {
-        const comparable = !source.value.customEtag && !hasCustomEtag(copied) && PLAIN_MD5_ETAG.test(ifMatch) && expectedEtag !== null && PLAIN_MD5_ETAG.test(expectedEtag);
+        const comparable =
+          !source.value.customEtag &&
+          !hasCustomEtag(copied) &&
+          PLAIN_MD5_ETAG.test(ifMatch) &&
+          expectedEtag !== null &&
+          PLAIN_MD5_ETAG.test(expectedEtag);
         if (comparable && expectedEtag.toLowerCase() !== ifMatch.toLowerCase()) {
           const removed = await tryRemove(to);
           return err(refused("source-changed", expectedEtag, true, removed));
@@ -516,7 +657,14 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
         if (!after.ok) return err(await transientAfterWrite(after.error, to));
         if (after.value === null || after.value.etag !== ifMatch) {
           const removed = await tryRemove(to);
-          return err(refused(after.value === null ? "source-missing" : "source-changed", after.value?.etag ?? null, true, removed));
+          return err(
+            refused(
+              after.value === null ? "source-missing" : "source-changed",
+              after.value?.etag ?? null,
+              true,
+              removed,
+            ),
+          );
         }
       }
 
@@ -526,13 +674,27 @@ export function createS3Admin(config: Config, client: S3AdminLike = createClient
         const destination = await head(to);
         if (!destination.ok) return err(await transientAfterWrite(destination.error, to));
         actual = destination.value;
-        if (actual !== null && actual.size === expected.size && (expectedEtag === null || actual.etag === expectedEtag)) break;
+        if (actual !== null && actual.size === expected.size && (expectedEtag === null || actual.etag === expectedEtag))
+          break;
       }
       if (actual === null || actual.size !== expected.size || (expectedEtag !== null && actual.etag !== expectedEtag)) {
         const removed = await tryRemove(to);
-        return err(customFailure("VERIFY_FAILED", 502, `blobstore/s3 admin: ${JSON.stringify(to)} does not match ${JSON.stringify(from)} after the copy`, {
-          details: { expectedSize: expected.size, actualSize: actual?.size ?? null, expectedEtag, actualEtag: actual?.etag ?? null, destinationRemoved: removed },
-        }));
+        return err(
+          customFailure(
+            "VERIFY_FAILED",
+            502,
+            `blobstore/s3 admin: ${JSON.stringify(to)} does not match ${JSON.stringify(from)} after the copy`,
+            {
+              details: {
+                expectedSize: expected.size,
+                actualSize: actual?.size ?? null,
+                expectedEtag,
+                actualEtag: actual?.etag ?? null,
+                destinationRemoved: removed,
+              },
+            },
+          ),
+        );
       }
       return ok({ size: actual.size, etag: actual.etag });
     },

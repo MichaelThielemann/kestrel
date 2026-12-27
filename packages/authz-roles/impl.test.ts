@@ -4,10 +4,32 @@ import { authzContractTests } from "@michaelthielemann/kestrel-contracts/authz.c
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
-import { anonymousCan, anonymousPipelines, anonymousWrite, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, missingPermissionWarnings, publicWriteProblems, publicWriteRateLimitProblems, rateLimitedUpFront, requiredPermissions, unknownPipelineWarnings, type Config, type GateWarning } from "./impl.ts";
+import {
+  anonymousCan,
+  anonymousPipelines,
+  anonymousWrite,
+  answersOf,
+  assertAnonymousAccess,
+  createAuthzRoles,
+  fieldGrantProblems,
+  fieldSet,
+  matches,
+  missingPermissionWarnings,
+  publicWriteProblems,
+  publicWriteRateLimitProblems,
+  rateLimitedUpFront,
+  requiredPermissions,
+  unknownPipelineWarnings,
+  type Config,
+  type GateWarning,
+} from "./impl.ts";
 import module from "./module.ts";
 
-const config = { roles: { admin: ["*"], editor: ["pages.*", "media.read"] }, roleClaim: "roles", anonymous: ["pages.read"] };
+const config = {
+  roles: { admin: ["*"], editor: ["pages.*", "media.read"] },
+  roleClaim: "roles",
+  anonymous: ["pages.read"],
+};
 
 authzContractTests(async () => ({
   authz: createAuthzRoles(config),
@@ -43,21 +65,41 @@ describe("authz/roles", () => {
     expect(expectOk(await authz.can({ id: "b", claims: { roles: ["ghost"] } }, "pages.read"))).toBe(true);
     expect(expectOk(await authz.can({ id: "c", claims: {} }, "pages.read"))).toBe(true);
     expect(expectOk(await authz.can({ id: "c", claims: {} }, "pages.write"))).toBe(false);
-    expect(expectOk(await createAuthzRoles({ ...config, anonymous: [] }).can({ id: "c", claims: {} }, "pages.read"))).toBe(false);
+    expect(
+      expectOk(await createAuthzRoles({ ...config, anonymous: [] }).can({ id: "c", claims: {} }, "pages.read")),
+    ).toBe(false);
   });
 
   it("two boots keep their own anonymous config; the first instance is unaffected by a later boot", async () => {
-    const deps: Deps = { get: () => { throw new Error("not needed"); }, find: () => undefined, logger: { step() {}, info() {}, error() {} }, root: process.cwd(), eventTriggers: [] };
+    const deps: Deps = {
+      get: () => {
+        throw new Error("not needed");
+      },
+      find: () => undefined,
+      logger: { step() {}, info() {}, error() {} },
+      root: process.cwd(),
+      eventTriggers: [],
+    };
     const first = await module.setup(module.configSchema.parse({ roles: {}, anonymous: ["pages.read"] }), deps);
     await module.setup(module.configSchema.parse({ roles: {}, anonymous: [] }), deps);
-    const require = (module.steps!(first).require as (permission: string) => (ctx: ReturnType<typeof createContext>) => Promise<unknown>)("pages.read");
+    const require = (
+      module.steps!(first).require as (
+        permission: string,
+      ) => (ctx: ReturnType<typeof createContext>) => Promise<unknown>
+    )("pages.read");
     await expect(require(createContext({ trigger: { kind: "http", name: "t" } }))).resolves.toBeDefined();
   });
 });
 
 function step(spec: string, atomic?: number): PipelineManifest["steps"][number] {
   const name = spec.split(":")[0] ?? spec;
-  return { spec, name, module: "authz", description: { summary: "", reads: [], writes: [] }, ...(atomic === undefined ? {} : { atomic }) };
+  return {
+    spec,
+    name,
+    module: "authz",
+    description: { summary: "", reads: [], writes: [] },
+    ...(atomic === undefined ? {} : { atomic }),
+  };
 }
 
 function manifestOf(specs: string[]): Manifest {
@@ -72,48 +114,100 @@ function manifestOf(specs: string[]): Manifest {
   };
 }
 
-function pipelineWith(name: string, steps: Array<{ spec: string; description?: Partial<PipelineManifest["steps"][number]["description"]> }>): PipelineManifest {
-  return { name, steps: steps.map(({ spec, description }) => ({ ...step(spec), description: { summary: "", reads: [], writes: [], ...description } })) };
+function pipelineWith(
+  name: string,
+  steps: Array<{ spec: string; description?: Partial<PipelineManifest["steps"][number]["description"]> }>,
+): PipelineManifest {
+  return {
+    name,
+    steps: steps.map(({ spec, description }) => ({
+      ...step(spec),
+      description: { summary: "", reads: [], writes: [], ...description },
+    })),
+  };
 }
 
 function manifestWith(pipelines: PipelineManifest[]): Manifest {
-  return { core: { version: "0.0.0" }, contracts: [], modules: [], steps: [], pipelines, triggers: { http: [], events: [], crons: [] }, warnings: [] };
+  return {
+    core: { version: "0.0.0" },
+    contracts: [],
+    modules: [],
+    steps: [],
+    pipelines,
+    triggers: { http: [], events: [], crons: [] },
+    warnings: [],
+  };
 }
 
 describe("assertAnonymousAccess", () => {
   const anonymous = { roles: {}, roleClaim: "roles", anonymous: ["media.read"] };
 
   it("throws when anonymous callers lack a required permission", () => {
-    const manifest = manifestWith([pipelineWith("serveMediaFile", [{ spec: "authz.require:pages.read", description: {} }, { spec: "media.serve", description: { anonymous: "required" } }])]);
-    expect(() => assertAnonymousAccess(anonymous, manifest)).toThrow(/pipeline "serveMediaFile" runs media.serve.*anonymous callers lack "pages.read"/);
+    const manifest = manifestWith([
+      pipelineWith("serveMediaFile", [
+        { spec: "authz.require:pages.read", description: {} },
+        { spec: "media.serve", description: { anonymous: "required" } },
+      ]),
+    ]);
+    expect(() => assertAnonymousAccess(anonymous, manifest)).toThrow(
+      /pipeline "serveMediaFile" runs media.serve.*anonymous callers lack "pages.read"/,
+    );
   });
 
   it("throws when anonymous is empty", () => {
-    const manifest = manifestWith([pipelineWith("serveMediaFile", [{ spec: "authz.require:media.read", description: {} }, { spec: "media.serve", description: { anonymous: "required" } }])]);
-    expect(() => assertAnonymousAccess({ ...anonymous, anonymous: [] }, manifest)).toThrow(/anonymous callers lack "media.read"/);
+    const manifest = manifestWith([
+      pipelineWith("serveMediaFile", [
+        { spec: "authz.require:media.read", description: {} },
+        { spec: "media.serve", description: { anonymous: "required" } },
+      ]),
+    ]);
+    expect(() => assertAnonymousAccess({ ...anonymous, anonymous: [] }, manifest)).toThrow(
+      /anonymous callers lack "media.read"/,
+    );
   });
 
   it("throws when an authn step other than authz.require requires a signed-in caller", () => {
-    const manifest = manifestWith([pipelineWith("serveMediaFile", [{ spec: "authn.requireUser", description: { security: "required" } }, { spec: "media.serve", description: { anonymous: "required" } }])]);
-    expect(() => assertAnonymousAccess(anonymous, manifest)).toThrow(/pipeline "serveMediaFile" runs media.serve.*authn.requireUser requires a signed-in caller/);
+    const manifest = manifestWith([
+      pipelineWith("serveMediaFile", [
+        { spec: "authn.requireUser", description: { security: "required" } },
+        { spec: "media.serve", description: { anonymous: "required" } },
+      ]),
+    ]);
+    expect(() => assertAnonymousAccess(anonymous, manifest)).toThrow(
+      /pipeline "serveMediaFile" runs media.serve.*authn.requireUser requires a signed-in caller/,
+    );
   });
 
   it("passes with an exact, wildcard-scoped or full-wildcard grant", () => {
     for (const grant of ["media.read", "media.*", "*"]) {
-      const manifest = manifestWith([pipelineWith("serveMediaFile", [{ spec: "authz.require:media.read", description: {} }, { spec: "media.serve", description: { anonymous: "required" } }])]);
+      const manifest = manifestWith([
+        pipelineWith("serveMediaFile", [
+          { spec: "authz.require:media.read", description: {} },
+          { spec: "media.serve", description: { anonymous: "required" } },
+        ]),
+      ]);
       expect(() => assertAnonymousAccess({ ...anonymous, anonymous: [grant] }, manifest)).not.toThrow();
     }
   });
 
   it("throws for a pipeline without authz.require, whatever anonymous grants, since there is no permission to check", () => {
-    const openManifest = manifestWith([pipelineWith("serveMediaFile", [{ spec: "media.serve", description: { anonymous: "required" } }])]);
+    const openManifest = manifestWith([
+      pipelineWith("serveMediaFile", [{ spec: "media.serve", description: { anonymous: "required" } }]),
+    ]);
     for (const grants of [[], ["media.read"], ["*"]]) {
-      expect(() => assertAnonymousAccess({ ...anonymous, anonymous: grants }, openManifest)).toThrow('authz/roles: pipeline "serveMediaFile" runs media.serve, whose output is also published without an access check, but has no authz.require step – gate it with authz.require:<permission> so that boot can check anonymous callers hold that permission');
+      expect(() => assertAnonymousAccess({ ...anonymous, anonymous: grants }, openManifest)).toThrow(
+        'authz/roles: pipeline "serveMediaFile" runs media.serve, whose output is also published without an access check, but has no authz.require step – gate it with authz.require:<permission> so that boot can check anonymous callers hold that permission',
+      );
     }
   });
 
-  it("leaves a pipeline without an anonymous: \"required\" step unaffected, even if it fully requires sign-in", () => {
-    const manifest = manifestWith([pipelineWith("adminOnly", [{ spec: "authn.requireUser", description: { security: "required" } }, { spec: "media.serve", description: {} }])]);
+  it('leaves a pipeline without an anonymous: "required" step unaffected, even if it fully requires sign-in', () => {
+    const manifest = manifestWith([
+      pipelineWith("adminOnly", [
+        { spec: "authn.requireUser", description: { security: "required" } },
+        { spec: "media.serve", description: {} },
+      ]),
+    ]);
     expect(() => assertAnonymousAccess({ ...anonymous, anonymous: [] }, manifest)).not.toThrow();
   });
 });
@@ -122,7 +216,12 @@ describe("requiredPermissions", () => {
   it("collects each authz.require permission of a pipeline once, in step order, including steps in an atomic group", () => {
     const pipeline: PipelineManifest = {
       name: "p",
-      steps: [step("authz.require:a.b"), step("authn.requireUser"), step("authz.require:a.b"), step("authz.require:c.d", 1)],
+      steps: [
+        step("authz.require:a.b"),
+        step("authn.requireUser"),
+        step("authz.require:a.b"),
+        step("authz.require:c.d", 1),
+      ],
     };
     expect(requiredPermissions(pipeline)).toEqual(["a.b", "c.d"]);
   });
@@ -130,7 +229,11 @@ describe("requiredPermissions", () => {
 
 describe("authz/roles: listRoles", () => {
   it("listRoles answers the configured role names in config order", () => {
-    const authz = createAuthzRoles({ roles: { chef: ["pages.*"], autor: ["media.read"] }, roleClaim: "roles", anonymous: [] });
+    const authz = createAuthzRoles({
+      roles: { chef: ["pages.*"], autor: ["media.read"] },
+      roleClaim: "roles",
+      anonymous: [],
+    });
     expect(authz.listRoles()).toEqual(["chef", "autor"]);
   });
 });
@@ -142,22 +245,32 @@ describe("authz/roles: a role name shaped like an Object.prototype key never yie
 
   it.each(DANGEROUS_ROLE_NAMES)("authz.can answers false, never throws, for role %s", async (role) => {
     const authz = createAuthzRoles(dangerousConfig);
-    await expect(authz.can({ id: "x", claims: { roles: [role] } }, "pages.write")).resolves.toEqual({ ok: true, value: false });
+    await expect(authz.can({ id: "x", claims: { roles: [role] } }, "pages.write")).resolves.toEqual({
+      ok: true,
+      value: false,
+    });
   });
 
   it.each(DANGEROUS_ROLE_NAMES)("answers denied, never throws, for a role named %s", (role) => {
     const authz = createAuthzRoles(dangerousConfig);
-    const detach = authz.attach({ describe: () => manifestOf(["authz.require:pages.read", "authz.require:pages.write"]), observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) });
+    const detach = authz.attach({
+      describe: () => manifestOf(["authz.require:pages.read", "authz.require:pages.write"]),
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    });
     expect(authz.describePipelineAccess({ id: "x", claims: { roles: [role] } })).toEqual({ p: "denied" });
     detach();
   });
 
-  it.each(DANGEROUS_ROLE_NAMES)("module.ts's require step answers 403 FORBIDDEN, never 500, for role %s", async (role) => {
-    const authz = createAuthzRoles(dangerousConfig);
-    const require = module.steps!(authz).require("pages.write");
-    const error = expectErr(await require(withIdentity({ id: "x", claims: { roles: [role] } })), "FORBIDDEN");
-    expect(error.status).toBe(403);
-  });
+  it.each(DANGEROUS_ROLE_NAMES)(
+    "module.ts's require step answers 403 FORBIDDEN, never 500, for role %s",
+    async (role) => {
+      const authz = createAuthzRoles(dangerousConfig);
+      const require = module.steps!(authz).require("pages.write");
+      const error = expectErr(await require(withIdentity({ id: "x", claims: { roles: [role] } })), "FORBIDDEN");
+      expect(error.status).toBe(403);
+    },
+  );
 });
 
 const ctx = () => createContext({ trigger: { kind: "http", name: "t" } });
@@ -177,7 +290,10 @@ describe("authz/roles steps", () => {
   });
 
   it("answers FORBIDDEN when the identity lacks the permission", async () => {
-    const error = expectErr(await require("pages.write")(withIdentity({ id: "v", claims: { roles: ["visitor"] } })), "FORBIDDEN");
+    const error = expectErr(
+      await require("pages.write")(withIdentity({ id: "v", claims: { roles: ["visitor"] } })),
+      "FORBIDDEN",
+    );
     expect(error.status).toBe(403);
   });
 
@@ -188,8 +304,25 @@ describe("authz/roles steps", () => {
   it("names the entry and the field of an answer that nests too deep to be cut", async () => {
     const seo: unknown = JSON.parse(`${"[".repeat(100_000)}${"]".repeat(100_000)}`);
     const cut = module.steps!(createAuthzRoles({ ...config, anonymousFields: { pages: ["id", "seo"] } })).fields;
-    const failed = expectErr(await cut("pages?shape=list")({ ...ctx(), result: { items: [{ id: "p1", seo: {} }, { id: "p2", seo }], total: 2 } }), "INTERNAL");
-    expect(failed).toMatchObject({ message: expect.stringContaining('authz/roles: pages/p2 cannot be read because of its field "seo": more than 512 lists and objects stand inside each other in it; save the entry') as unknown, details: { reason: "value-too-deep", type: "pages", id: "p2", field: "seo", limit: 512 } });
+    const failed = expectErr(
+      await cut("pages?shape=list")({
+        ...ctx(),
+        result: {
+          items: [
+            { id: "p1", seo: {} },
+            { id: "p2", seo },
+          ],
+          total: 2,
+        },
+      }),
+      "INTERNAL",
+    );
+    expect(failed).toMatchObject({
+      message: expect.stringContaining(
+        'authz/roles: pages/p2 cannot be read because of its field "seo": more than 512 lists and objects stand inside each other in it; save the entry',
+      ) as unknown,
+      details: { reason: "value-too-deep", type: "pages", id: "p2", field: "seo", limit: 512 },
+    });
   });
 });
 
@@ -221,7 +354,11 @@ describe("fieldSet", () => {
   });
 
   it("ignores role names the config does not define", () => {
-    expect(fieldSet(grants, as("reviewer", "ghost", "constructor", "__proto__"), "media")).toEqual(["folder", "id", "path"]);
+    expect(fieldSet(grants, as("reviewer", "ghost", "constructor", "__proto__"), "media")).toEqual([
+      "folder",
+      "id",
+      "path",
+    ]);
   });
 
   it("treats an identity without a configured role like an anonymous caller: the anonymous grant, never everything", () => {
@@ -232,42 +369,84 @@ describe("fieldSet", () => {
   });
 
   it("names every restricted answer per audience label for the step's declaration", () => {
-    expect(answersOf(grants, "media")).toEqual({ anonymous: ["id", "path"], "role:reviewer": ["folder", "id", "path"], "role:translator": ["alt", "id", "path"] });
+    expect(answersOf(grants, "media")).toEqual({
+      anonymous: ["id", "path"],
+      "role:reviewer": ["folder", "id", "path"],
+      "role:translator": ["alt", "id", "path"],
+    });
     expect(answersOf(grants, "pages")).toEqual({ "role:translator": ["title"] });
     expect(answersOf(grants, "settings")).toEqual({});
   });
 });
 
-function described(spec: string, description: Partial<PipelineManifest["steps"][number]["description"]> = {}): PipelineManifest["steps"][number] {
+function described(
+  spec: string,
+  description: Partial<PipelineManifest["steps"][number]["description"]> = {},
+): PipelineManifest["steps"][number] {
   const colon = spec.indexOf(":");
   const name = colon === -1 ? spec : spec.slice(0, colon);
-  return { spec, name, module: name.split(".")[0] ?? "", description: { summary: "", reads: [], writes: [], effect: "read", ...description } };
+  return {
+    spec,
+    name,
+    module: name.split(".")[0] ?? "",
+    description: { summary: "", reads: [], writes: [], effect: "read", ...description },
+  };
 }
 
 const MEDIA_ITEM = {
   type: "object",
-  properties: { id: { type: "string" }, folder: { type: "string" }, variants: { type: "array", items: { type: "object", properties: { path: { type: "string" }, bytes: { type: "number" } }, required: ["path", "bytes"] } } },
+  properties: {
+    id: { type: "string" },
+    folder: { type: "string" },
+    variants: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { path: { type: "string" }, bytes: { type: "number" } },
+        required: ["path", "bytes"],
+      },
+    },
+  },
   required: ["id", "folder", "variants"],
   additionalProperties: false,
 };
-const MEDIA_LIST = { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM }, total: { type: "number" } }, required: ["items", "total"] };
-const REDIRECT_HIT = { type: "object", properties: { redirect: { type: "object", properties: { to: { type: "string" } }, required: ["to"], additionalProperties: false } }, required: ["redirect"], additionalProperties: false };
+const MEDIA_LIST = {
+  type: "object",
+  properties: { items: { type: "array", items: MEDIA_ITEM }, total: { type: "number" } },
+  required: ["items", "total"],
+};
+const REDIRECT_HIT = {
+  type: "object",
+  properties: {
+    redirect: { type: "object", properties: { to: { type: "string" } }, required: ["to"], additionalProperties: false },
+  },
+  required: ["redirect"],
+  additionalProperties: false,
+};
 const identify = described("authn.identifyUser", { writes: ["token?", "identity?"], security: "optional" });
 const gate = (permission: string) => described(`authz.require:${permission}`, { security: "required" });
-const fields = (arg: string) => described(`authz.fields:${arg}`, { reads: ["identity?", "result?"], writes: ["result?"] });
+const fields = (arg: string) =>
+  described(`authz.fields:${arg}`, { reads: ["identity?", "result?"], writes: ["result?"] });
 const getMedia = described("media.get", { writes: ["result"], output: MEDIA_ITEM });
 const listMedia = described("media.list", { writes: ["result"], output: MEDIA_LIST });
 const serve = described("media.serve", { writes: ["result"], binary: true });
 const lookup = described("redirects.lookup", { writes: ["result?"], terminalOutput: REDIRECT_HIT });
 
-function fieldManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, http = pipelines.map(([name]) => name)): Manifest {
+function fieldManifest(
+  pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>,
+  http = pipelines.map(([name]) => name),
+): Manifest {
   return {
     core: { version: "0.0.0" },
     contracts: [],
     modules: [],
     steps: [],
     pipelines: pipelines.map(([name, steps]) => ({ name, steps })),
-    triggers: { http: http.map((pipeline) => ({ method: "GET", path: `/${pipeline}`, pipeline })), events: [], crons: [] },
+    triggers: {
+      http: http.map((pipeline) => ({ method: "GET", path: `/${pipeline}`, pipeline })),
+      events: [],
+      crons: [],
+    },
     warnings: [],
   };
 }
@@ -282,7 +461,13 @@ describe("anonymousPipelines", () => {
         ["open", [getMedia]],
         ["signedIn", [described("authn.requireUser", { writes: ["identity"], security: "required" }), getMedia]],
         ["ungranted", [identify, gate("media.write"), getMedia]],
-        ["login", [described("authn.login", { writes: ["token", "identity", "result"] }), described("events.relay", { writes: ["result._events"] })]],
+        [
+          "login",
+          [
+            described("authn.login", { writes: ["token", "identity", "result"] }),
+            described("events.relay", { writes: ["result._events"] }),
+          ],
+        ],
         ["noAnswer", [identify, gate("media.read")]],
         ["cron", [getMedia]],
       ],
@@ -293,12 +478,34 @@ describe("anonymousPipelines", () => {
 });
 
 describe("fieldGrantProblems", () => {
-  const config: Config = { roles: { editor: ["*"] }, roleClaim: "roles", anonymous: ["media.read", "pages.read"], anonymousFields: { media: ["id", "variants[].path"], mediaFile: ["headers.cache-control"], pages: ["redirect", "id"] }, fields: {} };
+  const config: Config = {
+    roles: { editor: ["*"] },
+    roleClaim: "roles",
+    anonymous: ["media.read", "pages.read"],
+    anonymousFields: {
+      media: ["id", "variants[].path"],
+      mediaFile: ["headers.cache-control"],
+      pages: ["redirect", "id"],
+    },
+    fields: {},
+  };
   const passing = (): Array<[string, Array<PipelineManifest["steps"][number]>]> => [
     ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=item")]],
     ["listMedia", [identify, gate("media.read"), listMedia, fields("media?shape=list")]],
     ["serveMediaFile", [identify, gate("media.read"), serve, fields("mediaFile?shape=file")]],
-    ["resolvePage", [identify, gate("pages.read"), lookup, described("site.resolve", { writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }), fields("pages?shape=item")]],
+    [
+      "resolvePage",
+      [
+        identify,
+        gate("pages.read"),
+        lookup,
+        described("site.resolve", {
+          writes: ["result"],
+          output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        }),
+        fields("pages?shape=item"),
+      ],
+    ],
   ];
 
   it("passes a set of pipelines that end with the step, grants that name declared fields and a covered early answer", () => {
@@ -325,32 +532,89 @@ describe("fieldGrantProblems", () => {
 
   it("refuses a step after authz.fields", () => {
     const pipelines = passing();
-    pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=item"), described("images.attach", { writes: ["result.variants?"] })]];
-    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toContain('authz/roles: pipeline "getMedia" runs images.attach after authz.fields:media?shape=item – authz.fields must be the last step');
+    pipelines[0] = [
+      "getMedia",
+      [
+        identify,
+        gate("media.read"),
+        getMedia,
+        fields("media?shape=item"),
+        described("images.attach", { writes: ["result.variants?"] }),
+      ],
+    ];
+    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toContain(
+      'authz/roles: pipeline "getMedia" runs images.attach after authz.fields:media?shape=item – authz.fields must be the last step',
+    );
   });
 
   it("lets a step that writes nothing read the cut answer after authz.fields", () => {
     const pipelines = passing();
-    pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=item"), described("archive.append", { reads: ["result"], writes: [] })]];
+    pipelines[0] = [
+      "getMedia",
+      [
+        identify,
+        gate("media.read"),
+        getMedia,
+        fields("media?shape=item"),
+        described("archive.append", { reads: ["result"], writes: [] }),
+      ],
+    ];
     expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual([]);
   });
 
   it("refuses a shape parameter the declared output does not fit, naming the shape it has", () => {
     const pipelines = passing();
     pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=list")]];
-    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual(['authz/roles: pipeline "getMedia" ends with authz.fields:media?shape=list, but its declared output is not a list ({ items, total }) – write authz.fields:media?shape=item']);
+    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual([
+      'authz/roles: pipeline "getMedia" ends with authz.fields:media?shape=list, but its declared output is not a list ({ items, total }) – write authz.fields:media?shape=item',
+    ]);
     pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=file")]];
-    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual(['authz/roles: pipeline "getMedia" ends with authz.fields:media?shape=file, but its declared output is not a file – write authz.fields:media?shape=item']);
+    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual([
+      'authz/roles: pipeline "getMedia" ends with authz.fields:media?shape=file, but its declared output is not a file – write authz.fields:media?shape=item',
+    ]);
   });
 
   describe("a list cut as one item", () => {
-    const LINK = { type: "object", properties: { label: { type: "string" }, path: { type: "string" } }, required: ["label", "path"] };
-    const MENU = { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, secret: { type: "string" }, items: { type: "array", items: LINK } }, required: ["id", "title", "secret", "items"] };
+    const LINK = {
+      type: "object",
+      properties: { label: { type: "string" }, path: { type: "string" } },
+      required: ["label", "path"],
+    };
+    const MENU = {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        title: { type: "string" },
+        secret: { type: "string" },
+        items: { type: "array", items: LINK },
+      },
+      required: ["id", "title", "secret", "items"],
+    };
     const getMenu = described("menus.get", { writes: ["result"], output: MENU });
-    const listMenus = described("menus.list", { writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: MENU }, total: { type: "number" } }, required: ["items", "total"] } });
-    const menus: Config = { roles: { editor: ["*"], reviewer: ["menus.read"] }, roleClaim: "roles", anonymous: ["menus.read"], anonymousFields: { menu: ["id", "title", "items"] }, fields: {} };
+    const listMenus = described("menus.list", {
+      writes: ["result"],
+      output: {
+        type: "object",
+        properties: { items: { type: "array", items: MENU }, total: { type: "number" } },
+        required: ["items", "total"],
+      },
+    });
+    const menus: Config = {
+      roles: { editor: ["*"], reviewer: ["menus.read"] },
+      roleClaim: "roles",
+      anonymous: ["menus.read"],
+      anonymousFields: { menu: ["id", "title", "items"] },
+      fields: {},
+    };
 
-    const pagedMenus = described("menus.page", { writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: MENU }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } });
+    const pagedMenus = described("menus.page", {
+      writes: ["result"],
+      output: {
+        type: "object",
+        properties: { items: { type: "array", items: MENU }, total: { type: "number" }, cursor: { type: "string" } },
+        required: ["items", "total"],
+      },
+    });
 
     it("refuses ?shape=item on a { items, total } answer with no member of its own, whatever the grant", () => {
       for (const menu of [["id", "title", "items"], ["items"], ["items", "total"]]) {
@@ -358,7 +622,11 @@ describe("fieldGrantProblems", () => {
           ["getMenu", [identify, gate("menus.read"), getMenu, fields("menu?shape=item")]],
           ["listMenus", [identify, gate("menus.read"), listMenus, fields("menu?shape=item")]],
         ]);
-        expect(fieldGrantProblems({ ...menus, anonymousFields: { menu } }, manifest).filter((p) => p.includes('"listMenus"'))).toEqual([
+        expect(
+          fieldGrantProblems({ ...menus, anonymousFields: { menu } }, manifest).filter((p) =>
+            p.includes('"listMenus"'),
+          ),
+        ).toEqual([
           'authz/roles: pipeline "listMenus" ends with authz.fields:menu?shape=item, but its declared output is a list ({ items, total }) with no member of its own – write authz.fields:menu?shape=list',
         ]);
       }
@@ -372,7 +640,12 @@ describe("fieldGrantProblems", () => {
       expect(fieldGrantProblems(menus, manifest)).toEqual([
         'authz/roles: pipeline "pageMenus" ends with authz.fields:menu?shape=item, but its declared output reads as a list ({ items, total }) and anonymousFields.menu names "id", which only its items declare – write authz.fields:menu?shape=list',
       ]);
-      expect(fieldGrantProblems({ ...menus, anonymousFields: { menu: ["items"] }, fields: { reviewer: { menu: ["title"] } } }, manifest)).toEqual([
+      expect(
+        fieldGrantProblems(
+          { ...menus, anonymousFields: { menu: ["items"] }, fields: { reviewer: { menu: ["title"] } } },
+          manifest,
+        ),
+      ).toEqual([
         'authz/roles: pipeline "pageMenus" ends with authz.fields:menu?shape=item, but its declared output reads as a list ({ items, total }) and fields.reviewer.menu names "title", which only its items declare – write authz.fields:menu?shape=list',
       ]);
     });
@@ -388,19 +661,45 @@ describe("fieldGrantProblems", () => {
   });
 
   it("accepts ?shape=item for an item whose output has an items member, and finds its paths", () => {
-    const itemWithItems = described("media.get", { writes: ["result"], output: { type: "object", properties: { id: { type: "string" }, items: { type: "array", items: { type: "object", properties: { label: { type: "string" } }, required: ["label"] } } }, required: ["id", "items"] } });
-    const manifest = fieldManifest([["getBundle", [identify, gate("media.read"), itemWithItems, fields("bundle?shape=item")]]]);
-    expect(fieldGrantProblems({ ...config, anonymousFields: { bundle: ["id", "items[].label"] } }, manifest)).toEqual([]);
+    const itemWithItems = described("media.get", {
+      writes: ["result"],
+      output: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          items: {
+            type: "array",
+            items: { type: "object", properties: { label: { type: "string" } }, required: ["label"] },
+          },
+        },
+        required: ["id", "items"],
+      },
+    });
+    const manifest = fieldManifest([
+      ["getBundle", [identify, gate("media.read"), itemWithItems, fields("bundle?shape=item")]],
+    ]);
+    expect(fieldGrantProblems({ ...config, anonymousFields: { bundle: ["id", "items[].label"] } }, manifest)).toEqual(
+      [],
+    );
   });
 
   it("refuses an anonymously answered resource without an anonymous grant", () => {
     const { mediaFile: _mediaFile, ...rest } = config.anonymousFields!;
     void _mediaFile;
-    expect(fieldGrantProblems({ ...config, anonymousFields: rest }, fieldManifest(passing()))).toEqual(['authz/roles: pipeline "serveMediaFile" answers anonymous callers and ends with authz.fields:mediaFile, but anonymousFields grants nothing for "mediaFile"']);
+    expect(fieldGrantProblems({ ...config, anonymousFields: rest }, fieldManifest(passing()))).toEqual([
+      'authz/roles: pipeline "serveMediaFile" answers anonymous callers and ends with authz.fields:mediaFile, but anonymousFields grants nothing for "mediaFile"',
+    ]);
   });
 
   it("refuses a grant naming a field no pipeline of its resource declares, with the way to write it where there is one", () => {
-    const problems = fieldGrantProblems({ ...config, anonymousFields: { ...config.anonymousFields, media: ["id", "folderr", "variants.path"] }, fields: { editor: { media: ["headers.x"] } } }, fieldManifest(passing()));
+    const problems = fieldGrantProblems(
+      {
+        ...config,
+        anonymousFields: { ...config.anonymousFields, media: ["id", "folderr", "variants.path"] },
+        fields: { editor: { media: ["headers.x"] } },
+      },
+      fieldManifest(passing()),
+    );
     expect(problems).toEqual([
       'authz/roles: anonymousFields.media names "folderr", which no pipeline ending with authz.fields:media declares',
       'authz/roles: anonymousFields.media names "variants.path", which no pipeline ending with authz.fields:media declares – "variants" is a list, write "variants[].path"',
@@ -409,7 +708,13 @@ describe("fieldGrantProblems", () => {
   });
 
   it("accepts only headers.<name> for a file answer", () => {
-    const problems = fieldGrantProblems({ ...config, anonymousFields: { ...config.anonymousFields, mediaFile: ["headers", "id", "headers.cache-control"] } }, fieldManifest(passing()));
+    const problems = fieldGrantProblems(
+      {
+        ...config,
+        anonymousFields: { ...config.anonymousFields, mediaFile: ["headers", "id", "headers.cache-control"] },
+      },
+      fieldManifest(passing()),
+    );
     expect(problems).toEqual([
       'authz/roles: anonymousFields.mediaFile names "headers", which no pipeline ending with authz.fields:mediaFile declares – name each header as "headers.<name>"',
       'authz/roles: anonymousFields.mediaFile names "id", which no pipeline ending with authz.fields:mediaFile declares – name each header as "headers.<name>"',
@@ -417,41 +722,102 @@ describe("fieldGrantProblems", () => {
   });
 
   it("refuses a grant for a resource no pipeline cuts", () => {
-    expect(fieldGrantProblems({ ...config, anonymousFields: { ...config.anonymousFields, settings: ["id"] }, fields: { editor: { users: ["id"] } } }, fieldManifest(passing()))).toEqual([
+    expect(
+      fieldGrantProblems(
+        {
+          ...config,
+          anonymousFields: { ...config.anonymousFields, settings: ["id"] },
+          fields: { editor: { users: ["id"] } },
+        },
+        fieldManifest(passing()),
+      ),
+    ).toEqual([
       'authz/roles: anonymousFields grants fields of "settings", but no pipeline ends with authz.fields:settings',
       'authz/roles: fields.editor grants fields of "users", but no pipeline ends with authz.fields:users',
     ]);
   });
 
   it("refuses an early answer before the step that carries an ungranted member or is open", () => {
-    const ungranted = fieldGrantProblems({ ...config, anonymousFields: { ...config.anonymousFields, pages: ["id"] } }, fieldManifest(passing()));
-    expect(ungranted).toEqual(['authz/roles: pipeline "resolvePage" can end at redirects.lookup before authz.fields:pages, and that answer carries "redirect", which anonymousFields.pages does not grant']);
+    const ungranted = fieldGrantProblems(
+      { ...config, anonymousFields: { ...config.anonymousFields, pages: ["id"] } },
+      fieldManifest(passing()),
+    );
+    expect(ungranted).toEqual([
+      'authz/roles: pipeline "resolvePage" can end at redirects.lookup before authz.fields:pages, and that answer carries "redirect", which anonymousFields.pages does not grant',
+    ]);
     const pipelines = passing();
-    const openLookup = described("redirects.lookup", { writes: ["result?"], terminalOutput: { type: "object", properties: { redirect: { type: "string" } }, required: ["redirect"] } });
-    pipelines[3] = ["resolvePage", [identify, gate("pages.read"), openLookup, described("site.resolve", { writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }), fields("pages?shape=item")]];
-    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual(['authz/roles: pipeline "resolvePage" can end at redirects.lookup before authz.fields:pages, and that answer is an open object at the root, which no grant can bound']);
+    const openLookup = described("redirects.lookup", {
+      writes: ["result?"],
+      terminalOutput: { type: "object", properties: { redirect: { type: "string" } }, required: ["redirect"] },
+    });
+    pipelines[3] = [
+      "resolvePage",
+      [
+        identify,
+        gate("pages.read"),
+        openLookup,
+        described("site.resolve", {
+          writes: ["result"],
+          output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        }),
+        fields("pages?shape=item"),
+      ],
+    ];
+    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual([
+      'authz/roles: pipeline "resolvePage" can end at redirects.lookup before authz.fields:pages, and that answer is an open object at the root, which no grant can bound',
+    ]);
   });
 
   it("refuses an early answer before the step that a role's field grant does not cover, also where no anonymous caller reaches", () => {
     const signedIn = described("authn.requireUser", { writes: ["identity"], security: "required" });
-    const resolve = described("site.resolve", { writes: ["result"], output: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } });
-    const manifest = fieldManifest([["resolvePage", [signedIn, gate("pages.read"), lookup, resolve, fields("pages?shape=item")]]]);
+    const resolve = described("site.resolve", {
+      writes: ["result"],
+      output: {
+        type: "object",
+        properties: { id: { type: "string" }, title: { type: "string" } },
+        required: ["id", "title"],
+      },
+    });
+    const manifest = fieldManifest([
+      ["resolvePage", [signedIn, gate("pages.read"), lookup, resolve, fields("pages?shape=item")]],
+    ]);
     const roles = { roles: { editor: ["*"], reviewer: ["pages.read"] }, roleClaim: "roles", anonymous: [] };
-    expect(fieldGrantProblems({ ...roles, anonymousFields: {}, fields: { reviewer: { pages: ["id", "title"] } } }, manifest)).toEqual([
+    expect(
+      fieldGrantProblems({ ...roles, anonymousFields: {}, fields: { reviewer: { pages: ["id", "title"] } } }, manifest),
+    ).toEqual([
       'authz/roles: pipeline "resolvePage" can end at redirects.lookup before authz.fields:pages, and that answer carries "redirect", which fields.reviewer.pages does not grant',
     ]);
-    expect(fieldGrantProblems({ ...roles, anonymousFields: { pages: ["id"] }, fields: { reviewer: { pages: ["title", "redirect"] } } }, manifest)).toEqual([
+    expect(
+      fieldGrantProblems(
+        { ...roles, anonymousFields: { pages: ["id"] }, fields: { reviewer: { pages: ["title", "redirect"] } } },
+        manifest,
+      ),
+    ).toEqual([
       'authz/roles: pipeline "resolvePage" can end at redirects.lookup before authz.fields:pages, and that answer carries "redirect", which anonymousFields.pages does not grant',
     ]);
-    expect(fieldGrantProblems({ ...roles, anonymousFields: { pages: ["id", "redirect"] }, fields: { reviewer: { pages: ["title"] } } }, manifest)).toEqual([]);
+    expect(
+      fieldGrantProblems(
+        { ...roles, anonymousFields: { pages: ["id", "redirect"] }, fields: { reviewer: { pages: ["title"] } } },
+        manifest,
+      ),
+    ).toEqual([]);
   });
 
   it("is what attach throws, one problem per line", () => {
     const pipelines = passing();
     pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia]];
     pipelines[1] = ["listMedia", [identify, gate("media.read"), listMedia]];
-    const authz = createAuthzRoles({ ...config, anonymousFields: { mediaFile: ["headers.cache-control"], pages: ["redirect", "id"] } });
-    expect(() => authz.attach({ describe: () => fieldManifest(pipelines), observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) })).toThrow(
+    const authz = createAuthzRoles({
+      ...config,
+      anonymousFields: { mediaFile: ["headers.cache-control"], pages: ["redirect", "id"] },
+    });
+    expect(() =>
+      authz.attach({
+        describe: () => fieldManifest(pipelines),
+        observe: () => () => {},
+        health: () => ({ ok: true, restartRequired: false, modules: [] }),
+      }),
+    ).toThrow(
       'authz/roles: pipeline "getMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=item – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in\nauthz/roles: pipeline "listMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=list – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in',
     );
   });
@@ -462,13 +828,36 @@ describe("publicWriteProblems", () => {
   const signedIn = described("authn.requireUser", { writes: ["identity"], security: "required" });
   const requireRole = described("authz.requireRole", { reads: ["identity?"], writes: [], effect: "none" });
   const removeRevision = described("revisions.remove:pages", { writes: [], effect: "write" });
-  const removePage = described("content.remove:pages", { writes: ["result"], effect: "write", output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } });
-  const login = described("authn.login", { writes: ["identity", "result"], effect: "write", output: { type: "object", properties: { token: { type: "string" } }, required: ["token"] } });
+  const removePage = described("content.remove:pages", {
+    writes: ["result"],
+    effect: "write",
+    output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  });
+  const login = described("authn.login", {
+    writes: ["identity", "result"],
+    effect: "write",
+    output: { type: "object", properties: { token: { type: "string" } }, required: ["token"] },
+  });
   const search = described("content.list:pages", { writes: ["result"] });
-  const unlabelled: PipelineManifest["steps"][number] = { spec: "archive.append", name: "archive.append", module: "archive", description: { summary: "", reads: [], writes: [] } };
+  const unlabelled: PipelineManifest["steps"][number] = {
+    spec: "archive.append",
+    name: "archive.append",
+    module: "archive",
+    description: { summary: "", reads: [], writes: [] },
+  };
 
-  function writeManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, method = "DELETE"): Manifest {
-    return { ...fieldManifest(pipelines, []), triggers: { http: pipelines.map(([pipeline]) => ({ method, path: `/api/${pipeline}/:id`, pipeline })), events: [], crons: [] } };
+  function writeManifest(
+    pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>,
+    method = "DELETE",
+  ): Manifest {
+    return {
+      ...fieldManifest(pipelines, []),
+      triggers: {
+        http: pipelines.map(([pipeline]) => ({ method, path: `/api/${pipeline}/:id`, pipeline })),
+        events: [],
+        crons: [],
+      },
+    };
   }
 
   const expected = (pipeline: string, route: string, step: string, effect = "writes") =>
@@ -479,27 +868,48 @@ describe("publicWriteProblems", () => {
       ["removeRevision", [removeRevision]],
       ["removePage", [identify, gate("pages.read"), removePage, fields("pages?shape=item")]],
     ]);
-    expect(publicWriteProblems(config, manifest)).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id", "revisions.remove:pages"), expected("removePage", "DELETE /api/removePage/:id", "content.remove:pages")]);
+    expect(publicWriteProblems(config, manifest)).toEqual([
+      expected("removeRevision", "DELETE /api/removeRevision/:id", "revisions.remove:pages"),
+      expected("removePage", "DELETE /api/removePage/:id", "content.remove:pages"),
+    ]);
   });
 
   it("refuses the pipeline at attach with every other problem, and boots it once publicWrites names it", () => {
     const manifest = writeManifest([["removeRevision", [removeRevision]]]);
-    const introspection = { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
-    expect(() => createAuthzRoles(config).attach(introspection)).toThrow(expected("removeRevision", "DELETE /api/removeRevision/:id", "revisions.remove:pages"));
-    expect(() => createAuthzRoles({ ...config, publicWrites: ["removeRevision"] }).attach(introspection)()).not.toThrow();
+    const introspection = {
+      describe: () => manifest,
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    };
+    expect(() => createAuthzRoles(config).attach(introspection)).toThrow(
+      expected("removeRevision", "DELETE /api/removeRevision/:id", "revisions.remove:pages"),
+    );
+    expect(() =>
+      createAuthzRoles({ ...config, publicWrites: ["removeRevision"] }).attach(introspection)(),
+    ).not.toThrow();
   });
 
   it("checks every method, GET included, and only pipelines an HTTP trigger runs", () => {
-    for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]) expect(publicWriteProblems(config, writeManifest([["removeRevision", [removeRevision]]], method))).toHaveLength(1);
+    for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"])
+      expect(publicWriteProblems(config, writeManifest([["removeRevision", [removeRevision]]], method))).toHaveLength(
+        1,
+      );
     expect(publicWriteProblems(config, fieldManifest([["removeRevision", [removeRevision]]], []))).toEqual([]);
   });
 
   it("leaves out a pipeline that only reads, whatever its method", () => {
-    expect(publicWriteProblems(config, writeManifest([["searchPages", [identify, gate("pages.read"), search, fields("pages?shape=list")]]], "POST"))).toEqual([]);
+    expect(
+      publicWriteProblems(
+        config,
+        writeManifest([["searchPages", [identify, gate("pages.read"), search, fields("pages?shape=list")]]], "POST"),
+      ),
+    ).toEqual([]);
   });
 
   it("counts a step without an effect as a write", () => {
-    expect(publicWriteProblems(config, writeManifest([["append", [identify, unlabelled]]], "GET"))).toEqual([expected("append", "GET /api/append/:id", "archive.append", "declares no effect, which counts as a write")]);
+    expect(publicWriteProblems(config, writeManifest([["append", [identify, unlabelled]]], "GET"))).toEqual([
+      expected("append", "GET /api/append/:id", "archive.append", "declares no effect, which counts as a write"),
+    ]);
   });
 
   it("passes a pipeline whose gate stands before its first write step: a signed-in caller or a permission anonymous lacks", () => {
@@ -525,7 +935,9 @@ describe("publicWriteProblems", () => {
 
   it("finds the first write step a caller without an identity reaches, or none", () => {
     const pipeline = (steps: Array<PipelineManifest["steps"][number]>): PipelineManifest => ({ name: "p", steps });
-    expect(anonymousWrite(config, pipeline([identify, removeRevision, removePage]))?.spec).toBe("revisions.remove:pages");
+    expect(anonymousWrite(config, pipeline([identify, removeRevision, removePage]))?.spec).toBe(
+      "revisions.remove:pages",
+    );
     expect(anonymousWrite(config, pipeline([signedIn, removePage]))).toBeUndefined();
     expect(anonymousWrite(config, pipeline([identify, search]))).toBeUndefined();
   });
@@ -565,8 +977,21 @@ describe("publicWriteRateLimitProblems", () => {
   function writeManifest(rateLimit: boolean): Manifest {
     return {
       ...fieldManifest(pipelines, []),
-      steps: rateLimit ? [{ name: "ratelimit.check", module: "ratelimit/memory", factory: true, description: { summary: "", reads: [], writes: [], effect: "write" } }] : [],
-      triggers: { http: pipelines.map(([pipeline]) => ({ method: "POST", path: `/api/${pipeline}`, pipeline })), events: [], crons: [] },
+      steps: rateLimit
+        ? [
+            {
+              name: "ratelimit.check",
+              module: "ratelimit/memory",
+              factory: true,
+              description: { summary: "", reads: [], writes: [], effect: "write" },
+            },
+          ]
+        : [],
+      triggers: {
+        http: pipelines.map(([pipeline]) => ({ method: "POST", path: `/api/${pipeline}`, pipeline })),
+        events: [],
+        crons: [],
+      },
     };
   }
 
@@ -575,23 +1000,42 @@ describe("publicWriteRateLimitProblems", () => {
     expect(publicWriteRateLimitProblems(listed, writeManifest(false))).toEqual([]);
     const problems = publicWriteRateLimitProblems(listed, writeManifest(true));
     expect(problems.map((line) => /pipeline "([^"]+)"/.exec(line)?.[1])).toEqual(["login", "late"]);
-    expect(problems[0]).toBe('authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it');
+    expect(problems[0]).toBe(
+      'authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it',
+    );
   });
 
   it("leaves out a pipeline unlimitedPublicWrites names", () => {
-    const problems = publicWriteRateLimitProblems({ ...config, publicWrites: ["login", "limited", "late"], unlimitedPublicWrites: ["login"] }, writeManifest(true));
+    const problems = publicWriteRateLimitProblems(
+      { ...config, publicWrites: ["login", "limited", "late"], unlimitedPublicWrites: ["login"] },
+      writeManifest(true),
+    );
     expect(problems.map((line) => /pipeline "([^"]+)"/.exec(line)?.[1])).toEqual(["late"]);
   });
 
   it("stops attach with every such pipeline, and attaches once each is limited or named", () => {
     const manifest = writeManifest(true);
-    const introspection = { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
-    expect(() => createAuthzRoles({ ...config, publicWrites: ["login", "limited", "late"] }).attach(introspection)).toThrow(/pipeline "login" is in publicWrites[^\n]*\n[^\n]*pipeline "late" is in publicWrites/);
-    expect(() => createAuthzRoles({ ...config, publicWrites: ["login", "limited", "late"], unlimitedPublicWrites: ["login", "late"] }).attach(introspection)()).not.toThrow();
+    const introspection = {
+      describe: () => manifest,
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    };
+    expect(() =>
+      createAuthzRoles({ ...config, publicWrites: ["login", "limited", "late"] }).attach(introspection),
+    ).toThrow(/pipeline "login" is in publicWrites[^\n]*\n[^\n]*pipeline "late" is in publicWrites/);
+    expect(() =>
+      createAuthzRoles({
+        ...config,
+        publicWrites: ["login", "limited", "late"],
+        unlimitedPublicWrites: ["login", "late"],
+      }).attach(introspection)(),
+    ).not.toThrow();
   });
 
   it("tells ratelimit.check up front from one after the first other step", () => {
-    expect(rateLimitedUpFront([{ name: "ratelimit.peek" }, { name: "ratelimit.check" }, { name: "authn.login" }])).toBe(true);
+    expect(rateLimitedUpFront([{ name: "ratelimit.peek" }, { name: "ratelimit.check" }, { name: "authn.login" }])).toBe(
+      true,
+    );
     expect(rateLimitedUpFront([{ name: "authn.login" }, { name: "ratelimit.check" }])).toBe(false);
     expect(rateLimitedUpFront([])).toBe(false);
   });
@@ -599,27 +1043,76 @@ describe("publicWriteRateLimitProblems", () => {
 
 describe("unknownPipelineWarnings", () => {
   const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: [] };
-  const manifest = { pipelines: [{ name: "login", steps: [] }, { name: "me", steps: [] }] };
+  const manifest = {
+    pipelines: [
+      { name: "login", steps: [] },
+      { name: "me", steps: [] },
+    ],
+  };
 
   it("names every entry of publicWrites, rolelessPipelines and permissionlessPipelines that no booted pipeline has", () => {
-    const warnings = unknownPipelineWarnings({ ...config, publicWrites: ["login", "logn"], rolelessPipelines: ["me", "mee"], permissionlessPipelines: ["me", "logout", "profile"] }, manifest);
+    const warnings = unknownPipelineWarnings(
+      {
+        ...config,
+        publicWrites: ["login", "logn"],
+        rolelessPipelines: ["me", "mee"],
+        permissionlessPipelines: ["me", "logout", "profile"],
+      },
+      manifest,
+    );
     expect(warnings).toEqual([
-      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: publicWrites names "logn", which is no booted pipeline, so the entry has no effect', hint: "correct the name in publicWrites, or remove the entry" },
-      { check: "unknown-pipeline", pipeline: "mee", message: 'authz/roles: rolelessPipelines names "mee", which is no booted pipeline, so the entry has no effect', hint: "correct the name in rolelessPipelines, or remove the entry" },
-      { check: "unknown-pipeline", pipeline: "profile", message: 'authz/roles: permissionlessPipelines names "profile", which is no booted pipeline, so the entry has no effect', hint: "correct the name in permissionlessPipelines, or remove the entry" },
+      {
+        check: "unknown-pipeline",
+        pipeline: "logn",
+        message: 'authz/roles: publicWrites names "logn", which is no booted pipeline, so the entry has no effect',
+        hint: "correct the name in publicWrites, or remove the entry",
+      },
+      {
+        check: "unknown-pipeline",
+        pipeline: "mee",
+        message: 'authz/roles: rolelessPipelines names "mee", which is no booted pipeline, so the entry has no effect',
+        hint: "correct the name in rolelessPipelines, or remove the entry",
+      },
+      {
+        check: "unknown-pipeline",
+        pipeline: "profile",
+        message:
+          'authz/roles: permissionlessPipelines names "profile", which is no booted pipeline, so the entry has no effect',
+        hint: "correct the name in permissionlessPipelines, or remove the entry",
+      },
     ]);
   });
 
   it("names an entry of unlimitedPublicWrites that no booted pipeline has or that publicWrites does not name", () => {
-    const warnings = unknownPipelineWarnings({ ...config, publicWrites: ["login"], unlimitedPublicWrites: ["login", "me", "logn"] }, manifest);
+    const warnings = unknownPipelineWarnings(
+      { ...config, publicWrites: ["login"], unlimitedPublicWrites: ["login", "me", "logn"] },
+      manifest,
+    );
     expect(warnings).toEqual([
-      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: unlimitedPublicWrites names "logn", which is no booted pipeline, so the entry has no effect', hint: "correct the name in unlimitedPublicWrites, or remove the entry" },
-      { check: "unknown-pipeline", pipeline: "me", message: 'authz/roles: unlimitedPublicWrites names "me", which publicWrites does not name, so the entry has no effect', hint: "remove the entry, or, when the pipeline is meant to write for callers without an identity, name it in publicWrites too" },
+      {
+        check: "unknown-pipeline",
+        pipeline: "logn",
+        message:
+          'authz/roles: unlimitedPublicWrites names "logn", which is no booted pipeline, so the entry has no effect',
+        hint: "correct the name in unlimitedPublicWrites, or remove the entry",
+      },
+      {
+        check: "unknown-pipeline",
+        pipeline: "me",
+        message:
+          'authz/roles: unlimitedPublicWrites names "me", which publicWrites does not name, so the entry has no effect',
+        hint: "remove the entry, or, when the pipeline is meant to write for callers without an identity, name it in publicWrites too",
+      },
     ]);
   });
 
   it("leaves out the default entries me and logout, booted or not", () => {
-    expect(unknownPipelineWarnings({ ...config, rolelessPipelines: ["me", "logout"], permissionlessPipelines: ["logout"] }, { pipelines: [] })).toEqual([]);
+    expect(
+      unknownPipelineWarnings(
+        { ...config, rolelessPipelines: ["me", "logout"], permissionlessPipelines: ["logout"] },
+        { pipelines: [] },
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -629,10 +1122,21 @@ describe("missingPermissionWarnings", () => {
   const requireRole = described("authz.requireRole", { reads: ["identity?"], writes: [] });
   const changeUsers = described("authn.createUser", { writes: ["result"], effect: "write" });
 
-  function routed(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, http = pipelines.map(([name]) => name)): Manifest {
+  function routed(
+    pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>,
+    http = pipelines.map(([name]) => name),
+  ): Manifest {
     return {
       ...fieldManifest(pipelines, http),
-      triggers: { http: http.map((pipeline) => ({ method: pipeline === "createUser" ? "POST" : "GET", path: `/${pipeline}`, pipeline })), events: [], crons: [] },
+      triggers: {
+        http: http.map((pipeline) => ({
+          method: pipeline === "createUser" ? "POST" : "GET",
+          path: `/${pipeline}`,
+          pipeline,
+        })),
+        events: [],
+        crons: [],
+      },
     };
   }
 
@@ -648,7 +1152,10 @@ describe("missingPermissionWarnings", () => {
       ["createUser", [signedIn, requireRole, changeUsers]],
       ["listUsers", [signedIn, requireRole, described("authn.listUsers", { writes: ["result"] })]],
     ]);
-    expect(missingPermissionWarnings(config, manifest)).toEqual([expected("createUser", "POST /createUser"), expected("listUsers", "GET /listUsers")]);
+    expect(missingPermissionWarnings(config, manifest)).toEqual([
+      expected("createUser", "POST /createUser"),
+      expected("listUsers", "GET /listUsers"),
+    ]);
   });
 
   it("reports nothing for a pipeline with an authz.require step, in an atomic group or after the work step as well", () => {
@@ -677,14 +1184,25 @@ describe("missingPermissionWarnings", () => {
       ["changePassword", [signedIn, requireRole, changeUsers]],
     ]);
     expect(missingPermissionWarnings(config, manifest).map((w) => w.pipeline)).toEqual(["changePassword"]);
-    expect(missingPermissionWarnings({ ...config, permissionlessPipelines: ["changePassword"] }, manifest).map((w) => w.pipeline)).toEqual(["me", "logout"]);
-    expect(missingPermissionWarnings({ ...config, permissionlessPipelines: ["me", "logout", "changePassword"] }, manifest)).toEqual([]);
+    expect(
+      missingPermissionWarnings({ ...config, permissionlessPipelines: ["changePassword"] }, manifest).map(
+        (w) => w.pipeline,
+      ),
+    ).toEqual(["me", "logout"]);
+    expect(
+      missingPermissionWarnings({ ...config, permissionlessPipelines: ["me", "logout", "changePassword"] }, manifest),
+    ).toEqual([]);
   });
 
   it("is reported through warn from attach", () => {
     const manifest = routed([["createUser", [signedIn, requireRole, changeUsers]]]);
     const reported: unknown[] = [];
-    createAuthzRoles(config).attach({ describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => reported.push(warning) })();
+    createAuthzRoles(config).attach({
+      describe: () => manifest,
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+      warn: (warning) => reported.push(warning),
+    })();
     expect(reported).toEqual([expected("createUser", "POST /createUser")]);
   });
 });

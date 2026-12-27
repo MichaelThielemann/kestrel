@@ -32,16 +32,24 @@ function setup(retention?: Record<string, number>) {
     let seq = 0;
     const entry = (step: string, state: string, data: Record<string, unknown>): void => {
       seq += 1;
-      bucket.write(LOCATION + keys.journal(runId, seq, step, state), jsonBytes({ runId, seq, step, state, at: now, data }), "put");
+      bucket.write(
+        LOCATION + keys.journal(runId, seq, step, state),
+        jsonBytes({ runId, seq, step, state, at: now, data }),
+        "put",
+      );
     };
-    if (spec.lock !== false) bucket.write(LOCATION + keys.lock(runId, now, "start"), jsonBytes({ runId, command: spec.command }), "put");
+    if (spec.lock !== false)
+      bucket.write(LOCATION + keys.lock(runId, now, "start"), jsonBytes({ runId, command: spec.command }), "put");
     entry("run", "started", { command: spec.command, env: spec.env ?? "prod" });
     if (spec.backupId !== undefined) entry("backup", "done", { backupId: spec.backupId });
     if (spec.finished !== false) entry("run-done", "done", {});
     if (spec.lock !== false) bucket.write(LOCATION + keys.lock(runId, now, "released"), jsonBytes({ runId }), "put");
     now = PRESENT;
   };
-  const trail = (runId: string): string[] => [...bucket.objects.keys()].filter((key) => key.startsWith(`${LOCATION}runs/${runId}/`) || key.startsWith(`${LOCATION}locks/${runId}/`));
+  const trail = (runId: string): string[] =>
+    [...bucket.objects.keys()].filter(
+      (key) => key.startsWith(`${LOCATION}runs/${runId}/`) || key.startsWith(`${LOCATION}locks/${runId}/`),
+    );
   const prune = async (dryRun: boolean) => {
     const result = await h.run(["backup", "prune", dryRun ? "--dry-run" : "--yes", "--json"], { clock: () => now });
     return { ...result, runs: boundaryCast<string[]>(result.json.runs ?? [], "json") };
@@ -50,7 +58,16 @@ function setup(retention?: Record<string, number>) {
 }
 
 function writeBackup(bucket: MemoryBucket, id: string): void {
-  bucket.write(LOCATION + keys.manifest(id), jsonBytes({ schema: "kestrel-ops/backup@1", id, db: { bytes: 1, sha256: "00", integrity: "ok", rows: {} }, versions: { "@michaelthielemann/kestrel": "7.0.0" } }), "put");
+  bucket.write(
+    LOCATION + keys.manifest(id),
+    jsonBytes({
+      schema: "kestrel-ops/backup@1",
+      id,
+      db: { bytes: 1, sha256: "00", integrity: "ok", rows: {} },
+      versions: { "@michaelthielemann/kestrel": "7.0.0" },
+    }),
+    "put",
+  );
   bucket.write(LOCATION + keys.blobs(id), new Uint8Array(), "put");
   bucket.write(LOCATION + keys.site(id), new Uint8Array(), "put");
   bucket.write(LOCATION + keys.verification(id, bucket.now()), jsonBytes({ ok: true }), "put");
@@ -92,7 +109,8 @@ describe("backup prune and the trails of finished runs", () => {
       s.writeRun("old-placer", { command: "restore", daysAgo: 200 });
       s.bucket.write(`${LOCATION}${keys.placement("prod", "20260101T000000Z", "old-placer")}`, jsonBytes({}), "put");
       expect((await s.prune(false)).runs).toEqual([]);
-      for (const runId of ["old-update", "old-other-env", "old-pinning", "old-writer", "old-placer"]) expect(s.trail(runId).length, runId).toBeGreaterThan(0);
+      for (const runId of ["old-update", "old-other-env", "old-pinning", "old-writer", "old-placer"])
+        expect(s.trail(runId).length, runId).toBeGreaterThan(0);
     } finally {
       await s.h.dispose();
     }

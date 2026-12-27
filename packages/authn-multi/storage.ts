@@ -1,6 +1,13 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { foldedNameClashes, foldName } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
-import { storageMigrationFailed, type Detection, type MigrationContext, type ModuleStorage, type ShapeMigration, type ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  storageMigrationFailed,
+  type Detection,
+  type MigrationContext,
+  type ModuleStorage,
+  type ShapeMigration,
+  type ShapeMigrationError,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { USERS, USERS_SCHEMA, type User } from "./impl.ts";
 
 /** The module name the storage version row is kept under. */
@@ -37,7 +44,9 @@ export function storage(): ModuleStorage {
     if (isErr(users)) return users;
     const pending = unkeyed(users.value);
     const clashing = foldedNameClashes(pending).flat();
-    const sample = [...clashing, ...pending.filter((user) => !clashing.includes(user))].slice(0, SAMPLE).map((user) => user.id);
+    const sample = [...clashing, ...pending.filter((user) => !clashing.includes(user))]
+      .slice(0, SAMPLE)
+      .map((user) => user.id);
     return ok({ pending: pending.length, sample });
   };
 
@@ -46,7 +55,8 @@ export function storage(): ModuleStorage {
     introducedIn: "7.0.0",
     kind: "auto",
     blobWrites: false,
-    summary: "fills in usernameKey, the name trimmed, in Unicode NFC and in lower case, on each account; refuses while two stored names fold alike",
+    summary:
+      "fills in usernameKey, the name trimmed, in Unicode NFC and in lower case, on each account; refuses while two stored names fold alike",
     detect,
 
     async plan(ctx) {
@@ -55,7 +65,10 @@ export function storage(): ModuleStorage {
       const clashes = foldedNameClashes(users.value);
       return ok({
         counts: { accounts: unkeyed(users.value).length, clashes: clashes.length },
-        notes: clashes.map((group) => ({ item: group.map((user) => user.id).join(", "), reason: `names fold alike: ${describeClash(group)}; rename or delete all but one on the running release` })),
+        notes: clashes.map((group) => ({
+          item: group.map((user) => user.id).join(", "),
+          reason: `names fold alike: ${describeClash(group)}; rename or delete all but one on the running release`,
+        })),
       });
     },
 
@@ -79,7 +92,10 @@ export function storage(): ModuleStorage {
 
 function clashRefusal(clashes: readonly (readonly User[])[]): ShapeMigrationError {
   const listed = clashes.map(describeClash).join("; ");
-  return storageMigrationFailed(`authn/multi: stored account names differ only by letter case, Unicode form or surrounding spaces, which this release refuses to store side by side: ${listed}. Start the release that wrote them, rename or delete all but one account of each group, then run the migration again; \`kestrel upgrade data\` lists them as data/username-fold`, { clashes: clashes.map((group) => group.map((user) => user.id)) });
+  return storageMigrationFailed(
+    `authn/multi: stored account names differ only by letter case, Unicode form or surrounding spaces, which this release refuses to store side by side: ${listed}. Start the release that wrote them, rename or delete all but one account of each group, then run the migration again; \`kestrel upgrade data\` lists them as data/username-fold`,
+    { clashes: clashes.map((group) => group.map((user) => user.id)) },
+  );
 }
 
 /** Every migration of authn/multi. */

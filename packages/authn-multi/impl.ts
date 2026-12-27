@@ -1,11 +1,24 @@
-import { dropRecoveryEvents, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
+import {
+  dropRecoveryEvents,
+  RECOVERY_EVENT_FIELDS,
+} from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Rights } from "@michaelthielemann/kestrel-contracts/rights";
-import { checkPasswordHash, hashPassword, hashPasswordAsync, malformedHashError, SCRYPT2_PARAMS, verifyParsedPassword, weakerThan, type ParsedPasswordHash, type PasswordHashFormat } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import {
+  checkPasswordHash,
+  hashPassword,
+  hashPasswordAsync,
+  malformedHashError,
+  SCRYPT2_PARAMS,
+  verifyParsedPassword,
+  weakerThan,
+  type ParsedPasswordHash,
+  type PasswordHashFormat,
+} from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -26,10 +39,21 @@ export { AUTHN_REASONS, type AuthnReason } from "./reasons.ts";
 
 export { LAST_ADMIN_STATUS, RECOVERIES, sessionId, SESSIONS, USERS, type AuthnMultiError, type OwnSession };
 
-export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
+export {
+  hashPassword,
+  verifyPassword,
+  verifyPasswordAsync,
+} from "@michaelthielemann/kestrel-contracts/helpers/password";
 
 /** The schema of {@link USERS}; `username` and `usernameKey` are unique. */
-export const USERS_SCHEMA: Schema = { username: { type: "string", unique: true }, usernameKey: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" };
+export const USERS_SCHEMA: Schema = {
+  username: { type: "string", unique: true },
+  usernameKey: { type: "string", unique: true },
+  passwordHash: "string",
+  roles: "json",
+  active: "boolean",
+  createdAt: "number",
+};
 
 export interface Config {
   identifier: "username" | "email";
@@ -74,7 +98,8 @@ export const ACTIVITY_WRITE_INTERVAL_MS = 60_000;
 
 function parsedDummy(stored: string): ParsedPasswordHash {
   const checked = checkPasswordHash(stored);
-  if (!checked.ok) throw new Error(`authn/multi: could not hash the throwaway password used at sign-in: ${checked.reason}`);
+  if (!checked.ok)
+    throw new Error(`authn/multi: could not hash the throwaway password used at sign-in: ${checked.reason}`);
   return checked.hash;
 }
 
@@ -104,13 +129,21 @@ export interface AuthnMulti extends Authn, Omit<AccountGuard, "isAdmin" | "keepL
   /** The credential field that names the user: `username` or `email`. */
   readonly identifier: "username" | "email";
   /** `check` is asked after the password is hashed, right before the account is written; so do the other writes that take one. */
-  createUser(input: { username: string; password: string; roles?: string[] }, check?: WriteCheck): Promise<Result<PublicUser, AuthnMultiError>>;
+  createUser(
+    input: { username: string; password: string; roles?: string[] },
+    check?: WriteCheck,
+  ): Promise<Result<PublicUser, AuthnMultiError>>;
   listUsers(): Promise<Result<PublicUser[], AuthnMultiError>>;
   getUser(id: string): Promise<Result<PublicUser | null, AuthnMultiError>>;
   updateUser(id: string, patch: UserPatch, check?: WriteCheck): Promise<Result<PublicUser, AuthnMultiError>>;
   deleteUser(id: string): Promise<Result<void, AuthnMultiError>>;
   /** Sets the password and ends the sessions, also in place of a password stored while this one is hashed; with `keepNewer` that one stays, and the answer is `CONFLICT`. */
-  setPassword(id: string, password: string, check?: WriteCheck, options?: { keepNewer?: boolean }): Promise<Result<void, AuthnMultiError>>;
+  setPassword(
+    id: string,
+    password: string,
+    check?: WriteCheck,
+    options?: { keepNewer?: boolean },
+  ): Promise<Result<void, AuthnMultiError>>;
   /** Replaces `current` by `next` and ends every session but the one of `keepToken`. A password somebody else stores meanwhile stays, and `current` is wrong then (`VALIDATION`); an account deactivated or deleted meanwhile answers `UNAUTHENTICATED`. */
   changePassword(id: string, current: string, next: string, keepToken?: string): Promise<Result<void, AuthnMultiError>>;
   setActive(id: string, active: boolean, check?: WriteCheck): Promise<Result<void, AuthnMultiError>>;
@@ -144,7 +177,9 @@ function publicUser(user: User): PublicUser {
 }
 
 function checkPassword(config: Config, password: string): Result<void, KestrelError<"VALIDATION">> {
-  return textLength(password) < config.minPasswordLength ? err(failure("VALIDATION", `authn/multi: password must have at least ${config.minPasswordLength} characters`)) : ok();
+  return textLength(password) < config.minPasswordLength
+    ? err(failure("VALIDATION", `authn/multi: password must have at least ${config.minPasswordLength} characters`))
+    : ok();
 }
 
 function sameRoles(a: readonly string[], b: readonly string[]): boolean {
@@ -153,11 +188,16 @@ function sameRoles(a: readonly string[], b: readonly string[]): boolean {
 
 function sameAccount(stored: User, entry: ImportedUser): boolean {
   const roles = (list: readonly string[]): string[] => [...new Set(correctNames(list))].sort();
-  return (stored.username === entry.username || stored.username === correctName(entry.username).value) && sameRoles(roles(stored.roles), roles(entry.roles)) && (entry.active === undefined || entry.active === stored.active);
+  return (
+    (stored.username === entry.username || stored.username === correctName(entry.username).value) &&
+    sameRoles(roles(stored.roles), roles(entry.roles)) &&
+    (entry.active === undefined || entry.active === stored.active)
+  );
 }
 
 function checkImported(user: ImportedUser): Result<{ username: string; roles: string[] }, KestrelError<"VALIDATION">> {
-  if (!isGeneratedId(user.id)) return err(failure("VALIDATION", "authn/multi: an imported user's id must be a lower-case UUID"));
+  if (!isGeneratedId(user.id))
+    return err(failure("VALIDATION", "authn/multi: an imported user's id must be a lower-case UUID"));
   const username = correctName(user.username).value;
   const nameCheck = checkUsername(username);
   if (isErr(nameCheck)) return nameCheck;
@@ -167,13 +207,26 @@ function checkImported(user: ImportedUser): Result<{ username: string; roles: st
 }
 
 function withoutAccount(): Result<never, KestrelError<"UNAUTHENTICATED">> {
-  return err(failure("UNAUTHENTICATED", "authn/multi: the account is deactivated or deleted, so its password was not changed"));
+  return err(
+    failure("UNAUTHENTICATED", "authn/multi: the account is deactivated or deleted, so its password was not changed"),
+  );
 }
 
-export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger, rights?: Rights): Promise<AuthnMulti> {
+export async function createAuthnMulti(
+  config: Config,
+  db: Persistence,
+  now: () => number = Date.now,
+  authz?: Authz,
+  logger?: Logger,
+  rights?: Rights,
+): Promise<AuthnMulti> {
   const usersReady = await db.ensureCollection(USERS, USERS_SCHEMA);
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
-  const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" }, { indexes: [["userId"]] });
+  const sessionsReady = await db.ensureCollection(
+    SESSIONS,
+    { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" },
+    { indexes: [["userId"]] },
+  );
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
   const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number", ...RECOVERY_EVENT_FIELDS });
   if (isErr(recoveriesReady)) throw new Error(`authn/multi: setup failed: ${recoveriesReady.error.message}`);
@@ -193,35 +246,61 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   };
 
   const format = config.hashFormat ?? "scrypt2";
-  const strongDummy = format === "scrypt2" ? parsedDummy(await hashPasswordAsync(randomBytes(16).toString("hex"), { format })) : undefined;
+  const strongDummy =
+    format === "scrypt2"
+      ? parsedDummy(await hashPasswordAsync(randomBytes(16).toString("hex"), { format }))
+      : undefined;
   const warned = new Set<string>();
   const storedHash = (user: User): ParsedPasswordHash | undefined => {
     const checked = checkPasswordHash(user.passwordHash);
     if (checked.ok) return checked.hash;
     if (logger && !warned.has(user.id)) {
       warned.add(user.id);
-      logWarn(logger, `authn/multi: the password hash stored for user ${user.id} checks no password (${checked.reason}); set a new password for this user`);
+      logWarn(
+        logger,
+        `authn/multi: the password hash stored for user ${user.id} checks no password (${checked.reason}); set a new password for this user`,
+      );
     }
     return undefined;
   };
-  const checkSignIn = async (password: string, user: User | null): Promise<{ matches: boolean; rehash?: string | undefined }> => {
+  const checkSignIn = async (
+    password: string,
+    user: User | null,
+  ): Promise<{ matches: boolean; rehash?: string | undefined }> => {
     const hash = user ? storedHash(user) : undefined;
-    if (strongDummy === undefined) return { matches: (await verifyParsedPassword(password, hash ?? DUMMY_HASH)) && hash !== undefined };
+    if (strongDummy === undefined)
+      return { matches: (await verifyParsedPassword(password, hash ?? DUMMY_HASH)) && hash !== undefined };
     const legacy = hash?.format === "scrypt" ? hash : undefined;
     const strong = hash?.format === "scrypt2" ? hash : undefined;
     const legacyMatches = await verifyParsedPassword(password, legacy ?? DUMMY_HASH);
-    if (legacy !== undefined && legacyMatches) return { matches: true, rehash: await hashPasswordAsync(password, { format }) };
+    if (legacy !== undefined && legacyMatches)
+      return { matches: true, rehash: await hashPasswordAsync(password, { format }) };
     const strongMatches = await verifyParsedPassword(password, strong ?? strongDummy);
     if (strong === undefined || !strongMatches) return { matches: false };
-    return { matches: true, rehash: weakerThan(strong, SCRYPT2_PARAMS) ? await hashPasswordAsync(password, { format }) : undefined };
+    return {
+      matches: true,
+      rehash: weakerThan(strong, SCRYPT2_PARAMS) ? await hashPasswordAsync(password, { format }) : undefined,
+    };
   };
   const storeRehash = async (user: User, rehash: string | undefined): Promise<void> => {
     if (rehash === undefined) return;
-    const stored = await db.updateMany<User>(USERS, { id: user.id, passwordHash: user.passwordHash }, { passwordHash: rehash });
-    if (isErr(stored) && logger) logWarn(logger, `authn/multi: could not store the rehashed password of user ${user.id} (${stored.error.code}: ${stored.error.message}); the next successful login tries again`);
+    const stored = await db.updateMany<User>(
+      USERS,
+      { id: user.id, passwordHash: user.passwordHash },
+      { passwordHash: rehash },
+    );
+    if (isErr(stored) && logger)
+      logWarn(
+        logger,
+        `authn/multi: could not store the rehashed password of user ${user.id} (${stored.error.code}: ${stored.error.message}); the next successful login tries again`,
+      );
   };
 
-  const stillAccepted = async (password: string, checked: User, rehash: string | undefined): Promise<Result<User | null, AuthnError>> => {
+  const stillAccepted = async (
+    password: string,
+    checked: User,
+    rehash: string | undefined,
+  ): Promise<Result<User | null, AuthnError>> => {
     const found = await db.findOne<User>(USERS, { id: checked.id });
     if (isErr(found)) return err(transientOnly(found.error));
     const user = found.value;
@@ -232,16 +311,28 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
 
   const { isAdmin, keepLast, ...judging } = accountGuard(config.adminPermission, db, authz, rights);
 
-  const nameConflict = async (username: string, ownId?: string): Promise<Result<KestrelError<"CONFLICT"> | null, AuthnMultiError>> => {
+  const nameConflict = async (
+    username: string,
+    ownId?: string,
+  ): Promise<Result<KestrelError<"CONFLICT"> | null, AuthnMultiError>> => {
     const all = await db.findMany<User>(USERS, {});
     if (isErr(all)) return all;
     const folded = foldName(username);
     const other = all.value.items.find((user) => user.id !== ownId && foldName(user.username) === folded);
     if (!other) return ok(null);
-    return ok(usernameTaken(other.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${other.username}"; names are compared trimmed, in Unicode NFC and ignoring letter case`));
+    return ok(
+      usernameTaken(
+        other.username === username
+          ? `authn/multi: user "${username}" already exists`
+          : `authn/multi: user "${username}" already exists as "${other.username}"; names are compared trimmed, in Unicode NFC and ignoring letter case`,
+      ),
+    );
   };
 
-  const createUser: AuthnMulti["createUser"] = async ({ username: entered, password, roles: enteredRoles = [] }, check) => {
+  const createUser: AuthnMulti["createUser"] = async (
+    { username: entered, password, roles: enteredRoles = [] },
+    check,
+  ) => {
     const username = correctName(entered).value;
     const roles = correctNames(enteredRoles);
     const nameCheck = checkUsername(username);
@@ -256,8 +347,18 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     const passwordHash = await hashPasswordAsync(password, { format });
     const refused = await check?.();
     if (refused !== undefined) return err(refused);
-    const created = await db.createOne<User>(USERS, { username, usernameKey: foldName(username), passwordHash, roles, active: true, createdAt: now() });
-    if (isErr(created)) return isNameConflict(created.error) ? err(usernameTaken(`authn/multi: user "${username}" already exists`)) : created;
+    const created = await db.createOne<User>(USERS, {
+      username,
+      usernameKey: foldName(username),
+      passwordHash,
+      roles,
+      active: true,
+      createdAt: now(),
+    });
+    if (isErr(created))
+      return isNameConflict(created.error)
+        ? err(usernameTaken(`authn/multi: user "${username}" already exists`))
+        : created;
     return ok(publicUser(created.value));
   };
 
@@ -266,14 +367,30 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (isErr(userCount)) throw new Error(`authn/multi: setup failed: ${userCount.error.message}`);
     const checked = userCount.value === 0 ? checkPasswordHash(config.bootstrap.passwordHash) : undefined;
     if (checked && !checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", checked.reason);
-    if (checked && !checked.ok) throw new Error(`authn/multi: bootstrap.passwordHash checks no password (${checked.reason}); set it again with hashPassword()`);
+    if (checked && !checked.ok)
+      throw new Error(
+        `authn/multi: bootstrap.passwordHash checks no password (${checked.reason}); set it again with hashPassword()`,
+      );
     if (checked?.ok) {
       const username = correctName(config.bootstrap.username).value;
-      if (username === "") throw new Error("authn/multi: nothing is left of bootstrap.username without control characters and white space at its edges, so no first account can be created; set it to the name of the account");
+      if (username === "")
+        throw new Error(
+          "authn/multi: nothing is left of bootstrap.username without control characters and white space at its edges, so no first account can be created; set it to the name of the account",
+        );
       const roles = correctNames(config.bootstrap.roles);
       const long = longName(username) ?? longRole(roles);
-      if (long !== undefined) throw new Error(`authn/multi: bootstrap.${long.field} ${tooLongSentence(long.text, long.limit)}, so no first account can be created; shorten it in the configuration`);
-      const created = await db.createOne<User>(USERS, { username, usernameKey: foldName(username), passwordHash: config.bootstrap.passwordHash, roles, active: true, createdAt: now() });
+      if (long !== undefined)
+        throw new Error(
+          `authn/multi: bootstrap.${long.field} ${tooLongSentence(long.text, long.limit)}, so no first account can be created; shorten it in the configuration`,
+        );
+      const created = await db.createOne<User>(USERS, {
+        username,
+        usernameKey: foldName(username),
+        passwordHash: config.bootstrap.passwordHash,
+        roles,
+        active: true,
+        createdAt: now(),
+      });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
     }
   }
@@ -291,12 +408,17 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (admins > 1) break;
     }
     if (admins === 1) {
-      logWarn(logger, `authn/multi: only one active account holds "${config.adminPermission}"; if its password or second factor is lost, user management, system and restore stay blocked. Create a second admin account to end this warning`);
+      logWarn(
+        logger,
+        `authn/multi: only one active account holds "${config.adminPermission}"; if its password or second factor is lost, user management, system and restore stay blocked. Create a second admin account to end this warning`,
+      );
     }
   }
 
   const idleMs = config.idleTimeoutSeconds === undefined ? undefined : config.idleTimeoutSeconds * 1000;
-  const ended = (session: SessionRow, at: number): boolean => session.expiresAt <= at || (idleMs !== undefined && typeof session.lastSeenAt === "number" && session.lastSeenAt + idleMs <= at);
+  const ended = (session: SessionRow, at: number): boolean =>
+    session.expiresAt <= at ||
+    (idleMs !== undefined && typeof session.lastSeenAt === "number" && session.lastSeenAt + idleMs <= at);
   const liveSession = async (id: string): Promise<Result<SessionRow | null, AuthnError>> => {
     const found = await db.findOne<SessionRow>(SESSIONS, { id });
     if (isErr(found)) return err(transientOnly(found.error));
@@ -345,7 +467,13 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       await storeRehash(user, checked.rehash);
       const token = randomBytes(32).toString("base64url");
       const at = now();
-      const created = await db.createOne<SessionRow>(SESSIONS, { id: sessionId(token), userId: user.id, expiresAt: at + config.sessionTtlSeconds * 1000, authTime: at, ...(idleMs === undefined ? {} : { lastSeenAt: at }) });
+      const created = await db.createOne<SessionRow>(SESSIONS, {
+        id: sessionId(token),
+        userId: user.id,
+        expiresAt: at + config.sessionTtlSeconds * 1000,
+        authTime: at,
+        ...(idleMs === undefined ? {} : { lastSeenAt: at }),
+      });
       if (isErr(created)) return err(transientOnly(created.error));
       const accepted = await stillAccepted(password, user, checked.rehash);
       if (isErr(accepted)) return accepted;
@@ -362,7 +490,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (!session) return ok(null);
       const at = now();
       const seconds = (until: number): number => Math.max(0, Math.floor((until - at) / 1000));
-      const idleEnd = idleMs === undefined ? undefined : (typeof session.lastSeenAt === "number" ? session.lastSeenAt : at) + idleMs;
+      const idleEnd =
+        idleMs === undefined ? undefined : (typeof session.lastSeenAt === "number" ? session.lastSeenAt : at) + idleMs;
       return ok({
         remainingSeconds: seconds(session.expiresAt),
         idleTimeoutSeconds: config.idleTimeoutSeconds ?? null,
@@ -408,9 +537,15 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
           if (isErr(guarded)) return guarded;
         }
         if (username === undefined && roles === undefined) return ok(null);
-        return ok({ ...(username === undefined ? {} : { username, usernameKey: foldName(username) }), ...(roles === undefined ? {} : { roles }) });
+        return ok({
+          ...(username === undefined ? {} : { username, usernameKey: foldName(username) }),
+          ...(roles === undefined ? {} : { roles }),
+        });
       });
-      if (isErr(updated)) return isNameConflict(updated.error) ? err(usernameTaken(`authn/multi: user "${changed.username ?? id}" already exists`)) : updated;
+      if (isErr(updated))
+        return isNameConflict(updated.error)
+          ? err(usernameTaken(`authn/multi: user "${changed.username ?? id}" already exists`))
+          : updated;
       if (changed.roles !== undefined) {
         const cleared = await db.deleteMany(SESSIONS, { userId: id });
         if (isErr(cleared)) return cleared;
@@ -437,7 +572,15 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(passwordCheck)) return passwordCheck;
       const passwordHash = await hashPasswordAsync(password, { format });
       const updated = await changeAccount(db, id, check, async ({ passwordHash: stored }) =>
-        keepNewer && stored !== user.value.passwordHash ? err(failure("CONFLICT", `authn/multi: the password of user ${id} changed while the new one was hashed, so it was not set`, { hint: "start the reset again if the account still needs another password" })) : ok({ passwordHash }),
+        keepNewer && stored !== user.value.passwordHash
+          ? err(
+              failure(
+                "CONFLICT",
+                `authn/multi: the password of user ${id} changed while the new one was hashed, so it was not set`,
+                { hint: "start the reset again if the account still needs another password" },
+              ),
+            )
+          : ok({ passwordHash }),
       );
       if (isErr(updated)) return updated;
       const cleared = await db.deleteMany(SESSIONS, { userId: id });
@@ -449,14 +592,20 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const updated = await changeAccount(db, id, undefined, async (user) => {
         if (!user.active) return withoutAccount();
         const hash = storedHash(user);
-        if (hash === undefined || !(await verifyParsedPassword(current, hash))) return err(failure("VALIDATION", "authn/multi: current password is wrong", { details: { field: "current" } }));
+        if (hash === undefined || !(await verifyParsedPassword(current, hash)))
+          return err(
+            failure("VALIDATION", "authn/multi: current password is wrong", { details: { field: "current" } }),
+          );
         const passwordCheck = checkPassword(config, next);
         if (isErr(passwordCheck)) return passwordCheck;
         passwordHash ??= await hashPasswordAsync(next, { format });
         return ok({ passwordHash });
       });
       if (isErr(updated)) return updated.error.code === "NOT_FOUND" ? withoutAccount() : updated;
-      const cleared = await db.deleteMany(SESSIONS, keepToken === undefined ? { userId: id } : { userId: id, id: { ne: sessionId(keepToken) } });
+      const cleared = await db.deleteMany(
+        SESSIONS,
+        keepToken === undefined ? { userId: id } : { userId: id, id: { ne: sessionId(keepToken) } },
+      );
       if (isErr(cleared)) return cleared;
       if (keepToken !== undefined) {
         const refreshed = await db.updateMany<SessionRow>(SESSIONS, { id: sessionId(keepToken) }, { authTime: now() });
@@ -511,15 +660,44 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const { username, roles } = checked.value;
       const byId = await db.findOne<User>(USERS, { id: user.id });
       if (isErr(byId)) return byId;
-      if (byId.value) return err(failure("CONFLICT", `authn/multi: user ${user.id} already exists`, { details: { reason: "exists" satisfies AuthnReason } }));
+      if (byId.value)
+        return err(
+          failure("CONFLICT", `authn/multi: user ${user.id} already exists`, {
+            details: { reason: "exists" satisfies AuthnReason },
+          }),
+        );
       const byName = await db.findOne<User>(USERS, { usernameKey: foldName(username) });
       if (isErr(byName)) return byName;
-      if (byName.value) return err(failure("CONFLICT", byName.value.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${byName.value.username}"`, { details: { reason: "username" satisfies AuthnReason } }));
+      if (byName.value)
+        return err(
+          failure(
+            "CONFLICT",
+            byName.value.username === username
+              ? `authn/multi: user "${username}" already exists`
+              : `authn/multi: user "${username}" already exists as "${byName.value.username}"`,
+            { details: { reason: "username" satisfies AuthnReason } },
+          ),
+        );
       const passwordHash = await hashPasswordAsync(randomBytes(32).toString("base64url"), { format });
       const refused = await check?.();
       if (refused !== undefined) return err(refused);
-      const created = await db.createOne<User>(USERS, { id: user.id, username, usernameKey: foldName(username), passwordHash, roles, active: false, createdAt: now() });
-      if (isErr(created)) return created.error.code === "CONFLICT" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: (isNameConflict(created.error) ? "username" : "exists") satisfies AuthnReason } })) : created;
+      const created = await db.createOne<User>(USERS, {
+        id: user.id,
+        username,
+        usernameKey: foldName(username),
+        passwordHash,
+        roles,
+        active: false,
+        createdAt: now(),
+      });
+      if (isErr(created))
+        return created.error.code === "CONFLICT"
+          ? err(
+              failure("CONFLICT", `authn/multi: user "${username}" already exists`, {
+                details: { reason: (isNameConflict(created.error) ? "username" : "exists") satisfies AuthnReason },
+              }),
+            )
+          : created;
       return ok(publicUser(created.value));
     },
     async planImport(user) {
@@ -529,10 +707,15 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(byId)) return byId;
       const byName = await db.findOne<User>(USERS, { usernameKey: foldName(checked.value.username) });
       if (isErr(byName)) return byName;
-      if (byId.value && byName.value && byName.value.id !== byId.value.id) return ok({ status: "conflict", existingId: byId.value.id, reason: "username" });
+      if (byId.value && byName.value && byName.value.id !== byId.value.id)
+        return ok({ status: "conflict", existingId: byId.value.id, reason: "username" });
       const stored = byId.value ?? byName.value;
       if (!stored) return ok({ status: "new" });
-      return ok(sameAccount(stored, user) ? { status: "unchanged", existingId: stored.id } : { status: "changed", existingId: stored.id, reason: "differs" });
+      return ok(
+        sameAccount(stored, user)
+          ? { status: "unchanged", existingId: stored.id }
+          : { status: "changed", existingId: stored.id, reason: "differs" },
+      );
     },
     async confirmPassword(token, password) {
       const id = sessionId(token);

@@ -21,8 +21,19 @@ export const mfaCheckRule: Rule = {
       const source = file === undefined ? undefined : ctx.readFile(file);
       const edits: Edit[] = [];
       const placed = steps.includes("mfa.check");
-      if (!placed && steps.filter((step) => step === "authn.login").length === 1 && file !== undefined && source !== undefined) {
-        const edit = insertPipelineStep(file, source, { pipelineName: def.name, anchorStep: "authn.login", position: "after", newStep: "mfa.check", ...(ctx.locateSteps === undefined ? {} : { locateSteps: ctx.locateSteps }) });
+      if (
+        !placed &&
+        steps.filter((step) => step === "authn.login").length === 1 &&
+        file !== undefined &&
+        source !== undefined
+      ) {
+        const edit = insertPipelineStep(file, source, {
+          pipelineName: def.name,
+          anchorStep: "authn.login",
+          position: "after",
+          newStep: "mfa.check",
+          ...(ctx.locateSteps === undefined ? {} : { locateSteps: ctx.locateSteps }),
+        });
         if (edit) edits.push(edit);
       }
       findings.push(

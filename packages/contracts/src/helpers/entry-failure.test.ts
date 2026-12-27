@@ -15,7 +15,8 @@ describe("causedOutsideEntry", () => {
   });
 
   it("does not hold for a failure of the entry itself", () => {
-    for (const code of ["VALIDATION", "NOT_FOUND", "CONFLICT", "INTERNAL"] as const) expect(causedOutsideEntry(failure(code, "entry"))).toBe(false);
+    for (const code of ["VALIDATION", "NOT_FOUND", "CONFLICT", "INTERNAL"] as const)
+      expect(causedOutsideEntry(failure(code, "entry"))).toBe(false);
   });
 });
 
@@ -54,37 +55,114 @@ describe("createEntryLoop", () => {
   }
 
   it("counts an entry as failed when the next one can be written, and goes on", async () => {
-    expect(await run([["a", "written"], ["b", denied], ["c", "written"], ["d", "written"]])).toEqual({ halted: null, handled: ["a", "b", "c", "d"], failed: [["b", denied]], undecided: [false, true, false, false] });
+    expect(
+      await run([
+        ["a", "written"],
+        ["b", denied],
+        ["c", "written"],
+        ["d", "written"],
+      ]),
+    ).toEqual({
+      halted: null,
+      handled: ["a", "b", "c", "d"],
+      failed: [["b", denied]],
+      undecided: [false, true, false, false],
+    });
   });
 
   it("halts with the first failure when the next entry is refused for good too, whatever its reason, and counts neither", async () => {
-    expect(await run([["a", denied], ["b", full], ["c", "written"]])).toEqual({ halted: denied, handled: ["a", "b"], failed: [], undecided: [true, true] });
+    expect(
+      await run([
+        ["a", denied],
+        ["b", full],
+        ["c", "written"],
+      ]),
+    ).toEqual({ halted: denied, handled: ["a", "b"], failed: [], undecided: [true, true] });
   });
 
   it("does not take an entry with nothing to write for an answer, nor one that fails for its own reason", async () => {
-    expect(await run([["a", denied], ["b", "nothing to do"], ["c", broken], ["d", full]])).toMatchObject({ halted: denied, failed: [["c", broken]] });
-    expect(await run([["a", denied], ["b", "nothing to do"], ["c", broken], ["d", "written"]])).toMatchObject({ halted: null, failed: [["c", broken], ["a", denied]] });
+    expect(
+      await run([
+        ["a", denied],
+        ["b", "nothing to do"],
+        ["c", broken],
+        ["d", full],
+      ]),
+    ).toMatchObject({ halted: denied, failed: [["c", broken]] });
+    expect(
+      await run([
+        ["a", denied],
+        ["b", "nothing to do"],
+        ["c", broken],
+        ["d", "written"],
+      ]),
+    ).toMatchObject({
+      halted: null,
+      failed: [
+        ["c", broken],
+        ["a", denied],
+      ],
+    });
   });
 
   it("counts the undecided entry as failed when no further one comes", async () => {
-    expect(await run([["a", "written"], ["b", denied]])).toMatchObject({ halted: null, failed: [["b", denied]] });
+    expect(
+      await run([
+        ["a", "written"],
+        ["b", denied],
+      ]),
+    ).toMatchObject({ halted: null, failed: [["b", denied]] });
   });
 
   it("does not let a second failure of the same entry decide", async () => {
-    expect(await run([["a", denied], ["a", full], ["b", "written"], ["a", denied]])).toMatchObject({ halted: null, failed: [["a", denied], ["a", denied]] });
+    expect(
+      await run([
+        ["a", denied],
+        ["a", full],
+        ["b", "written"],
+        ["a", denied],
+      ]),
+    ).toMatchObject({
+      halted: null,
+      failed: [
+        ["a", denied],
+        ["a", denied],
+      ],
+    });
   });
 
   it("halts at a failure a retry can heal, also while an entry before it is undecided", async () => {
-    expect(await run([["a", busy], ["b", "written"]])).toMatchObject({ halted: busy, handled: ["a"], failed: [] });
-    expect(await run([["a", denied], ["b", busy]])).toMatchObject({ halted: busy, failed: [], undecided: [true, true] });
+    expect(
+      await run([
+        ["a", busy],
+        ["b", "written"],
+      ]),
+    ).toMatchObject({ halted: busy, handled: ["a"], failed: [] });
+    expect(
+      await run([
+        ["a", denied],
+        ["b", busy],
+      ]),
+    ).toMatchObject({ halted: busy, failed: [], undecided: [true, true] });
   });
 
   it("lets an entry that wrote and then failed for its own reason decide", async () => {
     let writes = 0;
     const failed: string[] = [];
-    const loop = createEntryLoop<string, KestrelError>({ writes: () => writes, failed: async (entry) => { failed.push(entry); return ok(undefined); } });
+    const loop = createEntryLoop<string, KestrelError>({
+      writes: () => writes,
+      failed: async (entry) => {
+        failed.push(entry);
+        return ok(undefined);
+      },
+    });
     expectOk(await loop.handle("a", async () => err(denied)));
-    expectOk(await loop.handle("b", async () => { writes += 1; return err(broken); }));
+    expectOk(
+      await loop.handle("b", async () => {
+        writes += 1;
+        return err(broken);
+      }),
+    );
     expect(failed).toEqual(["a", "b"]);
     expect(loop.undecided()).toBe(false);
   });

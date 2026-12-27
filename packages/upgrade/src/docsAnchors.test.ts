@@ -124,7 +124,8 @@ function referencedAnchors(): Set<string> {
   for (const name of readdirSync(HERE)) {
     if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
     const source = readFileSync(join(HERE, name), "utf8");
-    for (const m of source.matchAll(/docs\/upgrading\.md#([a-z0-9-]+)|upgradingDocs\("([a-z0-9-]+)"\)/g)) anchors.add((m[1] ?? m[2])!);
+    for (const m of source.matchAll(/docs\/upgrading\.md#([a-z0-9-]+)|upgradingDocs\("([a-z0-9-]+)"\)/g))
+      anchors.add((m[1] ?? m[2])!);
   }
   return anchors;
 }
@@ -162,12 +163,16 @@ describe("the link of a finding", () => {
   it("points at docs/upgrading.md of the tag of this engine's own version", () => {
     const version = toolVersion();
     expect(version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(upgradingDocs("deps-kestrel-range")).toBe(`https://github.com/MichaelThielemann/kestrel/blob/v${version}/docs/upgrading.md#deps-kestrel-range`);
+    expect(upgradingDocs("deps-kestrel-range")).toBe(
+      `https://github.com/MichaelThielemann/kestrel/blob/v${version}/docs/upgrading.md#deps-kestrel-range`,
+    );
     expect(upgradingDocs()).toBe(`https://github.com/MichaelThielemann/kestrel/blob/v${version}/docs/upgrading.md`);
   });
 
   it("names the tag of a prerelease as it is, and main when the version is unknown", () => {
-    expect(upgradingDocsUrl("7.0.0-rc.1")).toBe("https://github.com/MichaelThielemann/kestrel/blob/v7.0.0-rc.1/docs/upgrading.md");
+    expect(upgradingDocsUrl("7.0.0-rc.1")).toBe(
+      "https://github.com/MichaelThielemann/kestrel/blob/v7.0.0-rc.1/docs/upgrading.md",
+    );
     expect(upgradingDocsUrl("0.0.0")).toBe("https://github.com/MichaelThielemann/kestrel/blob/main/docs/upgrading.md");
   });
 });

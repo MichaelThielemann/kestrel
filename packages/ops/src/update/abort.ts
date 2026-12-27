@@ -12,13 +12,35 @@ import { stoppedAfterRollback } from "./status.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { notCheckedFromHere } from "./probe.ts";
 import { resumeAction } from "./resumeAction.ts";
-import { OPEN_STATES, UPDATE_EXIT, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
+import {
+  OPEN_STATES,
+  UPDATE_EXIT,
+  type UpdateContext,
+  type UpdateExitCode,
+  type UpdateOutcome,
+  type UpdateRun,
+  type UpdateRunState,
+} from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
 import { describeProbe } from "./verify.ts";
 
-async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCode, message: string, fallback: UpdateRunState, cause?: unknown): Promise<UpdateOutcome> {
+async function outcome(
+  ctx: UpdateContext,
+  runId: string,
+  exitCode: UpdateExitCode,
+  message: string,
+  fallback: UpdateRunState,
+  cause?: unknown,
+): Promise<UpdateOutcome> {
   const run = await readUpdateRun(ctx, runId).catch(() => null);
-  return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run), ...(cause === undefined ? {} : { notes: notesOf(cause) }) };
+  return {
+    exitCode,
+    runId,
+    state: run?.state ?? fallback,
+    message,
+    report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run),
+    ...(cause === undefined ? {} : { notes: notesOf(cause) }),
+  };
 }
 
 async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<boolean> {
@@ -26,17 +48,25 @@ async function placedAfterCutover(ctx: UpdateContext, run: UpdateRun): Promise<b
   const manifest = await readManifest(ctx, run.cutoverBackup);
   const source = manifest?.source.generation ?? null;
   if (source === null || run.records.some((r) => r.step === "re-promote" && r.state === "done")) return true;
-  return (await placedSince(ctx, run, source, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll))) !== null;
+  return (
+    (await placedSince(ctx, run, source, await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll))) !==
+    null
+  );
 }
 
 async function releasePins(ctx: UpdateContext, run: UpdateRun): Promise<void> {
   await releaseUnfinishedBackups(ctx, run);
-  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await recordQuietly(ctx, "unpin", "done", { backupId: run.cutoverBackup });
+  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId)))
+    await recordQuietly(ctx, "unpin", "done", { backupId: run.cutoverBackup });
 }
 
 async function acceptedUnready(ctx: UpdateContext): Promise<string | null> {
   const accepted = ctx.answers.answers["unready-previous"] !== undefined;
-  if (!(accepted && notCheckedFromHere(await ctx.target.probeReady())) && (await ctx.target.waitReady(ctx.readyTimeoutMs))) return null;
+  if (
+    !(accepted && notCheckedFromHere(await ctx.target.probeReady())) &&
+    (await ctx.target.waitReady(ctx.readyTimeoutMs))
+  )
+    return null;
   const probe = await ctx.target.probeReady();
   if (probe.outcome === "ready") return null;
   const unready = fixedText`the previous release was started, but its readiness check did not pass: ${describeProbe(probe)}`;
@@ -59,15 +89,37 @@ async function acceptedUnready(ctx: UpdateContext): Promise<string | null> {
  * restore by hand placed: the abort keeps that state, and refuses while that restore is unfinished.
  */
 export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
-  if (!OPEN_STATES.has(run.state)) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`, run.state);
+  if (!OPEN_STATES.has(run.state))
+    return outcome(
+      ctx,
+      run.runId,
+      UPDATE_EXIT.refused,
+      fixedText`run ${literal(run.runId)} is ${literal(run.state)}, not open; there is nothing to abort`,
+      run.state,
+    );
   const promoted = run.promoted !== null || (await placedAfterCutover(ctx, run));
   let discarded = "";
   let held = "";
   if (promoted && run.cutoverBackup !== null) {
     const manifest = await readManifest(ctx, run.cutoverBackup);
-    if (manifest === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete, so there is no state to go back to`, run.state);
+    if (manifest === null)
+      return outcome(
+        ctx,
+        run.runId,
+        UPDATE_EXIT.refused,
+        fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete, so there is no state to go back to`,
+        run.state,
+      );
     const guarded = await guardRollback(ctx, run, manifest, "ask", { kind: "abort" });
-    if (!guarded.ok) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not aborted: ${guarded.message}`, run.state, guarded.cause);
+    if (!guarded.ok)
+      return outcome(
+        ctx,
+        run.runId,
+        UPDATE_EXIT.refused,
+        fixedText`not aborted: ${guarded.message}`,
+        run.state,
+        guarded.cause,
+      );
     ({ discarded, held } = guarded);
   }
   await ctx.journal.record("abort", "started", { phase: "abort", state: run.state });
@@ -75,11 +127,31 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
     try {
       const result = await ctx.steps.rollback(ctx, run, { kind: "abort" });
       await ctx.journal.record("abort", "done", { phase: "abort", promoted: true, ended: result.ended });
-      if (result.ended === "stopped") return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was aborted`, run.versions?.from ?? null)}${discarded}`, "rolled-back");
-      return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}${discarded}`, "rolled-back");
+      if (result.ended === "stopped")
+        return outcome(
+          ctx,
+          run.runId,
+          UPDATE_EXIT.refused,
+          fixedText`${stoppedAfterRollback(ctx, fixedText`run ${literal(run.runId)} was aborted`, run.versions?.from ?? null)}${discarded}`,
+          "rolled-back",
+        );
+      return outcome(
+        ctx,
+        run.runId,
+        UPDATE_EXIT.done,
+        fixedText`aborted: the cutover state is promoted again and the previous release runs on generation ${literal(result.generation)}${discarded}`,
+        "rolled-back",
+      );
     } catch (error) {
       await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: true, message: messageOf(error) });
-      return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`the abort did not finish its rollback: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${held}`, "rolling-back", error);
+      return outcome(
+        ctx,
+        run.runId,
+        UPDATE_EXIT.refused,
+        fixedText`the abort did not finish its rollback: ${messageOf(error)}${unlessNamed(error, fixedText`; update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} runs it again`)}${held}`,
+        "rolling-back",
+        error,
+      );
     }
   }
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(run.runId)}`;
@@ -105,7 +177,9 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
   } catch (caught) {
     const error = await failureOf(ctx, caught);
     await recordQuietly(ctx, "abort", "failed", { phase: "abort", promoted: false, message: messageOf(error) });
-    const message = started ? fixedText`the run stays open: ${messageOf(error)}; update abort ${scope} checks the release again` : fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort ${scope} tries it again${resumes ? fixedText`, and update resume ${scope} goes on with the run` : literal("")}`;
+    const message = started
+      ? fixedText`the run stays open: ${messageOf(error)}; update abort ${scope} checks the release again`
+      : fixedText`the abort could not start the previous release, so the app may be down: ${messageOf(error)}; update abort ${scope} tries it again${resumes ? fixedText`, and update resume ${scope} goes on with the run` : literal("")}`;
     return outcome(ctx, run.runId, UPDATE_EXIT.refused, message, run.state, error);
   }
   let pinned = true;
@@ -117,7 +191,20 @@ export async function abort(ctx: UpdateContext, run: UpdateRun): Promise<UpdateO
     pinned = false;
     await ctx.journal.record("abort", "done", { phase: "abort", promoted: false });
   } catch (error) {
-    return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`${unready ?? literal("the previous release runs")}, but ${pinned ? literal("the update pin of the run is still held") : literal("the journal does not show that the run ended")}: ${messageOf(error)}; update abort ${scope} ends the run`, run.state, error);
+    return outcome(
+      ctx,
+      run.runId,
+      UPDATE_EXIT.refused,
+      fixedText`${unready ?? literal("the previous release runs")}, but ${pinned ? literal("the update pin of the run is still held") : literal("the journal does not show that the run ended")}: ${messageOf(error)}; update abort ${scope} ends the run`,
+      run.state,
+      error,
+    );
   }
-  return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`aborted before the promotion: ${unready ?? literal("the previous release runs on the unchanged replica")}`, "aborted");
+  return outcome(
+    ctx,
+    run.runId,
+    UPDATE_EXIT.done,
+    fixedText`aborted before the promotion: ${unready ?? literal("the previous release runs on the unchanged replica")}`,
+    "aborted",
+  );
 }

@@ -64,7 +64,9 @@ describe("spec", () => {
   });
 
   it("includes height when set", () => {
-    expect(spec({ name: "thumb", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 })).toBe("320x200:cover:webp:82");
+    expect(spec({ name: "thumb", width: 320, height: 200, fit: "cover", format: "webp", quality: 82 })).toBe(
+      "320x200:cover:webp:82",
+    );
   });
 });
 

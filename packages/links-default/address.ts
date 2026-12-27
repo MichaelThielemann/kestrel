@@ -109,7 +109,10 @@ export function isPrivateAddress(address: string): boolean {
 
 /** A hostname as the checks compare it: without brackets, lower case, without trailing dots. */
 export function normalizeHostname(hostname: string): string {
-  return hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/(?<!\.)\.+$/, "");
+  return hostname
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase()
+    .replace(/(?<!\.)\.+$/, "");
 }
 
 /** Whether a URL hostname is a private name (`localhost`, `*.local`, …) or a private IP literal. */

@@ -59,23 +59,36 @@ export function thrownMessage(thrown: unknown): string {
 export function stackOf(error: Error): string | undefined {
   const message = stringMember(error, "message") ?? "";
   const stack = stringMember(error, "stack");
-  return stack === undefined ? undefined : limited(message.length > TEXT_LIMIT ? stack.replace(message, () => limited(message)) : stack, STACK_LIMIT);
+  return stack === undefined
+    ? undefined
+    : limited(message.length > TEXT_LIMIT ? stack.replace(message, () => limited(message)) : stack, STACK_LIMIT);
 }
 
 function withKnown(text: string, known: readonly (string | undefined)[]): string {
-  const missing = known.flatMap((part) => (part === undefined || text.includes(part) ? [] : [limited(part, NAME_LIMIT)]));
+  const missing = known.flatMap((part) =>
+    part === undefined || text.includes(part) ? [] : [limited(part, NAME_LIMIT)],
+  );
   return missing.length === 0 ? text : `${text} (${missing.join(", ")})`;
 }
 
 function errorText(error: Error, depth: number): string {
-  const members = depth < MEMBER_DEPTH ? membersOf(error).map((member) => textOf(member, depth + 1)).join("; ") : "";
-  const text = [stringMember(error, "message") ?? "", members].filter((part) => part !== "").join(": ") || thrownName(error);
+  const members =
+    depth < MEMBER_DEPTH
+      ? membersOf(error)
+          .map((member) => textOf(member, depth + 1))
+          .join("; ")
+      : "";
+  const text =
+    [stringMember(error, "message") ?? "", members].filter((part) => part !== "").join(": ") || thrownName(error);
   const request = stringMember(memberOf(error, "$metadata"), "requestId");
   return withKnown(limited(text), [errorCodeOf(error), request === undefined ? undefined : `request ${request}`]);
 }
 
 function objectText(value: object): string {
-  const type = limited(stringMember(memberOf(Object.getPrototypeOf(value), "constructor"), "name") || "object", NAME_LIMIT);
+  const type = limited(
+    stringMember(memberOf(Object.getPrototypeOf(value), "constructor"), "name") || "object",
+    NAME_LIMIT,
+  );
   const message = stringMember(value, "message");
   return withKnown(limited(message === undefined ? type : `${type}: ${message}`), [stringMember(value, "code")]);
 }

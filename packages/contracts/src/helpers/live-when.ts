@@ -13,7 +13,10 @@ function condition(expected: unknown): [string, unknown] | undefined {
 export function isStatable(expected: unknown): boolean {
   if (isScalar(expected)) return true;
   const [operator, operand] = condition(expected) ?? [];
-  return ((operator === "eq" || operator === "ne") && isScalar(operand)) || (operator === "in" && Array.isArray(operand) && operand.every(isScalar));
+  return (
+    ((operator === "eq" || operator === "ne") && isScalar(operand)) ||
+    (operator === "in" && Array.isArray(operand) && operand.every(isScalar))
+  );
 }
 
 /** Whether the scalar `actual` an argument names satisfies a statable `liveWhen` condition. */

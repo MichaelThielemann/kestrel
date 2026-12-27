@@ -5,7 +5,10 @@ import { z } from "zod";
 import { boot, defineModule, definePipeline, KestrelBootError, silentLogger } from "@michaelthielemann/kestrel";
 import { EVENTS, type EventData } from "@michaelthielemann/kestrel-contracts/events";
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
-import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
+import {
+  eventDeliveryStepTests,
+  type EventDeliveryFixture,
+} from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -28,8 +31,25 @@ function jsonCopy(value: unknown): EventData {
 
 async function eventDeliveryFixture(): Promise<EventDeliveryFixture> {
   const db = createFakePersistence();
-  const queue = await createEventsQueue({ pollMs: 500, batch: 20, maxAttempts: 5, backoffSeconds: [5], lockTtlSeconds: 300, retentionDays: 7, relayMs: 5000, relayPipelines: "all", lanes: {}, delayMs: {} }, { db, logger: silentLogger });
-  const deliveryEntries = [{ event: "x.happened", pipeline: "onX1" }, { event: "x.happened", pipeline: "onX2" }];
+  const queue = await createEventsQueue(
+    {
+      pollMs: 500,
+      batch: 20,
+      maxAttempts: 5,
+      backoffSeconds: [5],
+      lockTtlSeconds: 300,
+      retentionDays: 7,
+      relayMs: 5000,
+      relayPipelines: "all",
+      lanes: {},
+      delayMs: {},
+    },
+    { db, logger: silentLogger },
+  );
+  const deliveryEntries = [
+    { event: "x.happened", pipeline: "onX1" },
+    { event: "x.happened", pipeline: "onX2" },
+  ];
   queue.setDelivery(deliveryEntries, async () => ({ runId: "r", status: 200 }));
   const pipelineCountOf = (name: string) => deliveryEntries.filter((entry) => entry.event === name).length;
   const delivered: EventData[] = [];
@@ -71,7 +91,10 @@ async function setup(overrides: Record<string, unknown> = {}, logger: Deps["logg
     root: process.cwd(),
     eventTriggers: [],
   };
-  const instance = boundaryCast<EventsQueue>(await module.setup(configSchema.parse({ maxAttempts: 1, relayMs: 0, ...overrides }), deps), "host");
+  const instance = boundaryCast<EventsQueue>(
+    await module.setup(configSchema.parse({ maxAttempts: 1, relayMs: 0, ...overrides }), deps),
+    "host",
+  );
   return { db, bus, instance };
 }
 
@@ -87,7 +110,12 @@ describe("events/queue module shape", () => {
 
   it("teardown stops the worker the hook started", async () => {
     const { instance } = await setup();
-    module.triggers!.event!(instance, [{ event: "x", pipeline: "p1" }], async () => ({ runId: "r", status: 200 }), silentLogger);
+    module.triggers!.event!(
+      instance,
+      [{ event: "x", pipeline: "p1" }],
+      async () => ({ runId: "r", status: 200 }),
+      silentLogger,
+    );
     expect(instance.workerRunning()).toBe(true);
     await module.teardown!(instance);
     expect(instance.workerRunning()).toBe(false);
@@ -95,7 +123,12 @@ describe("events/queue module shape", () => {
 
   it("installs an empty delivery table and writes no row when no event trigger exists anywhere in the manifest", async () => {
     const logs: string[] = [];
-    const spyLogger: Deps["logger"] = { step() {}, info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
+    const spyLogger: Deps["logger"] = {
+      step() {},
+      info: (m) => logs.push(m),
+      warn: (m) => logs.push(m),
+      error: (m) => logs.push(m),
+    };
     const { db, instance } = await setup({}, spyLogger);
     const res = await run(["events.emit:page.created"], {}, instance);
     expect(res.status).toBe(200);
@@ -107,12 +140,27 @@ describe("events/queue module shape", () => {
 
 describe("events/queue module steps via runPipeline", () => {
   it("parses an empty config with defaults and rejects unknown keys", () => {
-    expect(configSchema.parse({})).toEqual({ pollMs: 500, batch: 20, maxAttempts: 5, backoffSeconds: [5, 30, 120, 600], lockTtlSeconds: 300, retentionDays: 7, relayMs: 5000, relayPipelines: "all", lanes: {}, delayMs: {}, exclusiveStore: false });
+    expect(configSchema.parse({})).toEqual({
+      pollMs: 500,
+      batch: 20,
+      maxAttempts: 5,
+      backoffSeconds: [5, 30, 120, 600],
+      lockTtlSeconds: 300,
+      retentionDays: 7,
+      relayMs: 5000,
+      relayPipelines: "all",
+      lanes: {},
+      delayMs: {},
+      exclusiveStore: false,
+    });
     expect(configSchema.safeParse({ extra: 1 }).success).toBe(false);
   });
 
   it("accepts runTimeoutSeconds only as a whole number of seconds below lockTtlSeconds", () => {
-    expect(configSchema.parse({ runTimeoutSeconds: 120 })).toMatchObject({ runTimeoutSeconds: 120, lockTtlSeconds: 300 });
+    expect(configSchema.parse({ runTimeoutSeconds: 120 })).toMatchObject({
+      runTimeoutSeconds: 120,
+      lockTtlSeconds: 300,
+    });
     expect(configSchema.safeParse({ runTimeoutSeconds: 300 }).success).toBe(false);
     expect(configSchema.safeParse({ runTimeoutSeconds: 60, lockTtlSeconds: 30 }).success).toBe(false);
     expect(configSchema.safeParse({ runTimeoutSeconds: 0 }).success).toBe(false);
@@ -126,7 +174,7 @@ describe("events/queue module steps via runPipeline", () => {
     expect(configSchema.safeParse({ delayMs: { refresh: "1000" } }).success).toBe(false);
   });
 
-  it("rejects a malformed lane name and the reserved name \"main\"", () => {
+  it('rejects a malformed lane name and the reserved name "main"', () => {
     expect(configSchema.safeParse({ lanes: { Pages: ["x"] } }).success).toBe(false);
     expect(configSchema.safeParse({ lanes: { "0pages": ["x"] } }).success).toBe(false);
     expect(configSchema.safeParse({ lanes: { main: ["x"] } }).success).toBe(false);
@@ -152,15 +200,36 @@ describe("events/queue module steps via runPipeline", () => {
     const inputs: ContextInput[] = [];
     instance.setDelivery([{ event: "page.created", pipeline: "onCreated" }], async (_pipeline, input) => {
       inputs.push(input);
-      return { runId: "r2", status: 404, error: "pages/p1 not found", code: "NOT_FOUND", retryable: false, step: "content.get", details: { reason: "deleted" } };
+      return {
+        runId: "r2",
+        status: 404,
+        error: "pages/p1 not found",
+        code: "NOT_FOUND",
+        retryable: false,
+        step: "content.get",
+        details: { reason: "deleted" },
+      };
     });
-    const emitted = await run(["events.emit:page.created"], { params: { id: "p1" }, headers: { "x-request-id": "req-7" } }, instance);
+    const emitted = await run(
+      ["events.emit:page.created"],
+      { params: { id: "p1" }, headers: { "x-request-id": "req-7" } },
+      instance,
+    );
     expect(expectOk(await db.findMany<QueueRow>(QUEUE, {})).items[0]?.payload.requestId).toBe("req-7");
     await instance.tick();
     expect(inputs).toMatchObject([{ parentRunId: emitted.runId, requestId: "req-7" }]);
     const listed = await run(["events.listDead"], {}, instance);
     expect(listed.status).toBe(200);
-    expect(listed.result).toMatchObject({ items: [{ error: "pages/p1 not found", runId: emitted.runId, requestId: "req-7", failure: { runId: "r2", step: "content.get", code: "NOT_FOUND", reason: "deleted" } }] });
+    expect(listed.result).toMatchObject({
+      items: [
+        {
+          error: "pages/p1 not found",
+          runId: emitted.runId,
+          requestId: "req-7",
+          failure: { runId: "r2", step: "content.get", code: "NOT_FOUND", reason: "deleted" },
+        },
+      ],
+    });
   });
 
   it("emit fails with 503 TRANSIENT when the row cannot be persisted", async () => {
@@ -175,7 +244,15 @@ describe("events/queue module steps via runPipeline", () => {
     const { instance } = await setup();
     const res = await run(["events.readQueueStatus"], {}, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ pending: 0, running: 0, dead: 0, done24h: 0, oldestPendingAt: null, worker: { running: false, lastTickAt: null, blocked: null }, lanes: {} });
+    expect(res.result).toEqual({
+      pending: 0,
+      running: 0,
+      dead: 0,
+      done24h: 0,
+      oldestPendingAt: null,
+      worker: { running: false, lastTickAt: null, blocked: null },
+      lanes: {},
+    });
   });
 
   it("listDead honours ?limit and rejects an invalid one", async () => {
@@ -187,7 +264,10 @@ describe("events/queue module steps via runPipeline", () => {
     expect(res.status).toBe(200);
     expect(boundaryCast<{ items: unknown[] }>(res.result, "json").items).toHaveLength(2);
     expect((await run(["events.listDead"], { query: { limit: "0" } }, instance)).status).toBe(400);
-    expect(boundaryCast<{ items: { pipeline: string }[] }>((await run(["events.listDead"], {}, instance)).result, "json").items).toMatchObject([{ pipeline: "p" }, { pipeline: "p" }, { pipeline: "p" }]);
+    expect(
+      boundaryCast<{ items: { pipeline: string }[] }>((await run(["events.listDead"], {}, instance)).result, "json")
+        .items,
+    ).toMatchObject([{ pipeline: "p" }, { pipeline: "p" }, { pipeline: "p" }]);
   });
 
   it("retryDead:one needs params.id, 404s an unknown id and requeues a dead event; retryDead:all requeues every one", async () => {
@@ -196,10 +276,18 @@ describe("events/queue module steps via runPipeline", () => {
     await run(["events.emit:x"], {}, instance);
     await run(["events.emit:x"], {}, instance);
     await instance.tick();
-    const dead = boundaryCast<{ items: { id: string }[] }>((await run(["events.listDead"], {}, instance)).result, "json").items;
+    const dead = boundaryCast<{ items: { id: string }[] }>(
+      (await run(["events.listDead"], {}, instance)).result,
+      "json",
+    ).items;
     expect(await run(["events.retryDead:one"], {}, instance)).toMatchObject({ status: 400 });
-    expect(await run(["events.retryDead:one"], { params: { id: "nope" } }, instance)).toMatchObject({ status: 404, code: "NOT_FOUND" });
-    expect((await run(["events.retryDead:one"], { params: { id: dead[0]!.id } }, instance)).result).toEqual({ retried: 1 });
+    expect(await run(["events.retryDead:one"], { params: { id: "nope" } }, instance)).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    expect((await run(["events.retryDead:one"], { params: { id: dead[0]!.id } }, instance)).result).toEqual({
+      retried: 1,
+    });
     expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 1, skipped: 0 });
     expect((await run(["events.readQueueStatus"], {}, instance)).result).toMatchObject({ pending: 2, dead: 0 });
   });
@@ -209,23 +297,43 @@ describe("events/queue module steps via runPipeline", () => {
     instance.setDelivery([{ event: "x", pipeline: "p" }], async () => ({ runId: "r", status: 200 }));
     await run(["events.emit:x"], {}, instance);
     const [row] = expectOk(await db.findMany<QueueRow>(QUEUE, {})).items;
-    expectOk(await db.updateOne<QueueRow>(QUEUE, row!.id, { state: "running", lockedAt: 1, lockedBy: "gone@host", startedAt: 2 }));
+    expectOk(
+      await db.updateOne<QueueRow>(QUEUE, row!.id, {
+        state: "running",
+        lockedAt: 1,
+        lockedBy: "gone@host",
+        startedAt: 2,
+      }),
+    );
     const listed = await run(["events.listRunning"], { query: { limit: "5" } }, instance);
     expect(listed.status).toBe(200);
-    expect(boundaryCast<{ items: { id: string }[] }>(listed.result, "json").items).toMatchObject([{ id: row!.id, pipeline: "p", lockedBy: "gone@host", lockedAt: 1, startedAt: 2, attempts: 0 }]);
+    expect(boundaryCast<{ items: { id: string }[] }>(listed.result, "json").items).toMatchObject([
+      { id: row!.id, pipeline: "p", lockedBy: "gone@host", lockedAt: 1, startedAt: 2, attempts: 0 },
+    ]);
     expect((await run(["events.listRunning"], { query: { limit: "0" } }, instance)).status).toBe(400);
 
     expect(await run(["events.abandon"], {}, instance)).toMatchObject({ status: 400 });
-    expect(await run(["events.abandon"], { params: { id: "nope" } }, instance)).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(await run(["events.abandon"], { params: { id: "nope" } }, instance)).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
     expect((await run(["events.abandon"], { params: { id: row!.id } }, instance)).result).toEqual({ abandoned: 1 });
     expect(await run(["events.abandon"], { params: { id: row!.id } }, instance)).toMatchObject({ status: 404 });
 
-    const dead = boundaryCast<{ items: { id: string; error: string }[] }>((await run(["events.listDead"], {}, instance)).result, "json").items;
+    const dead = boundaryCast<{ items: { id: string; error: string }[] }>(
+      (await run(["events.listDead"], {}, instance)).result,
+      "json",
+    ).items;
     expect(dead).toMatchObject([{ id: row!.id, error: "abandoned by an administrator", reason: "abandoned" }]);
     const finishedAt = expectOk(await db.findOne<QueueRow>(QUEUE, { id: row!.id }))!.finishedAt;
     expect(typeof finishedAt).toBe("number");
-    expect((await run(["events.readDeliveryStatus"], {}, instance)).result).toMatchObject({ dead: 1, lastDeadAt: finishedAt });
-    expect(boundaryCast<{ items: unknown[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items).toEqual([]);
+    expect((await run(["events.readDeliveryStatus"], {}, instance)).result).toMatchObject({
+      dead: 1,
+      lastDeadAt: finishedAt,
+    });
+    expect(
+      boundaryCast<{ items: unknown[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items,
+    ).toEqual([]);
   });
 
   it("retryDead:one answers 409 RUN_ALIVE while the abandoned run goes on and requeues the row once it has ended", async () => {
@@ -242,32 +350,43 @@ describe("events/queue module steps via runPipeline", () => {
     const ticking = instance.tick();
     let id = "";
     for (let i = 0; i < 200 && !id; i++) {
-      id = boundaryCast<{ items: { id: string; startedAt: number | null }[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items.find((r) => r.startedAt !== null)?.id ?? "";
+      id =
+        boundaryCast<{ items: { id: string; startedAt: number | null }[] }>(
+          (await run(["events.listRunning"], {}, instance)).result,
+          "json",
+        ).items.find((r) => r.startedAt !== null)?.id ?? "";
       if (!id) await new Promise((r) => setTimeout(r, 1));
     }
     expect((await run(["events.abandon"], { params: { id } }, instance)).result).toEqual({ abandoned: 1 });
 
-    expect(await run(["events.retryDead:one"], { params: { id } }, instance)).toMatchObject({ status: 409, code: "RUN_ALIVE", retryable: false });
+    expect(await run(["events.retryDead:one"], { params: { id } }, instance)).toMatchObject({
+      status: 409,
+      code: "RUN_ALIVE",
+      retryable: false,
+    });
     expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 0, skipped: 1 });
     open();
     await ticking;
     expect((await run(["events.retryDead:one"], { params: { id } }, instance)).result).toEqual({ retried: 1 });
   });
 
-  it.each(["abc", "2.5", "-3", ""])("listDead and listRunning read %j as ?limit the default 50 when a step receives it unvalidated", async (limit) => {
-    const { instance } = await setup();
-    const asked: number[] = [];
-    const spied: EventsQueue = {
-      ...instance,
-      listDead: (n) => (asked.push(n), instance.listDead(n)),
-      listRunning: (n) => (asked.push(n), instance.listRunning(n)),
-    };
-    const steps = module.steps!(spied);
-    const ctx = () => createContext({ trigger: { kind: "http", name: "t" }, payload: { limit } });
-    expectOk(await steps.listDead(ctx()));
-    expectOk(await steps.listRunning(ctx()));
-    expect(asked).toEqual([50, 50]);
-  });
+  it.each(["abc", "2.5", "-3", ""])(
+    "listDead and listRunning read %j as ?limit the default 50 when a step receives it unvalidated",
+    async (limit) => {
+      const { instance } = await setup();
+      const asked: number[] = [];
+      const spied: EventsQueue = {
+        ...instance,
+        listDead: (n) => (asked.push(n), instance.listDead(n)),
+        listRunning: (n) => (asked.push(n), instance.listRunning(n)),
+      };
+      const steps = module.steps!(spied);
+      const ctx = () => createContext({ trigger: { kind: "http", name: "t" }, payload: { limit } });
+      expectOk(await steps.listDead(ctx()));
+      expectOk(await steps.listRunning(ctx()));
+      expect(asked).toEqual([50, 50]);
+    },
+  );
 
   it("purgeDone reports the removed rows", async () => {
     const { instance } = await setup();
@@ -282,7 +401,14 @@ describe("events/queue module steps via runPipeline", () => {
   it("is a wiring error when the result is neither an object nor undefined", async () => {
     const { instance } = await setup();
     const pipeline = definePipeline({ name: "arrayResult", steps: ["seed.array", "events.relay"] });
-    const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }], steps: { "seed.array": async (ctx: Context) => ok({ ...ctx, result: [1, 2, 3] }) } });
+    const result = await runPipeline(
+      pipeline,
+      {},
+      {
+        modules: [{ module, instance }],
+        steps: { "seed.array": async (ctx: Context) => ok({ ...ctx, result: [1, 2, 3] }) },
+      },
+    );
     expect(result.status).toBe(500);
     expect(result.code).toBe("INTERNAL");
     expect(result.error).toContain("events/queue: cannot add _events to a non-object result");
@@ -302,7 +428,8 @@ describe("events/queue in a booted instance", () => {
     async setup() {
       return createFakePersistence();
     },
-    atomicScope: (db, info, body) => boundaryCast<ReturnType<typeof createFakePersistence>>(db, "host").scope(info, body),
+    atomicScope: (db, info, body) =>
+      boundaryCast<ReturnType<typeof createFakePersistence>>(db, "host").scope(info, body),
   });
   const bus = defineModule({
     name: "events/fake",
@@ -336,7 +463,15 @@ describe("events/queue in a booted instance", () => {
           return ok(ctx);
         },
       }),
-      describe: () => ({ create: { summary: "c", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }, listen: { summary: "l", reads: [], writes: [] } }),
+      describe: () => ({
+        create: {
+          summary: "c",
+          reads: [],
+          writes: ["result"],
+          output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
+        listen: { summary: "l", reads: [], writes: [] },
+      }),
     });
     const kestrel = await boot({
       config: {
@@ -352,8 +487,16 @@ describe("events/queue in a booted instance", () => {
         ],
         http: null,
       },
-      modules: { "./persistence.ts": persistence, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
-      pipelines: [definePipeline({ name: "createDoc", steps: ["probe.create", "events.emit:doc.created"] }), definePipeline({ name: "onCreated", steps: ["probe.listen"] })],
+      modules: {
+        "./persistence.ts": persistence,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
+      pipelines: [
+        definePipeline({ name: "createDoc", steps: ["probe.create", "events.emit:doc.created"] }),
+        definePipeline({ name: "onCreated", steps: ["probe.listen"] }),
+      ],
       logger: silentLogger,
     });
     await kestrel.start();
@@ -403,8 +546,24 @@ describe("events/queue in a booted instance", () => {
       describe: () => ({ noop: { summary: "n", reads: [], writes: [] } }),
     });
     const bootConfig = {
-      config: { modules: [{ use: "./persistence.ts", config: {} }, { use: "./events.ts", config: {} }, { use: "@michaelthielemann/kestrel-events-queue", config: {} }, { use: "./migrations.ts", config: {} }, { use: "./probe.ts", config: {} }], triggers: [{ event: "migrations.applied", pipeline: "onMigrated" }], http: null },
-      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./migrations.ts": migrationsLike, "./probe.ts": probe },
+      config: {
+        modules: [
+          { use: "./persistence.ts", config: {} },
+          { use: "./events.ts", config: {} },
+          { use: "@michaelthielemann/kestrel-events-queue", config: {} },
+          { use: "./migrations.ts", config: {} },
+          { use: "./probe.ts", config: {} },
+        ],
+        triggers: [{ event: "migrations.applied", pipeline: "onMigrated" }],
+        http: null,
+      },
+      modules: {
+        "./persistence.ts": persistenceCapturing,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./migrations.ts": migrationsLike,
+        "./probe.ts": probe,
+      },
       pipelines: [onMigrated],
       logger: silentLogger,
     };
@@ -460,8 +619,20 @@ describe("events/queue in a booted instance", () => {
         },
       }),
       describe: () => ({
-        create: { summary: "c", reads: [], writes: ["result"], atomicSafe: true, output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
-        stop: { summary: "s", reads: ["result"], writes: ["result?"], atomicSafe: true, terminalOutput: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+        create: {
+          summary: "c",
+          reads: [],
+          writes: ["result"],
+          atomicSafe: true,
+          output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
+        stop: {
+          summary: "s",
+          reads: ["result"],
+          writes: ["result?"],
+          atomicSafe: true,
+          terminalOutput: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
         listen: { summary: "l", reads: [], writes: [] },
       }),
     });
@@ -473,12 +644,23 @@ describe("events/queue in a booted instance", () => {
           { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 20 } },
           { use: "./probe.ts", config: {} },
         ],
-        triggers: [{ http: "POST /docs", pipeline: "createDoc" }, { event: "doc.created", pipeline: "onCreated" }],
+        triggers: [
+          { http: "POST /docs", pipeline: "createDoc" },
+          { event: "doc.created", pipeline: "onCreated" },
+        ],
         http: null,
       },
-      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
+      modules: {
+        "./persistence.ts": persistenceCapturing,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
       pipelines: [
-        definePipeline({ name: "createDoc", steps: [{ atomic: ["probe.create", "events.emit:doc.created", "probe.stop"] }, "events.relay"] }),
+        definePipeline({
+          name: "createDoc",
+          steps: [{ atomic: ["probe.create", "events.emit:doc.created", "probe.stop"] }, "events.relay"],
+        }),
         definePipeline({ name: "onCreated", steps: ["probe.listen"] }),
       ],
       logger: silentLogger,
@@ -536,7 +718,12 @@ describe("events/queue in a booted instance", () => {
         },
       }),
       describe: () => ({
-        create: { summary: "c", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+        create: {
+          summary: "c",
+          reads: [],
+          writes: ["result"],
+          output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
         listenA: { summary: "a", reads: [], writes: [] },
         listenB: { summary: "b", reads: [], writes: [] },
       }),
@@ -546,7 +733,10 @@ describe("events/queue in a booted instance", () => {
         modules: [
           { use: "./persistence.ts", config: {} },
           { use: "./events.ts", config: {} },
-          { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 1000, relayPipelines: ["onCreatedA"] } },
+          {
+            use: "@michaelthielemann/kestrel-events-queue",
+            config: { pollMs: 5, relayMs: 1000, relayPipelines: ["onCreatedA"] },
+          },
           { use: "./probe.ts", config: {} },
         ],
         triggers: [
@@ -556,7 +746,12 @@ describe("events/queue in a booted instance", () => {
         ],
         http: null,
       },
-      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
+      modules: {
+        "./persistence.ts": persistenceCapturing,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
       pipelines: [
         definePipeline({ name: "createDoc", steps: ["probe.create", "events.emit:doc.created", "events.relay"] }),
         definePipeline({ name: "onCreatedA", steps: ["probe.listenA"] }),
@@ -571,8 +766,22 @@ describe("events/queue in a booted instance", () => {
     expect(bRuns).toBe(0);
     const body = boundaryCast<{ _events: { status: string; pipelines: unknown[] } }>(res.result, "json");
     expect(body._events.status).toBe("pending");
-    expect(body._events.pipelines).toContainEqual({ event: "doc.created", pipeline: "onCreatedA", status: "done", attempts: 0, dead: false, error: null });
-    expect(body._events.pipelines).toContainEqual({ event: "doc.created", pipeline: "onCreatedB", status: "queued", attempts: 0, dead: false, error: null });
+    expect(body._events.pipelines).toContainEqual({
+      event: "doc.created",
+      pipeline: "onCreatedA",
+      status: "done",
+      attempts: 0,
+      dead: false,
+      error: null,
+    });
+    expect(body._events.pipelines).toContainEqual({
+      event: "doc.created",
+      pipeline: "onCreatedB",
+      status: "queued",
+      attempts: 0,
+      dead: false,
+      error: null,
+    });
 
     await new Promise((r) => setTimeout(r, 30));
     expect(bRuns).toBe(1);
@@ -610,11 +819,23 @@ describe("events/queue in a booted instance", () => {
           { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 2, relayMs: 0, maxAttempts: 1 } },
           { use: "./probe.ts", config: {} },
         ],
-        triggers: [{ http: "POST /docs", pipeline: "createDoc" }, { event: "doc.created", pipeline: "onCreated" }],
+        triggers: [
+          { http: "POST /docs", pipeline: "createDoc" },
+          { event: "doc.created", pipeline: "onCreated" },
+        ],
         http: null,
       },
-      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
-      pipelines: [definePipeline({ name: "createDoc", steps: ["events.emit:doc.created", "events.relay"] }), definePipeline({ name: "onCreated", steps: ["probe.boom"] }), definePipeline({ name: "status", steps: ["events.readDeliveryStatus"] })],
+      modules: {
+        "./persistence.ts": persistenceCapturing,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
+      pipelines: [
+        definePipeline({ name: "createDoc", steps: ["events.emit:doc.created", "events.relay"] }),
+        definePipeline({ name: "onCreated", steps: ["probe.boom"] }),
+        definePipeline({ name: "status", steps: ["events.readDeliveryStatus"] }),
+      ],
       logger: silentLogger,
     });
     await kestrel.start();
@@ -648,7 +869,14 @@ describe("events/queue in a booted instance", () => {
         return {};
       },
       steps: () => ({ create: async (ctx: Context) => ok({ ...ctx, result: { id: "doc-1" } }) }),
-      describe: () => ({ create: { summary: "c", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } } }),
+      describe: () => ({
+        create: {
+          summary: "c",
+          reads: [],
+          writes: ["result"],
+          output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
+      }),
     });
     const bootConfig = {
       config: {
@@ -658,11 +886,22 @@ describe("events/queue in a booted instance", () => {
           { use: "@michaelthielemann/kestrel-events-queue", config: { relayPipelines: ["notAPipeline"] } },
           { use: "./probe.ts", config: {} },
         ],
-        triggers: [{ http: "POST /docs", pipeline: "createDoc" }, { event: "doc.created", pipeline: "onCreated" }],
+        triggers: [
+          { http: "POST /docs", pipeline: "createDoc" },
+          { event: "doc.created", pipeline: "onCreated" },
+        ],
         http: null,
       },
-      modules: { "./persistence.ts": persistenceFake, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
-      pipelines: [definePipeline({ name: "createDoc", steps: ["probe.create"] }), definePipeline({ name: "onCreated", steps: ["probe.create"] })],
+      modules: {
+        "./persistence.ts": persistenceFake,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
+      pipelines: [
+        definePipeline({ name: "createDoc", steps: ["probe.create"] }),
+        definePipeline({ name: "onCreated", steps: ["probe.create"] }),
+      ],
       logger: silentLogger,
     };
     let caught: unknown;
@@ -701,21 +940,38 @@ describe("events/queue in a booted instance", () => {
           return ok(ctx);
         },
       }),
-      describe: () => ({ blockMain: { summary: "b", reads: [], writes: [] }, quick: { summary: "q", reads: [], writes: [] } }),
+      describe: () => ({
+        blockMain: { summary: "b", reads: [], writes: [] },
+        quick: { summary: "q", reads: [], writes: [] },
+      }),
     });
     const kestrel = await boot({
       config: {
         modules: [
           { use: "./persistence.ts", config: {} },
           { use: "./events.ts", config: {} },
-          { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 2, relayMs: 0, lanes: { render: ["onRender"] } } },
+          {
+            use: "@michaelthielemann/kestrel-events-queue",
+            config: { pollMs: 2, relayMs: 0, lanes: { render: ["onRender"] } },
+          },
           { use: "./probe.ts", config: {} },
         ],
-        triggers: [{ event: "main.due", pipeline: "onMain" }, { event: "render.due", pipeline: "onRender" }],
+        triggers: [
+          { event: "main.due", pipeline: "onMain" },
+          { event: "render.due", pipeline: "onRender" },
+        ],
         http: null,
       },
-      modules: { "./persistence.ts": persistence, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
-      pipelines: [definePipeline({ name: "onMain", steps: ["probe.blockMain"] }), definePipeline({ name: "onRender", steps: ["probe.quick"] })],
+      modules: {
+        "./persistence.ts": persistence,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
+      pipelines: [
+        definePipeline({ name: "onMain", steps: ["probe.blockMain"] }),
+        definePipeline({ name: "onRender", steps: ["probe.quick"] }),
+      ],
       logger: silentLogger,
     });
     await kestrel.start();
@@ -753,14 +1009,21 @@ describe("events/queue exclusiveStore on a persistence/sqlite file shared with o
       const kestrel = await boot({
         config: {
           modules: [
-            { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: join(dir, "app.db"), allowConcurrentProcesses } },
+            {
+              use: "@michaelthielemann/kestrel-persistence-sqlite",
+              config: { file: join(dir, "app.db"), allowConcurrentProcesses },
+            },
             { use: "./events.ts", config: {} },
             { use: "@michaelthielemann/kestrel-events-queue", config: { exclusiveStore } },
           ],
           triggers: [],
           http: null,
         },
-        modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module },
+        modules: {
+          "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite,
+          "./events.ts": bus,
+          "@michaelthielemann/kestrel-events-queue": module,
+        },
         pipelines: [],
         logger: silentLogger,
       });
@@ -808,23 +1071,49 @@ describe("events/queue lanes and delays: attach guards", () => {
       return {};
     },
     steps: () => ({ render: async (ctx: Context) => ok(ctx), plan: async (ctx: Context) => ok(ctx) }),
-    describe: () => ({ render: { summary: "r", reads: [], writes: [] }, plan: { summary: "p", reads: [], writes: [] } }),
+    describe: () => ({
+      render: { summary: "r", reads: [], writes: [] },
+      plan: { summary: "p", reads: [], writes: [] },
+    }),
   });
 
-  function bootWithLanes(lanes: Record<string, string[]>, relayPipelines?: string[] | "all", delayMs?: Record<string, number>) {
+  function bootWithLanes(
+    lanes: Record<string, string[]>,
+    relayPipelines?: string[] | "all",
+    delayMs?: Record<string, number>,
+  ) {
     return boot({
       config: {
         modules: [
           { use: "./persistence.ts", config: {} },
           { use: "./events.ts", config: {} },
-          { use: "@michaelthielemann/kestrel-events-queue", config: { lanes, ...(relayPipelines === undefined ? {} : { relayPipelines }), ...(delayMs === undefined ? {} : { delayMs }) } },
+          {
+            use: "@michaelthielemann/kestrel-events-queue",
+            config: {
+              lanes,
+              ...(relayPipelines === undefined ? {} : { relayPipelines }),
+              ...(delayMs === undefined ? {} : { delayMs }),
+            },
+          },
           { use: "./probe.ts", config: {} },
         ],
-        triggers: [{ event: "render.due", pipeline: "onRender" }, { event: "plan.due", pipeline: "onPlan" }],
+        triggers: [
+          { event: "render.due", pipeline: "onRender" },
+          { event: "plan.due", pipeline: "onPlan" },
+        ],
         http: null,
       },
-      modules: { "./persistence.ts": persistenceFakeForLanes, "./events.ts": busForLanes, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probeForLanes },
-      pipelines: [definePipeline({ name: "onRender", steps: ["probe.render"] }), definePipeline({ name: "onPlan", steps: ["probe.plan"] }), definePipeline({ name: "renderNow", steps: ["probe.render"] })],
+      modules: {
+        "./persistence.ts": persistenceFakeForLanes,
+        "./events.ts": busForLanes,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probeForLanes,
+      },
+      pipelines: [
+        definePipeline({ name: "onRender", steps: ["probe.render"] }),
+        definePipeline({ name: "onPlan", steps: ["probe.plan"] }),
+        definePipeline({ name: "renderNow", steps: ["probe.render"] }),
+      ],
       logger: silentLogger,
     });
   }
@@ -895,7 +1184,7 @@ describe("events/queue lanes and delays: attach guards", () => {
     await kestrel.stop();
   });
 
-  it("boots fine with a lane pipeline and the default relayPipelines (\"all\")", async () => {
+  it('boots fine with a lane pipeline and the default relayPipelines ("all")', async () => {
     const kestrel = await bootWithLanes({ pages: ["onRender"] });
     await kestrel.stop();
   });
@@ -925,7 +1214,7 @@ describe("events/queue lanes and delays: attach guards", () => {
     expect(String(caught)).toContain("relayPipelines");
   });
 
-  it("boots with a delayed pipeline, in a lane or not, and the default relayPipelines (\"all\")", async () => {
+  it('boots with a delayed pipeline, in a lane or not, and the default relayPipelines ("all")', async () => {
     const kestrel = await bootWithLanes({ indexes: ["onRender"] }, undefined, { onRender: 1000, onPlan: 3000 });
     await kestrel.stop();
   });
@@ -996,7 +1285,11 @@ describe("events/queue quiesces at the start of stop()", () => {
           return ok(ctx);
         },
       }),
-      describe: () => ({ hold: { summary: "h", reads: [], writes: [] }, listenMain: { summary: "m", reads: [], writes: [] }, listenLane: { summary: "l", reads: [], writes: [] } }),
+      describe: () => ({
+        hold: { summary: "h", reads: [], writes: [] },
+        listenMain: { summary: "m", reads: [], writes: [] },
+        listenLane: { summary: "l", reads: [], writes: [] },
+      }),
     });
     const bootOnce = () =>
       boot({
@@ -1004,14 +1297,29 @@ describe("events/queue quiesces at the start of stop()", () => {
           modules: [
             { use: "./persistence.ts", config: {} },
             { use: "./events.ts", config: {} },
-            { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 2, relayMs: 0, lanes: { pages: ["onLane"] }, delayMs: { onMain: 30, onLane: 30 } } },
+            {
+              use: "@michaelthielemann/kestrel-events-queue",
+              config: { pollMs: 2, relayMs: 0, lanes: { pages: ["onLane"] }, delayMs: { onMain: 30, onLane: 30 } },
+            },
             { use: "./probe.ts", config: {} },
           ],
-          triggers: [{ event: "main.due", pipeline: "onMain" }, { event: "lane.due", pipeline: "onLane" }],
+          triggers: [
+            { event: "main.due", pipeline: "onMain" },
+            { event: "lane.due", pipeline: "onLane" },
+          ],
           http: null,
         },
-        modules: { "./persistence.ts": persistence, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
-        pipelines: [definePipeline({ name: "slow", steps: ["probe.hold"] }), definePipeline({ name: "onMain", steps: ["probe.listenMain"] }), definePipeline({ name: "onLane", steps: ["probe.listenLane"] })],
+        modules: {
+          "./persistence.ts": persistence,
+          "./events.ts": bus,
+          "@michaelthielemann/kestrel-events-queue": module,
+          "./probe.ts": probe,
+        },
+        pipelines: [
+          definePipeline({ name: "slow", steps: ["probe.hold"] }),
+          definePipeline({ name: "onMain", steps: ["probe.listenMain"] }),
+          definePipeline({ name: "onLane", steps: ["probe.listenLane"] }),
+        ],
         logger: silentLogger,
       });
 
@@ -1029,7 +1337,10 @@ describe("events/queue quiesces at the start of stop()", () => {
     expect(await stopping).toEqual({ drained: true });
     expect(listened).toEqual([]);
     const left = expectOk(await db.findMany<QueueRow>(QUEUE, {}, { sort: { pipeline: "asc" } })).items;
-    expect(left.map((row) => [row.pipeline, row.state, row.lockedBy, row.attempts])).toEqual([["onLane", "pending", null, 0], ["onMain", "pending", null, 0]]);
+    expect(left.map((row) => [row.pipeline, row.state, row.lockedBy, row.attempts])).toEqual([
+      ["onLane", "pending", null, 0],
+      ["onMain", "pending", null, 0],
+    ]);
 
     const second = await bootOnce();
     await second.start();

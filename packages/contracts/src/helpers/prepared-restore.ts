@@ -1,4 +1,18 @@
-import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -65,7 +79,12 @@ function stamped(target: string, infix: string, ending: string): string[] {
     throw cause;
   }
   return names
-    .filter((name) => name.startsWith(prefix) && name.endsWith(ending) && /^\d{8}T\d{9}Z$/.test(name.slice(prefix.length, name.length - ending.length)))
+    .filter(
+      (name) =>
+        name.startsWith(prefix) &&
+        name.endsWith(ending) &&
+        /^\d{8}T\d{9}Z$/.test(name.slice(prefix.length, name.length - ending.length)),
+    )
     .sort()
     .map((name) => join(dirname(target), name));
 }
@@ -105,13 +124,18 @@ function databaseFault(path: string): string | null {
     try {
       const verdict = db.prepare("PRAGMA quick_check(1)").get()?.["quick_check"];
       if (verdict !== "ok") return `quick_check: ${String(verdict)}`;
-      return db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get() === undefined ? "it holds no table" : null;
+      return db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1")
+        .get() === undefined
+        ? "it holds no table"
+        : null;
     } finally {
       db.close();
     }
   } catch (cause) {
     const code: unknown = cause instanceof Error && "errcode" in cause ? cause.errcode : undefined;
-    if (cause instanceof Error && typeof code === "number" && !SQLITE_ENVIRONMENT.has(code & 0xff)) return cause.message;
+    if (cause instanceof Error && typeof code === "number" && !SQLITE_ENVIRONMENT.has(code & 0xff))
+      return cause.message;
     throw cause;
   }
 }
@@ -136,7 +160,11 @@ function settle(target: string, prepared: string, log: Log): void {
     const code: unknown = cause instanceof Error && "code" in cause ? cause.code : undefined;
     if (code !== "EACCES" && code !== "EPERM") throw cause;
     const unlisted = `cannot list ${dirname(target)}, so an interrupted restore of ${target} cannot be recognized`;
-    if (sizeOf(prepared) !== null) throw new Error(`${unlisted} and the prepared restore ${prepared} is not applied; allow reading the folder or remove ${prepared}`, { cause });
+    if (sizeOf(prepared) !== null)
+      throw new Error(
+        `${unlisted} and the prepared restore ${prepared} is not applied; allow reading the folder or remove ${prepared}`,
+        { cause },
+      );
     log(unlisted, { file: target });
   }
 }
@@ -148,7 +176,10 @@ function copyBeside(prepared: string, target: string): string {
     sync(incoming);
   } catch (cause) {
     rmSync(incoming, { force: true });
-    throw new Error(`cannot copy the prepared restore ${prepared} to ${dirname(target)}, which needs ${String(sizeOf(prepared))} bytes there: ${storageErrorText(cause)}`, { cause });
+    throw new Error(
+      `cannot copy the prepared restore ${prepared} to ${dirname(target)}, which needs ${String(sizeOf(prepared))} bytes there: ${storageErrorText(cause)}`,
+      { cause },
+    );
   }
   return incoming;
 }
@@ -165,19 +196,29 @@ function copyBeside(prepared: string, target: string): string {
  * answers `deferred`, or `none` without a prepared file; it throws when there is a prepared file and no
  * database.
  */
-export function applyPreparedRestore(file: string, prepared: string, options: PreparedRestoreOptions = {}): PreparedRestoreOutcome {
+export function applyPreparedRestore(
+  file: string,
+  prepared: string,
+  options: PreparedRestoreOptions = {},
+): PreparedRestoreOutcome {
   const target = linkTarget(file);
   const log: Log = options.log ?? (() => {});
   if (databaseLossState(file).savers.size > 0) {
     if (sizeOf(prepared) === null) return { outcome: "none" };
-    if (sizeOf(target) === null) throw new Error(`the prepared restore ${prepared} is waiting, but there is no database at ${target} while this process has it open; stop the process and start it again`);
+    if (sizeOf(target) === null)
+      throw new Error(
+        `the prepared restore ${prepared} is waiting, but there is no database at ${target} while this process has it open; stop the process and start it again`,
+      );
     return { outcome: "deferred" };
   }
   settle(target, prepared, log);
   if (sizeOf(prepared) === null) return { outcome: "none" };
   const reason = faultOf(prepared, options.databaseOnly ?? true);
   if (reason !== null) {
-    if (!sizeOf(target)) throw new Error(`the prepared restore ${prepared} is not usable (${reason}) and there is no database at ${target} to start on; replace ${prepared} or remove it`);
+    if (!sizeOf(target))
+      throw new Error(
+        `the prepared restore ${prepared} is not usable (${reason}) and there is no database at ${target} to start on; replace ${prepared} or remove it`,
+      );
     const rejected = `${resolve(file)}.restore-rejected-`;
     const setAside = rejected + freeStamp(rejected);
     renameSync(prepared, setAside);
@@ -185,7 +226,8 @@ export function applyPreparedRestore(file: string, prepared: string, options: Pr
     return { outcome: "rejected", reason, setAside };
   }
   sync(prepared);
-  const incoming = statSync(dirname(prepared)).dev === statSync(dirname(target)).dev ? prepared : copyBeside(prepared, target);
+  const incoming =
+    statSync(dirname(prepared)).dev === statSync(dirname(target)).dev ? prepared : copyBeside(prepared, target);
   options.beforeSwap?.();
   const time = freeStamp(`${target}.previous-`);
   let previous: string | null = null;
@@ -232,7 +274,9 @@ export const DATABASE_MARKER_LINE = "sqlite";
 
 /** The prepared restore of `module` next to `file`, and the marker that says kestrel staged it for this file. */
 export function preparedRestoreFiles(file: string, module: RestoreModule): { prepared: string; marker: string } {
-  return module === "replication" ? { prepared: `${file}.restore`, marker: `${file}.restore-staged` } : { prepared: `${file}.restore-pending`, marker: `${file}.restore-marker` };
+  return module === "replication"
+    ? { prepared: `${file}.restore`, marker: `${file}.restore-staged` }
+    : { prepared: `${file}.restore-pending`, marker: `${file}.restore-marker` };
 }
 
 /** Says that `replication.prepareRestore` staged the prepared file of `replication` next to `file` for that file. */
@@ -272,7 +316,11 @@ async function holdsDatabase(file: string): Promise<boolean> {
  * of that module does. One of `backup` needs its marker, without which it is left alone; it has to be a
  * database when the marker says so or `file` is one. A `deferred` one keeps its prepared file and marker.
  */
-export async function applyModuleRestore(file: string, module: RestoreModule, options: ModuleRestoreOptions = {}): Promise<ModuleRestoreOutcome> {
+export async function applyModuleRestore(
+  file: string,
+  module: RestoreModule,
+  options: ModuleRestoreOptions = {},
+): Promise<ModuleRestoreOutcome> {
   const { prepared, marker } = preparedRestoreFiles(file, module);
   if (module === "replication") {
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${prepared}.part${suffix}`, { force: true });
@@ -288,7 +336,10 @@ export async function applyModuleRestore(file: string, module: RestoreModule, op
     return { outcome: "none" };
   }
   const [key = "", content] = readFileSync(marker, "utf8").trim().split("\n");
-  const result = applyPreparedRestore(file, prepared, { ...options, databaseOnly: content === DATABASE_MARKER_LINE || (await holdsDatabase(file)) });
+  const result = applyPreparedRestore(file, prepared, {
+    ...options,
+    databaseOnly: content === DATABASE_MARKER_LINE || (await holdsDatabase(file)),
+  });
   if (result.outcome !== "deferred") rmSync(marker, { force: true });
   return result.outcome === "applied" ? { ...result, key, size } : result;
 }
@@ -300,7 +351,10 @@ function setAsideBackupRestore(file: string, log: Log): ModuleRestoreOutcome | n
   const setAside = superseded + freeStamp(superseded);
   renameSync(prepared, setAside);
   rmSync(marker, { force: true });
-  log(`the restore prepared by replication replaces the one prepared by backup, which is at ${setAside}`, { file, setAside });
+  log(`the restore prepared by replication replaces the one prepared by backup, which is at ${setAside}`, {
+    file,
+    setAside,
+  });
   return { outcome: "superseded", setAside };
 }
 
@@ -311,11 +365,20 @@ function setAsideBackupRestore(file: string, log: Log): ModuleRestoreOutcome | n
  * With both prepared, the one of `replication` is applied and the one of `backup` set aside, unless
  * the former fails its check.
  */
-export async function applyPreparedRestores(file: string, module: RestoreModule, bootStartedAt: number, options: ModuleRestoreOptions = {}): Promise<Record<RestoreModule, ModuleRestoreOutcome>> {
+export async function applyPreparedRestores(
+  file: string,
+  module: RestoreModule,
+  bootStartedAt: number,
+  options: ModuleRestoreOptions = {},
+): Promise<Record<RestoreModule, ModuleRestoreOutcome>> {
   const log: Log = options.log ?? (() => {});
   const record = (): void => markRestoredThisBoot(file, bootStartedAt, true);
-  const apply = (of: RestoreModule, beforeSwap: () => void): Promise<ModuleRestoreOutcome> => applyModuleRestore(file, of, { log, beforeSwap });
-  const done: Record<RestoreModule, ModuleRestoreOutcome> = { replication: { outcome: "none" }, backup: { outcome: "none" } };
+  const apply = (of: RestoreModule, beforeSwap: () => void): Promise<ModuleRestoreOutcome> =>
+    applyModuleRestore(file, of, { log, beforeSwap });
+  const done: Record<RestoreModule, ModuleRestoreOutcome> = {
+    replication: { outcome: "none" },
+    backup: { outcome: "none" },
+  };
   const other: RestoreModule = module === "replication" ? "backup" : "replication";
   const eligible = (of: RestoreModule): boolean => of === module || isStagedFor(file, of);
   for (const owner of ["replication", "backup"] as const) {
@@ -328,7 +391,11 @@ export async function applyPreparedRestores(file: string, module: RestoreModule,
     return done;
   }
   const replica = preparedRestoreFiles(file, "replication").prepared;
-  const backupFirst = sizeOf(linkTarget(file)) === null && eligible("replication") && sizeOf(replica) !== null && faultOf(replica, true) !== null;
+  const backupFirst =
+    sizeOf(linkTarget(file)) === null &&
+    eligible("replication") &&
+    sizeOf(replica) !== null &&
+    faultOf(replica, true) !== null;
   for (const next of backupFirst ? (["backup", "replication"] as const) : (["replication", "backup"] as const)) {
     if (!eligible(next) || done[next].outcome !== "none") continue;
     done[next] = await apply(next, () => {
@@ -386,7 +453,8 @@ export interface RestoreDeferred {
 }
 
 /** The facts of a {@link RestoreReport} that the health of a module notes too, told apart by `code`. */
-export type RestoreFacts = RestoreReplacedDatabase | RestoreFilledMissing | RestoreSuperseded | RestoreRejected | RestoreDeferred;
+export type RestoreFacts =
+  RestoreReplacedDatabase | RestoreFilledMissing | RestoreSuperseded | RestoreRejected | RestoreDeferred;
 
 /** One line a module logs about a restore it dealt with; `facts` marks one that its health notes too. */
 export interface RestoreReport {
@@ -396,7 +464,12 @@ export interface RestoreReport {
 }
 
 /** What the module `applier` that dealt with the restore `source` prepared for `file` says about `outcome`; null when there is nothing to say. */
-export function describeRestore(file: string, applier: RestoreModule, source: RestoreModule, outcome: ModuleRestoreOutcome): RestoreReport | null {
+export function describeRestore(
+  file: string,
+  applier: RestoreModule,
+  source: RestoreModule,
+  outcome: ModuleRestoreOutcome,
+): RestoreReport | null {
   const { prepared, marker } = preparedRestoreFiles(file, source);
   const name = source === "replication" ? "replication-sqlite" : "backup-blobstore";
   const until = "This note goes away with the next start";
@@ -406,16 +479,44 @@ export function describeRestore(file: string, applier: RestoreModule, source: Re
     case "applied": {
       const what = source === "replication" ? "applied the prepared restore" : "applied pending restore";
       if (source === applier) return { level: "info", message: `${what} of ${name}` };
-      const replaced = outcome.previous === null ? "there was no database before" : `the database that was there is kept as ${outcome.previous}`;
-      const facts: RestoreFacts = outcome.previous === null ? { code: "restore-applied", replacedDatabase: false, file: outcome.file } : { code: "restore-applied", replacedDatabase: true, file: outcome.file, previousFile: outcome.previous };
-      return { level: "warn", facts, message: `${what} of ${name}, which this module did not stage itself: it replaced ${outcome.file}, and ${replaced}. ${until}` };
+      const replaced =
+        outcome.previous === null
+          ? "there was no database before"
+          : `the database that was there is kept as ${outcome.previous}`;
+      const facts: RestoreFacts =
+        outcome.previous === null
+          ? { code: "restore-applied", replacedDatabase: false, file: outcome.file }
+          : { code: "restore-applied", replacedDatabase: true, file: outcome.file, previousFile: outcome.previous };
+      return {
+        level: "warn",
+        facts,
+        message: `${what} of ${name}, which this module did not stage itself: it replaced ${outcome.file}, and ${replaced}. ${until}`,
+      };
     }
     case "rejected":
-      return { level: "error", facts: { code: "restore-rejected", preparedBy: source, setAsideFile: outcome.setAside }, message: `the prepared restore ${prepared} of ${name} failed its check (${outcome.reason}) and was not applied; this start uses ${file}, and the rejected file is ${outcome.setAside}. ${until}` };
+      return {
+        level: "error",
+        facts: { code: "restore-rejected", preparedBy: source, setAsideFile: outcome.setAside },
+        message: `the prepared restore ${prepared} of ${name} failed its check (${outcome.reason}) and was not applied; this start uses ${file}, and the rejected file is ${outcome.setAside}. ${until}`,
+      };
     case "superseded":
-      return { level: "warn", facts: { code: "restore-superseded", setAsideFile: outcome.setAside }, message: `a restore of replication-sqlite and one of ${name} were both prepared for ${file}; the one of replication-sqlite was applied, and the one of ${name} was not, it is kept at ${outcome.setAside}. ${until}` };
+      return {
+        level: "warn",
+        facts: { code: "restore-superseded", setAsideFile: outcome.setAside },
+        message: `a restore of replication-sqlite and one of ${name} were both prepared for ${file}; the one of replication-sqlite was applied, and the one of ${name} was not, it is kept at ${outcome.setAside}. ${until}`,
+      };
     case "deferred":
-      return { level: "warn", facts: { code: "restore-prepared", deferred: true, preparedBy: source, preparedFile: prepared, markerFile: marker }, message: `the prepared restore ${prepared} of ${name} is waiting and was not applied, because something else in this process already has ${file} open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${file}.previous-<time>. To discard the restore, delete ${prepared} and ${marker}. If replication-sqlite and backup-blobstore name the database by different paths, such as a symbolic link and its target, use the same path in both` };
+      return {
+        level: "warn",
+        facts: {
+          code: "restore-prepared",
+          deferred: true,
+          preparedBy: source,
+          preparedFile: prepared,
+          markerFile: marker,
+        },
+        message: `the prepared restore ${prepared} of ${name} is waiting and was not applied, because something else in this process already has ${file} open. Everything written until it is applied will be replaced by it; the replaced database is then kept as ${file}.previous-<time>. To discard the restore, delete ${prepared} and ${marker}. If replication-sqlite and backup-blobstore name the database by different paths, such as a symbolic link and its target, use the same path in both`,
+      };
   }
 }
 
@@ -427,7 +528,8 @@ const MODULES_KEY = Symbol.for("kestrel.preparedRestores");
 
 function restoreModules(): RestoreModules {
   const existing: unknown = Reflect.get(globalThis, MODULES_KEY);
-  if (typeof existing === "object" && existing !== null && "backupStarts" in existing) return boundaryCast<RestoreModules>(existing, "host");
+  if (typeof existing === "object" && existing !== null && "backupStarts" in existing)
+    return boundaryCast<RestoreModules>(existing, "host");
   const created: RestoreModules = { backupStarts: new Map() };
   Reflect.set(globalThis, MODULES_KEY, created);
   return created;

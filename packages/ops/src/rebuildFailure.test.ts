@@ -21,7 +21,11 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
-function trippingStore(inner: ObjectStore, matches: (key: string) => boolean, trip: () => void): { store: ObjectStore; arm: () => void } {
+function trippingStore(
+  inner: ObjectStore,
+  matches: (key: string) => boolean,
+  trip: () => void,
+): { store: ObjectStore; arm: () => void } {
   let armed = false;
   return {
     store: {
@@ -67,19 +71,28 @@ const answersFor = (h: Harness): string => h.answers({ "access-changes": "accept
 async function expectUnchanged(h: Harness, bucket: MemoryBucket): Promise<void> {
   expect((await h.app.status()).state).toBe("started");
   expect(h.app.rows("pages")).toContainEqual({ id: "home", title: "Home", body: "edited after the backup" });
-  expect([...bucket.objects.keys()].filter((key) => key.startsWith(LOCATION) && key.includes("-pre-restore-"))).toEqual([]);
+  expect([...bucket.objects.keys()].filter((key) => key.startsWith(LOCATION) && key.includes("-pre-restore-"))).toEqual(
+    [],
+  );
 }
 
 describe("a restore whose rebuild of the current database fails on the store", () => {
   it("ends as interrupted on SIGTERM and starts the app again unchanged, never as an unreadable replica", async () => {
     const bucket = new MemoryBucket("rebuild-sigterm");
     const signals = new EventEmitter();
-    const tripping = trippingStore(memoryStore(bucket), (key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db"), () => signals.emit("SIGTERM"));
+    const tripping = trippingStore(
+      memoryStore(bucket),
+      (key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db"),
+      () => signals.emit("SIGTERM"),
+    );
     const h = createHarness({ store: memoryStore(bucket) });
     try {
       const id = await editedAfterBackup(h);
       armAfterStop(h, tripping.arm);
-      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)], { signals, stores: () => tripping.store });
+      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)], {
+        signals,
+        stores: () => tripping.store,
+      });
       expect(restored.stderr).not.toContain("cannot be read");
       expect(restored.stderr).toContain("interrupted by SIGTERM");
       expect(restored.code).toBe(1);
@@ -102,7 +115,9 @@ describe("a restore whose rebuild of the current database fails on the store", (
     try {
       const id = await editedAfterBackup(h);
       armAfterStop(h, tripping.arm);
-      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)], { stores: () => tripping.store });
+      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)], {
+        stores: () => tripping.store,
+      });
       expect(restored.stderr).not.toContain("cannot be read");
       expect(restored.stderr).toContain("socket timed out while reading the segment");
       expect(restored.code).toBe(1);
@@ -125,7 +140,9 @@ describe("a restore whose rebuild of the current database finds the local disk f
       const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)]);
       diskFull.on = false;
       expect(restored.stderr).not.toContain("cannot be read");
-      expect(restored.stderr).toMatch(/could not write the restored image.*: no space left in \/.*\nhint: free space on this machine, or raise its quota\n/s);
+      expect(restored.stderr).toMatch(
+        /could not write the restored image.*: no space left in \/.*\nhint: free space on this machine, or raise its quota\n/s,
+      );
       expect(restored.code).toBe(1);
       await expectUnchanged(h, bucket);
     } finally {

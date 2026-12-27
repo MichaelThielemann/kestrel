@@ -61,7 +61,11 @@ function installShutdown(core: ProjectCore, kestrel: Kestrel): void {
     core.consoleLogger.info("kestrel stopping", { signal });
     void kestrel.stop().then(
       ({ drained }) => {
-        if (!drained) core.consoleLogger.error("shutdown deadline hit with runs or connections still open, closing anyway", { signal, hint: "raise shutdownTimeoutMs, or split the pipeline that runs longer" });
+        if (!drained)
+          core.consoleLogger.error("shutdown deadline hit with runs or connections still open, closing anyway", {
+            signal,
+            hint: "raise shutdownTimeoutMs, or split the pipeline that runs longer",
+          });
         process.exit(drained ? 0 : 1);
       },
       (err: unknown) => {
@@ -77,7 +81,9 @@ function installShutdown(core: ProjectCore, kestrel: Kestrel): void {
 /** `kestrel start`: boots the project in the process cwd with its own core and starts the triggers. */
 export async function run(argv: readonly string[]): Promise<number | undefined> {
   if (argv.length > 0) {
-    process.stderr.write(`kestrel start: unexpected argument "${argv[0] ?? ""}"; start takes no options and runs in the current directory\n`);
+    process.stderr.write(
+      `kestrel start: unexpected argument "${argv[0] ?? ""}"; start takes no options and runs in the current directory\n`,
+    );
     return 2;
   }
   const root = process.cwd();
@@ -91,12 +97,23 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
     const modules = await core.loadModules(root, config);
     const pipelines = await core.loadPipelines(root, config.pipelinesDir ?? "./pipelines");
-    const kestrel = await core.boot({ config, modules, pipelines, logger: core.consoleLogger, root, localStart: core.localStartRequested?.() === true });
+    const kestrel = await core.boot({
+      config,
+      modules,
+      pipelines,
+      logger: core.consoleLogger,
+      root,
+      localStart: core.localStartRequested?.() === true,
+    });
     core.writeBootReport?.(kestrel);
     await kestrel.start();
     installFatalHandlers(core, kestrel);
     installShutdown(core, kestrel);
-    core.consoleLogger.info("kestrel started", { modules: config.modules.length, pipelines: kestrel.pipelines.size, triggers: kestrel.config.triggers.length });
+    core.consoleLogger.info("kestrel started", {
+      modules: config.modules.length,
+      pipelines: kestrel.pipelines.size,
+      triggers: kestrel.config.triggers.length,
+    });
     return undefined;
   } catch (err) {
     const host = hostPackage(root);

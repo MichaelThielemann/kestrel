@@ -1,5 +1,10 @@
 import type { Completeness, Gaps } from "@michaelthielemann/kestrel-contracts/completeness";
-import type { Content, ContentDocument, ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  Content,
+  ContentDocument,
+  ContentError,
+  ContentModel,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { documentGaps, type GapRules } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
@@ -33,13 +38,20 @@ export function assertLiveRules(model: ContentModel, rules: Readonly<Record<stri
     const declared = Object.hasOwn(type.fields, field) ? type.fields[field] : undefined;
     if (declared === undefined) return refuse(`liveWhen.${collection} names unknown field "${field}"`);
     const { options } = contentFieldDefinition(declared);
-    if (options !== undefined && !options.includes(equals)) refuse(`liveWhen.${collection}: "${equals}" is no option of "${field}" (${options.join(", ")})`);
+    if (options !== undefined && !options.includes(equals))
+      refuse(`liveWhen.${collection}: "${equals}" is no option of "${field}" (${options.join(", ")})`);
   }
 }
 
-function gapRules(model: ContentModel, completeness: Completeness | undefined, collection: string, only?: string): GapRules {
+function gapRules(
+  model: ContentModel,
+  completeness: Completeness | undefined,
+  collection: string,
+  only?: string,
+): GapRules {
   const fields = model.types[collection]?.fields ?? {};
-  const judged = only === undefined ? fields : Object.fromEntries(Object.entries(fields).filter(([field]) => field === only));
+  const judged =
+    only === undefined ? fields : Object.fromEntries(Object.entries(fields).filter(([field]) => field === only));
   return { type: collection, fields: judged, ...(completeness === undefined ? {} : { completeness }) };
 }
 
@@ -56,7 +68,13 @@ function storedGaps(rules: GapRules, stored: ContentDocument): Gaps {
   }
 }
 
-function moreGaps(model: ContentModel, completeness: Completeness | undefined, collection: string, current: ContentDocument, patch: Record<string, unknown>): FieldProblem[] {
+function moreGaps(
+  model: ContentModel,
+  completeness: Completeness | undefined,
+  collection: string,
+  current: ContentDocument,
+  patch: Record<string, unknown>,
+): FieldProblem[] {
   const next = { ...current, ...patch };
   return Object.keys(patch).flatMap((field) => {
     const rules = gapRules(model, completeness, collection, field);
@@ -103,17 +121,23 @@ function after(migration: Migration, context: MigrationContext): Readonly<Record
  * field the languages share counting for each live one. Throws `MarkupRefused` where the rule of a field cannot read a
  * text in HTML that would be live then.
  */
-export async function openedGaps(content: Content, completeness: Completeness | undefined, write: Write): Promise<Result<OpenedGaps | null, ContentError>> {
+export async function openedGaps(
+  content: Content,
+  completeness: Completeness | undefined,
+  write: Write,
+): Promise<Result<OpenedGaps | null, ContentError>> {
   const { migration, rule, documentId, locale, current, carried } = write;
   const patch = given(write.patch);
   const model = content.model();
   const fields = model.types[migration.collection]?.fields ?? {};
   const localized = (field: string): boolean => contentFieldDefinition(fields[field] ?? "text").localized === true;
-  const isLive = (document: Readonly<Record<string, unknown>>): boolean => rule === true || document[rule.field] === rule.equals;
+  const isLive = (document: Readonly<Record<string, unknown>>): boolean =>
+    rule === true || document[rule.field] === rule.equals;
   const perLocale = rule !== true && localized(rule.field);
   const next = { ...current, ...patch };
   const sharedPatch = Object.fromEntries(Object.entries(patch).filter(([field]) => !localized(field)));
-  const inUse = (language: string | undefined, document: ContentDocument): boolean => language === undefined || language === model.defaultLocale || document._translations?.[language] === true;
+  const inUse = (language: string | undefined, document: ContentDocument): boolean =>
+    language === undefined || language === model.defaultLocale || document._translations?.[language] === true;
 
   const others = async (): Promise<Result<View[], ContentError>> => {
     const views: View[] = [];
@@ -122,7 +146,10 @@ export async function openedGaps(content: Content, completeness: Completeness | 
       const stored = await content.get(migration.collection, documentId, { locale: other });
       if (isErr(stored)) return stored;
       if (stored.value === null || (!perLocale && !inUse(other, stored.value))) continue;
-      views.push({ locale: other, document: after(migration, { document: { ...stored.value, ...carried, ...sharedPatch }, locale: other }) });
+      views.push({
+        locale: other,
+        document: after(migration, { document: { ...stored.value, ...carried, ...sharedPatch }, locale: other }),
+      });
     }
     return ok(views);
   };

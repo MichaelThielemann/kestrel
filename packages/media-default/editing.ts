@@ -24,7 +24,9 @@ export function createEditing(rt: Runtime) {
       for (const parent of parentsOf(folder)) if (!counts.has(parent)) counts.set(parent, 0);
     }
     counts.delete("");
-    return ok([...counts].map(([folder, count]) => ({ folder, count })).sort((a, b) => a.folder.localeCompare(b.folder)));
+    return ok(
+      [...counts].map(([folder, count]) => ({ folder, count })).sort((a, b) => a.folder.localeCompare(b.folder)),
+    );
   };
 
   const createFolder: Media["createFolder"] = async (path) => {
@@ -43,19 +45,35 @@ export function createEditing(rt: Runtime) {
     if (isErr(source)) return source;
     const target = await namedFolder(rt, to, "path");
     if (isErr(target)) return target;
-    if (source.value === "" || target.value === "") return err(failure("VALIDATION", "media/default: folder path must not be empty"));
+    if (source.value === "" || target.value === "")
+      return err(failure("VALIDATION", "media/default: folder path must not be empty"));
     const sourceExists = await rt.rows.folderExists(source.value);
     if (isErr(sourceExists)) return sourceExists;
     if (!sourceExists.value) return ok(null);
-    if (target.value === source.value || target.value.startsWith(`${source.value}/`)) return err(failure("CONFLICT", `media/default: cannot move ${source.value} into itself`, { details: { collection: FOLDERS, field: "path", reason: "into-itself" } }));
+    if (target.value === source.value || target.value.startsWith(`${source.value}/`))
+      return err(
+        failure("CONFLICT", `media/default: cannot move ${source.value} into itself`, {
+          details: { collection: FOLDERS, field: "path", reason: "into-itself" },
+        }),
+      );
     const targetExists = await rt.rows.folderExists(target.value);
     if (isErr(targetExists)) return targetExists;
-    if (targetExists.value) return err(failure("CONFLICT", `media/default: folder ${target.value} already exists`, { details: { collection: FOLDERS, field: "path", reason: "exists" } }));
+    if (targetExists.value)
+      return err(
+        failure("CONFLICT", `media/default: folder ${target.value} already exists`, {
+          details: { collection: FOLDERS, field: "path", reason: "exists" },
+        }),
+      );
     const inSubtree = await rt.rows.subtreeItems(source.value);
     if (isErr(inSubtree)) return inSubtree;
     const found = await rt.removal.finishRemoving(inSubtree.value);
     if (isErr(found)) return found;
-    const inner = await checkInnerFolders(rt, source.value, target.value, found.value.map((item) => item.folder));
+    const inner = await checkInnerFolders(
+      rt,
+      source.value,
+      target.value,
+      found.value.map((item) => item.folder),
+    );
     if (isErr(inner)) return inner;
     const retarget = (folder: string): string => target.value + folder.slice(source.value.length);
     const live = found.value.filter(isLive);
@@ -70,10 +88,15 @@ export function createEditing(rt: Runtime) {
     const page = await db.findMany<{ id: string; path: string }>(FOLDERS, { path: source.value }, { limit: 1 });
     if (isErr(page)) return page;
     const rows = [...page.value.items];
-    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", source.value, async (row) => {
-      rows.push(row);
-      return ok();
-    });
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(
+      FOLDERS,
+      "path",
+      source.value,
+      async (row) => {
+        rows.push(row);
+        return ok();
+      },
+    );
     if (isErr(nested)) return nested;
     for (const row of rows) {
       const renamed = await db.updateOne(FOLDERS, row.id, { path: retarget(row.path) });
@@ -100,7 +123,12 @@ export function createEditing(rt: Runtime) {
       return ok();
     });
     if (isErr(nested)) return nested;
-    if (!recursive && (found.length > 0 || subfolders > 0)) return err(failure("CONFLICT", `media/default: folder ${clean.value} is not empty`, { details: { collection: FOLDERS, field: "path", reason: "not-empty" } }));
+    if (!recursive && (found.length > 0 || subfolders > 0))
+      return err(
+        failure("CONFLICT", `media/default: folder ${clean.value} is not empty`, {
+          details: { collection: FOLDERS, field: "path", reason: "not-empty" },
+        }),
+      );
     return ok({ path: clean.value, ids: found.map((i) => i.id) });
   };
 
@@ -121,10 +149,15 @@ export function createEditing(rt: Runtime) {
       ids.push(item.id);
     }
     const subfolderIds: string[] = [];
-    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
-      subfolderIds.push(row.id);
-      return ok();
-    });
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(
+      FOLDERS,
+      "path",
+      clean.value,
+      async (row) => {
+        subfolderIds.push(row.id);
+        return ok();
+      },
+    );
     if (isErr(nested)) return nested;
     const removedFolder = await db.deleteMany(FOLDERS, { path: clean.value });
     if (isErr(removedFolder)) return removedFolder;

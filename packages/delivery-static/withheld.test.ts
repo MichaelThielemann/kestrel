@@ -15,7 +15,16 @@ import { WITHHELD_CHANGE } from "./constants.ts";
 import { touches } from "./helpers.ts";
 
 const model: ContentModel = {
-  types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } } } },
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text" },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
+  },
 };
 
 const MOVED: RenderWithheld = { kind: "withheld", reason: "redirected", target: "/elsewhere" };
@@ -24,7 +33,12 @@ const MOVED_RECORD = { reason: "redirected", target: "/elsewhere" };
 
 function fakeContent() {
   const rows = new Map<string, Record<string, unknown>>();
-  const doc = (row: Record<string, unknown>): ContentDocument => ({ id: String(row.id), createdAt: 1, updatedAt: 1, ...row });
+  const doc = (row: Record<string, unknown>): ContentDocument => ({
+    id: String(row.id),
+    createdAt: 1,
+    updatedAt: 1,
+    ...row,
+  });
   const content: Content = {
     model: () => model,
     validate: () => ({ ok: true, data: {} }),
@@ -34,7 +48,10 @@ function fakeContent() {
     },
     async list(_type, filter = {}, options = {}) {
       const all = [...rows.values()].map(doc).filter((d) => matchesFilter(d, filter));
-      return ok({ items: all.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? all.length)), total: all.length });
+      return ok({
+        items: all.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? all.length)),
+        total: all.length,
+      });
     },
     create: () => Promise.reject(new Error("n/a")),
     set: () => Promise.reject(new Error("n/a")),
@@ -72,7 +89,9 @@ function fakeBlobs(): Blobstore & { files: Map<string, string> } {
       throw new Error("n/a");
     },
     async list(prefix) {
-      return ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, size: value.length })));
+      return ok(
+        [...files].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, size: value.length })),
+      );
     },
   };
 }
@@ -93,13 +112,17 @@ function fakeRenderer(answers: Answers): Renderer {
       await answers.during?.();
       if (answers.failing.has(input.path)) return err(renderFailed("boom"));
       const withheld = answers.perFormat.get(input.format) ?? answers.at.get(input.path);
-      const answer: RenderOutcome = withheld ?? { kind: "rendered", data: `<main>${input.path} v${answers.version}</main>`, contentType: "text/html", extension: input.format };
+      const answer: RenderOutcome = withheld ?? {
+        kind: "rendered",
+        data: `<main>${input.path} v${answers.version}</main>`,
+        contentType: "text/html",
+        extension: input.format,
+      };
       await answers.after?.();
       return ok(answer);
     },
   };
 }
-
 
 interface Options {
   redirectedFiles?: "keep" | "remove";
@@ -113,7 +136,14 @@ async function harness(options: Options = {}) {
   const db = options.db ?? createFakePersistence();
   const infos: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
   const logger: Logger = { step() {}, info: (message, data) => void infos.push({ message, data }), error() {} };
-  const answers: Answers = { at: new Map(), perFormat: new Map(), failing: new Set(), version: 1, during: undefined, after: undefined };
+  const answers: Answers = {
+    at: new Map(),
+    perFormat: new Map(),
+    failing: new Set(),
+    version: 1,
+    during: undefined,
+    after: undefined,
+  };
   const events = { emit: async () => {}, on: () => () => {} };
   const clock = { at: 1_000_000 };
   const config = configSchema.parse({
@@ -125,11 +155,19 @@ async function harness(options: Options = {}) {
     dependencies: { render: "events" },
     ...(options.redirectedFiles === undefined ? {} : { redirectedFiles: options.redirectedFiles }),
   });
-  const delivery: Delivery = await createDeliveryStatic(config, { content, site, renderer: fakeRenderer(answers), blobs, db, logger, events }, () => clock.at);
+  const delivery: Delivery = await createDeliveryStatic(
+    config,
+    { content, site, renderer: fakeRenderer(answers), blobs, db, logger, events },
+    () => clock.at,
+  );
   const publish = async (id: string) => expectOk(await delivery.publish("pages", id))[0];
-  const pageFiles = () => [...blobs.files.keys()].filter((key) => key.endsWith("index.html") || key.endsWith("index.pdf")).sort();
+  const pageFiles = () =>
+    [...blobs.files.keys()].filter((key) => key.endsWith("index.html") || key.endsWith("index.pdf")).sort();
   const row = async (id: string) => expectOk(await db.findOne<StatusRow>(STATUS, { docId: id }));
-  const marked = async () => expectOk(await db.findMany<StatusRow>(STATUS, { staleToken: { ne: null } }, { sort: { id: "asc" } })).items.map((item) => item.docId);
+  const marked = async () =>
+    expectOk(await db.findMany<StatusRow>(STATUS, { staleToken: { ne: null } }, { sort: { id: "asc" } })).items.map(
+      (item) => item.docId,
+    );
   const drain = async () => {
     for (const docId of await marked()) expectOk(await delivery.republishOutput({ type: "pages", docId, locale: "" }));
   };
@@ -150,14 +188,33 @@ async function publishedThenWithheld(options: Options = {}, answer: RenderWithhe
 describe("delivery/static: a withheld address", () => {
   it("keeps the files of the last render of a redirected address by default", async () => {
     const h = await publishedThenWithheld();
-    expect(h.status).toMatchObject({ state: "withheld", path: "/old", error: null, stale: false, staleFailed: false, dependencies: null, withheld: { reason: "redirected", target: "/elsewhere", filesKept: true } });
+    expect(h.status).toMatchObject({
+      state: "withheld",
+      path: "/old",
+      error: null,
+      stale: false,
+      staleFailed: false,
+      dependencies: null,
+      withheld: { reason: "redirected", target: "/elsewhere", filesKept: true },
+    });
     expect(h.pageFiles()).toEqual(["site/old/index.html"]);
-    expect(await h.row("p1")).toMatchObject({ state: "withheld", path: "/old", writtenKeys: { html: "site/old/index.html" }, withheld: { reason: "redirected", target: "/elsewhere" }, depSet: null });
+    expect(await h.row("p1")).toMatchObject({
+      state: "withheld",
+      path: "/old",
+      writtenKeys: { html: "site/old/index.html" },
+      withheld: { reason: "redirected", target: "/elsewhere" },
+      depSet: null,
+    });
   });
 
   it("removes them with redirectedFiles: remove", async () => {
     const h = await publishedThenWithheld({ redirectedFiles: "remove" });
-    expect(h.status).toMatchObject({ state: "withheld", path: "/old", error: null, withheld: { reason: "redirected", target: "/elsewhere", filesKept: false } });
+    expect(h.status).toMatchObject({
+      state: "withheld",
+      path: "/old",
+      error: null,
+      withheld: { reason: "redirected", target: "/elsewhere", filesKept: false },
+    });
     expect(h.pageFiles()).toEqual([]);
     expect(await h.row("p1")).toMatchObject({ writtenKeys: {}, pendingRemoval: null });
   });
@@ -178,25 +235,36 @@ describe("delivery/static: a withheld address", () => {
     expect(h.pageFiles()).toEqual([]);
   });
 
-  it.each(["keep", "remove"] as const)("leaves a page with no file behind when it was never rendered (%s)", async (redirectedFiles) => {
-    const h = await harness({ redirectedFiles });
-    h.put("p1", "old");
-    h.answers.at.set("/old", MOVED);
-    expect(await h.publish("p1")).toMatchObject({ state: "withheld", path: "/old", publishedAt: null, withheld: { filesKept: false } });
-    h.blobs.files.set("site/old/index.html", "somebody else's file");
-    expectOk(await h.delivery.unpublish("pages", "p1"));
-    expect(h.pageFiles()).toEqual(["site/old/index.html"]);
-  });
+  it.each(["keep", "remove"] as const)(
+    "leaves a page with no file behind when it was never rendered (%s)",
+    async (redirectedFiles) => {
+      const h = await harness({ redirectedFiles });
+      h.put("p1", "old");
+      h.answers.at.set("/old", MOVED);
+      expect(await h.publish("p1")).toMatchObject({
+        state: "withheld",
+        path: "/old",
+        publishedAt: null,
+        withheld: { filesKept: false },
+      });
+      h.blobs.files.set("site/old/index.html", "somebody else's file");
+      expectOk(await h.delivery.unpublish("pages", "p1"));
+      expect(h.pageFiles()).toEqual(["site/old/index.html"]);
+    },
+  );
 
-  it.each(["keep", "remove"] as const)("removes the files of the old path when the withheld address is a new one (%s)", async (redirectedFiles) => {
-    const h = await harness({ redirectedFiles });
-    h.put("p1", "old");
-    await h.publish("p1");
-    h.put("p1", "new");
-    h.answers.at.set("/new", MOVED);
-    expect(await h.publish("p1")).toMatchObject({ state: "withheld", path: "/new", withheld: { filesKept: false } });
-    expect(h.pageFiles()).toEqual([]);
-  });
+  it.each(["keep", "remove"] as const)(
+    "removes the files of the old path when the withheld address is a new one (%s)",
+    async (redirectedFiles) => {
+      const h = await harness({ redirectedFiles });
+      h.put("p1", "old");
+      await h.publish("p1");
+      h.put("p1", "new");
+      h.answers.at.set("/new", MOVED);
+      expect(await h.publish("p1")).toMatchObject({ state: "withheld", path: "/new", withheld: { filesKept: false } });
+      expect(h.pageFiles()).toEqual([]);
+    },
+  );
 
   it.each(["keep", "remove"] as const)("is not failed, not stale and not retried (%s)", async (redirectedFiles) => {
     const h = await harness({ redirectedFiles });
@@ -213,27 +281,31 @@ describe("delivery/static: a withheld address", () => {
     expect(await h.row("p1")).toMatchObject({ state: "withheld", error: null, staleAttempts: 0 });
   });
 
-  it.each(["keep", "remove"] as const)("is in none of the index files, also when it is the only page (%s)", async (redirectedFiles) => {
-    const h = await harness({ redirectedFiles });
-    h.put("p1", "old");
-    h.put("p2", "other");
-    await h.publish("p1");
-    await h.publish("p2");
-    expectOk(await h.delivery.exportIndexes());
-    expectOk(await h.delivery.exportLlmsFull());
-    expect(h.blobs.files.get("site/sitemap.xml")).toContain("https://site.example/old");
-    h.answers.at.set("/old", MOVED);
-    await h.publish("p1");
-    expectOk(await h.delivery.exportIndexes());
-    expectOk(await h.delivery.exportLlmsFull());
-    for (const name of ["sitemap.xml", "llms.txt", "llms-full.txt"]) expect(h.blobs.files.get(`site/${name}`), name).not.toContain("https://site.example/old");
-    h.answers.at.set("/other", GONE);
-    await h.publish("p2");
-    expect(expectOk(await h.delivery.exportIndexes())).toEqual({ entries: 0 });
-    expectOk(await h.delivery.exportLlmsFull());
-    expect(h.blobs.files.has("site/sitemap.xml")).toBe(false);
-    expect(h.blobs.files.get("site/llms.txt")).not.toContain("https://site.example/");
-  });
+  it.each(["keep", "remove"] as const)(
+    "is in none of the index files, also when it is the only page (%s)",
+    async (redirectedFiles) => {
+      const h = await harness({ redirectedFiles });
+      h.put("p1", "old");
+      h.put("p2", "other");
+      await h.publish("p1");
+      await h.publish("p2");
+      expectOk(await h.delivery.exportIndexes());
+      expectOk(await h.delivery.exportLlmsFull());
+      expect(h.blobs.files.get("site/sitemap.xml")).toContain("https://site.example/old");
+      h.answers.at.set("/old", MOVED);
+      await h.publish("p1");
+      expectOk(await h.delivery.exportIndexes());
+      expectOk(await h.delivery.exportLlmsFull());
+      for (const name of ["sitemap.xml", "llms.txt", "llms-full.txt"])
+        expect(h.blobs.files.get(`site/${name}`), name).not.toContain("https://site.example/old");
+      h.answers.at.set("/other", GONE);
+      await h.publish("p2");
+      expect(expectOk(await h.delivery.exportIndexes())).toEqual({ entries: 0 });
+      expectOk(await h.delivery.exportLlmsFull());
+      expect(h.blobs.files.has("site/sitemap.xml")).toBe(false);
+      expect(h.blobs.files.get("site/llms.txt")).not.toContain("https://site.example/");
+    },
+  );
 
   it("is counted by reason, with the switch position in the stale status and the first outputs of each reason in the status of its type", async () => {
     const h = await harness();
@@ -242,15 +314,42 @@ describe("delivery/static: a withheld address", () => {
       h.answers.at.set(`/s${i}`, i === 0 ? GONE : MOVED);
       await h.publish(`p${String(i).padStart(2, "0")}`);
     }
-    expect(expectOk(await h.delivery.readStaleStatus()).withheld).toEqual({ redirected: 24, gone: 1, redirectedFiles: "keep" });
+    expect(expectOk(await h.delivery.readStaleStatus()).withheld).toEqual({
+      redirected: 24,
+      gone: 1,
+      redirectedFiles: "keep",
+    });
     const status = expectOk(await h.delivery.readTypeStatus("pages"));
     expect(status.withheld).toMatchObject({ redirected: 24, gone: 1 });
     expect(status.withheld.outputs).toHaveLength(21);
-    expect(status.withheld.outputs[0]).toEqual({ type: "pages", docId: "p00", locale: "", path: "/s0", reason: "gone", filesKept: false });
-    expect(status.withheld.outputs[1]).toEqual({ type: "pages", docId: "p01", locale: "", path: "/s1", reason: "redirected", target: "/elsewhere", filesKept: false });
+    expect(status.withheld.outputs[0]).toEqual({
+      type: "pages",
+      docId: "p00",
+      locale: "",
+      path: "/s0",
+      reason: "gone",
+      filesKept: false,
+    });
+    expect(status.withheld.outputs[1]).toEqual({
+      type: "pages",
+      docId: "p01",
+      locale: "",
+      path: "/s1",
+      reason: "redirected",
+      target: "/elsewhere",
+      filesKept: false,
+    });
     const removing = await harness({ redirectedFiles: "remove" });
-    expect(expectOk(await removing.delivery.readStaleStatus()).withheld).toEqual({ redirected: 0, gone: 0, redirectedFiles: "remove" });
-    expect(expectOk(await removing.delivery.readTypeStatus("pages")).withheld).toEqual({ redirected: 0, gone: 0, outputs: [] });
+    expect(expectOk(await removing.delivery.readStaleStatus()).withheld).toEqual({
+      redirected: 0,
+      gone: 0,
+      redirectedFiles: "remove",
+    });
+    expect(expectOk(await removing.delivery.readTypeStatus("pages")).withheld).toEqual({
+      redirected: 0,
+      gone: 0,
+      outputs: [],
+    });
   });
 
   it("lists up to 20 outputs of each reason in id order, however many of the other reason come first", async () => {
@@ -263,7 +362,10 @@ describe("delivery/static: a withheld address", () => {
     }
     const { withheld } = expectOk(await h.delivery.readTypeStatus("pages"));
     expect(withheld).toMatchObject({ redirected: 25, gone: 22 });
-    expect(withheld.outputs.map((output) => [output.docId, output.reason])).toEqual([...ids.slice(0, 20).map((id) => [id, "redirected"]), ...ids.slice(25, 45).map((id) => [id, "gone"])]);
+    expect(withheld.outputs.map((output) => [output.docId, output.reason])).toEqual([
+      ...ids.slice(0, 20).map((id) => [id, "redirected"]),
+      ...ids.slice(25, 45).map((id) => [id, "gone"]),
+    ]);
   });
 
   it("counts withheld documents in publishAll", async () => {
@@ -279,7 +381,11 @@ describe("delivery/static: a withheld address", () => {
     h.put("p1", "old");
     await h.publish("p1");
     h.answers.perFormat.set("pdf", MOVED);
-    expect(await h.publish("p1")).toMatchObject({ state: "error", error: "the formats disagree on whether /old is withheld", withheld: null });
+    expect(await h.publish("p1")).toMatchObject({
+      state: "error",
+      error: "the formats disagree on whether /old is withheld",
+      withheld: null,
+    });
     expect(h.pageFiles()).toEqual(["site/old/index.html", "site/old/index.pdf"]);
   });
 
@@ -370,8 +476,13 @@ describe("delivery/static: a withheld address", () => {
     expect(h.pageFiles()).not.toContain("site/old/index.html");
     h.clock.at += 10 * 60_000;
     expectOk(await h.delivery.resumeStale());
-    expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ orphans: { count: 0 }, withheld: { redirected: 1 } });
-    expect(expectOk(await h.delivery.readTypeStatus("pages")).withheld).toMatchObject({ outputs: [{ filesKept: false }] });
+    expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({
+      orphans: { count: 0 },
+      withheld: { redirected: 1 },
+    });
+    expect(expectOk(await h.delivery.readTypeStatus("pages")).withheld).toMatchObject({
+      outputs: [{ filesKept: false }],
+    });
   });
 
   it("does not own its path once its files are removed", async () => {
@@ -398,7 +509,9 @@ describe("delivery/static: a withheld address", () => {
 
   it("is rendered again by markAll, a new build and a move", async () => {
     const h = await publishedThenWithheld({ redirectedFiles: "remove" });
-    expect(expectOk(await h.delivery.markMoved([{ type: "pages", id: "p1", locale: "", from: "/a", to: "/old" }]))).toEqual({ marked: 1 });
+    expect(
+      expectOk(await h.delivery.markMoved([{ type: "pages", id: "p1", locale: "", from: "/a", to: "/old" }])),
+    ).toEqual({ marked: 1 });
     await h.drain();
     expect(expectOk(await h.delivery.markAll("pages"))).toEqual({ marked: 1 });
     h.answers.at.clear();
@@ -411,7 +524,15 @@ describe("delivery/static: a withheld address", () => {
 describe("delivery/static: markPaths, markWithheld and servedPaths", () => {
   async function mixed(redirectedFiles: "keep" | "remove" = "keep") {
     const h = await harness({ redirectedFiles });
-    for (const [id, slug] of [["a", "live"], ["b", "error"], ["c", "moved"], ["d", "gone"], ["e", "draft"], ["f", "untouched"]] as const) h.put(id, slug);
+    for (const [id, slug] of [
+      ["a", "live"],
+      ["b", "error"],
+      ["c", "moved"],
+      ["d", "gone"],
+      ["e", "draft"],
+      ["f", "untouched"],
+    ] as const)
+      h.put(id, slug);
     for (const id of ["a", "b", "c", "d", "e", "f"]) await h.publish(id);
     h.answers.failing.add("/error");
     await h.publish("b");
@@ -428,12 +549,16 @@ describe("delivery/static: markPaths, markWithheld and servedPaths", () => {
 
   it("lists every live, failed and withheld path", async () => {
     const h = await mixed();
-    expect(expectOk(await h.delivery.servedPaths())).toEqual({ paths: ["/live", "/error", "/moved", "/gone", "/untouched"] });
+    expect(expectOk(await h.delivery.servedPaths())).toEqual({
+      paths: ["/live", "/error", "/moved", "/gone", "/untouched"],
+    });
   });
 
   it("marks the live, failed and gone outputs at the given paths, no draft and no redirected one", async () => {
     const h = await mixed();
-    expect(expectOk(await h.delivery.markPaths(["/live", "/error", "/moved", "/gone", "/draft", "/nowhere"]))).toEqual({ marked: 3 });
+    expect(expectOk(await h.delivery.markPaths(["/live", "/error", "/moved", "/gone", "/draft", "/nowhere"]))).toEqual({
+      marked: 3,
+    });
     expect(await h.marked()).toEqual(["a", "b", "d"]);
   });
 
@@ -445,15 +570,18 @@ describe("delivery/static: markPaths, markWithheld and servedPaths", () => {
     expect(await h.marked()).toEqual(["c", "d"]);
   });
 
-  it.each(["keep", "remove"] as const)("brings a page back once the address is no longer redirected (%s)", async (redirectedFiles) => {
-    const h = await mixed(redirectedFiles);
-    h.answers.at.delete("/moved");
-    h.answers.version = 2;
-    expectOk(await h.delivery.markWithheld("redirected"));
-    await h.drain();
-    expect(await h.row("c")).toMatchObject({ state: "live", withheld: null });
-    expect(h.blobs.files.get("site/moved/index.html")).toContain("v2");
-  });
+  it.each(["keep", "remove"] as const)(
+    "brings a page back once the address is no longer redirected (%s)",
+    async (redirectedFiles) => {
+      const h = await mixed(redirectedFiles);
+      h.answers.at.delete("/moved");
+      h.answers.version = 2;
+      expectOk(await h.delivery.markWithheld("redirected"));
+      await h.drain();
+      expect(await h.row("c")).toMatchObject({ state: "live", withheld: null });
+      expect(h.blobs.files.get("site/moved/index.html")).toContain("v2");
+    },
+  );
 });
 
 describe("delivery/static: a withheld answer that is already outdated when it is stored", () => {
@@ -464,22 +592,25 @@ describe("delivery/static: a withheld answer that is already outdated when it is
     };
   }
 
-  it.each(["live", "never rendered"] as const)("is marked again when the address stops being redirected during the render of a %s page", async (before) => {
-    const h = await harness();
-    h.put("p1", "old");
-    if (before === "live") await h.publish("p1");
-    h.answers.at.set("/old", MOVED);
-    once(h, async () => {
-      h.answers.at.clear();
-      expect(expectOk(await h.delivery.markWithheld("redirected"))).toEqual({ marked: 0 });
-    });
-    await h.publish("p1");
-    expect(await h.marked()).toEqual(["p1"]);
-    expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ stale: 1, failed: 0 });
-    await h.drain();
-    expect(await h.row("p1")).toMatchObject({ state: "live", withheld: null, staleToken: null });
-    expect(h.pageFiles()).toEqual(["site/old/index.html"]);
-  });
+  it.each(["live", "never rendered"] as const)(
+    "is marked again when the address stops being redirected during the render of a %s page",
+    async (before) => {
+      const h = await harness();
+      h.put("p1", "old");
+      if (before === "live") await h.publish("p1");
+      h.answers.at.set("/old", MOVED);
+      once(h, async () => {
+        h.answers.at.clear();
+        expect(expectOk(await h.delivery.markWithheld("redirected"))).toEqual({ marked: 0 });
+      });
+      await h.publish("p1");
+      expect(await h.marked()).toEqual(["p1"]);
+      expect(expectOk(await h.delivery.readStaleStatus())).toMatchObject({ stale: 1, failed: 0 });
+      await h.drain();
+      expect(await h.row("p1")).toMatchObject({ state: "live", withheld: null, staleToken: null });
+      expect(h.pageFiles()).toEqual(["site/old/index.html"]);
+    },
+  );
 
   it("is marked by reason when its render stores between the path marks and the reason marks", async () => {
     const h = await harness();
@@ -508,20 +639,23 @@ describe("delivery/static: a withheld answer that is already outdated when it is
     expect(await h.marked()).toEqual([]);
   });
 
-  it.each(["keep", "remove"] as const)("marks the page again when a live render loses against it (%s)", async (redirectedFiles) => {
-    const h = await harness({ redirectedFiles });
-    h.put("p1", "old");
-    await h.publish("p1");
-    once(h, async () => {
-      h.answers.at.set("/old", MOVED);
+  it.each(["keep", "remove"] as const)(
+    "marks the page again when a live render loses against it (%s)",
+    async (redirectedFiles) => {
+      const h = await harness({ redirectedFiles });
+      h.put("p1", "old");
       await h.publish("p1");
-    });
-    expect(await h.publish("p1")).toMatchObject({ state: "withheld", stale: true, staleFailed: false });
-    expect(await h.marked()).toEqual(["p1"]);
-    await h.drain();
-    expect(await h.marked()).toEqual([]);
-    expect(await h.row("p1")).toMatchObject({ state: "withheld", staleAttempts: 0 });
-  });
+      once(h, async () => {
+        h.answers.at.set("/old", MOVED);
+        await h.publish("p1");
+      });
+      expect(await h.publish("p1")).toMatchObject({ state: "withheld", stale: true, staleFailed: false });
+      expect(await h.marked()).toEqual(["p1"]);
+      await h.drain();
+      expect(await h.marked()).toEqual([]);
+      expect(await h.row("p1")).toMatchObject({ state: "withheld", staleAttempts: 0 });
+    },
+  );
 
   async function coverByRule(h: Awaited<ReturnType<typeof harness>>, path: string) {
     h.answers.at.set(path, MOVED);
@@ -535,22 +669,25 @@ describe("delivery/static: a withheld answer that is already outdated when it is
     ["first publish", "remove"],
     ["move", "keep"],
     ["move", "remove"],
-  ] as const)("marks a live page once when a rule covers its new path during the render (%s, %s)", async (kind, redirectedFiles) => {
-    const h = await harness({ redirectedFiles });
-    h.put("p1", "old");
-    if (kind === "move") {
-      await h.publish("p1");
-      h.put("p1", "new");
-    }
-    const path = kind === "move" ? "/new" : "/old";
-    once(h, () => coverByRule(h, path));
-    expect(await h.publish("p1")).toMatchObject({ state: "live", path, stale: true, staleFailed: false });
-    expect(await h.marked()).toEqual(["p1"]);
-    await h.drain();
-    expect(await h.marked()).toEqual([]);
-    expect(await h.row("p1")).toMatchObject({ state: "withheld", path, staleAttempts: 0 });
-    expect(h.pageFiles()).toEqual(redirectedFiles === "keep" ? [`site${path}/index.html`] : []);
-  });
+  ] as const)(
+    "marks a live page once when a rule covers its new path during the render (%s, %s)",
+    async (kind, redirectedFiles) => {
+      const h = await harness({ redirectedFiles });
+      h.put("p1", "old");
+      if (kind === "move") {
+        await h.publish("p1");
+        h.put("p1", "new");
+      }
+      const path = kind === "move" ? "/new" : "/old";
+      once(h, () => coverByRule(h, path));
+      expect(await h.publish("p1")).toMatchObject({ state: "live", path, stale: true, staleFailed: false });
+      expect(await h.marked()).toEqual(["p1"]);
+      await h.drain();
+      expect(await h.marked()).toEqual([]);
+      expect(await h.row("p1")).toMatchObject({ state: "withheld", path, staleAttempts: 0 });
+      expect(h.pageFiles()).toEqual(redirectedFiles === "keep" ? [`site${path}/index.html`] : []);
+    },
+  );
 
   it("does not mark a live render at the path its row already holds", async () => {
     const h = await harness();
@@ -573,55 +710,69 @@ describe("delivery/static: a withheld answer that is already outdated when it is
 });
 
 describe("delivery/static: marking by reason before the served paths are read", () => {
-  const points = ["before the reason marks", "between the reason marks and the served paths", "between the served paths and the path marks"] as const;
-  const cases = (["first publish", "move"] as const).flatMap((kind) => (["keep", "remove"] as const).flatMap((files) => (["added", "removed"] as const).flatMap((rule) => points.map((point) => [kind, files, rule, point] as const))));
+  const points = [
+    "before the reason marks",
+    "between the reason marks and the served paths",
+    "between the served paths and the path marks",
+  ] as const;
+  const cases = (["first publish", "move"] as const).flatMap((kind) =>
+    (["keep", "remove"] as const).flatMap((files) =>
+      (["added", "removed"] as const).flatMap((rule) => points.map((point) => [kind, files, rule, point] as const)),
+    ),
+  );
 
-  it.each(cases)("settles a %s (%s) when the rule is %s and the render commits %s", async (kind, redirectedFiles, rule, point) => {
-    const h = await harness({ redirectedFiles });
-    h.put("p1", "old");
-    if (kind === "move") {
-      await h.publish("p1");
-      h.put("p1", "new");
-    }
-    const path = kind === "move" ? "/new" : "/old";
-    if (rule === "removed") h.answers.at.set(path, MOVED);
-    let release = () => {};
-    let arrive = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const reached = new Promise<void>((resolve) => {
-      arrive = resolve;
-    });
-    h.answers.after = async () => {
-      h.answers.after = undefined;
-      arrive();
-      await gate;
-    };
-    const publishing = h.publish("p1");
-    await reached;
-    if (rule === "removed") h.answers.at.clear();
-    else h.answers.at.set(path, MOVED);
-    const commitAt = async (at: (typeof points)[number]) => {
-      if (at !== point) return;
-      release();
-      await publishing;
-    };
-    await commitAt("before the reason marks");
-    expectOk(await h.delivery.markWithheld("redirected"));
-    await commitAt("between the reason marks and the served paths");
-    const { paths } = expectOk(await h.delivery.servedPaths());
-    await commitAt("between the served paths and the path marks");
-    expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
-    await h.drain();
-    expect(await h.marked()).toEqual([]);
-    expect(await h.row("p1")).toMatchObject({ state: rule === "added" ? "withheld" : "live", path });
-  });
+  it.each(cases)(
+    "settles a %s (%s) when the rule is %s and the render commits %s",
+    async (kind, redirectedFiles, rule, point) => {
+      const h = await harness({ redirectedFiles });
+      h.put("p1", "old");
+      if (kind === "move") {
+        await h.publish("p1");
+        h.put("p1", "new");
+      }
+      const path = kind === "move" ? "/new" : "/old";
+      if (rule === "removed") h.answers.at.set(path, MOVED);
+      let release = () => {};
+      let arrive = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const reached = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      h.answers.after = async () => {
+        h.answers.after = undefined;
+        arrive();
+        await gate;
+      };
+      const publishing = h.publish("p1");
+      await reached;
+      if (rule === "removed") h.answers.at.clear();
+      else h.answers.at.set(path, MOVED);
+      const commitAt = async (at: (typeof points)[number]) => {
+        if (at !== point) return;
+        release();
+        await publishing;
+      };
+      await commitAt("before the reason marks");
+      expectOk(await h.delivery.markWithheld("redirected"));
+      await commitAt("between the reason marks and the served paths");
+      const { paths } = expectOk(await h.delivery.servedPaths());
+      await commitAt("between the served paths and the path marks");
+      expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
+      await h.drain();
+      expect(await h.marked()).toEqual([]);
+      expect(await h.row("p1")).toMatchObject({ state: rule === "added" ? "withheld" : "live", path });
+    },
+  );
 
   it("logs how many outputs it marked", async () => {
     const h = await publishedThenWithheld();
     expectOk(await h.delivery.markWithheld("redirected"));
-    expect(h.infos).toContainEqual({ message: "delivery/static: marked the withheld outputs for a re-render", data: { reason: "redirected", marked: 1 } });
+    expect(h.infos).toContainEqual({
+      message: "delivery/static: marked the withheld outputs for a re-render",
+      data: { reason: "redirected", marked: 1 },
+    });
   });
 });
 
@@ -632,15 +783,18 @@ describe("delivery/static: a routing change at an address withheld as gone", () 
     expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
   }
 
-  it.each(["keep", "remove"] as const)("renders the page again once, which then says redirected (%s)", async (redirectedFiles) => {
-    const h = await publishedThenWithheld({ redirectedFiles }, GONE);
-    h.answers.at.set("/old", MOVED);
-    await cover(h);
-    expect(await h.marked()).toEqual(["p1"]);
-    await h.drain();
-    expect(await h.marked()).toEqual([]);
-    expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: MOVED_RECORD, staleAttempts: 0 });
-  });
+  it.each(["keep", "remove"] as const)(
+    "renders the page again once, which then says redirected (%s)",
+    async (redirectedFiles) => {
+      const h = await publishedThenWithheld({ redirectedFiles }, GONE);
+      h.answers.at.set("/old", MOVED);
+      await cover(h);
+      expect(await h.marked()).toEqual(["p1"]);
+      await h.drain();
+      expect(await h.marked()).toEqual([]);
+      expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: MOVED_RECORD, staleAttempts: 0 });
+    },
+  );
 
   it("settles after one render while the site keeps answering gone", async () => {
     const h = await publishedThenWithheld({}, GONE);
@@ -650,43 +804,53 @@ describe("delivery/static: a routing change at an address withheld as gone", () 
     expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: { reason: "gone" } });
   });
 
-  const points = ["before the reason marks", "between the reason marks and the served paths", "between the served paths and the path marks", "after the path marks"] as const;
-  const cases = (["publish", "re-render"] as const).flatMap((kind) => (["keep", "remove"] as const).flatMap((files) => points.map((point) => [kind, files, point] as const)));
+  const points = [
+    "before the reason marks",
+    "between the reason marks and the served paths",
+    "between the served paths and the path marks",
+    "after the path marks",
+  ] as const;
+  const cases = (["publish", "re-render"] as const).flatMap((kind) =>
+    (["keep", "remove"] as const).flatMap((files) => points.map((point) => [kind, files, point] as const)),
+  );
 
-  it.each(cases)("withdraws a page that a %s brings back while a rule covers it (%s, commit %s)", async (kind, redirectedFiles, point) => {
-    const h = await publishedThenWithheld({ redirectedFiles }, GONE);
-    h.answers.at.clear();
-    if (kind === "re-render") expectOk(await h.delivery.markAll("pages"));
-    let release = () => {};
-    let arrive = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const reached = new Promise<void>((resolve) => {
-      arrive = resolve;
-    });
-    h.answers.after = async () => {
-      h.answers.after = undefined;
-      arrive();
-      await gate;
-    };
-    const rendering = kind === "publish" ? h.publish("p1") : h.drain();
-    await reached;
-    h.answers.at.set("/old", MOVED);
-    const commitAt = async (at: (typeof points)[number]) => {
-      if (at !== point) return;
-      release();
-      await rendering;
-    };
-    await commitAt("before the reason marks");
-    expectOk(await h.delivery.markWithheld("redirected"));
-    await commitAt("between the reason marks and the served paths");
-    const { paths } = expectOk(await h.delivery.servedPaths());
-    await commitAt("between the served paths and the path marks");
-    expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
-    await commitAt("after the path marks");
-    await h.drain();
-    expect(await h.marked()).toEqual([]);
-    expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: MOVED_RECORD });
-  });
+  it.each(cases)(
+    "withdraws a page that a %s brings back while a rule covers it (%s, commit %s)",
+    async (kind, redirectedFiles, point) => {
+      const h = await publishedThenWithheld({ redirectedFiles }, GONE);
+      h.answers.at.clear();
+      if (kind === "re-render") expectOk(await h.delivery.markAll("pages"));
+      let release = () => {};
+      let arrive = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const reached = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      h.answers.after = async () => {
+        h.answers.after = undefined;
+        arrive();
+        await gate;
+      };
+      const rendering = kind === "publish" ? h.publish("p1") : h.drain();
+      await reached;
+      h.answers.at.set("/old", MOVED);
+      const commitAt = async (at: (typeof points)[number]) => {
+        if (at !== point) return;
+        release();
+        await rendering;
+      };
+      await commitAt("before the reason marks");
+      expectOk(await h.delivery.markWithheld("redirected"));
+      await commitAt("between the reason marks and the served paths");
+      const { paths } = expectOk(await h.delivery.servedPaths());
+      await commitAt("between the served paths and the path marks");
+      expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
+      await commitAt("after the path marks");
+      await h.drain();
+      expect(await h.marked()).toEqual([]);
+      expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: MOVED_RECORD });
+    },
+  );
 });

@@ -12,7 +12,9 @@ export const copiesAfterTheGate = (plan: Pick<UpdatePlan, "storage">): number =>
 
 /** What to do when the disk of the working directory is too small. macOS has no variable that moves the directory. */
 export const diskHint = (platform: NodeJS.Platform = process.platform): string =>
-  platform === "darwin" ? fixedText`free space on the disk that holds the directory; on macOS it is always below ~/Library/Application Support/kestrel` : fixedText`free space on this machine, or let XDG_STATE_HOME name a directory on a larger disk`;
+  platform === "darwin"
+    ? fixedText`free space on the disk that holds the directory; on macOS it is always below ~/Library/Application Support/kestrel`
+    : fixedText`free space on this machine, or let XDG_STATE_HOME name a directory on a larger disk`;
 
 const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1_000_000)} MB`;
 
@@ -42,5 +44,8 @@ export function refuseSmallDisk(ctx: Pick<UpdateContext, "workspace">, database:
 /** Warns in `update prepare` when a deploy from this machine would end at {@link refuseSmallDisk}. */
 export function warnSmallDisk(ctx: Pick<UpdateContext, "workspace" | "out">, database: string, plan: UpdatePlan): void {
   const found = shortage(ctx, database, plan);
-  if (found !== null) ctx.out.warn(fixedText`${literal(found.message)}; a deploy from this machine ends before the stop`, { hint: found.hint });
+  if (found !== null)
+    ctx.out.warn(fixedText`${literal(found.message)}; a deploy from this machine ends before the stop`, {
+      hint: found.hint,
+    });
 }

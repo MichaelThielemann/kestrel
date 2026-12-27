@@ -24,7 +24,12 @@ function prepared(): () => string[] {
 async function open(): Promise<PersistenceSqlite> {
   const db = createPersistenceSqlite({ file: ":memory:" });
   expectOk(await db.ensureCollection("items", { name: { type: "string", unique: true }, n: "number" }));
-  expectOk(await db.createMany<Item>("items", [1, 2, 3, 4].map((n) => ({ id: `i${n}`, name: `n${n}`, n }))));
+  expectOk(
+    await db.createMany<Item>(
+      "items",
+      [1, 2, 3, 4].map((n) => ({ id: `i${n}`, name: `n${n}`, n })),
+    ),
+  );
   return db;
 }
 
@@ -55,7 +60,8 @@ describe("persistence/sqlite statement cache", () => {
   it("binds LIMIT and OFFSET, so pages of different sizes share one statement", async () => {
     const db = await open();
     const sqls = prepared();
-    const names = async (limit: number, offset: number) => expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit, offset })).items.map((x) => x.name);
+    const names = async (limit: number, offset: number) =>
+      expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit, offset })).items.map((x) => x.name);
     expect(await names(1, 0)).toEqual(["n1"]);
     expect(await names(2, 1)).toEqual(["n2", "n3"]);
     expect(await names(3, 3)).toEqual(["n4"]);
@@ -80,7 +86,9 @@ describe("persistence/sqlite statement cache", () => {
     const page = expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2 }));
     expect(page.items).toHaveLength(2);
     expect(sqls().some((sql) => sql.includes("COUNT(*)"))).toBe(false);
-    expect(expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2, withTotal: true })).total).toBe(4);
+    expect(
+      expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2, withTotal: true })).total,
+    ).toBe(4);
     expect(sqls().filter((sql) => sql.includes("COUNT(*)"))).toHaveLength(1);
     db.close();
   });
@@ -98,7 +106,8 @@ describe("persistence/sqlite statement cache", () => {
   it("keeps at most 256 statements, dropping the least recently used", async () => {
     const db = await open();
     const sqls = prepared();
-    const byLength = async (length: number) => expectOk(await db.findMany<Item>("items", { id: { in: Array.from({ length }, (_, i) => `i${i}`) } }));
+    const byLength = async (length: number) =>
+      expectOk(await db.findMany<Item>("items", { id: { in: Array.from({ length }, (_, i) => `i${i}`) } }));
     await byLength(1);
     for (let length = 2; length <= STATEMENT_CACHE_LIMIT; length++) await byLength(length);
     expect(sqls()).toHaveLength(STATEMENT_CACHE_LIMIT);
@@ -155,7 +164,9 @@ describe("persistence/sqlite statement cache", () => {
     }
     expectOk(await db.createOne("t", { id: "2", a: "y" }));
     expectOk(await db.updateOne("t", "1", { a: "z" }));
-    expect(expectOk(await db.findMany<{ id: string; a: string }>("t", {}, { sort: { id: "asc" } })).items.map((x) => x.a)).toEqual(["z", "y"]);
+    expect(
+      expectOk(await db.findMany<{ id: string; a: string }>("t", {}, { sort: { id: "asc" } })).items.map((x) => x.a),
+    ).toEqual(["z", "y"]);
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });

@@ -189,20 +189,50 @@ export function reservedPathOf(path: string, reservedPaths: readonly string[]): 
 export function canonicalFrom(from: string, reservedPaths: readonly string[] = []): string {
   const raw = from.trim();
   if (!raw) throw new RedirectRuleError('"From" must not be blank', { field: "from", reason: "blank" });
-  if (isLongerThan(raw, MAX_FROM_LENGTH)) throw new RedirectRuleError(`"From" is longer than ${MAX_FROM_LENGTH} characters`, { field: "from", reason: "too-long" });
+  if (isLongerThan(raw, MAX_FROM_LENGTH))
+    throw new RedirectRuleError(`"From" is longer than ${MAX_FROM_LENGTH} characters`, {
+      field: "from",
+      reason: "too-long",
+    });
   if (SCHEME.test(raw) || raw.startsWith("//")) {
-    throw new RedirectRuleError('"From" matches the request path only — drop the scheme and host', { field: "from", reason: "scheme-or-host" });
+    throw new RedirectRuleError('"From" matches the request path only — drop the scheme and host', {
+      field: "from",
+      reason: "scheme-or-host",
+    });
   }
-  if (/[?#]/.test(raw)) throw new RedirectRuleError('"From" must not contain a query string or fragment', { field: "from", reason: "query-or-fragment" });
-  if (CONTROL.test(raw)) throw new RedirectRuleError('"From" must not contain control characters', { field: "from", reason: "control-characters" });
-  if (raw.includes("\\")) throw new RedirectRuleError('"From" must not contain a backslash', { field: "from", reason: "backslash" });
-  if (raw.split("/").some((seg) => seg === "..")) throw new RedirectRuleError('"From" must not contain ".."', { field: "from", reason: "dot-segments" });
-  if (/\*\*\/?\*\*/.test(raw)) throw new RedirectRuleError('"From" has two `**` in a row — one already matches any number of segments', { field: "from", reason: "adjacent-double-wildcards" });
+  if (/[?#]/.test(raw))
+    throw new RedirectRuleError('"From" must not contain a query string or fragment', {
+      field: "from",
+      reason: "query-or-fragment",
+    });
+  if (CONTROL.test(raw))
+    throw new RedirectRuleError('"From" must not contain control characters', {
+      field: "from",
+      reason: "control-characters",
+    });
+  if (raw.includes("\\"))
+    throw new RedirectRuleError('"From" must not contain a backslash', { field: "from", reason: "backslash" });
+  if (raw.split("/").some((seg) => seg === ".."))
+    throw new RedirectRuleError('"From" must not contain ".."', { field: "from", reason: "dot-segments" });
+  if (/\*\*\/?\*\*/.test(raw))
+    throw new RedirectRuleError('"From" has two `**` in a row — one already matches any number of segments', {
+      field: "from",
+      reason: "adjacent-double-wildcards",
+    });
   const wildcards = wildcardCount(raw);
-  if (wildcards > MAX_WILDCARDS) throw new RedirectRuleError(`"From" has ${wildcards} wildcards, at most ${MAX_WILDCARDS} are allowed`, { field: "from", reason: "too-many-wildcards" });
+  if (wildcards > MAX_WILDCARDS)
+    throw new RedirectRuleError(`"From" has ${wildcards} wildcards, at most ${MAX_WILDCARDS} are allowed`, {
+      field: "from",
+      reason: "too-many-wildcards",
+    });
   const canonical = `/${raw.replace(/^\/+/, "").replace(/(?<!\/)\/+$/, "")}`;
   const taken = reservedPathOf(canonical, reservedPaths);
-  if (taken !== undefined) throw new RedirectRuleError(`"From" can match the reserved path ${taken}, which the application serves itself`, { field: "from", reason: "reserved-path", path: taken });
+  if (taken !== undefined)
+    throw new RedirectRuleError(`"From" can match the reserved path ${taken}, which the application serves itself`, {
+      field: "from",
+      reason: "reserved-path",
+      path: taken,
+    });
   return canonical;
 }
 
@@ -237,14 +267,23 @@ export function exactPathPatternSource(path: string): string {
 export function normalizeTarget(to: string): string {
   const raw = to.trim();
   if (!raw) throw new RedirectRuleError('"To" must not be blank', { field: "to", reason: "blank" });
-  if (CONTROL.test(raw)) throw new RedirectRuleError('"To" must not contain control characters', { field: "to", reason: "control-characters" });
-  if (raw.includes("\\")) throw new RedirectRuleError('"To" must not contain a backslash', { field: "to", reason: "backslash" });
+  if (CONTROL.test(raw))
+    throw new RedirectRuleError('"To" must not contain control characters', {
+      field: "to",
+      reason: "control-characters",
+    });
+  if (raw.includes("\\"))
+    throw new RedirectRuleError('"To" must not contain a backslash', { field: "to", reason: "backslash" });
   if (raw.startsWith("//")) {
-    throw new RedirectRuleError('"To" must not be protocol-relative — write the full https:// URL', { field: "to", reason: "protocol-relative" });
+    throw new RedirectRuleError('"To" must not be protocol-relative — write the full https:// URL', {
+      field: "to",
+      reason: "protocol-relative",
+    });
   }
   if (!SCHEME.test(raw)) return `/${raw.replace(/^\/+/, "")}`;
 
-  if (!/^https?:\/\//i.test(raw)) throw new RedirectRuleError('"To" may only use http:// or https://', { field: "to", reason: "unsupported-scheme" });
+  if (!/^https?:\/\//i.test(raw))
+    throw new RedirectRuleError('"To" may only use http:// or https://', { field: "to", reason: "unsupported-scheme" });
   let url: URL;
   try {
     url = new URL(raw);
@@ -252,7 +291,8 @@ export function normalizeTarget(to: string): string {
     throw new RedirectRuleError(`"To" is not a valid URL: ${raw}`, { field: "to", reason: "invalid-url" });
   }
   if (!url.host) throw new RedirectRuleError(`"To" is not a valid URL: ${raw}`, { field: "to", reason: "invalid-url" });
-  if (url.username || url.password) throw new RedirectRuleError('"To" must not embed credentials', { field: "to", reason: "embedded-credentials" });
+  if (url.username || url.password)
+    throw new RedirectRuleError('"To" must not embed credentials', { field: "to", reason: "embedded-credentials" });
   return raw.replace(SCHEME, (scheme) => scheme.toLowerCase());
 }
 
@@ -262,7 +302,10 @@ function assertPlaceholdersAfterHost(target: string): void {
   if (firstPlaceholder === -1) return;
   const pathStart = target.indexOf("/", target.indexOf("://") + 3);
   if (pathStart === -1 || firstPlaceholder < pathStart) {
-    throw new RedirectRuleError('"To" may only use $1, $2, … after the host — a placeholder in the host lets a visitor pick the destination', { field: "to", reason: "placeholder-in-host" });
+    throw new RedirectRuleError(
+      '"To" may only use $1, $2, … after the host — a placeholder in the host lets a visitor pick the destination',
+      { field: "to", reason: "placeholder-in-host" },
+    );
   }
 }
 
@@ -270,13 +313,17 @@ function readStatus(value: unknown): number {
   if (value === undefined || value === null || value === "") return 301;
   const s = typeof value === "string" || typeof value === "number" ? String(value) : typeof value;
   if (!(REDIRECT_STATUSES as readonly string[]).includes(s)) {
-    throw new RedirectRuleError(`Status must be one of ${REDIRECT_STATUSES.join(", ")} (got ${s})`, { field: "status", reason: "invalid-status" });
+    throw new RedirectRuleError(`Status must be one of ${REDIRECT_STATUSES.join(", ")} (got ${s})`, {
+      field: "status",
+      reason: "invalid-status",
+    });
   }
   return Number(s);
 }
 
 function readText(value: unknown, field: "from" | "to"): string {
-  if (typeof value !== "string" || !value.trim()) throw new RedirectRuleError(`"${field === "from" ? "From" : "To"}" must not be blank`, { field, reason: "blank" });
+  if (typeof value !== "string" || !value.trim())
+    throw new RedirectRuleError(`"${field === "from" ? "From" : "To"}" must not be blank`, { field, reason: "blank" });
   return value.trim();
 }
 
@@ -288,7 +335,10 @@ function readText(value: unknown, field: "from" | "to"): string {
 export function compileRedirects(rows: unknown, options: CompileOptions = {}): RedirectRule[] {
   if (rows === null || rows === undefined) return [];
   if (!Array.isArray(rows)) throw new RedirectRuleError("Redirect rules must be a list", { reason: "not-a-list" });
-  if (rows.length > MAX_RULES) throw new RedirectRuleError(`at most ${MAX_RULES} redirect rules are allowed, got ${rows.length}`, { reason: "too-many-rules" });
+  if (rows.length > MAX_RULES)
+    throw new RedirectRuleError(`at most ${MAX_RULES} redirect rules are allowed, got ${rows.length}`, {
+      reason: "too-many-rules",
+    });
 
   return rows.map((raw, i) => {
     try {
@@ -298,14 +348,25 @@ export function compileRedirects(rows: unknown, options: CompileOptions = {}): R
       const groups = wildcardCount(from);
       for (const [, n] of target.matchAll(/\$(\d+)/g)) {
         if (Number(n) < 1 || Number(n) > groups) {
-          throw new RedirectRuleError(`"To" references $${n} but "From" has ${groups} wildcard(s)`, { field: "to", reason: "placeholder-out-of-range" });
+          throw new RedirectRuleError(`"To" references $${n} but "From" has ${groups} wildcard(s)`, {
+            field: "to",
+            reason: "placeholder-out-of-range",
+          });
         }
       }
       if (/\$\{/.test(target)) {
-        throw new RedirectRuleError('"To" writes a placeholder as $1, $2, … — not ${1}', { field: "to", reason: "placeholder-syntax" });
+        throw new RedirectRuleError('"To" writes a placeholder as $1, $2, … — not ${1}', {
+          field: "to",
+          reason: "placeholder-syntax",
+        });
       }
       assertPlaceholdersAfterHost(target);
-      return { from: canonicalFrom(from, options.reservedPaths), pattern: patternToRegexSource(from), target, status: readStatus(entry.status) };
+      return {
+        from: canonicalFrom(from, options.reservedPaths),
+        pattern: patternToRegexSource(from),
+        target,
+        status: readStatus(entry.status),
+      };
     } catch (err) {
       if (err instanceof RedirectRuleError) throw err.atRow(i + 1);
       throw err;
@@ -323,7 +384,10 @@ export function compileRedirects(rows: unknown, options: CompileOptions = {}): R
  * `skipped` holds one English line per dropped row; `skippedRules` the same rows in structured form, in the same order.
  * `ruleRows` holds the 1-based position in `rows` of each entry of `rules`.
  */
-export function compilePublishableRedirects(rows: unknown, options: CompileOptions = {}): { rules: RedirectRule[]; ruleRows: number[]; skipped: string[]; skippedRules: RedirectRuleDetails[] } {
+export function compilePublishableRedirects(
+  rows: unknown,
+  options: CompileOptions = {},
+): { rules: RedirectRule[]; ruleRows: number[]; skipped: string[]; skippedRules: RedirectRuleDetails[] } {
   if (rows === null || rows === undefined) return { rules: [], ruleRows: [], skipped: [], skippedRules: [] };
   if (!Array.isArray(rows)) throw new RedirectRuleError("Redirect rules must be a list", { reason: "not-a-list" });
 
@@ -381,7 +445,10 @@ export function assertNoRedirectLoop(rules: readonly RedirectRule[]): void {
       for (const [index, matcher] of matchers.entries()) {
         const captures = matcher(path, meter);
         if (meter.steps > MAX_LOOP_CHECK_STEPS) {
-          throw new RedirectRuleError("Redirect rules are too complex to check for redirect loops: use fewer wildcard rules that can match the same paths, or shorter targets", { reason: "too-complex" });
+          throw new RedirectRuleError(
+            "Redirect rules are too complex to check for redirect loops: use fewer wildcard rules that can match the same paths, or shorter targets",
+            { reason: "too-complex" },
+          );
         }
         if (!captures) continue;
         const target = fillTarget(rules[index]?.target ?? "", captures);
@@ -413,11 +480,17 @@ export function assertNoRedirectLoop(rules: readonly RedirectRule[]): void {
       const back = passed.indexOf(next);
       if (back !== -1) {
         const loop = [...passed.slice(back), next];
-        throw new RedirectRuleError(`"To" ${target} leads back to ${next}, a redirect loop: ${loop.join(" → ")} (${rowList(rows.slice(back))})`, { field: "to", reason: "redirect-loop", path: target }).atRow(row);
+        throw new RedirectRuleError(
+          `"To" ${target} leads back to ${next}, a redirect loop: ${loop.join(" → ")} (${rowList(rows.slice(back))})`,
+          { field: "to", reason: "redirect-loop", path: target },
+        ).atRow(row);
       }
       passed.push(next);
       if (rows.length > MAX_REDIRECT_HOPS) {
-        throw new RedirectRuleError(`"To" ${target} leads on through more than ${MAX_REDIRECT_HOPS} redirects without ending: ${passed.slice(0, 3).join(" → ")} → … (${rowList(rows)})`, { field: "to", reason: "redirect-loop", path: target }).atRow(row);
+        throw new RedirectRuleError(
+          `"To" ${target} leads on through more than ${MAX_REDIRECT_HOPS} redirects without ending: ${passed.slice(0, 3).join(" → ")} → … (${rowList(rows)})`,
+          { field: "to", reason: "redirect-loop", path: target },
+        ).atRow(row);
       }
     }
     passed.forEach((path, i) => remaining.set(path, rows.length - i + after));
@@ -447,7 +520,10 @@ export function matchRedirect(rules: RedirectRule[], path: string): { target: st
 }
 
 /** The first rule of `rules` that matches `path`, as `matchRedirect` finds it, with the index of the rule and its captures. */
-export function firstRedirectMatch(rules: readonly RedirectRule[], path: string): { index: number; captures: string[] } | null {
+export function firstRedirectMatch(
+  rules: readonly RedirectRule[],
+  path: string,
+): { index: number; captures: string[] } | null {
   if (path.length > MAX_LOOKUP_PATH_LENGTH) return null;
   for (const [index, rule] of rules.entries()) {
     const captures = matchWildcardPath(rule.from, path);

@@ -75,7 +75,12 @@ function validDimensions(ow: number, oh: number): boolean {
 function place(width: number, height: number, cx: number, cy: number, ow: number, oh: number): PixelCrop {
   const w = clamp(Math.round(width), 1, ow);
   const h = clamp(Math.round(height), 1, oh);
-  return { left: clamp(Math.round(cx - w / 2), 0, ow - w), top: clamp(Math.round(cy - h / 2), 0, oh - h), width: w, height: h };
+  return {
+    left: clamp(Math.round(cx - w / 2), 0, ow - w),
+    top: clamp(Math.round(cy - h / 2), 0, oh - h),
+    width: w,
+    height: h,
+  };
 }
 
 function largest(r: number, ow: number, oh: number): { width: number; height: number } {
@@ -163,7 +168,8 @@ export function parseCrop(value: string | null | undefined): PixelCrop | null {
   const match = CROP_STRING.exec(value ?? "");
   if (match === null) return null;
   const [left, top, width, height] = [match[1], match[2], match[3], match[4]].map(Number);
-  if (left === undefined || top === undefined || width === undefined || height === undefined || width < 1 || height < 1) return null;
+  if (left === undefined || top === undefined || width === undefined || height === undefined || width < 1 || height < 1)
+    return null;
   return { left, top, width, height };
 }
 
@@ -178,12 +184,14 @@ function parseRect(value: unknown, path: string, allowEmpty: boolean): Rect | st
   const fields: Record<string, number> = {};
   for (const name of ["x", "y", "w", "h"]) {
     const field = value[name];
-    if (typeof field !== "number" || !Number.isFinite(field) || field < 0 || field > 1) return `${path}.${name} must be a number from 0 to 1`;
+    if (typeof field !== "number" || !Number.isFinite(field) || field < 0 || field > 1)
+      return `${path}.${name} must be a number from 0 to 1`;
     fields[name] = field;
   }
   const rect = { x: fields.x ?? 0, y: fields.y ?? 0, w: fields.w ?? 0, h: fields.h ?? 0 };
   if (!allowEmpty && (rect.w === 0 || rect.h === 0)) return `${path} must have a width and a height above 0`;
-  if (rect.x + rect.w > 1 + EDGE_EPSILON || rect.y + rect.h > 1 + EDGE_EPSILON) return `${path} must lie within the image`;
+  if (rect.x + rect.w > 1 + EDGE_EPSILON || rect.y + rect.h > 1 + EDGE_EPSILON)
+    return `${path} must lie within the image`;
   return rect;
 }
 
@@ -214,7 +222,8 @@ export function parseFraming(value: unknown, oriented?: { width: number; height:
       if (typeof rect === "string") return { ok: false, error: rect };
       if (oriented !== undefined) {
         const actual = (rect.w * oriented.width) / (rect.h * oriented.height);
-        if (Math.abs(actual / (ratio.w / ratio.h) - 1) > CROP_RATIO_TOLERANCE) return { ok: false, error: `crops["${key}"] does not have the ratio ${key}` };
+        if (Math.abs(actual / (ratio.w / ratio.h) - 1) > CROP_RATIO_TOLERANCE)
+          return { ok: false, error: `crops["${key}"] does not have the ratio ${key}` };
       }
       crops[key] = rect;
     }

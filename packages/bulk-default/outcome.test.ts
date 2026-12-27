@@ -15,6 +15,8 @@ describe("the failure of an entry of a job", () => {
       message: "no such language",
       details: { reason: "language-removed", locale: "fr" },
     });
-    expect(failed.fix).toBe('add "fr" to the languages of the site and restore the translation then, or remove it from the trash');
+    expect(failed.fix).toBe(
+      'add "fr" to the languages of the site and restore the translation then, or remove it from the trash',
+    );
   });
 });

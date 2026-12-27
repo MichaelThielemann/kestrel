@@ -17,6 +17,7 @@ export function setupConfig(entry: ModuleEntry, rebase: Rebase = unchanged): unk
 /** The config of the first entry per module token, see {@link useToken}. */
 export function byToken(modules: readonly ModuleEntry[], rebase: Rebase = unchanged): Map<string, unknown> {
   const configs = new Map<string, unknown>();
-  for (const entry of modules) if (!configs.has(useToken(entry.use))) configs.set(useToken(entry.use), setupConfig(entry, rebase));
+  for (const entry of modules)
+    if (!configs.has(useToken(entry.use))) configs.set(useToken(entry.use), setupConfig(entry, rebase));
   return configs;
 }

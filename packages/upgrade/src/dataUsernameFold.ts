@@ -20,8 +20,13 @@ function clashingGroups(file: string): string[][] {
   if (columns === undefined || !columns.has("username")) return [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = boundaryCast<UserRow[]>(db.prepare(`SELECT id, username FROM ${COLLECTION} ORDER BY username, id`).all(), "host");
-    const named = rows.flatMap((row) => (typeof row.username === "string" ? [{ username: row.username, id: String(row.id) }] : []));
+    const rows = boundaryCast<UserRow[]>(
+      db.prepare(`SELECT id, username FROM ${COLLECTION} ORDER BY username, id`).all(),
+      "host",
+    );
+    const named = rows.flatMap((row) =>
+      typeof row.username === "string" ? [{ username: row.username, id: String(row.id) }] : [],
+    );
     return foldedNameClashes(named).map((group) => group.map((account) => `"${account.username}" (${account.id})`));
   } finally {
     db.close();
@@ -37,7 +42,10 @@ function clashingGroups(file: string): string[][] {
 export function usernameFoldFindings(file: string): Finding[] {
   const groups = clashingGroups(file);
   if (groups.length === 0) return [];
-  const listed = groups.slice(0, SHOWN).map((names) => names.join(" and ")).join("; ");
+  const listed = groups
+    .slice(0, SHOWN)
+    .map((names) => names.join(" and "))
+    .join("; ");
   const shown = groups.length > SHOWN ? `${listed}; and ${groups.length - SHOWN} more group(s)` : listed;
   return [
     {
@@ -47,7 +55,8 @@ export function usernameFoldFindings(file: string): Finding[] {
       tier: "data",
       where: { path: COLLECTION },
       message: `${groups.length} group(s) of accounts of ${COLLECTION} have names that differ only by letter case, Unicode form or surrounding spaces, and authn-multi refuses to start on them from 7.0: ${shown}`,
-      suggestion: "before the update, rename or delete all but one account of each group on the running release, with authn.updateUser or authn.deleteUser",
+      suggestion:
+        "before the update, rename or delete all but one account of each group on the running release, with authn.updateUser or authn.deleteUser",
       fix: { kind: "none" },
       docs: upgradingDocs("data-username-fold"),
     },

@@ -32,11 +32,24 @@ describe("copies between two stores", () => {
       expect(backup.code).toBe(0);
       const home = `${PREFIXES.delivery}home/index.html`;
       const etag = appBucket.objects.get(home)?.etag ?? "";
-      expect(backupBucket.objects.get(LOCATION + keys.object(home, etag))?.contentType).toBe("text/html; charset=utf-8");
+      expect(backupBucket.objects.get(LOCATION + keys.object(home, etag))?.contentType).toBe(
+        "text/html; charset=utf-8",
+      );
       h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
       await h.app.export();
       await h.app.sync();
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"], stores);
+      const restored = await h.run(
+        [
+          "restore",
+          "--backup",
+          String(backup.json.id),
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+          "--json",
+        ],
+        stores,
+      );
       expect(restored.code).toBe(0);
       expect(text(appBucket.objects.get(home)?.data)).toContain("<h1>Home</h1>");
       expect(appBucket.objects.get(home)?.contentType).toBe("text/html; charset=utf-8");
@@ -55,7 +68,9 @@ describe("copies between two stores", () => {
       appBucket.tamper(`${PREFIXES.media}m2/plan.pdf`, new TextEncoder().encode("other bytes"));
       const backup = await h.run(["backup", "create"], stores);
       expect(backup.code).toBe(1);
-      expect(backup.stderr).toMatch(/original \S+m2\/plan\.pdf does not hash to the checksum of its media row: the file in the store is damaged or was replaced from outside\nhint: put back the file of an earlier backup, or upload it again/);
+      expect(backup.stderr).toMatch(
+        /original \S+m2\/plan\.pdf does not hash to the checksum of its media row: the file in the store is damaged or was replaced from outside\nhint: put back the file of an earlier backup, or upload it again/,
+      );
     } finally {
       await h.dispose();
     }
@@ -64,7 +79,10 @@ describe("copies between two stores", () => {
 
 describe("copies into objects/", () => {
   it("accept a copy whose ETag differs from a multipart source's, record it, and restore to a no-op", async () => {
-    const bucket = new MemoryBucket("multipart", { etag: (data, key, op) => (op === "put" && key.startsWith(PREFIXES.media) ? `${md5(data).slice(0, 30)}-2` : md5(data)) });
+    const bucket = new MemoryBucket("multipart", {
+      etag: (data, key, op) =>
+        op === "put" && key.startsWith(PREFIXES.media) ? `${md5(data).slice(0, 30)}-2` : md5(data),
+    });
     const h = createHarness({ store: memoryStore(bucket) });
     try {
       await h.app.start();
@@ -80,10 +98,26 @@ describe("copies into objects/", () => {
       await h.app.deleteMedia("m1");
       await h.app.sync();
       const answers = h.answers({ "access-changes": "accept" });
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", answers, "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        answers,
+        "--json",
+      ]);
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ originalsRestored: [`${PREFIXES.media}m1/harbour.jpg`] });
-      const again = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", answers, "--json"]);
+      const again = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        answers,
+        "--json",
+      ]);
       expect(again.json).toMatchObject({ noop: true, originalsRestored: [] });
     } finally {
       await h.dispose();
@@ -112,7 +146,18 @@ describe("copies into objects/", () => {
       expect(second.code).toBe(0);
       expect(text(bucket.objects.get(LOCATION + keys.object(sitemap, before))?.data)).toContain("/contact/");
       bucket.tamper(sitemap, new TextEncoder().encode("changed"));
-      expect((await h.run(["restore", "--backup", String(second.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })])).code).toBe(0);
+      expect(
+        (
+          await h.run([
+            "restore",
+            "--backup",
+            String(second.json.id),
+            "--yes",
+            "--answers",
+            h.answers({ "access-changes": "accept" }),
+          ])
+        ).code,
+      ).toBe(0);
       expect(text(bucket.objects.get(sitemap)?.data)).toContain("/contact/");
     } finally {
       await h.dispose();

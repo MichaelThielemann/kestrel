@@ -15,7 +15,12 @@ const ATTEMPTS = 5;
  * not changed and is still not found by its roles, because something else than this module wrote them in another notation,
  * is written by its id and its password hash.
  */
-export async function changeAccount(db: Persistence, id: string, check: WriteCheck | undefined, patchOf: (user: User) => Promise<Result<Partial<Omit<User, "id">> | null, AuthnMultiError>>): Promise<Result<User, AuthnMultiError>> {
+export async function changeAccount(
+  db: Persistence,
+  id: string,
+  check: WriteCheck | undefined,
+  patchOf: (user: User) => Promise<Result<Partial<Omit<User, "id">> | null, AuthnMultiError>>,
+): Promise<Result<User, AuthnMultiError>> {
   let missed: string | undefined;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const found = await db.findOne<User>(USERS, { id });
@@ -28,11 +33,19 @@ export async function changeAccount(db: Persistence, id: string, check: WriteChe
     if (isErr(patch)) return patch;
     if (patch.value === null) return ok(user);
     const state = JSON.stringify([user.passwordHash, user.roles, user.active]);
-    const asJudged = { id, passwordHash: { eq: user.passwordHash }, ...(state === missed ? {} : { roles: { eq: user.roles }, active: { eq: user.active } }) };
+    const asJudged = {
+      id,
+      passwordHash: { eq: user.passwordHash },
+      ...(state === missed ? {} : { roles: { eq: user.roles }, active: { eq: user.active } }),
+    };
     const written = await db.updateMany<User>(USERS, asJudged, patch.value);
     if (isErr(written)) return written;
     if (written.value > 0) return ok({ ...user, ...patch.value });
     missed = state;
   }
-  return err(failure("TRANSIENT", `authn/multi: user ${id} kept changing while it was written, so nothing was written`, { hint: "send the request again" }));
+  return err(
+    failure("TRANSIENT", `authn/multi: user ${id} kept changing while it was written, so nothing was written`, {
+      hint: "send the request again",
+    }),
+  );
 }

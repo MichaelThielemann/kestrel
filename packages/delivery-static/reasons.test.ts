@@ -16,12 +16,23 @@ const FROM_HELPERS: readonly string[] = [VALUE_TOO_LARGE];
 const OF_A_WITHHELD_ADDRESS: readonly string[] = ["gone", "redirected"];
 
 function written(): string[] {
-  return [...sources.matchAll(/\b(?:reason|errorReason|staleReason):(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").replace(/[=!]== "[^"]*"/g, "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));
+  return [
+    ...sources.matchAll(
+      /\b(?:reason|errorReason|staleReason):(?!\s*\{)\s*((?:[^,}\n]|\n(?=\s*[?:|&])|(?<=[?|&]\s*)\n)*)/g,
+    ),
+  ].flatMap((match) =>
+    [...(match[1] ?? "").replace(/[=!]== "[^"]*"/g, "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""),
+  );
 }
 
 describe("delivery/static: the reasons of failed outputs", () => {
   it("lists every reason the source writes", () => {
-    expect(written().filter((reason) => !Object.hasOwn(DELIVERY_REASONS, reason) && !OF_A_WITHHELD_ADDRESS.includes(reason) && reason !== "string")).toEqual([]);
+    expect(
+      written().filter(
+        (reason) =>
+          !Object.hasOwn(DELIVERY_REASONS, reason) && !OF_A_WITHHELD_ADDRESS.includes(reason) && reason !== "string",
+      ),
+    ).toEqual([]);
   });
 
   it("uses every listed reason that is not one of the storage", () => {
@@ -32,7 +43,9 @@ describe("delivery/static: the reasons of failed outputs", () => {
 
   it("holds every reason of the storage with its text, except that the cause is unknown", () => {
     const { "storage-unknown": unknown, ...known } = STORAGE_REASONS;
-    expect(DELIVERY_REASONS).toMatchObject(Object.fromEntries(Object.entries(known).map(([reason, { text }]) => [reason, text])));
+    expect(DELIVERY_REASONS).toMatchObject(
+      Object.fromEntries(Object.entries(known).map(([reason, { text }]) => [reason, text])),
+    );
     expect(DELIVERY_REASONS).not.toHaveProperty("storage-unknown");
     expect(Object.values(DELIVERY_REASONS)).not.toContain(unknown.text);
   });
@@ -45,6 +58,10 @@ describe("delivery/static: the reasons of failed outputs", () => {
 
   it("is in the README, reason by reason", () => {
     const readme = readFileSync(join(dir, "README.md"), "utf8");
-    expect(Object.entries(DELIVERY_REASONS).filter(([reason, situation]) => !readme.includes(`| \`${reason}\` | ${situation} |`))).toEqual([]);
+    expect(
+      Object.entries(DELIVERY_REASONS).filter(
+        ([reason, situation]) => !readme.includes(`| \`${reason}\` | ${situation} |`),
+      ),
+    ).toEqual([]);
   });
 });

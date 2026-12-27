@@ -22,7 +22,19 @@ interface Judged {
 }
 
 /** What the steps of a check or an import run write on the entry the run holds. */
-export function createRecorder({ db, content, contentLocales, completeness, now }: { db: Persistence; content?: Content; contentLocales?: ContentLocales; completeness?: Completeness; now: () => number }) {
+export function createRecorder({
+  db,
+  content,
+  contentLocales,
+  completeness,
+  now,
+}: {
+  db: Persistence;
+  content?: Content;
+  contentLocales?: ContentLocales;
+  completeness?: Completeness;
+  now: () => number;
+}) {
   const givenBy = async (row: EntryRow): Promise<Result<Record<string, unknown>, KestrelError>> => {
     if (row.area !== "content") return ok(row.data);
     const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
@@ -38,7 +50,13 @@ export function createRecorder({ db, content, contentLocales, completeness, now 
     const { inFile } = declaredData(completeness, collection, given.value);
     if (existingId === undefined) {
       const matches = status === "conflict" ? await uniqueMatches(content, row) : ok([]);
-      return isErr(matches) ? matches : ok({ storedAt: NOTHING_STORED, check: { ...check, ...(matches.value.length > 1 ? { matches: matches.value } : {}) }, inFile });
+      return isErr(matches)
+        ? matches
+        : ok({
+            storedAt: NOTHING_STORED,
+            check: { ...check, ...(matches.value.length > 1 ? { matches: matches.value } : {}) },
+            inFile,
+          });
     }
     const single = row.sourceId === null;
     const stored = await content.get(collection, single ? undefined : existingId, locale === null ? {} : { locale });
@@ -47,10 +65,17 @@ export function createRecorder({ db, content, contentLocales, completeness, now 
     const storedAt = stored.value.updatedAt <= (row.claimedAt ?? 0) ? stored.value.updatedAt : NOTHING_STORED;
     const written = declaredData(completeness, collection, given.value, stored.value);
     const found: Pick<Judged, "storedAt" | "inFile"> = { storedAt, inFile: written.inFile };
-    if (status === "conflict") return ok({ ...found, check, loss: undeclaredLoss(completeness, collection, stored.value, written.data) });
-    const compared = status === "changed" && reason === "differs" && !single ? await comparedWith({ content, contentLocales }, collection, locale, written.data, stored.value) : ok("changed");
+    if (status === "conflict")
+      return ok({ ...found, check, loss: undeclaredLoss(completeness, collection, stored.value, written.data) });
+    const compared =
+      status === "changed" && reason === "differs" && !single
+        ? await comparedWith({ content, contentLocales }, collection, locale, written.data, stored.value)
+        : ok("changed");
     if (isErr(compared)) return compared;
-    return ok({ ...found, check: compared.value === "new" ? { status: "new", existingId, ...(path === undefined ? {} : { path }) } : check });
+    return ok({
+      ...found,
+      check: compared.value === "new" ? { status: "new", existingId, ...(path === undefined ? {} : { path }) } : check,
+    });
   };
 
   return {
@@ -61,11 +86,20 @@ export function createRecorder({ db, content, contentLocales, completeness, now 
      * the entry's language and no field all languages share would change. Where the file holds parts the site does not
      * declare, the verdict is that of the entry without them, and they are noted unless the site holds the same ones.
      */
-    async recordCheck(runId: string, found: { check?: ImportCheck | undefined; refs?: FoundRef[] | undefined; loss?: UndeclaredLoss | undefined; gaps?: ImportGaps | undefined }): Promise<Result<void, KestrelError>> {
+    async recordCheck(
+      runId: string,
+      found: {
+        check?: ImportCheck | undefined;
+        refs?: FoundRef[] | undefined;
+        loss?: UndeclaredLoss | undefined;
+        gaps?: ImportGaps | undefined;
+      },
+    ): Promise<Result<void, KestrelError>> {
       const given: ImportCheck = found.check ?? { status: "new" };
       const row = await db.findOne<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" });
       if (isErr(row)) return row;
-      const judgement = row.value === null ? ok<Judged>({ storedAt: null, check: given }) : await judged(row.value, given);
+      const judgement =
+        row.value === null ? ok<Judged>({ storedAt: null, check: given }) : await judged(row.value, given);
       if (isErr(judgement)) return judgement;
       const { storedAt, check, inFile, loss = found.loss } = judgement.value;
       const isWritten = check.status !== "unchanged";
@@ -74,11 +108,19 @@ export function createRecorder({ db, content, contentLocales, completeness, now 
         refs: found.refs ?? [],
         ...(loss === undefined || loss === null || check.status === "new" || !isWritten ? {} : { undeclared: loss }),
         ...(inFile === undefined ? {} : { undeclaredInFile: inFile }),
-        ...(found.gaps === undefined || "matches" in check || (inFile !== undefined && !isWritten) ? {} : { incomplete: found.gaps }),
+        ...(found.gaps === undefined || "matches" in check || (inFile !== undefined && !isWritten)
+          ? {}
+          : { incomplete: found.gaps }),
       };
-      const updated = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" }, { check: verdict, storedAt, updatedAt: now() });
+      const updated = await db.updateMany<EntryRow>(
+        ENTRIES,
+        { runId, state: "running", pass: "check" },
+        { check: verdict, storedAt, updatedAt: now() },
+      );
       if (isErr(updated)) return updated;
-      return updated.value === 1 ? ok(undefined) : err(failure("CONFLICT", "transfer/default: the run holds no entry of a check pass"));
+      return updated.value === 1
+        ? ok(undefined)
+        : err(failure("CONFLICT", "transfer/default: the run holds no entry of a check pass"));
     },
 
     /**
@@ -86,12 +128,31 @@ export function createRecorder({ db, content, contentLocales, completeness, now 
      * version before it is held to this one, which is answered.
      */
     async recordWrite(runId: string, written: unknown): Promise<Result<number, KestrelError>> {
-      if (!isRecord(written) || typeof written.updatedAt !== "number") return err(failure("INTERNAL", `transfer/default: cannot note the version run ${runId} has written: the result of the step before transfer.recordWrite has no updatedAt`, { hint: "put transfer.recordWrite directly behind the step that writes the document, as deriveTransferPipelines does" }));
+      if (!isRecord(written) || typeof written.updatedAt !== "number")
+        return err(
+          failure(
+            "INTERNAL",
+            `transfer/default: cannot note the version run ${runId} has written: the result of the step before transfer.recordWrite has no updatedAt`,
+            {
+              hint: "put transfer.recordWrite directly behind the step that writes the document, as deriveTransferPipelines does",
+            },
+          ),
+        );
       const found = await db.findOne<EntryRow>(ENTRIES, { runId, state: "running" });
       if (isErr(found)) return found;
-      if (found.value === null) return err(failure("CONFLICT", `transfer/default: cannot note the version run ${runId} has written: another run took its entry over`));
+      if (found.value === null)
+        return err(
+          failure(
+            "CONFLICT",
+            `transfer/default: cannot note the version run ${runId} has written: another run took its entry over`,
+          ),
+        );
       const { jobId, area, collection, sourceId, storedAt } = found.value;
-      const moved = await db.updateMany<EntryRow>(ENTRIES, { jobId, area, collection, sourceId, storedAt: storedAt ?? null }, { storedAt: written.updatedAt });
+      const moved = await db.updateMany<EntryRow>(
+        ENTRIES,
+        { jobId, area, collection, sourceId, storedAt: storedAt ?? null },
+        { storedAt: written.updatedAt },
+      );
       return isErr(moved) ? moved : ok(written.updatedAt);
     },
   };

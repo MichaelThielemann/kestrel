@@ -17,7 +17,11 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import revisionsModule from "@michaelthielemann/kestrel-revisions-default";
-import transferModule, { deriveTransferPipelines, type ExportRoute, type TransferRoute } from "@michaelthielemann/kestrel-transfer-default";
+import transferModule, {
+  deriveTransferPipelines,
+  type ExportRoute,
+  type TransferRoute,
+} from "@michaelthielemann/kestrel-transfer-default";
 import validateModule from "@michaelthielemann/kestrel-validate-jsonschema";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -26,8 +30,16 @@ type Json = Record<string, unknown>;
 const PASSWORD = "a-long-enough-password";
 const json = (value: unknown): Json => boundaryCast<Json>(value, "json");
 
-const block = (type: string, more: Json = {}): Json => ({ type: "object", properties: { type: { const: type }, text: { type: "string" }, ...more }, required: ["type"], additionalProperties: false });
-const BEFORE = { type: "array", items: { oneOf: [block("prose", { hidden: { type: "boolean" }, footnote: { type: "string" } }), block("teaser")] } };
+const block = (type: string, more: Json = {}): Json => ({
+  type: "object",
+  properties: { type: { const: type }, text: { type: "string" }, ...more },
+  required: ["type"],
+  additionalProperties: false,
+});
+const BEFORE = {
+  type: "array",
+  items: { oneOf: [block("prose", { hidden: { type: "boolean" }, footnote: { type: "string" } }), block("teaser")] },
+};
 const TODAY = { type: "array", items: { oneOf: [block("prose"), block("quote")] } };
 
 const prose = (text: string, more: Json = {}): Json => ({ type: "prose", text, ...more });
@@ -40,28 +52,66 @@ const PLACES = [
   { path: "/body/2/hidden", kind: "member", name: "hidden" },
 ];
 const LOSS = { places: PLACES, total: 3, unhidden: 1 };
-const REFUSED = { status: 409, code: "CONFLICT", details: { reason: "undeclared", ...LOSS }, error: expect.stringMatching(/deletes 3 stored parts the site no longer declares: .*a hidden block becomes visible to visitors; .* send dropUndeclared=3 to delete them$/) as unknown };
+const REFUSED = {
+  status: 409,
+  code: "CONFLICT",
+  details: { reason: "undeclared", ...LOSS },
+  error: expect.stringMatching(
+    /deletes 3 stored parts the site no longer declares: .*a hidden block becomes visible to visitors; .* send dropUndeclared=3 to delete them$/,
+  ) as unknown,
+};
 
 const SIGNED = ["authn.requireUser", "authz.requireRole", "authz.require:notes.write"];
 const CHECKS = ["validate.check:notes.body", "validate.check:notes.card"];
 const PIPELINES = [
-  definePipeline({ name: "createNote", steps: [...SIGNED, ...CHECKS, { atomic: ["content.create:notes", "revisions.record:notes"] }] }),
+  definePipeline({
+    name: "createNote",
+    steps: [...SIGNED, ...CHECKS, { atomic: ["content.create:notes", "revisions.record:notes"] }],
+  }),
   definePipeline({ name: "createNoteAs", steps: [...SIGNED, ...CHECKS, "content.createWithId:notes"] }),
-  definePipeline({ name: "updateNote", steps: [...SIGNED, ...CHECKS, { atomic: ["revisions.keepLive:notes", "content.update:notes", "revisions.record:notes"] }] }),
+  definePipeline({
+    name: "updateNote",
+    steps: [
+      ...SIGNED,
+      ...CHECKS,
+      { atomic: ["revisions.keepLive:notes", "content.update:notes", "revisions.record:notes"] },
+    ],
+  }),
   definePipeline({ name: "removeNoteTranslation", steps: [...SIGNED, "content.removeTranslation:notes"] }),
   definePipeline({ name: "listNotes", steps: [...SIGNED, "content.list:notes"] }),
   definePipeline({ name: "getNote", steps: [...SIGNED, "content.get:notes"] }),
   definePipeline({ name: "saveNoteCopy", steps: [...SIGNED, ...CHECKS, "revisions.saveCopy:notes"] }),
-  definePipeline({ name: "applyNoteCopy", steps: [...SIGNED, "revisions.applyCopy:notes", ...CHECKS, { atomic: ["content.update:notes", "revisions.record:notes", "revisions.dropCopy:notes"] }] }),
+  definePipeline({
+    name: "applyNoteCopy",
+    steps: [
+      ...SIGNED,
+      "revisions.applyCopy:notes",
+      ...CHECKS,
+      { atomic: ["content.update:notes", "revisions.record:notes", "revisions.dropCopy:notes"] },
+    ],
+  }),
   definePipeline({ name: "readNoteCopy", steps: [...SIGNED, "revisions.readCopy:notes"] }),
   definePipeline({ name: "listNoteRevisions", steps: [...SIGNED, "revisions.list:notes"] }),
-  definePipeline({ name: "restoreNoteRevision", steps: [...SIGNED, "revisions.restore:notes", ...CHECKS, { atomic: ["revisions.keepLive:notes", "content.update:notes", "revisions.record:notes"] }] }),
+  definePipeline({
+    name: "restoreNoteRevision",
+    steps: [
+      ...SIGNED,
+      "revisions.restore:notes",
+      ...CHECKS,
+      { atomic: ["revisions.keepLive:notes", "content.update:notes", "revisions.record:notes"] },
+    ],
+  }),
 ];
 const TOOLS = [
   definePipeline({ name: "login", steps: ["authn.login"] }),
-  ...["startExport", "exportPart", "createUpload", "uploadPart", "stage", "check", "confirm", "job", "report"].map((step) => definePipeline({ name: `transfer-${step}`, steps: [...SIGNED, `transfer.${step}`] })),
+  ...["startExport", "exportPart", "createUpload", "uploadPart", "stage", "check", "confirm", "job", "report"].map(
+    (step) => definePipeline({ name: `transfer-${step}`, steps: [...SIGNED, `transfer.${step}`] }),
+  ),
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
-  definePipeline({ name: "publishNotes", steps: [...SIGNED, "bulk.start:bulkUpdateNote?action=publish&set.status=published"] }),
+  definePipeline({
+    name: "publishNotes",
+    steps: [...SIGNED, "bulk.start:bulkUpdateNote?action=publish&set.status=published"],
+  }),
   definePipeline({ name: "replaceNotes", steps: [...SIGNED, "bulk.start:bulkUpdateNote?action=replace"] }),
   definePipeline({ name: "bulkJob", steps: [...SIGNED, "bulk.job"] }),
   definePipeline({ name: "advanceBulkJobs", steps: ["bulk.advance"] }),
@@ -73,22 +123,59 @@ const IMPORTS: TransferRoute[] = [
 const EXPORTS: ExportRoute[] = [{ pipeline: "exportNotes", read: "listNotes", area: "content", collection: "notes" }];
 const BULK: BulkRoute[] = [{ pipeline: "bulkUpdateNote", source: "updateNote", kind: "change", collection: "notes" }];
 
-const MODULES = { persistence: persistenceModule, blobs: blobstoreModule, content: contentModule, revisions: revisionsModule, validate: validateModule, authz: authzModule, authn: authnModule, events: eventsInmemory, queue: eventsQueue, bulk: bulkModule, transfer: transferModule };
+const MODULES = {
+  persistence: persistenceModule,
+  blobs: blobstoreModule,
+  content: contentModule,
+  revisions: revisionsModule,
+  validate: validateModule,
+  authz: authzModule,
+  authn: authnModule,
+  events: eventsInmemory,
+  queue: eventsQueue,
+  bulk: bulkModule,
+  transfer: transferModule,
+};
 
 async function site(dir: string, body: Json): Promise<Kestrel> {
   const bulk = deriveBulkPipelines(PIPELINES, BULK);
-  const transfer = deriveTransferPipelines(PIPELINES, IMPORTS, { moduleOf: (step) => ({ authz: "authz/roles", validate: "validate/jsonschema" })[step.split(".")[0] ?? ""] }, EXPORTS);
+  const transfer = deriveTransferPipelines(
+    PIPELINES,
+    IMPORTS,
+    { moduleOf: (step) => ({ authz: "authz/roles", validate: "validate/jsonschema" })[step.split(".")[0] ?? ""] },
+    EXPORTS,
+  );
   const localized = { localized: true };
   return boot({
     config: {
       modules: [
         { use: "persistence", config: { file: join(dir, "site.db") } },
         { use: "blobs", config: { root: join(dir, "blobs") } },
-        { use: "content", config: { locales: ["de", "en"], defaultLocale: "de", types: { notes: { kind: "multi", fields: { title: { type: "text", ...localized }, status: { type: "enum", options: ["draft", "published"] }, body: { type: "json", ...localized }, card: { type: "json" } } } } } },
+        {
+          use: "content",
+          config: {
+            locales: ["de", "en"],
+            defaultLocale: "de",
+            types: {
+              notes: {
+                kind: "multi",
+                fields: {
+                  title: { type: "text", ...localized },
+                  status: { type: "enum", options: ["draft", "published"] },
+                  body: { type: "json", ...localized },
+                  card: { type: "json" },
+                },
+              },
+            },
+          },
+        },
         { use: "revisions", config: { workingCopies: ["notes"] } },
         { use: "validate", config: { schemas: { "notes.body": body, "notes.card": json(body.items) } } },
         { use: "authz", config: { roles: { admin: ["notes.*"] }, permissionlessPipelines: ["login"] } },
-        { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
+        {
+          use: "authn",
+          config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } },
+        },
         { use: "events", config: {} },
         { use: "queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0], lanes: { bulk: ["bulkUpdateNote"] } } },
         { use: "bulk", config: { routes: BULK } },
@@ -115,8 +202,20 @@ type Run = (pipeline: string, input?: Input) => Promise<RunResult>;
 async function signedIn(kestrel: Kestrel): Promise<Run> {
   await kestrel.start();
   const trigger = { kind: "http" as const, name: "test" };
-  const { token } = boundaryCast<{ token: string }>((await kestrel.run("login", { trigger, body: { username: "owner", password: PASSWORD } })).result, "json");
-  return (pipeline, { params = {}, body = {}, query = {}, files } = {}) => kestrel.run(pipeline, { trigger, headers: { authorization: `Bearer ${token}` }, params, body, query, payload: { ...query, ...body }, ...(files === undefined ? {} : { files }) });
+  const { token } = boundaryCast<{ token: string }>(
+    (await kestrel.run("login", { trigger, body: { username: "owner", password: PASSWORD } })).result,
+    "json",
+  );
+  return (pipeline, { params = {}, body = {}, query = {}, files } = {}) =>
+    kestrel.run(pipeline, {
+      trigger,
+      headers: { authorization: `Bearer ${token}` },
+      params,
+      body,
+      query,
+      payload: { ...query, ...body },
+      ...(files === undefined ? {} : { files }),
+    });
 }
 
 const answered = (result: RunResult): Json => {
@@ -124,7 +223,14 @@ const answered = (result: RunResult): Json => {
   return json(result.result);
 };
 
-async function reaching(kestrel: Kestrel, run: Run, job: Input, pipeline: string, advance: string, phase: string): Promise<Json> {
+async function reaching(
+  kestrel: Kestrel,
+  run: Run,
+  job: Input,
+  pipeline: string,
+  advance: string,
+  phase: string,
+): Promise<Json> {
   for (let round = 0; round < 1000; round++) {
     await kestrel.run(advance, { trigger: { kind: "cron", name: "test" } });
     const state = answered(await run(pipeline, job));
@@ -136,17 +242,27 @@ async function reaching(kestrel: Kestrel, run: Run, job: Input, pipeline: string
 }
 
 function transfers(kestrel: Kestrel, run: Run) {
-  const reached = (job: string, phase: string): Promise<Json> => reaching(kestrel, run, { params: { id: job } }, "transfer-job", "advanceTransfers", phase);
+  const reached = (job: string, phase: string): Promise<Json> =>
+    reaching(kestrel, run, { params: { id: job } }, "transfer-job", "advanceTransfers", phase);
   return {
     async exported(): Promise<Uint8Array> {
       const job = String(answered(await run("transfer-startExport", { body: { content: ["notes"] } })).id);
       await reached(job, "finished");
-      return boundaryCast<{ data: Uint8Array }>((await run("transfer-exportPart", { params: { id: job }, query: { part: "0" } })).result, "host").data;
+      return boundaryCast<{ data: Uint8Array }>(
+        (await run("transfer-exportPart", { params: { id: job }, query: { part: "0" } })).result,
+        "host",
+      ).data;
     },
     async checked(file: Uint8Array): Promise<Json> {
       const sha256 = createHash("sha256").update(file).digest("hex");
       const job = String(answered(await run("transfer-createUpload", { body: { size: file.length, sha256 } })).id);
-      answered(await run("transfer-uploadPart", { params: { id: job }, body: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] }));
+      answered(
+        await run("transfer-uploadPart", {
+          params: { id: job },
+          body: { part: "0" },
+          files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }],
+        }),
+      );
       answered(await run("transfer-stage", { params: { id: job } }));
       answered(await run("transfer-check", { params: { id: job }, body: { mode: "migration" } }));
       return reached(job, "checked");
@@ -157,7 +273,10 @@ function transfers(kestrel: Kestrel, run: Run) {
       await reached(String(job.id), "finished");
     },
     async lineOf(job: Json, note: string, language?: string): Promise<Json | undefined> {
-      const { items } = boundaryCast<{ items: Json[] }>(answered(await run("transfer-report", { params: { id: String(job.id) } })), "json");
+      const { items } = boundaryCast<{ items: Json[] }>(
+        answered(await run("transfer-report", { params: { id: String(job.id) } })),
+        "json",
+      );
       return items.find(({ sourceId, locale }) => sourceId === note && (language === undefined || locale === language));
     },
   };
@@ -171,13 +290,17 @@ describe("replacing a stored entry that holds parts the site no longer declares"
   let id = "";
   let file: Uint8Array = new Uint8Array();
 
-  const stored = async (note = id, locale = "de"): Promise<Json> => answered(await run("getNote", { params: { id: note }, query: { locale } }));
-  const until = (job: Input, pipeline: string, advance: string, phase: string): Promise<Json> => reaching(kestrel, run, job, pipeline, advance, phase);
+  const stored = async (note = id, locale = "de"): Promise<Json> =>
+    answered(await run("getNote", { params: { id: note }, query: { locale } }));
+  const until = (job: Input, pipeline: string, advance: string, phase: string): Promise<Json> =>
+    reaching(kestrel, run, job, pipeline, advance, phase);
   beforeAll(async () => {
     kestrel = await site(join(dir, "site"), BEFORE);
     run = await signedIn(kestrel);
     for (let n = 0; n < 7; n++) {
-      const note = String(answered(await run("createNote", { body: { title: `Note ${n}`, status: "draft", body: NEW } })).id);
+      const note = String(
+        answered(await run("createNote", { body: { title: `Note ${n}`, status: "draft", body: NEW } })).id,
+      );
       if (n !== 1) answered(await run("updateNote", { params: { id: note }, body: { body: OLD } }));
       notes.push(note);
     }
@@ -185,7 +308,13 @@ describe("replacing a stored entry that holds parts the site no longer declares"
 
     kestrel = await site(join(dir, "source"), TODAY);
     run = await signedIn(kestrel);
-    for (const [n, note] of notes.slice(0, 2).entries()) answered(await run("createNoteAs", { params: { id: note }, body: { title: `Imported ${n}`, status: "draft", body: NEW } }));
+    for (const [n, note] of notes.slice(0, 2).entries())
+      answered(
+        await run("createNoteAs", {
+          params: { id: note },
+          body: { title: `Imported ${n}`, status: "draft", body: NEW },
+        }),
+      );
     file = await transfers(kestrel, run).exported();
     await kestrel.stop();
 
@@ -204,31 +333,55 @@ describe("replacing a stored entry that holds parts the site no longer declares"
 
   it("sending them back unchanged is refused with their places and the way out", async () => {
     const refused = await run("updateNote", { params: { id }, body: { body: OLD } });
-    expect(refused).toMatchObject({ status: 400, details: { unknownProperties: expect.arrayContaining([{ path: "/2", property: "hidden" }]) as unknown }, error: expect.stringMatching(/; 3 parts of it are not declared: leave them out, and where the stored entry holds them, send dropUndeclared with the number the save then names$/) as unknown });
+    expect(refused).toMatchObject({
+      status: 400,
+      details: { unknownProperties: expect.arrayContaining([{ path: "/2", property: "hidden" }]) as unknown },
+      error: expect.stringMatching(
+        /; 3 parts of it are not declared: leave them out, and where the stored entry holds them, send dropUndeclared with the number the save then names$/,
+      ) as unknown,
+    });
     expect((await stored()).body).toEqual(OLD);
   });
 
   it("a working copy is stored without a question, and applying it asks", async () => {
     const { updatedAt } = await stored();
-    const copy = answered(await run("saveNoteCopy", { params: { id }, body: { title: "Copy", body: NEW }, query: { expectedUpdatedAt: String(updatedAt) } }));
+    const copy = answered(
+      await run("saveNoteCopy", {
+        params: { id },
+        body: { title: "Copy", body: NEW },
+        query: { expectedUpdatedAt: String(updatedAt) },
+      }),
+    );
     expect((await stored()).body).toEqual(OLD);
-    const apply = (query: Record<string, string> = {}) => run("applyNoteCopy", { params: { id }, query: { expectedUpdatedAt: String(copy.updatedAt), ...query } });
+    const apply = (query: Record<string, string> = {}) =>
+      run("applyNoteCopy", { params: { id }, query: { expectedUpdatedAt: String(copy.updatedAt), ...query } });
     expect(await apply()).toMatchObject(REFUSED);
     expect(await stored()).toMatchObject({ body: OLD, updatedAt });
-    expect(answered(await run("readNoteCopy", { params: { id } }))).toMatchObject({ snapshot: { title: "Copy", body: NEW } });
-    expect(answered(await apply({ dropUndeclared: "3" }))).toMatchObject({ title: "Copy", body: NEW, _droppedUndeclared: 3 });
+    expect(answered(await run("readNoteCopy", { params: { id } }))).toMatchObject({
+      snapshot: { title: "Copy", body: NEW },
+    });
+    expect(answered(await apply({ dropUndeclared: "3" }))).toMatchObject({
+      title: "Copy",
+      body: NEW,
+      _droppedUndeclared: 3,
+    });
   });
 
   it("an older version asks", async () => {
-    const { items } = boundaryCast<{ items: { id: string }[] }>(answered(await run("listNoteRevisions", { params: { id } })), "json");
-    const restore = (query: Record<string, string> = {}) => run("restoreNoteRevision", { params: { id, revisionId: items.at(-1)?.id ?? "" }, query });
+    const { items } = boundaryCast<{ items: { id: string }[] }>(
+      answered(await run("listNoteRevisions", { params: { id } })),
+      "json",
+    );
+    const restore = (query: Record<string, string> = {}) =>
+      run("restoreNoteRevision", { params: { id, revisionId: items.at(-1)?.id ?? "" }, query });
     expect(await restore()).toMatchObject(REFUSED);
     expect((await stored()).body).toEqual(OLD);
     expect(answered(await restore({ dropUndeclared: "3" }))).toMatchObject({ body: NEW, _droppedUndeclared: 3 });
   });
 
   it("a translation asks about the language it writes, and the first save of a new one does not", async () => {
-    const save = (locale: string, body: Json, query: Record<string, string> = {}) => run("updateNote", { params: { id }, body: { locale, ...body }, query });
+    const save = (locale: string, body: Json, query: Record<string, string> = {}) =>
+      run("updateNote", { params: { id }, body: { locale, ...body }, query });
     const first = answered(await save("en", { title: "Note", body: NEW }));
     expect(first).toMatchObject({ body: NEW });
     expect(first).not.toHaveProperty("_droppedUndeclared");
@@ -239,17 +392,48 @@ describe("replacing a stored entry that holds parts the site no longer declares"
 
   it("a bulk action that does not write the field runs and applies no working copy, and one that does is refused per entry like a save and ends", async () => {
     const started = async (pipeline: string, body: Json = {}): Promise<Json> => {
-      const job = String(answered(await run(pipeline, { body: { requestKey: randomUUID(), selection: { kind: "entries", entries: [{ id, updatedAt: (await stored()).updatedAt }] }, ...body } })).id);
+      const job = String(
+        answered(
+          await run(pipeline, {
+            body: {
+              requestKey: randomUUID(),
+              selection: { kind: "entries", entries: [{ id, updatedAt: (await stored()).updatedAt }] },
+              ...body,
+            },
+          }),
+        ).id,
+      );
       return until({ params: { id: job } }, "bulkJob", "advanceBulkJobs", "finished");
     };
     const { error } = await run("updateNote", { params: { id }, body: { body: NEW } });
-    const failure = { id, retryable: false, code: "CONFLICT", step: "content.update:notes", message: error, details: { reason: "undeclared", ...LOSS }, fix: expect.stringMatching(/^open the entry and save it there/) as unknown };
-    expect(await started("replaceNotes", { body: { body: NEW } })).toMatchObject({ done: 0, failed: 1, retryable: 0, failures: { items: [failure], total: 1 } });
+    const failure = {
+      id,
+      retryable: false,
+      code: "CONFLICT",
+      step: "content.update:notes",
+      message: error,
+      details: { reason: "undeclared", ...LOSS },
+      fix: expect.stringMatching(/^open the entry and save it there/) as unknown,
+    };
+    expect(await started("replaceNotes", { body: { body: NEW } })).toMatchObject({
+      done: 0,
+      failed: 1,
+      retryable: 0,
+      failures: { items: [failure], total: 1 },
+    });
     expect((await stored()).body).toEqual(OLD);
-    answered(await run("saveNoteCopy", { params: { id }, body: { title: "Copy", body: NEW }, query: { expectedUpdatedAt: String((await stored()).updatedAt) } }));
+    answered(
+      await run("saveNoteCopy", {
+        params: { id },
+        body: { title: "Copy", body: NEW },
+        query: { expectedUpdatedAt: String((await stored()).updatedAt) },
+      }),
+    );
     expect(await started("publishNotes")).toMatchObject({ done: 1, failed: 0 });
     expect(await stored()).toMatchObject({ status: "published", body: OLD });
-    expect(answered(await run("readNoteCopy", { params: { id } }))).toMatchObject({ snapshot: { title: "Copy", body: NEW } });
+    expect(answered(await run("readNoteCopy", { params: { id } }))).toMatchObject({
+      snapshot: { title: "Copy", body: NEW },
+    });
   });
 
   describe("an import over an existing entry", () => {
@@ -264,8 +448,16 @@ describe("replacing a stored entry that holds parts the site no longer declares"
     it("names the entries, their places and the numbers before the run, and leaves them alone without the consent", async () => {
       const job = await imports().checked(file);
       const counts = (n: number) => ({ total: { neither: n, includeBroken: n, removeHiddenBlocks: n, both: n } });
-      expect(job).toMatchObject({ removeUndeclared: false, overwrite: counts(1), undeclared: { entries: 1, parts: 3, unhidden: 1, overwrite: counts(2) } });
-      expect(await imports().lineOf(job, target)).toMatchObject({ check: "changed", problems: { undeclared: LOSS }, overwrite: { action: "replace", requires: ["removeUndeclared"] } });
+      expect(job).toMatchObject({
+        removeUndeclared: false,
+        overwrite: counts(1),
+        undeclared: { entries: 1, parts: 3, unhidden: 1, overwrite: counts(2) },
+      });
+      expect(await imports().lineOf(job, target)).toMatchObject({
+        check: "changed",
+        problems: { undeclared: LOSS },
+        overwrite: { action: "replace", requires: ["removeUndeclared"] },
+      });
       expect((await imports().lineOf(job, clean))?.problems).not.toHaveProperty("undeclared");
       await imports().finished(job, { conflictMode: "overwrite" });
       expect(await imports().lineOf(job, target)).toMatchObject({ outcome: "skipped", reason: "undeclared-content" });
@@ -293,7 +485,8 @@ describe("importing entries that hold parts the site does not declare", { timeou
   let gone = "";
   let file: Uint8Array = new Uint8Array();
   const imports = () => transfers(kestrel, run);
-  const stored = async (id: string, locale = "de"): Promise<Json> => answered(await run("getNote", { params: { id }, query: { locale } }));
+  const stored = async (id: string, locale = "de"): Promise<Json> =>
+    answered(await run("getNote", { params: { id }, query: { locale } }));
   const opened = async (name: string, body: Json): Promise<void> => {
     kestrel = await site(join(dir, name), body);
     run = await signedIn(kestrel);
@@ -304,7 +497,9 @@ describe("importing entries that hold parts the site does not declare", { timeou
     note = String(answered(await run("createNote", { body: { title: "Old", status: "draft", body: OLD } })).id);
     clean = String(answered(await run("createNote", { body: { title: "Clean", status: "draft", body: NEW } })).id);
     answered(await run("updateNote", { params: { id: note }, body: { locale: "en", title: "Old", body: OLD } }));
-    gone = String(answered(await run("createNote", { body: { title: "Gone", status: "draft", body: [TEASER], card: TEASER } })).id);
+    gone = String(
+      answered(await run("createNote", { body: { title: "Gone", status: "draft", body: [TEASER], card: TEASER } })).id,
+    );
     await kestrel.stop();
     await opened("source", TODAY);
   });
@@ -329,7 +524,11 @@ describe("importing entries that hold parts the site does not declare", { timeou
     answered(await run("updateNote", { params: { id: note }, body: { title: "Renamed" } }));
     for (const removeUndeclared of [false, true]) {
       const job = await imports().checked(file);
-      expect(await imports().lineOf(job, note)).toMatchObject({ check: "changed", problems: {}, overwrite: { action: "replace", requires: [] } });
+      expect(await imports().lineOf(job, note)).toMatchObject({
+        check: "changed",
+        problems: {},
+        overwrite: { action: "replace", requires: [] },
+      });
       expect((await imports().lineOf(job, note))?.problems).toEqual({});
       expect(job.undeclared).toBeNull();
       await imports().finished(job, { conflictMode: "overwrite", removeUndeclared });
@@ -348,7 +547,10 @@ describe("importing entries that hold parts the site does not declare", { timeou
       expect(await imports().lineOf(job, note, "en")).toMatchObject({ check: "changed", problems: {} });
       answered(await run("removeNoteTranslation", { params: { id: note, locale: "en" } }));
       await imports().finished(job, { conflictMode: "overwrite", removeUndeclared });
-      expect(await imports().lineOf(job, note, "en"), String(removeUndeclared)).toMatchObject({ outcome: "skipped", reason: "changed-since-check" });
+      expect(await imports().lineOf(job, note, "en"), String(removeUndeclared)).toMatchObject({
+        outcome: "skipped",
+        reason: "changed-since-check",
+      });
       expect(await stored(note, "en")).toMatchObject({ title: null, body: null });
       await kestrel.stop();
       await opened("source", BEFORE);
@@ -362,8 +564,14 @@ describe("importing entries that hold parts the site does not declare", { timeou
     await opened("refusing", TODAY);
     const job = await imports().checked(file);
     const inFile = { entries: 3, parts: 8, unhidden: 2 };
-    expect(job).toMatchObject({ undeclared: { entries: 0, parts: 0, unhidden: 0, inFile: { skip: inFile, overwrite: inFile } } });
-    expect(await imports().lineOf(job, note)).toMatchObject({ check: "new", problems: { undeclaredInFile: IN_FILE }, overwrite: { action: "write", requires: ["removeUndeclared"] } });
+    expect(job).toMatchObject({
+      undeclared: { entries: 0, parts: 0, unhidden: 0, inFile: { skip: inFile, overwrite: inFile } },
+    });
+    expect(await imports().lineOf(job, note)).toMatchObject({
+      check: "new",
+      problems: { undeclaredInFile: IN_FILE },
+      overwrite: { action: "write", requires: ["removeUndeclared"] },
+    });
     expect((await imports().lineOf(job, clean))?.problems).not.toHaveProperty("undeclaredInFile");
     await imports().finished(job, { conflictMode: "skip" });
     expect(await imports().lineOf(job, note)).toMatchObject({ outcome: "skipped", reason: "undeclared-in-file" });
@@ -376,10 +584,18 @@ describe("importing entries that hold parts the site does not declare", { timeou
       await opened(`consenting-${conflictMode}`, TODAY);
       const job = await imports().checked(file);
       await imports().finished(job, { conflictMode, removeUndeclared: true });
-      expect(await imports().lineOf(job, note), conflictMode).toMatchObject({ outcome: "created", problems: { undeclaredInFile: IN_FILE } });
-      for (const locale of ["de", "en"]) expect(await stored(note, locale), conflictMode).toMatchObject({ title: "Old", body: NEW });
+      expect(await imports().lineOf(job, note), conflictMode).toMatchObject({
+        outcome: "created",
+        problems: { undeclaredInFile: IN_FILE },
+      });
+      for (const locale of ["de", "en"])
+        expect(await stored(note, locale), conflictMode).toMatchObject({ title: "Old", body: NEW });
       const again = await imports().checked(file);
-      expect(await imports().lineOf(again, note), conflictMode).toMatchObject({ check: "unchanged", problems: { undeclaredInFile: IN_FILE }, overwrite: { action: "unchanged", requires: [] } });
+      expect(await imports().lineOf(again, note), conflictMode).toMatchObject({
+        check: "unchanged",
+        problems: { undeclaredInFile: IN_FILE },
+        overwrite: { action: "unchanged", requires: [] },
+      });
       expect(again.undeclared).toBeNull();
       await kestrel.stop();
     }
@@ -391,7 +607,16 @@ describe("importing entries that hold parts the site does not declare", { timeou
     const mine = { status: "draft", body: NEW, card: prose("mine") };
     answered(await run("createNoteAs", { params: { id: gone }, body: { title: "Mine", ...mine } }));
     const job = await imports().checked(file);
-    const problems = { undeclaredInFile: { places: [{ path: "/body/0", kind: "type", name: "teaser" }, { path: "/card", kind: "type", name: "teaser" }], total: 2, unhidden: 0 } };
+    const problems = {
+      undeclaredInFile: {
+        places: [
+          { path: "/body/0", kind: "type", name: "teaser" },
+          { path: "/card", kind: "type", name: "teaser" },
+        ],
+        total: 2,
+        unhidden: 0,
+      },
+    };
     expect((await imports().lineOf(job, gone))?.problems).toEqual(problems);
     await imports().finished(job, { conflictMode: "overwrite", removeUndeclared: true });
     expect(await imports().lineOf(job, gone)).toMatchObject({ outcome: "updated", problems });
@@ -403,11 +628,45 @@ describe("importing entries that hold parts the site does not declare", { timeou
     const fresh = randomUUID();
     const body = [...OLD, { type: "quote", text: "said" }];
     answered(await run("createNoteAs", { params: { id: gone }, body: { title: "Mine", status: "draft", body: NEW } }));
-    const areas = { content: { notes: { kind: "multi", locales: ["de"], fields: { title: "text", status: "enum", body: "json", card: "json" }, count: 2 } }, users: { count: 0 } };
-    const older = { manifest: { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas }, content: { notes: [{ id: fresh, locales: { de: { title: "Fresh", status: "draft", body } } }, { id: gone, locales: { de: { title: "Gone", status: "draft", body, card: null } } }] }, media: [], users: [] };
+    const areas = {
+      content: {
+        notes: {
+          kind: "multi",
+          locales: ["de"],
+          fields: { title: "text", status: "enum", body: "json", card: "json" },
+          count: 2,
+        },
+      },
+      users: { count: 0 },
+    };
+    const older = {
+      manifest: {
+        format: "kestrel-transfer",
+        formatVersion: 1,
+        kestrelVersion: "6.1.0",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        areas,
+      },
+      content: {
+        notes: [
+          { id: fresh, locales: { de: { title: "Fresh", status: "draft", body } } },
+          { id: gone, locales: { de: { title: "Gone", status: "draft", body, card: null } } },
+        ],
+      },
+      media: [],
+      users: [],
+    };
     const job = await imports().checked(new TextEncoder().encode(JSON.stringify(older)));
-    for (const id of [fresh, gone]) expect(await imports().lineOf(job, id)).toMatchObject({ problems: { undeclaredInFile: IN_FILE }, overwrite: { requires: ["removeUndeclared"] } });
+    for (const id of [fresh, gone])
+      expect(await imports().lineOf(job, id)).toMatchObject({
+        problems: { undeclaredInFile: IN_FILE },
+        overwrite: { requires: ["removeUndeclared"] },
+      });
     await imports().finished(job, { conflictMode: "overwrite", removeUndeclared: true });
-    for (const [id, title] of [[fresh, "Fresh"], [gone, "Gone"]] as const) expect(await stored(id)).toMatchObject({ title, body: [...NEW, { type: "quote", text: "said" }], card: null });
+    for (const [id, title] of [
+      [fresh, "Fresh"],
+      [gone, "Gone"],
+    ] as const)
+      expect(await stored(id)).toMatchObject({ title, body: [...NEW, { type: "quote", text: "said" }], card: null });
   });
 });

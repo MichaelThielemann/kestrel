@@ -18,8 +18,21 @@ export interface PathWriter {
   apply(change: Diff, runId: string | null, recordMoves: boolean): Promise<Move[]>;
 }
 
-export function createPathWriter({ db, format, now }: { db: Persistence; format: Formatter; now: () => number }): PathWriter {
-  async function replaceRows<T extends Document>(collection: string, removed: readonly string[], created: readonly T[], between: () => Promise<void>): Promise<void> {
+export function createPathWriter({
+  db,
+  format,
+  now,
+}: {
+  db: Persistence;
+  format: Formatter;
+  now: () => number;
+}): PathWriter {
+  async function replaceRows<T extends Document>(
+    collection: string,
+    removed: readonly string[],
+    created: readonly T[],
+    between: () => Promise<void>,
+  ): Promise<void> {
     for (const part of chunks(removed)) {
       await between();
       need(await db.deleteMany(collection, { id: { in: part } }), "persistence@2");
@@ -27,7 +40,8 @@ export function createPathWriter({ db, format, now }: { db: Persistence; format:
     for (const part of chunks(created)) {
       await between();
       const written = await db.createMany<T>(collection, part);
-      if (!written.ok && written.error.code === "CONFLICT") throw new Abort(claimedConcurrently(format, part, written.error));
+      if (!written.ok && written.error.code === "CONFLICT")
+        throw new Abort(claimedConcurrently(format, part, written.error));
       need(written, "persistence@2");
     }
   }
@@ -47,13 +61,31 @@ export function createPathWriter({ db, format, now }: { db: Persistence; format:
   async function writeRun(runId: string | null, { touched, moves }: RunContent, seq: number): Promise<void> {
     const id = runId ?? randomUUID();
     const existing = runId === null ? null : need(await db.findOne<RunRow>(RUNS, { id }), "persistence@2");
-    if (existing) need(await db.updateOne<RunRow>(RUNS, id, { seq, touched: [...new Set([...existing.touched, ...touched])], moves: mergedMoves(existing.moves, moves, seq), announced: false }), "persistence@2");
-    else need(await db.createOne<RunRow>(RUNS, { id, runId, seq, touched: [...touched], moves, announced: false, at: now() }), "persistence@2");
+    if (existing)
+      need(
+        await db.updateOne<RunRow>(RUNS, id, {
+          seq,
+          touched: [...new Set([...existing.touched, ...touched])],
+          moves: mergedMoves(existing.moves, moves, seq),
+          announced: false,
+        }),
+        "persistence@2",
+      );
+    else
+      need(
+        await db.createOne<RunRow>(RUNS, { id, runId, seq, touched: [...touched], moves, announced: false, at: now() }),
+        "persistence@2",
+      );
   }
 
   async function replace(change: Diff, between: () => Promise<void> = async () => {}): Promise<void> {
     await replaceRows(PATHS, change.removedClaims, change.createdClaims, between);
-    await replaceRows(DOCS, change.changed.flatMap(({ before }) => (before ? [before.id] : [])), change.changed.flatMap(({ after }) => (after ? [after] : [])), between);
+    await replaceRows(
+      DOCS,
+      change.changed.flatMap(({ before }) => (before ? [before.id] : [])),
+      change.changed.flatMap(({ after }) => (after ? [after] : [])),
+      between,
+    );
   }
 
   return {

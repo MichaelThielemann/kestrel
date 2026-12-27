@@ -7,8 +7,25 @@ import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoi
 import { confirm } from "./questions.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { rebuildOnce } from "./rebuilt.ts";
-import { buildPoint, markerKey, refuseRuntimeBefore6, segmentsUntil, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
-import { SAME_RESTORE_HINT, placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
+import {
+  buildPoint,
+  markerKey,
+  refuseRuntimeBefore6,
+  segmentsUntil,
+  type Acknowledgement,
+  type Generation,
+  type Promoted,
+} from "./replica.ts";
+import {
+  SAME_RESTORE_HINT,
+  placeAndStart,
+  readCurrent,
+  reportLoss,
+  transportClock,
+  whileStopped,
+  writeSafetyBackup,
+  type RestoreState,
+} from "./restore.ts";
 import { integrityProblem, type LossReport } from "./sqlite.ts";
 import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { listUpdateRuns, readUpdateRun } from "./update/journal.ts";
@@ -72,7 +89,9 @@ async function originOf(ctx: OpsContext, generation: Generation): Promise<{ kind
   if (generation.files["origin.json"] === undefined) return null;
   const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
   const origin: unknown = data === null ? null : parseJsonOrNull(data);
-  return typeof origin === "object" && origin !== null ? { kind: Reflect.get(origin, "kind"), nonce: Reflect.get(origin, "nonce") } : null;
+  return typeof origin === "object" && origin !== null
+    ? { kind: Reflect.get(origin, "kind"), nonce: Reflect.get(origin, "nonce") }
+    : null;
 }
 
 async function releasePlacements(ctx: OpsContext, gens: readonly Generation[]): Promise<ReleasePlacement[]> {
@@ -82,8 +101,23 @@ async function releasePlacements(ctx: OpsContext, gens: readonly Generation[]): 
     for (const record of run.records) {
       const generation = record.data.generation;
       if (record.state !== "done" || typeof generation !== "string") continue;
-      if (record.step === "promote" && record.phase === "deploy") placements.push({ generation, release: run.versions?.to ?? null, before: run.versions?.from ?? null, runId: run.runId, leavesPrevious: true });
-      else if (record.step === "re-promote") placements.push({ generation, release: run.versions?.from ?? null, before: (run.promoted === null ? run.versions?.from : run.versions?.to) ?? null, runId: run.runId, leavesPrevious: run.promoted === null, bringsPrevious: true });
+      if (record.step === "promote" && record.phase === "deploy")
+        placements.push({
+          generation,
+          release: run.versions?.to ?? null,
+          before: run.versions?.from ?? null,
+          runId: run.runId,
+          leavesPrevious: true,
+        });
+      else if (record.step === "re-promote")
+        placements.push({
+          generation,
+          release: run.versions?.from ?? null,
+          before: (run.promoted === null ? run.versions?.from : run.versions?.to) ?? null,
+          runId: run.runId,
+          leavesPrevious: run.promoted === null,
+          bringsPrevious: true,
+        });
     }
   }
   const recorded = new Set(placements.map((p) => p.generation));
@@ -92,7 +126,8 @@ async function releasePlacements(ctx: OpsContext, gens: readonly Generation[]): 
     const origin = await originOf(ctx, generation);
     if (origin === null || nonces.has(origin.nonce)) continue;
     nonces.add(origin.nonce);
-    if (origin.kind === "upgrade" && !recorded.has(generation.name)) placements.push({ generation: generation.name, release: null, before: null, runId: null });
+    if (origin.kind === "upgrade" && !recorded.has(generation.name))
+      placements.push({ generation: generation.name, release: null, before: null, runId: null });
   }
   return placements.sort((a, b) => (a.generation < b.generation ? -1 : a.generation > b.generation ? 1 : 0));
 }
@@ -102,16 +137,29 @@ const releaseOf = (placements: readonly ReleasePlacement[], generation: string):
   return placed === undefined ? (placements[0]?.before ?? null) : placed.release;
 };
 
-const sameRelease = (a: VersionSet | null, b: VersionSet | null): boolean => a !== null && b !== null && JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+const sameRelease = (a: VersionSet | null, b: VersionSet | null): boolean =>
+  a !== null && b !== null && JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
-function rolledBackSince(placements: readonly ReleasePlacement[], generation: string, between: readonly ReleasePlacement[]): boolean {
+function rolledBackSince(
+  placements: readonly ReleasePlacement[],
+  generation: string,
+  between: readonly ReleasePlacement[],
+): boolean {
   const first = between[0];
   const last = between.at(-1);
   if (first?.leavesPrevious !== true || last?.bringsPrevious !== true || first.runId !== last.runId) return false;
   return placements.filter((p) => p.generation <= generation).at(-1)?.runId !== null;
 }
 
-const releaseName = (release: VersionSet | null): string => (release === null ? "an unknown release" : `Kestrel ${release["@michaelthielemann/kestrel"] ?? Object.entries(release).map(([name, version]) => `${name}@${version}`).join(", ")}`);
+const releaseName = (release: VersionSet | null): string =>
+  release === null
+    ? "an unknown release"
+    : `Kestrel ${
+        release["@michaelthielemann/kestrel"] ??
+        Object.entries(release)
+          .map(([name, version]) => `${name}@${version}`)
+          .join(", ")
+      }`;
 
 async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promise<void> {
   const newest = chosen.later.at(-1)?.name ?? chosen.generation.name;
@@ -122,8 +170,16 @@ async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promis
   const point = releaseOf(placements, chosen.generation.name);
   const running = releaseOf(placements, newest);
   if (sameRelease(point, running) || rolledBackSince(placements, chosen.generation.name, between)) return;
-  const by = first.runId === null ? "an update this backup location's journal does not record" : `update run ${first.runId}`;
-  throw new OpsError(`generation ${chosen.generation.name} holds the data of ${releaseName(point)}, but the environment runs ${releaseName(running)} since ${by} placed generation ${first.generation}, and data of another release does not fit it`, 1, `gen/${first.generation}`, { hint: fixedText`choose a point after ${literal(first.generation)}, or restore a backup of the release that runs` });
+  const by =
+    first.runId === null ? "an update this backup location's journal does not record" : `update run ${first.runId}`;
+  throw new OpsError(
+    `generation ${chosen.generation.name} holds the data of ${releaseName(point)}, but the environment runs ${releaseName(running)} since ${by} placed generation ${first.generation}, and data of another release does not fit it`,
+    1,
+    `gen/${first.generation}`,
+    {
+      hint: fixedText`choose a point after ${literal(first.generation)}, or restore a backup of the release that runs`,
+    },
+  );
 }
 
 function leftAsIs(until: number): string[] {
@@ -153,7 +209,9 @@ export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Pro
   const prepared = await beforeStop(ctx, "the restore", () => preparePoint(ctx, target));
   const restartHint = prepared.unreadableAccepted ? SAME_RESTORE_HINT : undefined;
   const stop = await stopTarget(ctx, { before: prepared.before, restartHint });
-  return whileStopped(ctx, { ...stop, restartHint }, (state) => restoreStopped(ctx, target, prepared, stop, state, options.noSafetyBackup === true));
+  return whileStopped(ctx, { ...stop, restartHint }, (state) =>
+    restoreStopped(ctx, target, prepared, stop, state, options.noSafetyBackup === true),
+  );
 }
 
 interface PreparedPoint {
@@ -173,8 +231,18 @@ async function preparePoint(ctx: OpsContext, target: PointTarget): Promise<Prepa
   const warnings = [...cutWarnings(chosen), ...leftAsIs(chosen.at ?? chosen.generation.lastFrameAt)];
   for (const line of warnings) ctx.out.warn(line);
   await ctx.journal.record("restore", "started", { generation: chosen.generation.name, at: chosen.at });
-  const upTo = chosen.at === null ? literal("with every segment it holds") : fixedText`up to ${literal(new Date(chosen.at).toISOString())}`;
-  await confirm(ctx.answers, "confirm", fixedLines([...warnings, fixedText`restore generation ${literal(chosen.generation.name)} ${upTo} over ${literal(ctx.envName)}: the app stops now`]));
+  const upTo =
+    chosen.at === null
+      ? literal("with every segment it holds")
+      : fixedText`up to ${literal(new Date(chosen.at).toISOString())}`;
+  await confirm(
+    ctx.answers,
+    "confirm",
+    fixedLines([
+      ...warnings,
+      fixedText`restore generation ${literal(chosen.generation.name)} ${upTo} over ${literal(ctx.envName)}: the app stops now`,
+    ]),
+  );
   return { rebuilt, warnings, unreadableAccepted, before: await prepareStop(ctx) };
 }
 
@@ -192,7 +260,14 @@ async function buildInto(ctx: OpsContext, chosen: ReplicaPoint, file: string): P
     copyFileSync(whole.file, file);
     return whole;
   }
-  const built = await buildPoint(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), file, chosen.at, ctx.replicaSigningKey);
+  const built = await buildPoint(
+    ctx.app,
+    ctx.env.app.replicaPrefix,
+    buildable(chosen),
+    file,
+    chosen.at,
+    ctx.replicaSigningKey,
+  );
   reportUnchecked(ctx, built);
   return built;
 }
@@ -201,21 +276,46 @@ async function rebuildPoint(ctx: OpsContext, chosen: ReplicaPoint, name: string)
   const file = ctx.workspace.path(name);
   const built = await buildInto(ctx, chosen, file);
   const problem = integrityProblem(file);
-  if (problem !== null) throw new OpsError(`the database rebuilt from generation ${built.generation} ${problem.text}`, 1, "db.sqlite", problem.damaged ? { hint: fixedText`choose an earlier time, or a backup from before it; either lacks what was saved after it` } : { cause: problem.cause });
+  if (problem !== null)
+    throw new OpsError(
+      `the database rebuilt from generation ${built.generation} ${problem.text}`,
+      1,
+      "db.sqlite",
+      problem.damaged
+        ? { hint: fixedText`choose an earlier time, or a backup from before it; either lacks what was saved after it` }
+        : { cause: problem.cause },
+    );
   return { chosen, file, built };
 }
 
-const appliedKeys = (point: ReplicaPoint): string => segmentsUntil(buildable(point), point.at).map((info) => info.key).join("\n");
+const appliedKeys = (point: ReplicaPoint): string =>
+  segmentsUntil(buildable(point), point.at)
+    .map((info) => info.key)
+    .join("\n");
 
 function changeAtStop(target: PointTarget, confirmed: ReplicaPoint, chosen: ReplicaPoint): OpsError | null {
-  if (chosen.generation.name !== confirmed.generation.name) return new OpsError(`the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}, which was confirmed`, 1, flagOf(target), { hint: AGAIN_HINT });
-  if (chosen.cut.join(",") !== confirmed.cut.join(",")) return new OpsError(`the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}`, 1, flagOf(target), { hint: AGAIN_HINT });
+  if (chosen.generation.name !== confirmed.generation.name)
+    return new OpsError(
+      `the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}, which was confirmed`,
+      1,
+      flagOf(target),
+      { hint: AGAIN_HINT },
+    );
+  if (chosen.cut.join(",") !== confirmed.cut.join(","))
+    return new OpsError(
+      `the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}`,
+      1,
+      flagOf(target),
+      { hint: AGAIN_HINT },
+    );
   return null;
 }
 
 function whyComplete({ chosen }: RebuiltPoint): string | null {
   if (chosen.later.length > 0) return fixedText`the app had begun a later generation`;
-  return segmentsUntil(chosen.generation, chosen.at).length < chosen.generation.segments.length ? fixedText`the replica held a later segment` : null;
+  return segmentsUntil(chosen.generation, chosen.at).length < chosen.generation.segments.length
+    ? fixedText`the replica held a later segment`
+    : null;
 }
 
 interface PointAfterStop {
@@ -223,12 +323,19 @@ interface PointAfterStop {
   lost: string[];
 }
 
-async function pointAfterStop(ctx: OpsContext, target: PointTarget, before: RebuiltPoint, restartable: boolean): Promise<PointAfterStop> {
+async function pointAfterStop(
+  ctx: OpsContext,
+  target: PointTarget,
+  before: RebuiltPoint,
+  restartable: boolean,
+): Promise<PointAfterStop> {
   const keep = (cause: unknown): PointAfterStop => {
     if (!(cause instanceof OpsError)) throw cause;
     const complete = whyComplete(before);
     if (complete !== null) {
-      ctx.out.info(fixedText`generation ${literal(before.built.generation)} could not be read again after the stop: ${messageOf(cause)}; the restore takes the state rebuilt from it before, which is complete: ${complete}`);
+      ctx.out.info(
+        fixedText`generation ${literal(before.built.generation)} could not be read again after the stop: ${messageOf(cause)}; the restore takes the state rebuilt from it before, which is complete: ${complete}`,
+      );
       return { rebuilt: before, lost: [] };
     }
     const line = fixedText`the chosen state could not be rebuilt again after the stop, so the restore takes the one rebuilt before it, which ends at ${literal(new Date(before.built.at).toISOString())} and lacks what the app saved after that: ${messageOf(cause)}`;
@@ -252,18 +359,37 @@ async function pointAfterStop(ctx: OpsContext, target: PointTarget, before: Rebu
   }
 }
 
-async function restoreStopped(ctx: OpsContext, target: PointTarget, prepared: PreparedPoint, stop: Stopped, state: RestoreState, noSafetyBackup: boolean): Promise<RestoreAtResult> {
+async function restoreStopped(
+  ctx: OpsContext,
+  target: PointTarget,
+  prepared: PreparedPoint,
+  stop: Stopped,
+  state: RestoreState,
+  noSafetyBackup: boolean,
+): Promise<RestoreAtResult> {
   const current = await readCurrent(ctx, stop, prepared.unreadableAccepted);
   const { rebuilt, lost } = await pointAfterStop(ctx, target, prepared.rebuilt, current.kind === "readable");
   const { chosen, file: restoredDb, built } = rebuilt;
-  const point: RestoredPoint = { generation: built.generation, requestedAt: chosen.at, lastFrameAt: built.at, segments: built.segments };
+  const point: RestoredPoint = {
+    generation: built.generation,
+    requestedAt: chosen.at,
+    lastFrameAt: built.at,
+    segments: built.segments,
+  };
   const time = new Date(built.at).toISOString();
-  ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(time)} (${built.segments} segment(s))`);
+  ctx.out.info(
+    fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(time)} (${built.segments} segment(s))`,
+  );
   await ctx.journal.record("point", "done", { ...point });
   const loss = await reportLoss(ctx, current, restoredDb, built.at, time, () => true);
   const clock = await transportClock(ctx);
   const safetyBackup = await writeSafetyBackup(ctx, current, stop.stoppedAt, state, noSafetyBackup);
   const placed = await placeAndStart(ctx, restoredDb, clock, `${built.generation}@${time}`, state);
-  await recordQuietly(ctx, "restore", "done", { generation: built.generation, at: built.at, safetyBackup, acknowledgement: placed.acknowledgement });
+  await recordQuietly(ctx, "restore", "done", {
+    generation: built.generation,
+    at: built.at,
+    safetyBackup,
+    acknowledgement: placed.acknowledgement,
+  });
   return { point, warnings: [...prepared.warnings, ...lost], loss, safetyBackup, ...placed };
 }

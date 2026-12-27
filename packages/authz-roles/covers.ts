@@ -11,8 +11,11 @@ const NAMES_RESOURCE: ReadonlySet<string> = new Set(["authz.fields", "authz.keep
 /** The {@link FieldReach} of the booted pipelines. */
 export function fieldReach({ pipelines }: Pick<Manifest, "pipelines">): FieldReach {
   const reach = new Map<string, Array<readonly string[]>>();
-  const resourcesIn = ({ steps }: PipelineManifest): Set<string> => new Set(steps.flatMap((step) => (NAMES_RESOURCE.has(step.name) ? [stepTargetOf(step.spec) ?? ""] : [])));
-  for (const pipeline of pipelines) for (const resource of resourcesIn(pipeline)) reach.set(resource, [...(reach.get(resource) ?? []), requiredPermissions(pipeline)]);
+  const resourcesIn = ({ steps }: PipelineManifest): Set<string> =>
+    new Set(steps.flatMap((step) => (NAMES_RESOURCE.has(step.name) ? [stepTargetOf(step.spec) ?? ""] : [])));
+  for (const pipeline of pipelines)
+    for (const resource of resourcesIn(pipeline))
+      reach.set(resource, [...(reach.get(resource) ?? []), requiredPermissions(pipeline)]);
   return reach;
 }
 

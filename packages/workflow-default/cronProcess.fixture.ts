@@ -15,7 +15,12 @@ const tampering: Tampering = {
   persistence: (db) => {
     const updateMany = db.updateMany.bind(db);
     db.updateMany = async (collection, filter, patch) => {
-      if (collection === SCHEDULES && filter.announced === false && death === (patch.announced === true ? "delivered" : "marked")) die();
+      if (
+        collection === SCHEDULES &&
+        filter.announced === false &&
+        death === (patch.announced === true ? "delivered" : "marked")
+      )
+        die();
       return updateMany(collection, filter, patch);
     };
   },

@@ -12,7 +12,8 @@ function depthsIn(value: object): Map<object, number> | undefined {
     const members = depths.has(current) ? [] : membersOf(current);
     if (depths.has(current) || entered.has(current)) {
       open.pop();
-      if (entered.delete(current)) depths.set(current, 1 + members.reduce((deepest, member) => Math.max(deepest, depths.get(member) ?? 0), 0));
+      if (entered.delete(current))
+        depths.set(current, 1 + members.reduce((deepest, member) => Math.max(deepest, depths.get(member) ?? 0), 0));
       continue;
     }
     entered.add(current);
@@ -34,19 +35,30 @@ export function tooDeepAnswer(result: unknown): { error: string; details: Record
   if (typeof result !== "object" || result === null) return undefined;
   const depths = depthsIn(result);
   if (depths === undefined || (depths.get(result) ?? 0) <= DEPTH_JSON_IS_WRITTEN_WITH) return undefined;
-  const depthOf = (value: unknown): number => (typeof value === "object" && value !== null ? (depths.get(value) ?? 0) : 0);
+  const depthOf = (value: unknown): number =>
+    typeof value === "object" && value !== null ? (depths.get(value) ?? 0) : 0;
   const deepestMember = (value: object): [string, unknown] | undefined => {
     let found: [string, unknown] | undefined;
-    for (const member of Object.entries(value)) if (found === undefined || depthOf(member[1]) > depthOf(found[1])) found = member;
+    for (const member of Object.entries(value))
+      if (found === undefined || depthOf(member[1]) > depthOf(found[1])) found = member;
     return found;
   };
   let entry: unknown = result;
-  if ("items" in result && typeof result.items === "object" && result.items !== null) entry = deepestMember(result.items)?.[1] ?? result;
+  if ("items" in result && typeof result.items === "object" && result.items !== null)
+    entry = deepestMember(result.items)?.[1] ?? result;
   const field = typeof entry === "object" && entry !== null ? deepestMember(entry)?.[0] : undefined;
-  const id = typeof entry === "object" && entry !== null && "id" in entry && typeof entry.id === "string" ? entry.id : undefined;
-  const place = [...(field === undefined ? [] : [`in its field "${field}"`]), ...(id === undefined ? [] : [`of the entry ${id}`])].join(" ");
+  const id =
+    typeof entry === "object" && entry !== null && "id" in entry && typeof entry.id === "string" ? entry.id : undefined;
+  const place = [
+    ...(field === undefined ? [] : [`in its field "${field}"`]),
+    ...(id === undefined ? [] : [`of the entry ${id}`]),
+  ].join(" ");
   return {
     error: `the answer cannot be written as JSON, because too many lists and objects stand inside each other${place === "" ? "" : ` ${place}`}; save the entry with another value there`,
-    details: { reason: "answer-too-deep", ...(field === undefined ? {} : { field }), ...(id === undefined ? {} : { id }) },
+    details: {
+      reason: "answer-too-deep",
+      ...(field === undefined ? {} : { field }),
+      ...(id === undefined ? {} : { id }),
+    },
   };
 }

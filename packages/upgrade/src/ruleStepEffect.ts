@@ -6,7 +6,9 @@ import { configuredModules, finding, localModuleFiles, upgradingDocs } from "./r
 const EFFECTS: ReadonlySet<unknown> = new Set(["none", "read", "write"]);
 const PLACEHOLDER = "<arg>";
 
-function descriptionsOf(definition: { describe?: (instance: unknown) => unknown }): Record<string, unknown> | undefined {
+function descriptionsOf(definition: {
+  describe?: (instance: unknown) => unknown;
+}): Record<string, unknown> | undefined {
   if (definition.describe === undefined) return undefined;
   try {
     const result = definition.describe(undefined);

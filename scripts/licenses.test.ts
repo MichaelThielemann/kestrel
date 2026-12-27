@@ -21,7 +21,10 @@ function tree(published: Record<string, unknown>, installed: Record<string, Reco
   const root = tempDir("licenses-");
   temporary.push(root);
   writePackage(root, { name: "app", version: "1.0.0", private: true });
-  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n  - 'tools/*' # comment\n\nminimumReleaseAge: 1\n");
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    "packages:\n  - packages/*\n  - 'tools/*' # comment\n\nminimumReleaseAge: 1\n",
+  );
   writePackage(join(root, "packages", "lib"), { name: "lib", version: "1.0.0", ...published });
   for (const [name, manifest] of Object.entries(installed)) {
     writePackage(join(root, "node_modules", name), { name, version: "2.0.0", ...manifest });
@@ -46,8 +49,13 @@ describe("production dependency licenses", () => {
   });
 
   it("follows transitive dependencies and reports the way to them", () => {
-    const root = tree({ dependencies: { outer: "^2" } }, { outer: { license: "MIT", dependencies: { inner: "^2" } }, inner: { license: "AGPL-3.0" } });
-    expect(licenseProblems(root)).toEqual(['inner@2.0.0 has the license "AGPL-3.0", which is not on the allowlist (via lib > outer@2.0.0 > inner@2.0.0)']);
+    const root = tree(
+      { dependencies: { outer: "^2" } },
+      { outer: { license: "MIT", dependencies: { inner: "^2" } }, inner: { license: "AGPL-3.0" } },
+    );
+    expect(licenseProblems(root)).toEqual([
+      'inner@2.0.0 has the license "AGPL-3.0", which is not on the allowlist (via lib > outer@2.0.0 > inner@2.0.0)',
+    ]);
   });
 
   it("skips an optional dependency that is not installed but fails a required one", () => {
@@ -59,18 +67,25 @@ describe("production dependency licenses", () => {
 
   it("reports a deprecated licenses array with its own message", () => {
     const root = tree({ dependencies: { old: "^2" } }, { old: { licenses: [{ type: "MIT" }] } });
-    expect(licenseProblems(root)).toEqual(['old@2.0.0 uses the deprecated "licenses" array instead of "license" (via lib > old@2.0.0)']);
+    expect(licenseProblems(root)).toEqual([
+      'old@2.0.0 uses the deprecated "licenses" array instead of "license" (via lib > old@2.0.0)',
+    ]);
   });
 
   it("gives an aliased package no exception that belongs to the name it is installed under", () => {
-    const root = tree({ dependencies: { dompurify: "npm:other@2" } }, { dompurify: { name: "other", license: "(MPL-2.0 OR Apache-2.0)" } });
+    const root = tree(
+      { dependencies: { dompurify: "npm:other@2" } },
+      { dompurify: { name: "other", license: "(MPL-2.0 OR Apache-2.0)" } },
+    );
     expect(licenseProblems(root)).toHaveLength(1);
   });
 
   it("checks published packages in every folder the workspace file lists", () => {
     const root = tree({}, { gpl: { license: "GPL-3.0" } });
     writePackage(join(root, "tools", "cli"), { name: "cli", version: "1.0.0", dependencies: { gpl: "^2" } });
-    expect(licenseProblems(root)).toEqual(['gpl@2.0.0 has the license "GPL-3.0", which is not on the allowlist (via cli > gpl@2.0.0)']);
+    expect(licenseProblems(root)).toEqual([
+      'gpl@2.0.0 has the license "GPL-3.0", which is not on the allowlist (via cli > gpl@2.0.0)',
+    ]);
   });
 
   it("ignores the dependencies of private packages", () => {
@@ -81,15 +96,28 @@ describe("production dependency licenses", () => {
 });
 
 describe("licenseProblem", () => {
-  it.each(["MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "BlueOak-1.0.0"])("allows %s", (license) => {
-    expect(licenseProblem("any", license)).toBeNull();
-  });
+  it.each(["MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "BlueOak-1.0.0"])(
+    "allows %s",
+    (license) => {
+      expect(licenseProblem("any", license)).toBeNull();
+    },
+  );
 
   it.each(["(BSD-2-Clause AND MIT)", "MIT AND ISC"])("allows the conjunction %s of allowed licenses", (license) => {
     expect(licenseProblem("any", license)).toBeNull();
   });
 
-  it.each(["GPL-3.0", "AGPL-3.0-only", "LGPL-3.0-or-later", "MPL-2.0", "(MIT OR GPL-3.0)", "(MIT AND GPL-3.0)", "(MIT AND (ISC OR GPL-3.0))", "UNLICENSED", "SEE LICENSE IN LICENSE"])("rejects %s", (license) => {
+  it.each([
+    "GPL-3.0",
+    "AGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "MPL-2.0",
+    "(MIT OR GPL-3.0)",
+    "(MIT AND GPL-3.0)",
+    "(MIT AND (ISC OR GPL-3.0))",
+    "UNLICENSED",
+    "SEE LICENSE IN LICENSE",
+  ])("rejects %s", (license) => {
     expect(licenseProblem("any", license)).not.toBeNull();
   });
 

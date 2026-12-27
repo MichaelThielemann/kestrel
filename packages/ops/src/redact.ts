@@ -12,9 +12,7 @@ export class Literal {
   /** The value as the tool names it. */
   readonly value: string;
 
-  constructor(
-    value: string,
-  ) {
+  constructor(value: string) {
     this.value = value;
   }
 }
@@ -32,7 +30,8 @@ interface Piece {
 const COMPOSED_LIMIT = 10_000;
 const composed = new Map<string, Piece[] | null>();
 
-const samePieces = (a: Piece[], b: Piece[]): boolean => a.length === b.length && a.every((piece, i) => piece.text === b[i]?.text && piece.fixed === b[i]?.fixed);
+const samePieces = (a: Piece[], b: Piece[]): boolean =>
+  a.length === b.length && a.every((piece, i) => piece.text === b[i]?.text && piece.fixed === b[i]?.fixed);
 
 function remember(text: string, pieces: Piece[]): void {
   const earlier = composed.get(text);
@@ -94,7 +93,10 @@ const NAME_CHARACTER = "[\\p{L}\\p{N}_-]";
 const JOINER = "[./]";
 
 function token(secret: string): RegExp {
-  return new RegExp(`(?<!${NAME_CHARACTER}${JOINER}*)${secret.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}(?!${JOINER}*${NAME_CHARACTER})`, "u");
+  return new RegExp(
+    `(?<!${NAME_CHARACTER}${JOINER}*)${secret.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}(?!${JOINER}*${NAME_CHARACTER})`,
+    "u",
+  );
 }
 
 function userinfos(text: string): string[] {
@@ -160,7 +162,10 @@ export class Redactor {
   holds(text: string): boolean {
     const users = userinfos(text);
     for (const secret of this.#secrets) {
-      const found = secret.length >= EMBEDDED_SECRET_LENGTH ? text.includes(secret) : this.#tokens.get(secret)?.test(text) === true || users.includes(secret);
+      const found =
+        secret.length >= EMBEDDED_SECRET_LENGTH
+          ? text.includes(secret)
+          : this.#tokens.get(secret)?.test(text) === true || users.includes(secret);
       if (found) return true;
     }
     return false;
@@ -177,7 +182,8 @@ export class Redactor {
       (key, field: unknown) => {
         if (!FREE_TEXT_FIELDS.has(key)) return field;
         if (typeof field === "string") return this.apply(field);
-        if (Array.isArray(field)) return field.map((item: unknown) => (typeof item === "string" ? this.apply(item) : item));
+        if (Array.isArray(field))
+          return field.map((item: unknown) => (typeof item === "string" ? this.apply(item) : item));
         return field;
       },
       space,

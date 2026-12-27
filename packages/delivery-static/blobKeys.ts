@@ -27,16 +27,29 @@ export function blobKeyTemplates(input: unknown): BlobKeyTemplate[] {
     [LLMS_KEY]: true,
     [LLMS_FULL_KEY]: config.llms.full,
   };
-  const files: Array<{ name: string; pattern: string }> = INDEX_FILE_NAMES.filter((file) => written[file]).map((file) => ({ name: file, pattern: file }));
+  const files: Array<{ name: string; pattern: string }> = INDEX_FILE_NAMES.filter((file) => written[file]).map(
+    (file) => ({ name: file, pattern: file }),
+  );
   if (config.search.enabled) files.push({ name: "search index", pattern: `${SEARCH_DIRECTORY}{locale}.json` });
-  if (Object.keys(config.data.collections).length > 0) files.push({ name: "data file", pattern: `${DATA_DIRECTORY}{collection}/{file}.json` });
+  if (Object.keys(config.data.collections).length > 0)
+    files.push({ name: "data file", pattern: `${DATA_DIRECTORY}{collection}/{file}.json` });
   return [
     { name: "rendered output", option: "prefix", prefix: config.prefix, pattern: "{path/}index.{extension}" },
     ...files.map(({ name, pattern }) => ({ name, option: "prefix", prefix: config.prefix, pattern })),
     ...(config.precompress
       ? [
-          { name: "gzip copy of a rendered output", option: "prefix", prefix: config.prefix, pattern: "{path/}index.{extension}.gz" },
-          ...files.map(({ name, pattern }) => ({ name: `${name}.gz`, option: "prefix", prefix: config.prefix, pattern: `${pattern}.gz` })),
+          {
+            name: "gzip copy of a rendered output",
+            option: "prefix",
+            prefix: config.prefix,
+            pattern: "{path/}index.{extension}.gz",
+          },
+          ...files.map(({ name, pattern }) => ({
+            name: `${name}.gz`,
+            option: "prefix",
+            prefix: config.prefix,
+            pattern: `${pattern}.gz`,
+          })),
         ]
       : []),
   ];

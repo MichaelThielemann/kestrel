@@ -17,14 +17,37 @@ describe("a write that corrects as many texts as its body holds", { timeout: 600
     ["field", "a field without a schema under a long name, as large as an entry of an import", 8_000_000],
     ["objects", "a field with the most objects an entry of an import holds", 8_000_000],
     ["lists", "a field with the most lists inside a list an entry of an import holds", 8_000_000],
-  ])("is stored in bounded time and 512 MB of memory, names the first ones and counts all (%s: %s, %i bytes)", (kind, _what, bytes) => {
-    const run = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "--expose-gc", "--max-old-space-size=512", FIXTURE, tempDir("kestrel-many-corrections-"), kind, String(bytes)], { timeout: 300_000, killSignal: "SIGKILL", encoding: "utf8" });
-    expect(run.status, `${String(run.signal)} ${run.stderr.slice(-2000)}`).toBe(0);
-    const { status, error, ms, total, named, longestPath } = boundaryCast<{ status: number; error?: string; ms: number; total?: number; named?: number; longestPath: number }>(JSON.parse(run.stdout), "json");
-    expect([status, error]).toEqual([200, undefined]);
-    expect(ms).toBeLessThan((bytes / 1_000_000) * CPU_MILLISECONDS_PER_MEGABYTE);
-    expect(total).toBeGreaterThan(50_000);
-    expect(named).toBe(CORRECTIONS_LIMIT);
-    expect(longestPath).toBeLessThanOrEqual(1025);
-  });
+  ])(
+    "is stored in bounded time and 512 MB of memory, names the first ones and counts all (%s: %s, %i bytes)",
+    (kind, _what, bytes) => {
+      const run = spawnSync(
+        process.execPath,
+        [
+          "--experimental-strip-types",
+          "--no-warnings",
+          "--expose-gc",
+          "--max-old-space-size=512",
+          FIXTURE,
+          tempDir("kestrel-many-corrections-"),
+          kind,
+          String(bytes),
+        ],
+        { timeout: 300_000, killSignal: "SIGKILL", encoding: "utf8" },
+      );
+      expect(run.status, `${String(run.signal)} ${run.stderr.slice(-2000)}`).toBe(0);
+      const { status, error, ms, total, named, longestPath } = boundaryCast<{
+        status: number;
+        error?: string;
+        ms: number;
+        total?: number;
+        named?: number;
+        longestPath: number;
+      }>(JSON.parse(run.stdout), "json");
+      expect([status, error]).toEqual([200, undefined]);
+      expect(ms).toBeLessThan((bytes / 1_000_000) * CPU_MILLISECONDS_PER_MEGABYTE);
+      expect(total).toBeGreaterThan(50_000);
+      expect(named).toBe(CORRECTIONS_LIMIT);
+      expect(longestPath).toBeLessThanOrEqual(1025);
+    },
+  );
 });

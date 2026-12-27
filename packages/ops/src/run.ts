@@ -8,7 +8,14 @@ import { createBackup, listBackups, prune, unpin, verifiedText, verifyBackup } f
 import { projectFacts } from "./bundle.ts";
 import { failureOf, type OpsContext, type UncheckedRebuild } from "./context.ts";
 import { resolveCredential, type CommandRunner } from "./credentials.ts";
-import { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, updateSettings, type Environment, type StorageConfig } from "./environments.ts";
+import {
+  ENVIRONMENTS_FILE,
+  environmentProblems,
+  loadEnvironments,
+  updateSettings,
+  type Environment,
+  type StorageConfig,
+} from "./environments.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
 import { Journal } from "./journal.ts";
 import { Interrupt, interruptible, type SignalSource } from "./interrupt.ts";
@@ -34,7 +41,11 @@ import { createWorkspace, stateDir, type Workspace } from "./workspace.ts";
 export { runUpdate, UPDATE_USAGE } from "./update/command.ts";
 
 /** Builds an object store from a storage block with resolved credentials; tests replace it. */
-export type StoreFactory = (config: StorageConfig, credentials: { accessKeyId: string; secretAccessKey: string } | null, role: "tool" | "app") => ObjectStore;
+export type StoreFactory = (
+  config: StorageConfig,
+  credentials: { accessKeyId: string; secretAccessKey: string } | null,
+  role: "tool" | "app",
+) => ObjectStore;
 
 /** What {@link runOps} needs from its host; everything but the streams has a default. */
 export interface RunOptions {
@@ -117,7 +128,20 @@ export function parseArgs(argv: readonly string[], valueFlags: ReadonlySet<strin
 
 const parse = (argv: readonly string[]): Parsed => parseArgs(argv, VALUE_FLAGS);
 
-const KNOWN_FLAGS = new Set([...VALUE_FLAGS, "--freeze", "--dry-run", "--no-safety-backup", "--latest", "--with-media", "--keep-sessions", "--scrub-accounts", "--json", "--yes", "--keep", "--break-lock"]);
+const KNOWN_FLAGS = new Set([
+  ...VALUE_FLAGS,
+  "--freeze",
+  "--dry-run",
+  "--no-safety-backup",
+  "--latest",
+  "--with-media",
+  "--keep-sessions",
+  "--scrub-accounts",
+  "--json",
+  "--yes",
+  "--keep",
+  "--break-lock",
+]);
 
 type Command =
   | { name: "status" }
@@ -127,7 +151,15 @@ type Command =
   | { name: "backup-prune"; dryRun: boolean }
   | { name: "restore"; backupId: string; noSafetyBackup: boolean }
   | { name: "restore-at"; point: PointTarget; noSafetyBackup: boolean }
-  | { name: "restore-local"; dir: string; backupId: string | null; point: PointTarget | null; withMedia: boolean; keepSessions: boolean; scrubAccounts: boolean };
+  | {
+      name: "restore-local";
+      dir: string;
+      backupId: string | null;
+      point: PointTarget | null;
+      withMedia: boolean;
+      keepSessions: boolean;
+      scrubAccounts: boolean;
+    };
 
 const COMMON_FLAGS = ["--env", "--json", "--yes", "--answers", "--keep", "--break-lock"];
 
@@ -138,14 +170,30 @@ const COMMANDS: Record<Command["name"], { label: string; flags: string[] }> = {
   "backup-verify": { label: "backup verify", flags: [] },
   "backup-prune": { label: "backup prune", flags: ["--dry-run"] },
   restore: { label: "restore --backup", flags: ["--backup", "--no-safety-backup"] },
-  "restore-at": { label: "restore --at/--generation", flags: ["--at", "--generation", "--backup", "--no-safety-backup"] },
-  "restore-local": { label: "restore --to local", flags: ["--to", "--backup", "--latest", "--at", "--generation", "--with-media", "--keep-sessions", "--scrub-accounts"] },
+  "restore-at": {
+    label: "restore --at/--generation",
+    flags: ["--at", "--generation", "--backup", "--no-safety-backup"],
+  },
+  "restore-local": {
+    label: "restore --to local",
+    flags: [
+      "--to",
+      "--backup",
+      "--latest",
+      "--at",
+      "--generation",
+      "--with-media",
+      "--keep-sessions",
+      "--scrub-accounts",
+    ],
+  },
 };
 
 const usage = (message: string, element?: string): OpsError => new OpsError(message, 2, element);
 
 function backupIdArgument(id: string, element: string): string {
-  if (parseBackupId(id) === null) throw usage(`${id} is not a backup id (<env>-<yyyymmddThhmmssZ>-<kind>-<4 hex>)`, element);
+  if (parseBackupId(id) === null)
+    throw usage(`${id} is not a backup id (<env>-<yyyymmddThhmmssZ>-<kind>-<4 hex>)`, element);
   return id;
 }
 
@@ -154,24 +202,41 @@ const GENERATION_NAME = /^\d{8}T\d{6}Z(?:-[0-9a-f]+)?$/;
 
 function timeArgument(value: string): number {
   const ms = /^\d+$/.test(value) ? Number(value) : ISO_TIME.test(value) ? Date.parse(value) : Number.NaN;
-  if (!Number.isSafeInteger(ms)) throw usage(`--at takes an ISO 8601 time with its offset, such as 2026-11-27T14:59:00Z, or epoch milliseconds, not ${value}`, "--at");
+  if (!Number.isSafeInteger(ms))
+    throw usage(
+      `--at takes an ISO 8601 time with its offset, such as 2026-11-27T14:59:00Z, or epoch milliseconds, not ${value}`,
+      "--at",
+    );
   return ms;
 }
 
 function pointArgument(parsed: Parsed): PointTarget | null {
   const at = flagValue(parsed, "--at");
   const generation = flagValue(parsed, "--generation");
-  if (at !== null && generation !== null) throw usage("restore takes --at <time> or --generation <name>, not both", "--generation");
-  if (generation !== null && !GENERATION_NAME.test(generation)) throw usage(`${generation} is not a generation name (<yyyymmddThhmmssZ>, optionally followed by - and hex digits)`, "--generation");
+  if (at !== null && generation !== null)
+    throw usage("restore takes --at <time> or --generation <name>, not both", "--generation");
+  if (generation !== null && !GENERATION_NAME.test(generation))
+    throw usage(
+      `${generation} is not a generation name (<yyyymmddThhmmssZ>, optionally followed by - and hex digits)`,
+      "--generation",
+    );
   return at !== null ? { at: timeArgument(at) } : generation !== null ? { generation } : null;
 }
 
 function commandName(parsed: Parsed): Command["name"] {
   const [command, sub] = parsed.positional;
   if (command === "status") return "status";
-  if (command === "backup" && (sub === "create" || sub === "list" || sub === "verify" || sub === "prune")) return `backup-${sub}`;
-  if (command === "restore") return parsed.flags.has("--to") ? "restore-local" : parsed.flags.has("--at") || parsed.flags.has("--generation") ? "restore-at" : "restore";
-  throw usage(command === undefined ? "no command given" : `unknown command ${parsed.positional.slice(0, 2).join(" ")}`);
+  if (command === "backup" && (sub === "create" || sub === "list" || sub === "verify" || sub === "prune"))
+    return `backup-${sub}`;
+  if (command === "restore")
+    return parsed.flags.has("--to")
+      ? "restore-local"
+      : parsed.flags.has("--at") || parsed.flags.has("--generation")
+        ? "restore-at"
+        : "restore";
+  throw usage(
+    command === undefined ? "no command given" : `unknown command ${parsed.positional.slice(0, 2).join(" ")}`,
+  );
 }
 
 function readCommand(parsed: Parsed): Command {
@@ -185,12 +250,16 @@ function readCommand(parsed: Parsed): Command {
   const [, sub, ...rest] = parsed.positional;
   const operands = name === "status" || name === "restore" || name === "restore-at" ? parsed.positional.slice(1) : rest;
   const expected = name === "backup-verify" ? 1 : 0;
-  if (name !== "restore-local" && operands.length !== expected) throw usage(expected === 1 ? "backup verify needs one backup id" : `${label} takes no argument ${operands.join(" ")}`);
+  if (name !== "restore-local" && operands.length !== expected)
+    throw usage(
+      expected === 1 ? "backup verify needs one backup id" : `${label} takes no argument ${operands.join(" ")}`,
+    );
   const backup = flagValue(parsed, "--backup");
   switch (name) {
     case "backup-create": {
       const kind = flagValue(parsed, "--kind") ?? "manual";
-      if (kind !== "manual" && kind !== "scheduled" && kind !== "cutover") throw usage("--kind must be manual, scheduled or cutover", "--kind");
+      if (kind !== "manual" && kind !== "scheduled" && kind !== "cutover")
+        throw usage("--kind must be manual, scheduled or cutover", "--kind");
       return { name, kind, freeze: parsed.flags.has("--freeze") };
     }
     case "backup-verify":
@@ -198,10 +267,16 @@ function readCommand(parsed: Parsed): Command {
     case "backup-prune":
       return { name, dryRun: parsed.flags.has("--dry-run") };
     case "restore":
-      if (backup === null) throw usage("restore needs --backup <id>, --at <time>, --generation <name> or --to local <dir>", "--backup");
-      return { name, backupId: backupIdArgument(backup, "--backup"), noSafetyBackup: parsed.flags.has("--no-safety-backup") };
+      if (backup === null)
+        throw usage("restore needs --backup <id>, --at <time>, --generation <name> or --to local <dir>", "--backup");
+      return {
+        name,
+        backupId: backupIdArgument(backup, "--backup"),
+        noSafetyBackup: parsed.flags.has("--no-safety-backup"),
+      };
     case "restore-at": {
-      if (backup !== null) throw usage("restore takes one of --backup <id>, --at <time> and --generation <name>", "--backup");
+      if (backup !== null)
+        throw usage("restore takes one of --backup <id>, --at <time> and --generation <name>", "--backup");
       const point = pointArgument(parsed);
       if (point === null) throw usage("restore needs --at <time> or --generation <name>", "--at");
       return { name, point, noSafetyBackup: parsed.flags.has("--no-safety-backup") };
@@ -211,13 +286,29 @@ function readCommand(parsed: Parsed): Command {
       if (sub === undefined || rest.length > 0) throw usage("restore --to local needs one directory", "--to");
       const latest = parsed.flags.has("--latest");
       const point = pointArgument(parsed);
-      if ([backup !== null, latest, point !== null].filter(Boolean).length !== 1) throw usage("restore --to local needs one of --backup <id>, --latest, --at <time> and --generation <name>", "--backup");
+      if ([backup !== null, latest, point !== null].filter(Boolean).length !== 1)
+        throw usage(
+          "restore --to local needs one of --backup <id>, --latest, --at <time> and --generation <name>",
+          "--backup",
+        );
       const withMedia = parsed.flags.has("--with-media");
       if (backup === null && withMedia) throw usage("--with-media needs --backup <id>", "--with-media");
       const keepSessions = parsed.flags.has("--keep-sessions");
       const scrubAccounts = parsed.flags.has("--scrub-accounts");
-      if (keepSessions && scrubAccounts) throw usage("--scrub-accounts removes the accounts, so --keep-sessions would leave sessions of accounts the copy no longer has", "--scrub-accounts");
-      return { name, dir: sub, backupId: backup === null ? null : backupIdArgument(backup, "--backup"), point, withMedia, keepSessions, scrubAccounts };
+      if (keepSessions && scrubAccounts)
+        throw usage(
+          "--scrub-accounts removes the accounts, so --keep-sessions would leave sessions of accounts the copy no longer has",
+          "--scrub-accounts",
+        );
+      return {
+        name,
+        dir: sub,
+        backupId: backup === null ? null : backupIdArgument(backup, "--backup"),
+        point,
+        withMedia,
+        keepSessions,
+        scrubAccounts,
+      };
     }
     default:
       return { name };
@@ -237,9 +328,24 @@ export function toolVersion(): string {
 }
 
 const defaultStores: StoreFactory = (config, credentials) =>
-  s3Store({ bucket: config.bucket, prefix: config.prefix, region: config.region, endpoint: config.endpoint, forcePathStyle: config.forcePathStyle, requestChecksumCalculation: config.requestChecksumCalculation, accessKeyId: credentials?.accessKeyId, secretAccessKey: credentials?.secretAccessKey });
+  s3Store({
+    bucket: config.bucket,
+    prefix: config.prefix,
+    region: config.region,
+    endpoint: config.endpoint,
+    forcePathStyle: config.forcePathStyle,
+    requestChecksumCalculation: config.requestChecksumCalculation,
+    accessKeyId: credentials?.accessKeyId,
+    secretAccessKey: credentials?.secretAccessKey,
+  });
 
-async function credentialsOf(config: StorageConfig["credentials"], label: string, redactor: Redactor, env: NodeJS.ProcessEnv, run: CommandRunner | undefined): Promise<{ accessKeyId: string; secretAccessKey: string } | null> {
+async function credentialsOf(
+  config: StorageConfig["credentials"],
+  label: string,
+  redactor: Redactor,
+  env: NodeJS.ProcessEnv,
+  run: CommandRunner | undefined,
+): Promise<{ accessKeyId: string; secretAccessKey: string } | null> {
   if (config === undefined) return null;
   return {
     accessKeyId: await resolveCredential(config.accessKeyId, `${label}.accessKeyId`, redactor, env, run),
@@ -247,13 +353,22 @@ async function credentialsOf(config: StorageConfig["credentials"], label: string
   };
 }
 
-async function loadTarget(env: Environment, options: RunOptions, root: string, clock: () => number, redactor: Redactor) {
+async function loadTarget(
+  env: Environment,
+  options: RunOptions,
+  root: string,
+  clock: () => number,
+  redactor: Redactor,
+) {
   const { adapter, ...config } = env.target;
   const factory = options.targets?.[adapter] ?? (adapter === "local" ? localTarget : null);
   const deps = { root, clock, redact: (text: string): string => redactor.apply(text) };
   if (factory) return factory(config, deps);
   const dir = packageDir(adapter, root) ?? packageDir(adapter, fileURLToPath(new URL("..", import.meta.url)));
-  if (dir === null) throw new OpsError(`target adapter ${adapter} is not installed`, 2, "target", { hint: fixedText`install it as a development dependency: pnpm add -D ${literal(adapter)}` });
+  if (dir === null)
+    throw new OpsError(`target adapter ${adapter} is not installed`, 2, "target", {
+      hint: fixedText`install it as a development dependency: pnpm add -D ${literal(adapter)}`,
+    });
   let mod: unknown;
   try {
     mod = await import(pathToFileURL(packageEntry(dir)).href);
@@ -261,7 +376,8 @@ async function loadTarget(env: Environment, options: RunOptions, root: string, c
     throw new OpsError(`cannot load target adapter ${adapter}: ${messageOf(cause)}`, 2, "target", { cause });
   }
   const create: unknown = typeof mod === "object" && mod !== null ? Reflect.get(mod, "createTarget") : undefined;
-  if (typeof create !== "function") throw new OpsError(`target adapter ${adapter} exports no createTarget`, 2, "target");
+  if (typeof create !== "function")
+    throw new OpsError(`target adapter ${adapter} exports no createTarget`, 2, "target");
   return boundaryCast<TargetFactory>(create, "host")(config, deps);
 }
 
@@ -273,7 +389,13 @@ function readAnswers(file: string | null): Record<string, string> {
   } catch (cause) {
     throw new OpsError(`${file}: cannot read the answers file: ${describeFailure(cause)}`, 2, "--answers", { cause });
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.values(value).every((v) => typeof v === "string")) throw new OpsError(`${file}: answers must map question ids to strings`, 2, "--answers");
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    !Object.values(value).every((v) => typeof v === "string")
+  )
+    throw new OpsError(`${file}: answers must map question ids to strings`, 2, "--answers");
   return boundaryCast<Record<string, string>>(value, "json");
 }
 
@@ -297,8 +419,16 @@ export function selectEnvironment(root: string, name: string | null): { envName:
   const names = Object.keys(environments);
   const envName = name ?? (names.length === 1 ? (names[0] ?? "") : "");
   const environment = environments[envName];
-  if (names.length === 0) throw new OpsError("kestrel.environments.json names no environment", 2, "kestrel.environments.json");
-  if (environment === undefined) throw new OpsError(envName === "" ? `--env is required (${names.join(", ")})` : `unknown environment ${envName} (${names.join(", ")})`, 2, "--env");
+  if (names.length === 0)
+    throw new OpsError("kestrel.environments.json names no environment", 2, "kestrel.environments.json");
+  if (environment === undefined)
+    throw new OpsError(
+      envName === ""
+        ? `--env is required (${names.join(", ")})`
+        : `unknown environment ${envName} (${names.join(", ")})`,
+      2,
+      "--env",
+    );
   return { envName, environment };
 }
 
@@ -349,7 +479,17 @@ export async function openContext(options: RunOptions, request: ContextRequest):
   const env = options.env ?? process.env;
   const problems = request.writing && request.areas !== "settings" ? environmentProblems(environment) : [];
   if (problems.length > 0) throw new OpsError(`${ENVIRONMENTS_FILE}: ${problems.join("; ")}`, 2, ENVIRONMENTS_FILE);
-  const { env: placed, findings, notice } = request.areas === "settings" ? resolveEnvironment(environment, { unavailable: "this command does not ask them, and the journal names no place", ...options.host }, true) : resolveEnvironment(environment, options.host ?? {});
+  const {
+    env: placed,
+    findings,
+    notice,
+  } = request.areas === "settings"
+    ? resolveEnvironment(
+        environment,
+        { unavailable: "this command does not ask them, and the journal names no place", ...options.host },
+        true,
+      )
+    : resolveEnvironment(environment, options.host ?? {});
   const overlaps = environmentProblems(environment, placed.app.areas);
   if (request.areas === "checked") {
     if (findings.length > 0) throw areaError(findings);
@@ -361,16 +501,38 @@ export async function openContext(options: RunOptions, request: ContextRequest):
   let workspace: Workspace | null = null;
   try {
     const stores = options.stores ?? defaultStores;
-    const toolCredentials = await credentialsOf(environment.storage.credentials, `${envName}.storage.credentials`, redactor, env, options.runCommand);
+    const toolCredentials = await credentialsOf(
+      environment.storage.credentials,
+      `${envName}.storage.credentials`,
+      redactor,
+      env,
+      options.runCommand,
+    );
     const backupStorage = environment.backups.storage ?? environment.storage;
-    const backupCredentials = environment.backups.storage ? await credentialsOf(backupStorage.credentials, `${envName}.backups.storage.credentials`, redactor, env, options.runCommand) : toolCredentials;
+    const backupCredentials = environment.backups.storage
+      ? await credentialsOf(
+          backupStorage.credentials,
+          `${envName}.backups.storage.credentials`,
+          redactor,
+          env,
+          options.runCommand,
+        )
+      : toolCredentials;
     const app = stores(environment.storage, toolCredentials, "tool");
     const backups = environment.backups.storage ? stores(backupStorage, backupCredentials, "tool") : app;
     workspace = createWorkspace(options.stateRoot ?? stateDir(env), runId, request.keep);
     const target = await loadTarget(environment, options, request.root, clock, redactor);
-    const journal = new Journal(runId, backups, environment.backups.prefix, redactor, clock, workspace.path("journal.jsonl"));
+    const journal = new Journal(
+      runId,
+      backups,
+      environment.backups.prefix,
+      redactor,
+      clock,
+      workspace.path("journal.jsonl"),
+    );
     const ask = options.prompt ?? terminalPrompt(interrupt.signal);
-    const prompt: Prompt | undefined = ask && ((question) => interrupt.race(ask(printableLines(redactor.apply(question)))));
+    const prompt: Prompt | undefined =
+      ask && ((question) => interrupt.race(ask(printableLines(redactor.apply(question)))));
     const ctx: OpsContext = {
       envName,
       env: placed,
@@ -393,14 +555,29 @@ export async function openContext(options: RunOptions, request: ContextRequest):
       interrupt,
       readyTimeoutMs: options.readyTimeoutMs ?? updateSettings(environment).readyTimeoutSeconds * 1000,
       uncheckedRebuilds: request.uncheckedRebuilds ?? [],
-      replicaSigningKey: environment.app.replicaSigningKey === undefined ? undefined : await resolveCredential(environment.app.replicaSigningKey, `${envName}.app.replicaSigningKey`, redactor, env, options.runCommand),
+      replicaSigningKey:
+        environment.app.replicaSigningKey === undefined
+          ? undefined
+          : await resolveCredential(
+              environment.app.replicaSigningKey,
+              `${envName}.app.replicaSigningKey`,
+              redactor,
+              env,
+              options.runCommand,
+            ),
     };
     const opened = workspace;
     return {
       ctx,
       lockStore: backups,
       appStore: async () => {
-        const appCredentials = await credentialsOf(environment.app.credentials, `${envName}.app.credentials`, redactor, env, options.runCommand);
+        const appCredentials = await credentialsOf(
+          environment.app.credentials,
+          `${envName}.app.credentials`,
+          redactor,
+          env,
+          options.runCommand,
+        );
         return appCredentials === null ? null : stores(backupStorage, appCredentials, "app");
       },
       close: () => {
@@ -424,7 +601,19 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
   const out = createOutput(redactor, stdout, stderr, json);
   const uncheckedRebuilds: UncheckedRebuild[] = [];
   const emit = (name: string, payload: Record<string, unknown>): void => {
-    if (json) stdout(printableLines(redactor.document({ schema: `kestrel-ops/${name}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2)) + "\n");
+    if (json)
+      stdout(
+        printableLines(
+          redactor.document(
+            {
+              schema: `kestrel-ops/${name}@1`,
+              ...payload,
+              ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}),
+            },
+            2,
+          ),
+        ) + "\n",
+      );
   };
   let cmd: Command;
   let parsed: Parsed;
@@ -445,9 +634,15 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
   let writes = false;
   try {
     const { envName, environment } = selectEnvironment(root, flagValue(parsed, "--env"));
-    const named = cmd.name === "backup-verify" ? cmd.id : cmd.name === "restore" || cmd.name === "restore-local" ? cmd.backupId : null;
+    const named =
+      cmd.name === "backup-verify"
+        ? cmd.id
+        : cmd.name === "restore" || cmd.name === "restore-local"
+          ? cmd.backupId
+          : null;
     const owner = named === null ? null : parseBackupId(named)?.env;
-    if (named !== null && owner !== envName) throw usage(`backup ${named} belongs to environment ${owner ?? "?"}, not ${envName}`, named);
+    if (named !== null && owner !== envName)
+      throw usage(`backup ${named} belongs to environment ${owner ?? "?"}, not ${envName}`, named);
     const name = cmd.name === "restore-local" || cmd.name === "restore-at" ? "restore" : cmd.name;
     const writing = name !== "status" && name !== "backup-list";
     opened = await openContext(options, {
@@ -460,7 +655,11 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       answersFile: flagValue(parsed, "--answers"),
       yes: parsed.flags.has("--yes"),
       keep: parsed.flags.has("--keep"),
-      project: options.project ?? (cmd.name === "backup-create" || cmd.name === "restore" || cmd.name === "restore-at" ? projectFacts(root) : { versions: {}, lockfileSha256: null }),
+      project:
+        options.project ??
+        (cmd.name === "backup-create" || cmd.name === "restore" || cmd.name === "restore-at"
+          ? projectFacts(root)
+          : { versions: {}, lockfileSha256: null }),
       redactor,
       out,
       uncheckedRebuilds,
@@ -469,7 +668,14 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     const { journal } = ctx;
     const appStore = (): Promise<ObjectStore | null> => opened?.appStore() ?? Promise.resolve(null);
     const finish = async (ok: boolean, data: Record<string, unknown>): Promise<void> => {
-      await journal.finish(ok, data).catch((cause: unknown) => out.warn(`the end entry of the journal could not be written: ${messageOf(cause)}; the run counts as open for two hours`, notesOf(cause)));
+      await journal
+        .finish(ok, data)
+        .catch((cause: unknown) =>
+          out.warn(
+            `the end entry of the journal could not be written: ${messageOf(cause)}; the run counts as open for two hours`,
+            notesOf(cause),
+          ),
+        );
     };
     writes = writing;
     if (writes) {
@@ -480,8 +686,12 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     switch (cmd.name) {
       case "status": {
         const report = await status(ctx, await appStore());
-        out.info(`${envName}: target ${report.target.state} (${report.target.instances} instance(s)), replica ${report.replica.newest ?? "empty"}${report.replica.sealed ? " sealed" : ""}, runtime ${report.replica.runtime ?? "unknown"}`);
-        out.info(`backups: ${report.backups.length}, open runs: ${report.openRuns.length}, held locks: ${report.locks.length}, clock skew ${Math.round(report.clockSkewMs / 1000)} s, protected from the app: ${report.protectedFromApp}`);
+        out.info(
+          `${envName}: target ${report.target.state} (${report.target.instances} instance(s)), replica ${report.replica.newest ?? "empty"}${report.replica.sealed ? " sealed" : ""}, runtime ${report.replica.runtime ?? "unknown"}`,
+        );
+        out.info(
+          `backups: ${report.backups.length}, open runs: ${report.openRuns.length}, held locks: ${report.locks.length}, clock skew ${Math.round(report.clockSkewMs / 1000)} s, protected from the app: ${report.protectedFromApp}`,
+        );
         out.info(fixedText`files: ${describeAreas(report.areas)}; other stored files: ${amountOf(report.stored)}`);
         for (const warning of report.warnings) out.warn(warning);
         for (const problem of report.problems) out.warn(problem);
@@ -490,59 +700,115 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       }
       case "backup-list": {
         const list = await listBackups(ctx);
-        for (const b of list) out.info(`${b.id}  ${b.complete ? (b.verified === true ? `verified${b.lacksFiles ? ", but it lacks stored files (backup verify names them)" : ""}` : b.verified === false ? "FAILED verification" : "unverified") : "incomplete"}${b.pinnedBy.length > 0 ? `  pinned by ${b.pinnedBy.join(", ")}` : ""}`);
+        for (const b of list)
+          out.info(
+            `${b.id}  ${b.complete ? (b.verified === true ? `verified${b.lacksFiles ? ", but it lacks stored files (backup verify names them)" : ""}` : b.verified === false ? "FAILED verification" : "unverified") : "incomplete"}${b.pinnedBy.length > 0 ? `  pinned by ${b.pinnedBy.join(", ")}` : ""}`,
+          );
         emit("backup-list", { ok: true, backups: list });
         return 0;
       }
       case "backup-create": {
         await warnMovedAreas(ctx);
-        const result = await createBackup(ctx, { kind: cmd.kind, mode: cmd.freeze ? { kind: "freeze" } : { kind: "live" } });
-        out.info(`backup ${result.id}: db ${result.manifest.db?.bytes ?? 0} bytes, ${result.manifest.blobs.count} original(s), ${result.manifest.site.count} delivery key(s), ${result.manifest.stored?.count ?? 0} other stored file(s), seal ${result.manifest.source.seal}, verified`);
+        const result = await createBackup(ctx, {
+          kind: cmd.kind,
+          mode: cmd.freeze ? { kind: "freeze" } : { kind: "live" },
+        });
+        out.info(
+          `backup ${result.id}: db ${result.manifest.db?.bytes ?? 0} bytes, ${result.manifest.blobs.count} original(s), ${result.manifest.site.count} delivery key(s), ${result.manifest.stored?.count ?? 0} other stored file(s), seal ${result.manifest.source.seal}, verified`,
+        );
         const { secrets, ...manifest } = result.manifest;
         const stale = result.replica?.stale === true;
         if (stale) out.warn(result.replica?.message ?? "");
         const failed = stale && result.replica?.configured === true;
         await finish(true, { backupId: result.id });
-        emit("backup-create", { ok: !failed, id: result.id, manifest: { ...manifest, secretNames: Object.keys(secrets?.fingerprints ?? {}) }, verification: result.verification, ...(result.replica === undefined ? {} : { replica: { generation: result.replica.generation, lastFrameAt: result.replica.lastFrameAt, ageMs: result.replica.ageMs } }) });
+        emit("backup-create", {
+          ok: !failed,
+          id: result.id,
+          manifest: { ...manifest, secretNames: Object.keys(secrets?.fingerprints ?? {}) },
+          verification: result.verification,
+          ...(result.replica === undefined
+            ? {}
+            : {
+                replica: {
+                  generation: result.replica.generation,
+                  lastFrameAt: result.replica.lastFrameAt,
+                  ageMs: result.replica.ageMs,
+                },
+              }),
+        });
         return failed ? 1 : 0;
       }
       case "backup-verify": {
         const result = await verifyBackup(ctx, cmd.id);
         for (const p of result.problems) out.error(`${p.element}: ${p.message}`);
         for (const { element, message } of result.lacks) out.warn(fixedText`${element}: ${message}`);
-        out.info(`backup ${cmd.id}: ${result.ok ? verifiedText(result) : "FAILED"} (${result.checked.tables} tables, ${result.checked.blobs} originals, ${result.checked.site} delivery keys, ${result.checked.stored} other stored files, ${result.checked.sampled} hashed)`);
+        out.info(
+          `backup ${cmd.id}: ${result.ok ? verifiedText(result) : "FAILED"} (${result.checked.tables} tables, ${result.checked.blobs} originals, ${result.checked.site} delivery keys, ${result.checked.stored} other stored files, ${result.checked.sampled} hashed)`,
+        );
         await finish(result.ok, { backupId: cmd.id });
         emit("backup-verify", { ok: result.ok, verification: result });
         return result.ok ? 0 : 1;
       }
       case "backup-prune": {
         const result = await prune(ctx, cmd.dryRun);
-        out.info(fixedText`${cmd.dryRun ? literal("would remove") : literal("removed")} ${result.backups.length} backup(s) and ${result.objects.length} object(s)${result.savedCode.length > 0 ? fixedText`, and ${result.savedCode.length} file(s) of saved code or recorded configuration` : literal("")}${result.runs.length > 0 ? fixedText`, and the journal and lock trail of ${result.runs.length} finished run(s)` : literal("")}; kept ${result.kept.length}`);
+        out.info(
+          fixedText`${cmd.dryRun ? literal("would remove") : literal("removed")} ${result.backups.length} backup(s) and ${result.objects.length} object(s)${result.savedCode.length > 0 ? fixedText`, and ${result.savedCode.length} file(s) of saved code or recorded configuration` : literal("")}${result.runs.length > 0 ? fixedText`, and the journal and lock trail of ${result.runs.length} finished run(s)` : literal("")}; kept ${result.kept.length}`,
+        );
         for (const key of result.savedCode) out.info(`  ${key}`);
         await finish(true, {});
         emit("backup-prune", { ok: true, ...result });
         return 0;
       }
       case "restore-local": {
-        const result = await restoreToLocal(ctx, { dir: cmd.dir, backupId: cmd.backupId, withMedia: cmd.withMedia, keepSessions: cmd.keepSessions, scrubAccounts: cmd.scrubAccounts, ...(cmd.point === null ? {} : { point: cmd.point }) });
-        out.info(`wrote ${result.file} (${result.sessionsDeleted} session(s) removed, ${result.originals} original(s))`);
-        if (result.scrubbed !== null) out.info(`removed ${result.scrubbed.authn_users} account(s), ${result.scrubbed.mfa_factors} second factor(s), ${result.scrubbed.audit_entries} audit entr${result.scrubbed.audit_entries === 1 ? "y" : "ies"} and ${result.scrubbed.events_queue} queued event(s) from the copy`);
+        const result = await restoreToLocal(ctx, {
+          dir: cmd.dir,
+          backupId: cmd.backupId,
+          withMedia: cmd.withMedia,
+          keepSessions: cmd.keepSessions,
+          scrubAccounts: cmd.scrubAccounts,
+          ...(cmd.point === null ? {} : { point: cmd.point }),
+        });
+        out.info(
+          `wrote ${result.file} (${result.sessionsDeleted} session(s) removed, ${result.originals} original(s))`,
+        );
+        if (result.scrubbed !== null)
+          out.info(
+            `removed ${result.scrubbed.authn_users} account(s), ${result.scrubbed.mfa_factors} second factor(s), ${result.scrubbed.audit_entries} audit entr${result.scrubbed.audit_entries === 1 ? "y" : "ies"} and ${result.scrubbed.events_queue} queued event(s) from the copy`,
+          );
         await finish(true, {});
         emit("restore-local", { ok: true, ...result });
         return 0;
       }
       case "restore": {
         const result = await restoreBackup(ctx, { backupId: cmd.backupId, noSafetyBackup: cmd.noSafetyBackup });
-        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`, notesOf(cause)));
-        out.info(result.noop ? `restore of ${cmd.backupId}: nothing to do` : `restored ${cmd.backupId}: ${result.originalsRestored.length} original(s) copied back, delivery ${result.delivery.written.length} written / ${result.delivery.removed.length} removed, ${result.stored.written.length} other stored file(s) copied back, ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
+        if (result.safetyBackup !== null)
+          await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) =>
+            out.warn(
+              `the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`,
+              notesOf(cause),
+            ),
+          );
+        out.info(
+          result.noop
+            ? `restore of ${cmd.backupId}: nothing to do`
+            : `restored ${cmd.backupId}: ${result.originalsRestored.length} original(s) copied back, delivery ${result.delivery.written.length} written / ${result.delivery.removed.length} removed, ${result.stored.written.length} other stored file(s) copied back, ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`,
+        );
         await finish(true, { backupId: cmd.backupId });
         emit("restore", { ok: true, ...result });
         return 0;
       }
       case "restore-at": {
         const result = await restoreAt(ctx, { ...cmd.point, noSafetyBackup: cmd.noSafetyBackup });
-        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`, notesOf(cause)));
-        out.info(`restored generation ${result.point.generation} up to ${new Date(result.point.lastFrameAt).toISOString()}: ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
+        if (result.safetyBackup !== null)
+          await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) =>
+            out.warn(
+              `the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`,
+              notesOf(cause),
+            ),
+          );
+        out.info(
+          `restored generation ${result.point.generation} up to ${new Date(result.point.lastFrameAt).toISOString()}: ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`,
+        );
         await finish(true, { generation: result.point.generation, at: result.point.lastFrameAt });
         emit("restore", { ok: true, ...result });
         return 0;
@@ -553,7 +819,13 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     const error = ctx === null ? caught : await failureOf(ctx, caught);
     const { message, code, element, backupId, exitCode } = reportFailure(out, error, COMMANDS[cmd.name].label);
     if (ctx !== null && writes) await ctx.journal.finish(false, { message }).catch(() => undefined);
-    emit("error", { ok: false, message, ...(code === undefined ? {} : { code }), element, ...(backupId === undefined ? {} : { backupId }) });
+    emit("error", {
+      ok: false,
+      message,
+      ...(code === undefined ? {} : { code }),
+      element,
+      ...(backupId === undefined ? {} : { backupId }),
+    });
     return exitCode;
   } finally {
     await lock?.release().catch(() => undefined);

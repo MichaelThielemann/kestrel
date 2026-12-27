@@ -28,9 +28,7 @@ describe("definePipeline", () => {
   });
 
   it("rejects a pipeline whose only entry is an empty group as having no steps", () => {
-    expect(() => definePipeline({ name: "p", steps: [{ atomic: [] }] })).toThrow(
-      /has an empty atomic group/,
-    );
+    expect(() => definePipeline({ name: "p", steps: [{ atomic: [] }] })).toThrow(/has an empty atomic group/);
   });
 
   it("rejects an atomic group inside an atomic group when it arrives as untyped JSON", () => {

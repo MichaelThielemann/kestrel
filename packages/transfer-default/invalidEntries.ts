@@ -25,18 +25,28 @@ interface RefusedField {
 function refusedFields(error: z.ZodError): RefusedField[] {
   return error.issues.map((issue) => {
     const limit = issue.code === "custom" && isRecord(issue.params) ? issue.params.limit : undefined;
-    return { field: issue.path.map(String).join("."), message: issue.message, ...(typeof limit === "number" ? { limit } : {}) };
+    return {
+      field: issue.path.map(String).join("."),
+      message: issue.message,
+      ...(typeof limit === "number" ? { limit } : {}),
+    };
   });
 }
 
 const TOLD: Readonly<Record<InvalidReason, { one: string; many: string; fix?: string }>> = {
   "invalid-entry": { one: "would not be read back", many: "would not be read back" },
-  "not-a-reference": { one: "holds a value in a ref field that is not an id", many: "hold a value in a ref field that is not an id", fix: NOT_A_REFERENCE_HINT },
+  "not-a-reference": {
+    one: "holds a value in a ref field that is not an id",
+    many: "hold a value in a ref field that is not an id",
+    fix: NOT_A_REFERENCE_HINT,
+  },
   "media-file-missing": { one: "has lost its file", many: "have lost their file", fix: MEDIA_FILE_MISSING_HINT },
 };
 
 function reasonOf(error: z.ZodError): InvalidReason {
-  const isReference = error.issues.every((issue) => issue.code === "custom" && isRecord(issue.params) && issue.params.reason === NOT_A_REFERENCE);
+  const isReference = error.issues.every(
+    (issue) => issue.code === "custom" && isRecord(issue.params) && issue.params.reason === NOT_A_REFERENCE,
+  );
   return isReference ? NOT_A_REFERENCE : "invalid-entry";
 }
 
@@ -45,20 +55,35 @@ function causesOf(row: EntryRow, error: z.ZodError): { reason: InvalidReason; fi
   if (row.area !== "media" || row.file !== null) return { reason: reasonOf(error), fields };
   const others = fields.filter(({ field }) => field !== "checksum");
   const name = typeof row.data.filename === "string" ? `${row.data.filename} ` : "";
-  return { reason: others.length === 0 ? "media-file-missing" : "invalid-entry", fields: [{ field: "file", message: `${name}is missing in the store`, reason: "media-file-missing" }, ...others] };
+  return {
+    reason: others.length === 0 ? "media-file-missing" : "invalid-entry",
+    fields: [{ field: "file", message: `${name}is missing in the store`, reason: "media-file-missing" }, ...others],
+  };
 }
 
 function textOf(fields: readonly RefusedField[], most: number): string {
   const named = fields.slice(0, most).map(({ field, message }) => (field === "" ? message : `${field}: ${message}`));
-  return [...named, ...(fields.length > named.length ? [`and ${fields.length - named.length} more fields`] : [])].join("; ");
+  return [...named, ...(fields.length > named.length ? [`and ${fields.length - named.length} more fields`] : [])].join(
+    "; ",
+  );
 }
 
 function clipped(text: string): string {
-  return text.length <= FIELD_LENGTH ? text : `${Array.from(text.slice(0, 2 * FIELD_LENGTH)).slice(0, FIELD_LENGTH).join("")}\u2026`;
+  return text.length <= FIELD_LENGTH
+    ? text
+    : `${Array.from(text.slice(0, 2 * FIELD_LENGTH))
+        .slice(0, FIELD_LENGTH)
+        .join("")}\u2026`;
 }
 
 function inMessage(fields: readonly RefusedField[]): string {
-  return textOf(fields.map(({ field, message }) => ({ field: "", message: clipped(field === "" ? message : `${field}: ${message}`) })), FIELDS_IN_MESSAGE);
+  return textOf(
+    fields.map(({ field, message }) => ({
+      field: "",
+      message: clipped(field === "" ? message : `${field}: ${message}`),
+    })),
+    FIELDS_IN_MESSAGE,
+  );
 }
 
 /** Collects the entries of an export its own import would refuse, and the media items without a file, so that the export names all of them at once. */
@@ -85,7 +110,10 @@ export function createInvalidEntries(db: Persistence): InvalidEntries {
       reasons.add(reason);
       length += entry.text.length + entry.id.length + entry.member.length;
       if (first.length < NAMED_ENTRIES && length <= MESSAGE_LENGTH) first.push(entry);
-      const noted = await db.updateOne<EntryRow>(ENTRIES, row.id, { outcome: "failed", failure: { code: "VALIDATION", reason, message, fields: fields.slice(0, NAMED_FIELDS) } });
+      const noted = await db.updateOne<EntryRow>(ENTRIES, row.id, {
+        outcome: "failed",
+        failure: { code: "VALIDATION", reason, message, fields: fields.slice(0, NAMED_FIELDS) },
+      });
       return isErr(noted) ? noted : ok();
     },
     refusal() {
@@ -95,9 +123,14 @@ export function createInvalidEntries(db: Persistence): InvalidEntries {
       const reason = only !== undefined && reasons.size === 1 ? only : "invalid-entry";
       const told = TOLD[reason];
       const fix = told.fix === undefined ? "" : `; ${told.fix}`;
-      if (one !== undefined && total === 1) return { reason, message: `${one.member}: the entry ${one.id} ${told.one}: ${one.text}${fix}`, ...member };
+      if (one !== undefined && total === 1)
+        return { reason, message: `${one.member}: the entry ${one.id} ${told.one}: ${one.text}${fix}`, ...member };
       const more = total > first.length ? [`and ${total - first.length} more, which the report names`] : [];
-      return { reason, message: `${total} entries ${told.many}: ${[...first.map((entry) => `${entry.member} ${entry.id}: ${entry.text}`), ...more].join("; ")}${fix}`, ...member };
+      return {
+        reason,
+        message: `${total} entries ${told.many}: ${[...first.map((entry) => `${entry.member} ${entry.id}: ${entry.text}`), ...more].join("; ")}${fix}`,
+        ...member,
+      };
     },
   };
 }

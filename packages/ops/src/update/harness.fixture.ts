@@ -37,7 +37,10 @@ let readsSinceWait = 0;
 
 function virtualClock(): number {
   readsSinceWait += 1;
-  if (readsSinceWait > READS_WITHOUT_A_WAIT) throw new Error(`the clock was read more than ${READS_WITHOUT_A_WAIT} times without a wait in between: a loop reads it until a time that only a wait brings`);
+  if (readsSinceWait > READS_WITHOUT_A_WAIT)
+    throw new Error(
+      `the clock was read more than ${READS_WITHOUT_A_WAIT} times without a wait in between: a loop reads it until a time that only a wait brings`,
+    );
   return Date.now();
 }
 
@@ -115,15 +118,32 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
   mkdirSync(releaseDir, { recursive: true });
   const bucket = options.store === undefined ? new MemoryBucket("kestrel-test") : null;
   const store = options.store ?? memoryStore(bucket ?? new MemoryBucket("kestrel-test"));
-  const target = new FakeUpdateTarget({ store, dir: join(root, "app"), prefixes: PREFIXES, current: fakeRelease(options.from), releases: { [releaseDir]: toRelease } });
-  const update = { sealTimeoutSeconds: 1, syncWindowSeconds: 1, renderTimeoutSeconds: 1, readyTimeoutSeconds: 1, ...options.update };
+  const target = new FakeUpdateTarget({
+    store,
+    dir: join(root, "app"),
+    prefixes: PREFIXES,
+    current: fakeRelease(options.from),
+    releases: { [releaseDir]: toRelease },
+  });
+  const update = {
+    sealTimeoutSeconds: 1,
+    syncWindowSeconds: 1,
+    renderTimeoutSeconds: 1,
+    readyTimeoutSeconds: 1,
+    ...options.update,
+  };
   const environments = {
     environments: {
       prod: {
         production: options.production ?? true,
         target: { adapter: "fake-update" },
         storage: { bucket: "kestrel-test" },
-        app: { replicaPrefix: PREFIXES.replica, mediaPrefix: PREFIXES.media, deliveryPrefix: PREFIXES.delivery, derivedPrefixes: [PREFIXES.derived] },
+        app: {
+          replicaPrefix: PREFIXES.replica,
+          mediaPrefix: PREFIXES.media,
+          deliveryPrefix: PREFIXES.delivery,
+          derivedPrefixes: [PREFIXES.derived],
+        },
         backups: { prefix: LOCATION },
         update: { ...update, release: { dir: "release" } },
       },
@@ -150,11 +170,21 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
       const workspace = createWorkspace(join(root, "state"), runId);
       workspaces.push(workspace);
       const run = ctxOptions.run ?? { runId, lastSeq: 0 };
-      const journal = new Journal(run.runId, store, LOCATION, redactor, Date.now, workspace.path("journal.jsonl"), run.lastSeq);
-      const collect = (lines: string[]) => (line: string, notes?: FailureNotes): void => {
-        lines.push(redactor.apply(line));
-        if (notes?.hint !== undefined) output.hints.push(redactor.apply(notes.hint));
-      };
+      const journal = new Journal(
+        run.runId,
+        store,
+        LOCATION,
+        redactor,
+        Date.now,
+        workspace.path("journal.jsonl"),
+        run.lastSeq,
+      );
+      const collect =
+        (lines: string[]) =>
+        (line: string, notes?: FailureNotes): void => {
+          lines.push(redactor.apply(line));
+          if (notes?.hint !== undefined) output.hints.push(redactor.apply(notes.hint));
+        };
       const out: Output = { info: collect(output.info), warn: collect(output.warn), error: collect(output.error) };
       const ctx: UpdateContext = {
         envName: "prod",
@@ -181,7 +211,12 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         run: { id: run.runId },
         steps: { ...defaultSteps(), ...ctxOptions.steps },
       };
-      if (ctxOptions.run === undefined) await journal.record(RUN_STEP, "started", { command: ctxOptions.command ?? "update deploy", env: "prod", phase: (ctxOptions.command ?? "update deploy").split(" ")[1] ?? "deploy" });
+      if (ctxOptions.run === undefined)
+        await journal.record(RUN_STEP, "started", {
+          command: ctxOptions.command ?? "update deploy",
+          env: "prod",
+          phase: (ctxOptions.command ?? "update deploy").split(" ")[1] ?? "deploy",
+        });
       return ctx;
     },
     async dispose() {

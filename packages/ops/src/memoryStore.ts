@@ -50,7 +50,13 @@ export class MemoryBucket {
   write(key: string, data: Uint8Array, op: "put" | "copy", contentType?: string): void {
     this.writes.push({ op, key, existed: this.objects.has(key) });
     const etag = this.options.etag?.(data, key, op) ?? createHash("md5").update(data).digest("hex");
-    this.objects.set(key, { data: new Uint8Array(data), etag, contentType, lastModified: this.now(), visibleAfterLists: this.options.listLag ?? 0 });
+    this.objects.set(key, {
+      data: new Uint8Array(data),
+      etag,
+      contentType,
+      lastModified: this.now(),
+      visibleAfterLists: this.options.listLag ?? 0,
+    });
   }
 
   remove(key: string): void {
@@ -60,13 +66,24 @@ export class MemoryBucket {
 
   /** Replaces the bytes of `key` without recording a write, as another writer outside the tool would. */
   tamper(key: string, data: Uint8Array): void {
-    this.objects.set(key, { data: new Uint8Array(data), etag: createHash("md5").update(data).digest("hex"), contentType: this.objects.get(key)?.contentType, lastModified: this.now(), visibleAfterLists: 0 });
+    this.objects.set(key, {
+      data: new Uint8Array(data),
+      etag: createHash("md5").update(data).digest("hex"),
+      contentType: this.objects.get(key)?.contentType,
+      lastModified: this.now(),
+      visibleAfterLists: 0,
+    });
   }
 }
 
 /** An {@link ObjectStore} over a {@link MemoryBucket}, below `prefix`. */
 export function memoryStore(bucket: MemoryBucket, prefix = ""): ObjectStore {
-  const info = (key: string, object: StoredObject): ObjectInfo => ({ key, size: object.data.byteLength, etag: object.etag, lastModified: object.lastModified });
+  const info = (key: string, object: StoredObject): ObjectInfo => ({
+    key,
+    size: object.data.byteLength,
+    etag: object.etag,
+    lastModified: object.lastModified,
+  });
   const store: ObjectStore = {
     id: `memory:${bucket.name}`,
     locate: (key) => ({ bucket: bucket.name, key: prefix + key }),
@@ -84,13 +101,19 @@ export function memoryStore(bucket: MemoryBucket, prefix = ""): ObjectStore {
     },
     async head(key) {
       const object = bucket.objects.get(prefix + key);
-      return object ? { ...info(key, object), ...(object.contentType === undefined ? {} : { contentType: object.contentType }) } : null;
+      return object
+        ? { ...info(key, object), ...(object.contentType === undefined ? {} : { contentType: object.contentType }) }
+        : null;
     },
     async read(key, options = {}) {
       const object = bucket.objects.get(prefix + key);
       if (!object) return null;
-      if (options.ifMatch !== undefined && object.etag !== options.ifMatch) throw new PreconditionFailed(`${key} changed since it was listed`);
-      return { data: new Uint8Array(object.data), ...(object.contentType === undefined ? {} : { contentType: object.contentType }) };
+      if (options.ifMatch !== undefined && object.etag !== options.ifMatch)
+        throw new PreconditionFailed(`${key} changed since it was listed`);
+      return {
+        data: new Uint8Array(object.data),
+        ...(object.contentType === undefined ? {} : { contentType: object.contentType }),
+      };
     },
     async get(key) {
       const object = bucket.objects.get(prefix + key);
@@ -101,11 +124,13 @@ export function memoryStore(bucket: MemoryBucket, prefix = ""): ObjectStore {
     },
     async copy(sourceKey, key, options: CopyOptions = {}) {
       const source = (options.from ?? store).locate(sourceKey);
-      if (source.bucket !== bucket.name) throw new Error(`memory store: cannot copy from bucket ${source.bucket} into ${bucket.name}`);
+      if (source.bucket !== bucket.name)
+        throw new Error(`memory store: cannot copy from bucket ${source.bucket} into ${bucket.name}`);
       bucket.options.beforeCopy?.(sourceKey);
       const object = bucket.objects.get(source.key);
       if (!object) throw new ObjectMissing(`${sourceKey} does not exist`);
-      if (options.ifMatch !== undefined && !bucket.options.ignoreCopyIfMatch && object.etag !== options.ifMatch) throw new PreconditionFailed(`${sourceKey} changed since it was listed`);
+      if (options.ifMatch !== undefined && !bucket.options.ignoreCopyIfMatch && object.etag !== options.ifMatch)
+        throw new PreconditionFailed(`${sourceKey} changed since it was listed`);
       bucket.write(prefix + key, object.data, "copy", object.contentType);
     },
     async delete(key) {

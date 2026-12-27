@@ -12,7 +12,9 @@ const sources = readdirSync(dir)
   .join("\n");
 const readme = readFileSync(join(dir, "README.md"), "utf8");
 
-const written = [...sources.matchAll(/(?:\blimit: |\boverflowLimit = |`, )"(max[A-Za-z]+)"/g)].map((match) => match[1] ?? "");
+const written = [...sources.matchAll(/(?:\blimit: |\boverflowLimit = |`, )"(max[A-Za-z]+)"/g)].map(
+  (match) => match[1] ?? "",
+);
 
 describe("transfer/default: the limits", () => {
   it("lists every limit a refusal names", () => {
@@ -20,10 +22,18 @@ describe("transfer/default: the limits", () => {
   });
 
   it("has a fix for every limit of a file or its upload, and for no other name", () => {
-    expect(Object.keys(LIMIT_HINTS).sort()).toEqual(Object.keys(TRANSFER_LIMITS).filter((limit) => limit !== "maxOpenUploads").sort());
+    expect(Object.keys(LIMIT_HINTS).sort()).toEqual(
+      Object.keys(TRANSFER_LIMITS)
+        .filter((limit) => limit !== "maxOpenUploads")
+        .sort(),
+    );
   });
 
   it("documents each limit with its situation", () => {
-    expect(Object.entries(TRANSFER_LIMITS).filter(([limit, situation]) => !readme.includes(`| \`${limit}\` | ${situation} |`))).toEqual([]);
+    expect(
+      Object.entries(TRANSFER_LIMITS).filter(
+        ([limit, situation]) => !readme.includes(`| \`${limit}\` | ${situation} |`),
+      ),
+    ).toEqual([]);
   });
 });

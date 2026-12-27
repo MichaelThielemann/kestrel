@@ -14,20 +14,34 @@ const sources = readdirSync(dir)
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
 
-const FROM_HELPERS: readonly string[] = [VALUE_TOO_DEEP, VALUE_TOO_LARGE, LANGUAGE_REMOVED, ...Object.keys(KEPT_REASONS), ...Object.keys(OMISSION_REASONS)];
+const FROM_HELPERS: readonly string[] = [
+  VALUE_TOO_DEEP,
+  VALUE_TOO_LARGE,
+  LANGUAGE_REMOVED,
+  ...Object.keys(KEPT_REASONS),
+  ...Object.keys(OMISSION_REASONS),
+];
 const NOT_IN_DETAILS: readonly string[] = ["differs", "not_found"];
 
 function written(): string[] {
-  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));
+  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) =>
+    [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""),
+  );
 }
 
 describe("content/default: details.reason", () => {
   it("lists every reason the source writes", () => {
-    expect(written().filter((reason) => !Object.hasOwn(CONTENT_REASONS, reason) && !NOT_IN_DETAILS.includes(reason))).toEqual([]);
+    expect(
+      written().filter((reason) => !Object.hasOwn(CONTENT_REASONS, reason) && !NOT_IN_DETAILS.includes(reason)),
+    ).toEqual([]);
   });
 
   it("uses every listed reason", () => {
-    expect(Object.keys(CONTENT_REASONS).filter((reason) => reason !== "unknown" && !FROM_HELPERS.includes(reason) && !sources.includes(`"${reason}"`))).toEqual([]);
+    expect(
+      Object.keys(CONTENT_REASONS).filter(
+        (reason) => reason !== "unknown" && !FROM_HELPERS.includes(reason) && !sources.includes(`"${reason}"`),
+      ),
+    ).toEqual([]);
   });
 
   it("says for every reason what happened", () => {
@@ -36,6 +50,10 @@ describe("content/default: details.reason", () => {
 
   it("has every reason in the table of the README, in the same words", () => {
     const readme = readFileSync(join(dir, "README.md"), "utf8");
-    expect(Object.entries(CONTENT_REASONS).filter(([reason, situation]) => !readme.includes(`| \`${reason}\` | ${situation} |`)).map(([reason]) => reason)).toEqual([]);
+    expect(
+      Object.entries(CONTENT_REASONS)
+        .filter(([reason, situation]) => !readme.includes(`| \`${reason}\` | ${situation} |`))
+        .map(([reason]) => reason),
+    ).toEqual([]);
   });
 });

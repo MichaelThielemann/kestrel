@@ -47,7 +47,11 @@ export function lockDatabaseFile(file: string, module: string, allowConcurrentPr
   const claim: Claim = { module, allowConcurrentProcesses };
   const other = (claims.get(lockPath) ?? []).find((held) => held.allowConcurrentProcesses !== allowConcurrentProcesses);
   if (other !== undefined) {
-    throw new KestrelBootError(module, `${module} is configured ${setting(claim)} for ${file}, but ${other.module} names the same database file ${setting(other)}; set allowConcurrentProcesses alike on every module that names the file`, "invalid-module-config");
+    throw new KestrelBootError(
+      module,
+      `${module} is configured ${setting(claim)} for ${file}, but ${other.module} names the same database file ${setting(other)}; set allowConcurrentProcesses alike on every module that names the file`,
+      "invalid-module-config",
+    );
   }
   const lock: InstanceLock | undefined = allowConcurrentProcesses ? undefined : acquireInstanceLock(file, { module });
   claims.set(lockPath, [...(claims.get(lockPath) ?? []), claim]);

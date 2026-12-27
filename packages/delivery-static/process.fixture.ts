@@ -23,7 +23,14 @@ export interface Process {
 }
 
 const STORE_WRITES = new Set<PropertyKey>(["put", "remove", "move"]);
-const DATABASE_WRITES = new Set<PropertyKey>(["createOne", "createMany", "updateOne", "updateMany", "deleteOne", "deleteMany"]);
+const DATABASE_WRITES = new Set<PropertyKey>([
+  "createOne",
+  "createMany",
+  "updateOne",
+  "updateMany",
+  "deleteOne",
+  "deleteMany",
+]);
 
 /** Gives one instance its own view of `db` and `blobs`, whose writes can be held back and cut off as those of a process that is closed. */
 export function processOn(db: Persistence, blobs: Blobstore): Process {

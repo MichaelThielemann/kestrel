@@ -12,17 +12,33 @@ const env = (app: Partial<Environment["app"]>, backups = "kestrel-backups/"): En
   production: true,
   target: { adapter: "fake" },
   storage: { bucket: "b", prefix: "" },
-  app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/", derivedPrefixes: ["media-variants/"], foreignPrefixes: [], media: { collection: "media_items", keyField: "key", checksumField: "checksum" }, ...app },
+  app: {
+    replicaPrefix: "database/",
+    mediaPrefix: "media/",
+    deliveryPrefix: "www/",
+    derivedPrefixes: ["media-variants/"],
+    foreignPrefixes: [],
+    media: { collection: "media_items", keyField: "key", checksumField: "checksum" },
+    ...app,
+  },
   backups: { prefix: backups, retention: { cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 } },
 });
 
 describe("environment checks", () => {
   it("flags app prefixes inside each other, derived prefixes included", () => {
     expect(environmentProblems(env({}))).toEqual([]);
-    expect(environmentProblems(env({ derivedPrefixes: ["www/variants/"] }))).toEqual(["the delivery prefix www/ overlaps the derived prefix www/variants/"]);
-    expect(environmentProblems(env({ derivedPrefixes: ["media/variants/"] }))).toEqual(["the media prefix media/ overlaps the derived prefix media/variants/"]);
-    expect(environmentProblems(env({ mediaPrefix: "database/media/" }))).toEqual(["the replica prefix database/ overlaps the media prefix database/media/"]);
-    expect(environmentProblems(env({}, "www/kestrel-backups/"))).toEqual(["the backup location www/kestrel-backups/ overlaps the app prefix www/"]);
+    expect(environmentProblems(env({ derivedPrefixes: ["www/variants/"] }))).toEqual([
+      "the delivery prefix www/ overlaps the derived prefix www/variants/",
+    ]);
+    expect(environmentProblems(env({ derivedPrefixes: ["media/variants/"] }))).toEqual([
+      "the media prefix media/ overlaps the derived prefix media/variants/",
+    ]);
+    expect(environmentProblems(env({ mediaPrefix: "database/media/" }))).toEqual([
+      "the replica prefix database/ overlaps the media prefix database/media/",
+    ]);
+    expect(environmentProblems(env({}, "www/kestrel-backups/"))).toEqual([
+      "the backup location www/kestrel-backups/ overlaps the app prefix www/",
+    ]);
   });
 
   it("refuses every writing command with exit 2 while the backup location lies inside an app prefix, and writes nothing", async () => {
@@ -39,10 +55,17 @@ describe("environment checks", () => {
         prod.backups = { prefix: `${PREFIXES.delivery}${LOCATION}` };
       });
       const before = new Map([...bucket.objects].map(([k, o]) => [k, o.etag]));
-      for (const args of [["backup", "create", "--freeze", "--yes"], ["backup", "verify", String(good.json.id)], ["backup", "prune", "--yes"], ["restore", "--backup", String(good.json.id), "--yes"]]) {
+      for (const args of [
+        ["backup", "create", "--freeze", "--yes"],
+        ["backup", "verify", String(good.json.id)],
+        ["backup", "prune", "--yes"],
+        ["restore", "--backup", String(good.json.id), "--yes"],
+      ]) {
         const refused = await h.run(args);
         expect(refused.code, args.join(" ")).toBe(2);
-        expect(refused.stderr, args.join(" ")).toContain(`the backup location ${PREFIXES.delivery}${LOCATION} overlaps the app prefix ${PREFIXES.delivery}`);
+        expect(refused.stderr, args.join(" ")).toContain(
+          `the backup location ${PREFIXES.delivery}${LOCATION} overlaps the app prefix ${PREFIXES.delivery}`,
+        );
       }
       expect(new Map([...bucket.objects].map(([k, o]) => [k, o.etag]))).toEqual(before);
       expect([...bucket.objects.keys()].filter((k) => k.startsWith(LOCATION))).toEqual(backupKeys);
@@ -97,7 +120,11 @@ describe("app credentials", () => {
     try {
       h.editEnvironments((file) => {
         const app = file.environments.prod?.app;
-        if (typeof app === "object" && app !== null) Reflect.set(app, "credentials", { accessKeyId: { env: "APP_ACCESS_KEY" }, secretAccessKey: { env: "APP_SECRET_KEY" } });
+        if (typeof app === "object" && app !== null)
+          Reflect.set(app, "credentials", {
+            accessKeyId: { env: "APP_ACCESS_KEY" },
+            secretAccessKey: { env: "APP_SECRET_KEY" },
+          });
       });
       await h.app.start();
       await h.app.seed();
@@ -125,7 +152,9 @@ describe("what a target adapter gets", () => {
         return h.app;
       };
       await h.run(["backup", "list"], { targets: { fake } });
-      expect(deps?.redact?.(`the login with ${SECRETS.secretAccessKey} was refused`)).toBe("the login with [redacted] was refused");
+      expect(deps?.redact?.(`the login with ${SECRETS.secretAccessKey} was refused`)).toBe(
+        "the login with [redacted] was refused",
+      );
     } finally {
       await h.dispose();
     }
@@ -138,7 +167,8 @@ describe("replica signing key", () => {
     try {
       h.editEnvironments((file) => {
         const app = file.environments.prod?.app;
-        if (typeof app === "object" && app !== null) Reflect.set(app, "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" });
+        if (typeof app === "object" && app !== null)
+          Reflect.set(app, "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" });
       });
       await h.app.start();
       await h.app.seed();
@@ -146,7 +176,11 @@ describe("replica signing key", () => {
       expect(unset.code).toBe(2);
       expect(unset.stderr).toContain("prod.app.replicaSigningKey: environment variable REPLICA_SIGNING_KEY is not set");
       const key = "a-signing-key-of-at-least-thirty-two-characters";
-      const env = { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: key };
+      const env = {
+        OPS_ACCESS_KEY: SECRETS.accessKeyId,
+        OPS_SECRET_KEY: SECRETS.secretAccessKey,
+        REPLICA_SIGNING_KEY: key,
+      };
       const refused = await h.run(["backup", "create", "--json"], { env });
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("carries no signature");
@@ -154,8 +188,13 @@ describe("replica signing key", () => {
       expect(refused.stderr).toContain("remove app.replicaSigningKey only if");
       expect(refused.stderr).not.toMatch(/start on an empty disk|may still hold a sound database|requireSignatures/);
       expect(refused.stdout + refused.stderr).not.toContain(key);
-      const point = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()], { env });
-      expect(point.stderr).toContain("hint: choose a time since the app signs its replica, or a backup from before it; remove app.replicaSigningKey only if the app has no signingKey\n");
+      const point = await h.run(
+        ["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()],
+        { env },
+      );
+      expect(point.stderr).toContain(
+        "hint: choose a time since the app signs its replica, or a backup from before it; remove app.replicaSigningKey only if the app has no signingKey\n",
+      );
     } finally {
       await h.dispose();
     }
@@ -166,21 +205,44 @@ describe("replica signing key", () => {
     const store = memoryStore(bucket);
     const h = createHarness({ store });
     try {
-      h.editEnvironments((file) => Reflect.set(Object(file.environments.prod?.app), "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" }));
+      h.editEnvironments((file) =>
+        Reflect.set(Object(file.environments.prod?.app), "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" }),
+      );
       await h.app.start();
       await h.app.seed();
-      for (const [key, object] of [...bucket.objects]) if (key.startsWith(PREFIXES.replica) && /\.(db|wal)$/.test(key)) await store.put(checksumKey(key), checksumDocument(object.data, { signing: { key: "the-signing-key-the-app-itself-has", prefix: PREFIXES.replica }, key }));
-      const env = { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: "a-signing-key-of-at-least-thirty-two-characters" };
+      for (const [key, object] of [...bucket.objects])
+        if (key.startsWith(PREFIXES.replica) && /\.(db|wal)$/.test(key))
+          await store.put(
+            checksumKey(key),
+            checksumDocument(object.data, {
+              signing: { key: "the-signing-key-the-app-itself-has", prefix: PREFIXES.replica },
+              key,
+            }),
+          );
+      const env = {
+        OPS_ACCESS_KEY: SECRETS.accessKeyId,
+        OPS_SECRET_KEY: SECRETS.secretAccessKey,
+        REPLICA_SIGNING_KEY: "a-signing-key-of-at-least-thirty-two-characters",
+      };
       const backup = await h.run(["backup", "create"], { env });
       const copy = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--latest"], { env });
       for (const refused of [backup, copy]) {
         expect(refused.code).toBe(1);
-        expect(refused.stderr).toMatch(/cannot rebuild generation \S+: the checksum \S+snapshot\.db\.sha256 carries a signature that does not match app\.replicaSigningKey, so this kestrel-ops and the app hold different keys, or someone without the key changed the replica/);
-        expect(refused.stderr).toContain("hint: set app.replicaSigningKey to the signingKey of the app's replication, then run the command again");
+        expect(refused.stderr).toMatch(
+          /cannot rebuild generation \S+: the checksum \S+snapshot\.db\.sha256 carries a signature that does not match app\.replicaSigningKey, so this kestrel-ops and the app hold different keys, or someone without the key changed the replica/,
+        );
+        expect(refused.stderr).toContain(
+          "hint: set app.replicaSigningKey to the signingKey of the app's replication, then run the command again",
+        );
         expect(refused.stderr).not.toMatch(/start on an empty disk|replication\.snapshot|requireSignatures|damaged/);
       }
-      const point = await h.run(["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()], { env });
-      expect(point.stderr).toContain("hint: set app.replicaSigningKey to the signingKey of the app's replication; when it is that one, the app had another at that time: choose a later time, or a backup from that time\n");
+      const point = await h.run(
+        ["restore", "--to", "local", join(h.root, "copy"), "--at", new Date(Date.now() + 60_000).toISOString()],
+        { env },
+      );
+      expect(point.stderr).toContain(
+        "hint: set app.replicaSigningKey to the signingKey of the app's replication; when it is that one, the app had another at that time: choose a later time, or a backup from that time\n",
+      );
     } finally {
       await h.dispose();
     }
@@ -223,7 +285,9 @@ describe("update.secretEnvNames", () => {
   const load = (names: unknown): { names: readonly string[] | undefined; error: string | null } => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("secret-env-names")) });
     try {
-      h.editEnvironments((file) => Reflect.set(Object(file.environments.prod), "update", names === undefined ? {} : { secretEnvNames: names }));
+      h.editEnvironments((file) =>
+        Reflect.set(Object(file.environments.prod), "update", names === undefined ? {} : { secretEnvNames: names }),
+      );
       try {
         return { names: loadEnvironments(h.root).prod?.update?.secretEnvNames, error: null };
       } catch (cause) {
@@ -240,12 +304,15 @@ describe("update.secretEnvNames", () => {
   });
 
   it("rejects a value that is not a list of variable names and names the field", () => {
-    for (const value of ["ANALYTICS_ID", { name: "X" }, [1], ["with space"], [""]]) expect(load(value).error, JSON.stringify(value)).toContain("environments.prod.update.secretEnvNames");
+    for (const value of ["ANALYTICS_ID", { name: "X" }, [1], ["with space"], [""]])
+      expect(load(value).error, JSON.stringify(value)).toContain("environments.prod.update.secretEnvNames");
   });
 });
 
 describe("age limits", () => {
-  const load = (change: (prod: Record<string, unknown>) => void): { loaded: Environment | undefined; error: string | null } => {
+  const load = (
+    change: (prod: Record<string, unknown>) => void,
+  ): { loaded: Environment | undefined; error: string | null } => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("age-limits")) });
     try {
       h.editEnvironments((file) => change(file.environments.prod ?? {}));
@@ -272,15 +339,28 @@ describe("age limits", () => {
     expect(set.error).toBeNull();
     expect(set.loaded?.app.replicaMaxAgeHours).toBe(48);
     expect(set.loaded?.backups.maxAgeHours).toBe(25);
-    expect(set.loaded?.backups.retention).toEqual({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5, maxAgeDays: 90 });
+    expect(set.loaded?.backups.retention).toEqual({
+      cutover: 5,
+      scheduled: 14,
+      manual: 10,
+      "pre-restore": 5,
+      maxAgeDays: 90,
+    });
     expect(plain.loaded?.backups.retention.maxAgeDays).toBeUndefined();
   });
 
   it("rejects a value that is not a positive whole number and names the field", () => {
     for (const value of [0, -3, 1.5, "26"]) {
-      expect(load((prod) => Reflect.set(Object(prod.app), "replicaMaxAgeHours", value)).error, String(value)).toContain("environments.prod.app.replicaMaxAgeHours");
-      expect(load((prod) => Reflect.set(Object(prod.backups), "maxAgeHours", value)).error, String(value)).toContain("environments.prod.backups.maxAgeHours");
-      expect(load((prod) => Reflect.set(Object(prod.backups), "retention", { maxAgeDays: value })).error, String(value)).toContain("environments.prod.backups.retention.maxAgeDays");
+      expect(load((prod) => Reflect.set(Object(prod.app), "replicaMaxAgeHours", value)).error, String(value)).toContain(
+        "environments.prod.app.replicaMaxAgeHours",
+      );
+      expect(load((prod) => Reflect.set(Object(prod.backups), "maxAgeHours", value)).error, String(value)).toContain(
+        "environments.prod.backups.maxAgeHours",
+      );
+      expect(
+        load((prod) => Reflect.set(Object(prod.backups), "retention", { maxAgeDays: value })).error,
+        String(value),
+      ).toContain("environments.prod.backups.retention.maxAgeDays");
     }
   });
 });

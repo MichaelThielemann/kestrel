@@ -68,7 +68,10 @@ async function contentProjectRoot(config: Record<string, unknown>): Promise<stri
   const root = tempDir(".tmp-data-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-  await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`);
+  await writeFile(
+    join(root, "kestrel.config.ts"),
+    `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`,
+  );
   return root;
 }
 
@@ -98,15 +101,38 @@ async function pluginProjectRoot(): Promise<string> {
 }
 
 function emptyProject(root: string): LoadResult {
-  const project = { kind: "test-plugin", configFile: join(root, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [], root } };
+  const project = {
+    kind: "test-plugin",
+    configFile: join(root, "kestrel.config.ts"),
+    moduleFiles: new Map(),
+    pipelineFiles: [],
+    input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [], root },
+  };
   return { project: boundaryCast<LoadedProject>(project, "host"), issues: [] };
 }
 
-async function makeDb(file: string, rows: Array<{ id: string; name: string; pipeline: string | null; state: string }>): Promise<void> {
+async function makeDb(
+  file: string,
+  rows: Array<{ id: string; name: string; pipeline: string | null; state: string }>,
+): Promise<void> {
   const db = createPersistenceSqlite({ file });
   await db.ensureCollection("events_queue", QUEUE_SCHEMA);
   for (const row of rows) {
-    await db.createOne("events_queue", { id: row.id, name: row.name, pipeline: row.pipeline, state: row.state, payload: {}, attempts: 0, createdAt: 0, availableAt: 0, lockedAt: null, lockedBy: null, finishedAt: null, error: null, runId: null });
+    await db.createOne("events_queue", {
+      id: row.id,
+      name: row.name,
+      pipeline: row.pipeline,
+      state: row.state,
+      payload: {},
+      attempts: 0,
+      createdAt: 0,
+      availableAt: 0,
+      lockedAt: null,
+      lockedBy: null,
+      finishedAt: null,
+      error: null,
+      runId: null,
+    });
   }
   db.close();
 }
@@ -123,7 +149,10 @@ describe("runDataStep", () => {
     const result = await runDataStep(file, PROJECT_ROOT);
     expect(result.exitCode).toBe(0);
     expect(result.report?.findings).toHaveLength(1);
-    expect(result.report?.findings[0]).toMatchObject({ rule: "data/queue-unfanned", message: expect.stringContaining("2 stored event(s)") as unknown });
+    expect(result.report?.findings[0]).toMatchObject({
+      rule: "data/queue-unfanned",
+      message: expect.stringContaining("2 stored event(s)") as unknown,
+    });
     const after = new DatabaseSync(file, { readOnly: true }).prepare("SELECT COUNT(*) AS n FROM events_queue").get();
     expect(after).toEqual(before);
   });
@@ -153,20 +182,29 @@ describe("runDataStep", () => {
   });
 
   it.each([
-    ["a full disk", Object.assign(new Error("ENOSPC: no space left on device, copyfile"), { code: "ENOSPC" }), "ENOSPC: no space left on device, copyfile"],
+    [
+      "a full disk",
+      Object.assign(new Error("ENOSPC: no space left on device, copyfile"), { code: "ENOSPC" }),
+      "ENOSPC: no space left on device, copyfile",
+    ],
     ["an exhausted quota", quotaError("UNKNOWN", "copyfile"), "no space left (UNKNOWN: unknown error, copyfile)"],
   ])("names the cause and the fix when the copy runs into %s", async (_name, refused, cause) => {
     const file = join(dir, "db.sqlite");
     await writeFile(file, "content");
     refusedCopies.push(refused);
-    expect(await runDataStep(file, PROJECT_ROOT)).toEqual({ exitCode: 2, error: `cannot copy "${file}", so nothing was checked: ${cause}\nhint: free space in ${tmpdir()}, where the copy is written, or set TMPDIR to a directory with room` });
+    expect(await runDataStep(file, PROJECT_ROOT)).toEqual({
+      exitCode: 2,
+      error: `cannot copy "${file}", so nothing was checked: ${cause}\nhint: free space in ${tmpdir()}, where the copy is written, or set TMPDIR to a directory with room`,
+    });
   });
 
   it("gives a copy that fails for another cause no hint on free space", async () => {
     const file = join(dir, "db.sqlite");
     await writeFile(file, "content");
     refusedCopies.push(Object.assign(new Error("EIO: i/o error, copyfile"), { code: "EIO" }));
-    expect((await runDataStep(file, PROJECT_ROOT)).error).toBe(`cannot copy "${file}", so nothing was checked: EIO: i/o error, copyfile`);
+    expect((await runDataStep(file, PROJECT_ROOT)).error).toBe(
+      `cannot copy "${file}", so nothing was checked: EIO: i/o error, copyfile`,
+    );
   });
 
   it("refuses when the file does not exist", async () => {
@@ -177,7 +215,13 @@ describe("runDataStep", () => {
   it("runs past a lock file another process left next to the database and never copies it", async () => {
     const file = join(dir, "kestrel.db");
     await makeDb(file, [{ id: "1", name: "page.created", pipeline: "publishPage", state: "done" }]);
-    const lock = JSON.stringify({ host: "another-host", pid: 4242, startedAt: Date.now(), heartbeatAt: Date.now(), ttlMs: 60_000 });
+    const lock = JSON.stringify({
+      host: "another-host",
+      pid: 4242,
+      startedAt: Date.now(),
+      heartbeatAt: Date.now(),
+      ttlMs: 60_000,
+    });
     await writeFile(`${file}.instance`, lock);
     copiedFiles.length = 0;
     const result = await runDataStep(file, PROJECT_ROOT);
@@ -203,7 +247,9 @@ describe("runDataStep", () => {
 
 describe("runDataStep: underscore-field counts", () => {
   it("counts zero for a field with no stored values", async () => {
-    const root = await contentProjectRoot({ types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } });
+    const root = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint: "string" });
@@ -218,8 +264,14 @@ describe("runDataStep: underscore-field counts", () => {
     const root = tempDir(".tmp-data-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-    const defaults = { from: "site-preset", values: { types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } } };
-    await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: {}, defaults: ${JSON.stringify(defaults)} }], triggers: [] };\n`);
+    const defaults = {
+      from: "site-preset",
+      values: { types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } },
+    };
+    await writeFile(
+      join(root, "kestrel.config.ts"),
+      `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: {}, defaults: ${JSON.stringify(defaults)} }], triggers: [] };\n`,
+    );
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint: "string" });
@@ -230,7 +282,9 @@ describe("runDataStep: underscore-field counts", () => {
   });
 
   it("counts a stored value for an unlocalized field and reports it as a finding", async () => {
-    const root = await contentProjectRoot({ types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } });
+    const root = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint: "string" });
@@ -240,11 +294,19 @@ describe("runDataStep: underscore-field counts", () => {
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(0);
     expect(result.report?.underscoreFields).toEqual({ "page._hint": { unlocalized: 1 } });
-    expect(result.report?.findings).toEqual([expect.objectContaining({ rule: "data/underscore-field-stored", message: expect.stringContaining("1 stored value(s)") as unknown })]);
+    expect(result.report?.findings).toEqual([
+      expect.objectContaining({
+        rule: "data/underscore-field-stored",
+        message: expect.stringContaining("1 stored value(s)") as unknown,
+      }),
+    ]);
   });
 
   it("counts per locale column for a localized field", async () => {
-    const root = await contentProjectRoot({ locales: ["de", "en"], types: { page: { kind: "multi", fields: { _hint: { type: "string", localized: true } } } } });
+    const root = await contentProjectRoot({
+      locales: ["de", "en"],
+      types: { page: { kind: "multi", fields: { _hint: { type: "string", localized: true } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint__de: "string", _hint__en: "string" });
@@ -254,11 +316,19 @@ describe("runDataStep: underscore-field counts", () => {
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(0);
     expect(result.report?.underscoreFields).toEqual({ "page._hint": { de: 1, en: 1 } });
-    expect(result.report?.findings).toEqual([expect.objectContaining({ rule: "data/underscore-field-stored", message: expect.stringMatching(/1 in "de".*1 in "en"/) as unknown })]);
+    expect(result.report?.findings).toEqual([
+      expect.objectContaining({
+        rule: "data/underscore-field-stored",
+        message: expect.stringMatching(/1 in "de".*1 in "en"/) as unknown,
+      }),
+    ]);
   });
 
   it("counts per locale column for a localized field of a locale code with a region", async () => {
-    const root = await contentProjectRoot({ locales: ["de-CH", "fr-CH"], types: { page: { kind: "multi", fields: { _hint: { type: "string", localized: true } } } } });
+    const root = await contentProjectRoot({
+      locales: ["de-CH", "fr-CH"],
+      types: { page: { kind: "multi", fields: { _hint: { type: "string", localized: true } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint__de_CH: "string", _hint__fr_CH: "string" });
@@ -272,12 +342,22 @@ describe("runDataStep: underscore-field counts", () => {
   it("boots content/default with a locale code with a region against the real sqlite persistence", async () => {
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    const content = await createContentDefault({ locales: ["de-CH", "fr-CH"], defaultLocale: "de-CH", types: { page: { kind: "multi", fields: { title: { type: "text", localized: true } } } } }, db);
+    const content = await createContentDefault(
+      {
+        locales: ["de-CH", "fr-CH"],
+        defaultLocale: "de-CH",
+        types: { page: { kind: "multi", fields: { title: { type: "text", localized: true } } } },
+      },
+      db,
+    );
     const created = await content.create("page", { title: "Grüezi" }, { locale: "de-CH" });
     expect(created.ok).toBe(true);
     db.close();
     const raw = new DatabaseSync(file);
-    const columns = raw.prepare('PRAGMA table_info("page")').all().map((c) => String(c.name));
+    const columns = raw
+      .prepare('PRAGMA table_info("page")')
+      .all()
+      .map((c) => String(c.name));
     const stored = raw.prepare('SELECT "title__de_CH" AS title FROM "page"').all();
     raw.close();
     expect(columns).toEqual(expect.arrayContaining(["title__de_CH", "title__fr_CH"]));
@@ -294,7 +374,9 @@ describe("runDataStep: underscore-field counts", () => {
   });
 
   it("reports null, never zero, when the type's table does not exist at all", async () => {
-    const root = await contentProjectRoot({ types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } });
+    const root = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } },
+    });
     const file = join(dir, "kestrel.db");
     createPersistenceSqlite({ file }).close();
     const result = await runDataStep(file, root);
@@ -303,7 +385,9 @@ describe("runDataStep: underscore-field counts", () => {
   });
 
   it("reports null, never zero, when the column does not exist on an existing table", async () => {
-    const root = await contentProjectRoot({ types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } });
+    const root = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { title: "string" });
@@ -321,7 +405,9 @@ describe("runDataStep: underscore-field counts", () => {
     const raw = new DatabaseSync(file);
     raw.exec('ALTER TABLE "page" ADD COLUMN "_hint with a space" TEXT');
     raw.close();
-    const badRoot = await contentProjectRoot({ types: { page: { kind: "multi", fields: { "_hint with a space": { type: "string" } } } } });
+    const badRoot = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { "_hint with a space": { type: "string" } } } },
+    });
     const result = await runDataStep(file, badRoot);
     expect(result.exitCode).toBe(0);
     expect(result.report?.underscoreFields).toEqual({ "page._hint with a space": { unlocalized: null } });
@@ -349,7 +435,9 @@ describe("runDataStep: underscore-field counts", () => {
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(0);
     expect(result.report?.underscoreFields).toEqual({ "page._hint": { unlocalized: 1 } });
-    expect(result.report?.findings).toEqual([expect.objectContaining({ rule: "data/underscore-field-stored", where: { path: "page._hint" } })]);
+    expect(result.report?.findings).toEqual([
+      expect.objectContaining({ rule: "data/underscore-field-stored", where: { path: "page._hint" } }),
+    ]);
   });
 });
 
@@ -410,7 +498,9 @@ describe("runDataStep: underscore-field counts for a plugin project", () => {
   });
 
   it("falls back to the built-in content-default search when the active plugin declares no dataModel hook", async () => {
-    const root = await contentProjectRoot({ types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } });
+    const root = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint: "string" });
@@ -427,7 +517,9 @@ describe("runDataStep: underscore-field counts for a plugin project", () => {
   });
 
   it("reports a plugin's detect() throwing, instead of silently skipping it, and still falls back to the built-in data model", async () => {
-    const root = await contentProjectRoot({ types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } });
+    const root = await contentProjectRoot({
+      types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("page", { _hint: "string" });
@@ -469,7 +561,10 @@ describe("runDataStep: underscore-field counts for a plugin project", () => {
     const root = tempDir(".tmp-data-plugin-broken-config-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-    await writeFile(join(root, "kestrel.config.ts"), "export default presetModuleConfig({ persistenceFile: './data/kestrel.db' });\n");
+    await writeFile(
+      join(root, "kestrel.config.ts"),
+      "export default presetModuleConfig({ persistenceFile: './data/kestrel.db' });\n",
+    );
     const file = join(dir, "kestrel.db");
     await makeDb(file, [{ id: "1", name: "page.created", pipeline: "publishPage", state: "done" }]);
     const plugin: UpgradePlugin = {
@@ -503,7 +598,11 @@ describe("the data CLI command with a registered plugin", () => {
       dataModel: () => Promise.resolve({ types: { page: { fields: { _hint: {} } } } }),
     };
     const lines: string[] = [];
-    const code = await runUpgradeCli(["data", "--root", root, "--db", file, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin] });
+    const code = await runUpgradeCli(["data", "--root", root, "--db", file, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: () => undefined,
+      plugins: [plugin],
+    });
     expect(code).toBe(0);
     const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     expect(report.underscoreFields).toEqual({ "page._hint": { unlocalized: 1 } });
@@ -512,16 +611,37 @@ describe("the data CLI command with a registered plugin", () => {
 
 describe("runDataStep: data/storage-shape", () => {
   it("reports media stored in the 5.x key layout through media-default's own detector, naming the migration and the command", async () => {
-    const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "media/" } }]);
+    const root = await moduleProjectRoot([
+      { use: "@michaelthielemann/kestrel-media-default", config: { prefix: "media/" } },
+    ]);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", contentType: "string", size: "number", status: "string" });
-    await db.createOne("media_items", { id: "m2", key: "media/gallery/hero.jpg", folder: "gallery", filename: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready" });
+    await db.ensureCollection("media_items", {
+      key: "string",
+      folder: "string",
+      filename: "string",
+      contentType: "string",
+      size: "number",
+      status: "string",
+    });
+    await db.createOne("media_items", {
+      id: "m2",
+      key: "media/gallery/hero.jpg",
+      folder: "gallery",
+      filename: "hero.jpg",
+      contentType: "image/jpeg",
+      size: 3,
+      status: "ready",
+    });
     db.close();
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(1);
     const finding = result.report?.findings.find((f) => f.rule === "data/storage-shape");
-    expect(finding).toMatchObject({ id: "data/storage-shape:media/default", severity: "error", where: { module: "media/default" } });
+    expect(finding).toMatchObject({
+      id: "data/storage-shape:media/default",
+      severity: "error",
+      where: { module: "media/default" },
+    });
     expect(finding?.message).toContain("media-default:id-key-layout");
     expect(finding?.message).toContain("m2");
     expect(finding?.message).toContain("kestrel upgrade migrate --db <file> --blobs-dir <dir>");
@@ -530,11 +650,30 @@ describe("runDataStep: data/storage-shape", () => {
   });
 
   it("does not fire on media in the 6.0.0 layout", async () => {
-    const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "media/" } }]);
+    const root = await moduleProjectRoot([
+      { use: "@michaelthielemann/kestrel-media-default", config: { prefix: "media/" } },
+    ]);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", location: "string", contentType: "string", size: "number", status: "string" });
-    await db.createOne("media_items", { id: "m1", key: "media/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready" });
+    await db.ensureCollection("media_items", {
+      key: "string",
+      folder: "string",
+      filename: "string",
+      location: "string",
+      contentType: "string",
+      size: "number",
+      status: "string",
+    });
+    await db.createOne("media_items", {
+      id: "m1",
+      key: "media/m1/hero.jpg",
+      folder: "",
+      filename: "hero.jpg",
+      location: "hero.jpg",
+      contentType: "image/jpeg",
+      size: 3,
+      status: "ready",
+    });
     db.close();
     const result = await runDataStep(file, root);
     expect(result.report?.findings.filter((f) => f.rule === "data/storage-shape")).toEqual([]);
@@ -545,7 +684,12 @@ describe("runDataStep: data/storage-shape", () => {
     const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-images-default", config: {} }]);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("images_variants", { mediaId: "string", size: "string", slot: "string", state: "string" });
+    await db.ensureCollection("images_variants", {
+      mediaId: "string",
+      size: "string",
+      slot: "string",
+      state: "string",
+    });
     await db.ensureCollection("images_retired", { mediaId: "string", file: "string", slot: "string" });
     await db.createOne("images_variants", { id: "v1", mediaId: "m1", size: "thumb", slot: null, state: "done" });
     await db.createOne("images_retired", { id: "r1", mediaId: "m1", file: "thumb.png", slot: "m1/thumb" });
@@ -565,20 +709,64 @@ describe("runDataStep: data/storage-shape", () => {
   });
 
   it("warns that the storage shape was checked with the defaults when kestrel.config.ts does not load, and takes the config from the host plugin otherwise", async () => {
-    const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "files/" } }]);
+    const root = await moduleProjectRoot([
+      { use: "@michaelthielemann/kestrel-media-default", config: { prefix: "files/" } },
+    ]);
     await writeFile(join(root, "kestrel.config.ts"), `throw new Error("a setting the config reads is not set");\n`);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", location: "string", contentType: "string", size: "number", status: "string" });
-    await db.createOne("media_items", { id: "m1", key: "files/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready" });
+    await db.ensureCollection("media_items", {
+      key: "string",
+      folder: "string",
+      filename: "string",
+      location: "string",
+      contentType: "string",
+      size: "number",
+      status: "string",
+    });
+    await db.createOne("media_items", {
+      id: "m1",
+      key: "files/m1/hero.jpg",
+      folder: "",
+      filename: "hero.jpg",
+      location: "hero.jpg",
+      contentType: "image/jpeg",
+      size: 3,
+      status: "ready",
+    });
     db.close();
     const host = (prefix: string): UpgradePlugin => ({
       kind: "test-host",
       detect: () => true,
       dataModel: () => Promise.resolve(undefined),
-      load: () => Promise.resolve({ project: boundaryCast<LoadedProject>({ kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix } }], triggers: [] }, modules: [], pipelines: [] } }, "host"), issues: [] }),
+      load: () =>
+        Promise.resolve({
+          project: boundaryCast<LoadedProject>(
+            {
+              kind: "test-host",
+              configFile: "kestrel.config.ts",
+              moduleFiles: new Map(),
+              pipelineFiles: [],
+              input: {
+                config: {
+                  modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix } }],
+                  triggers: [],
+                },
+                modules: [],
+                pipelines: [],
+              },
+            },
+            "host",
+          ),
+          issues: [],
+        }),
     });
-    const unloaded = await runDataStep(file, root, [{ ...host("files/"), load: () => Promise.resolve({ issues: [{ message: "the host could not read its config either" }] }) }]);
+    const unloaded = await runDataStep(file, root, [
+      {
+        ...host("files/"),
+        load: () => Promise.resolve({ issues: [{ message: "the host could not read its config either" }] }),
+      },
+    ]);
     const warning = unloaded.report?.findings.find((f) => f.id === "data/storage-shape:config");
     expect(warning).toMatchObject({ severity: "warning" });
     expect(warning?.message).toContain("a setting the config reads is not set");
@@ -587,23 +775,44 @@ describe("runDataStep: data/storage-shape", () => {
     const fromPlugin = await runDataStep(file, root, [host("files/")]);
     expect(fromPlugin.report?.findings.filter((f) => f.rule === "data/storage-shape")).toEqual([]);
     const otherPrefix = await runDataStep(file, root, [host("media/")]);
-    expect(otherPrefix.report?.findings.find((f) => f.rule === "data/storage-shape")).toMatchObject({ id: "data/storage-shape:media/default", severity: "error" });
+    expect(otherPrefix.report?.findings.find((f) => f.rule === "data/storage-shape")).toMatchObject({
+      id: "data/storage-shape:media/default",
+      severity: "error",
+    });
   });
 
   it("warns instead of guessing when the installed module has no storage export", async () => {
     const root = tempDir("kestrel-upgrade-data-bare-");
     projectRoots.push(root);
-    await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module", dependencies: { "@michaelthielemann/kestrel-media-default": "5.8.1" } }));
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: "tmp",
+        type: "module",
+        dependencies: { "@michaelthielemann/kestrel-media-default": "5.8.1" },
+      }),
+    );
     const installed = join(root, "node_modules", "@michaelthielemann", "kestrel-media-default");
     await mkdir(installed, { recursive: true });
-    await writeFile(join(installed, "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel-media-default", version: "5.8.1", type: "module", exports: { ".": "./index.js", "./impl": "./impl.js" } }));
+    await writeFile(
+      join(installed, "package.json"),
+      JSON.stringify({
+        name: "@michaelthielemann/kestrel-media-default",
+        version: "5.8.1",
+        type: "module",
+        exports: { ".": "./index.js", "./impl": "./impl.js" },
+      }),
+    );
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("media_items", { key: "string" });
     await db.createOne("media_items", { id: "m2", key: "media/gallery/hero.jpg" });
     db.close();
     const finding = await storageFindingFor(file, root);
-    expect(finding).toMatchObject({ id: "data/storage-shape:@michaelthielemann/kestrel-media-default", severity: "warning" });
+    expect(finding).toMatchObject({
+      id: "data/storage-shape:@michaelthielemann/kestrel-media-default",
+      severity: "warning",
+    });
     expect(finding?.message).toContain("media_items");
     expect(finding?.suggestion).toContain("install the packages of the release you update to");
   });
@@ -685,7 +894,9 @@ describe("runDataStep: data/site-media-leftovers and data/blobstore-tmp-suffix",
   });
 
   it("reports stored keys already ending in .kestrel-tmp", async () => {
-    const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./blobs" } }]);
+    const root = await moduleProjectRoot([
+      { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./blobs" } },
+    ]);
     const blobDir = join(root, "blobs", "media", "m1");
     await mkdir(blobDir, { recursive: true });
     await writeFile(join(blobDir, "hero.jpg.kestrel-tmp"), "x");
@@ -703,7 +914,11 @@ describe("runDataStep: data/site-media-leftovers and data/blobstore-tmp-suffix",
     const file = join(dir, "kestrel.db");
     createPersistenceSqlite({ file }).close();
     const result = await runDataStep(file, root);
-    expect(result.report?.findings.filter((f) => f.rule === "data/blobstore-tmp-suffix" || f.rule === "data/site-media-leftovers")).toEqual([]);
+    expect(
+      result.report?.findings.filter(
+        (f) => f.rule === "data/blobstore-tmp-suffix" || f.rule === "data/site-media-leftovers",
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -724,12 +939,26 @@ describe("runDataStep: findings a plugin reads from stored data", () => {
         await copy.ensureCollection("page", { note: "string" });
         const rows = await copy.findMany<{ id: string; note: string }>("page", {});
         const count = rows.ok ? rows.value.items.length : -1;
-        return [{ id: "plugin-data-1", rule: "data/plugin-stored", severity: "error", tier: "data", where: { path: projectRoot }, message: `${count} row(s) of ${Object.keys(model?.types ?? {}).join(",")}`, suggestion: "", fix: { kind: "manual" }, docs: "" }];
+        return [
+          {
+            id: "plugin-data-1",
+            rule: "data/plugin-stored",
+            severity: "error",
+            tier: "data",
+            where: { path: projectRoot },
+            message: `${count} row(s) of ${Object.keys(model?.types ?? {}).join(",")}`,
+            suggestion: "",
+            fix: { kind: "manual" },
+            docs: "",
+          },
+        ];
       },
     };
     const result = await runDataStep(file, root, [plugin]);
     expect(result.exitCode).toBe(1);
-    expect(result.report?.findings).toEqual([expect.objectContaining({ rule: "data/plugin-stored", message: "1 row(s) of page", where: { path: root } })]);
+    expect(result.report?.findings).toEqual([
+      expect.objectContaining({ rule: "data/plugin-stored", message: "1 row(s) of page", where: { path: root } }),
+    ]);
   });
 
   it("reports a throwing dataFindings hook as a finding instead of failing the step", async () => {
@@ -743,7 +972,9 @@ describe("runDataStep: findings a plugin reads from stored data", () => {
       dataFindings: () => Promise.reject(new Error("broken hook")),
     };
     const result = await runDataStep(file, root, [plugin]);
-    expect(result.report?.findings).toEqual([expect.objectContaining({ message: expect.stringContaining("broken hook") as unknown })]);
+    expect(result.report?.findings).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("broken hook") as unknown }),
+    ]);
   });
 });
 
@@ -754,7 +985,11 @@ describe("runDataStep: translations published without a slug of their own", () =
     types: {
       pages: {
         kind: "multi",
-        fields: { slug: { type: "slug", required: true, localized: true }, title: { type: "text", required: true, localized: true }, status: { type: "enum", options: ["draft", "published"], localized: true } },
+        fields: {
+          slug: { type: "slug", required: true, localized: true },
+          title: { type: "text", required: true, localized: true },
+          status: { type: "enum", options: ["draft", "published"], localized: true },
+        },
       },
     },
   };
@@ -762,7 +997,14 @@ describe("runDataStep: translations published without a slug of their own", () =
 
   async function pagesDb(file: string, rows: Array<Record<string, unknown>>): Promise<void> {
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("pages", { slug__de: "string", slug__en: "string", title__de: "string", title__en: "string", status__de: "string", status__en: "string" });
+    await db.ensureCollection("pages", {
+      slug__de: "string",
+      slug__en: "string",
+      title__de: "string",
+      title__en: "string",
+      status__de: "string",
+      status__en: "string",
+    });
     for (const row of rows) await db.createOne("pages", row);
     db.close();
   }
@@ -774,17 +1016,51 @@ describe("runDataStep: translations published without a slug of their own", () =
     ]);
     const file = join(dir, "kestrel.db");
     await pagesDb(file, [
-      { id: "open", slug__de: "sommerfest", title__de: "Sommerfest", status__de: "published", title__en: "Summer party", status__en: "published" },
-      { id: "hidden", slug__de: "geheimer-plan", title__de: "Plan", status__de: "draft", title__en: "Press release", status__en: "published" },
-      { id: "fine", slug__de: "kontakt", title__de: "Kontakt", status__de: "published", slug__en: "contact", title__en: "Contact", status__en: "published" },
-      { id: "draft", slug__de: "neu", title__de: "Neu", status__de: "published", title__en: "New", status__en: "draft" },
+      {
+        id: "open",
+        slug__de: "sommerfest",
+        title__de: "Sommerfest",
+        status__de: "published",
+        title__en: "Summer party",
+        status__en: "published",
+      },
+      {
+        id: "hidden",
+        slug__de: "geheimer-plan",
+        title__de: "Plan",
+        status__de: "draft",
+        title__en: "Press release",
+        status__en: "published",
+      },
+      {
+        id: "fine",
+        slug__de: "kontakt",
+        title__de: "Kontakt",
+        status__de: "published",
+        slug__en: "contact",
+        title__en: "Contact",
+        status__en: "published",
+      },
+      {
+        id: "draft",
+        slug__de: "neu",
+        title__de: "Neu",
+        status__de: "published",
+        title__en: "New",
+        status__en: "draft",
+      },
       { id: "untranslated", slug__de: "nur-de", title__de: "Nur DE", status__de: "published" },
     ]);
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(1);
     const findings = result.report?.findings.filter((f) => f.rule === "data/translation-slug") ?? [];
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "error", tier: "data", where: { path: "pages" }, fix: { kind: "manual" } });
+    expect(findings[0]).toMatchObject({
+      severity: "error",
+      tier: "data",
+      where: { path: "pages" },
+      fix: { kind: "manual" },
+    });
     expect(findings[0]?.message).toContain("open (en)");
     expect(findings[0]?.message).toContain("hidden (en)");
     expect(findings[0]?.message).not.toContain("fine");
@@ -795,15 +1071,41 @@ describe("runDataStep: translations published without a slug of their own", () =
   });
 
   it("reports one in a type with a localized number field, which the step reads as text from a column stored as a number", async () => {
-    const withRank = { ...contentConfig, types: { pages: { kind: "multi", fields: { ...contentConfig.types.pages.fields, rank: { type: "number", localized: true } } } } };
+    const withRank = {
+      ...contentConfig,
+      types: {
+        pages: {
+          kind: "multi",
+          fields: { ...contentConfig.types.pages.fields, rank: { type: "number", localized: true } },
+        },
+      },
+    };
     const root = await moduleProjectRoot([
       { use: "@michaelthielemann/kestrel-content-default", config: withRank },
       { use: "@michaelthielemann/kestrel-site-default", config: siteConfig },
     ]);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("pages", { slug__de: "string", slug__en: "string", title__de: "string", title__en: "string", status__de: "string", status__en: "string", rank__de: "number", rank__en: "number" });
-    await db.createOne("pages", { id: "open", slug__de: "sommerfest", title__de: "Sommerfest", status__de: "published", title__en: "Summer party", status__en: "published", rank__de: 1, rank__en: 2 });
+    await db.ensureCollection("pages", {
+      slug__de: "string",
+      slug__en: "string",
+      title__de: "string",
+      title__en: "string",
+      status__de: "string",
+      status__en: "string",
+      rank__de: "number",
+      rank__en: "number",
+    });
+    await db.createOne("pages", {
+      id: "open",
+      slug__de: "sommerfest",
+      title__de: "Sommerfest",
+      status__de: "published",
+      title__en: "Summer party",
+      status__en: "published",
+      rank__de: 1,
+      rank__en: 2,
+    });
     db.close();
     const result = await runDataStep(file, root);
     const findings = result.report?.findings.filter((f) => f.rule === "data/translation-slug") ?? [];
@@ -822,18 +1124,63 @@ describe("runDataStep: translations published without a slug of their own", () =
     };
     const root = await moduleProjectRoot([
       { use: "@michaelthielemann/kestrel-content-default", config: nested },
-      { use: "@michaelthielemann/kestrel-site-default", config: { routes: { pages: { home: "home", liveWhen: { status: "published" }, parentField: "parent" }, posts: { liveWhen: { status: "published" }, mount: true } }, mounts: { type: "settings", field: "mounts" } } },
+      {
+        use: "@michaelthielemann/kestrel-site-default",
+        config: {
+          routes: {
+            pages: { home: "home", liveWhen: { status: "published" }, parentField: "parent" },
+            posts: { liveWhen: { status: "published" }, mount: true },
+          },
+          mounts: { type: "settings", field: "mounts" },
+        },
+      },
     ]);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    const columns = { slug__de: "string", slug__en: "string", title__de: "string", title__en: "string", status__de: "string", status__en: "string" } as const;
+    const columns = {
+      slug__de: "string",
+      slug__en: "string",
+      title__de: "string",
+      title__en: "string",
+      status__de: "string",
+      status__en: "string",
+    } as const;
     await db.ensureCollection("pages", { ...columns, parent: "string" });
     await db.ensureCollection("posts", columns);
     await db.ensureCollection("settings", { mounts: "json" });
-    await db.createOne("pages", { id: "geheim", slug__de: "geheim", title__de: "Geheim", status__de: "draft", parent: null });
-    await db.createOne("pages", { id: "kind", slug__de: "kind", title__de: "Kind", status__de: "published", slug__en: "kid", title__en: "Kid", status__en: "published", parent: "geheim" });
-    await db.createOne("pages", { id: "blog", slug__de: "blog", title__de: "Blog", status__de: "published", parent: null });
-    await db.createOne("posts", { id: "hallo", slug__de: "hallo", title__de: "Hallo", status__de: "published", slug__en: "hello", title__en: "Hello", status__en: "published" });
+    await db.createOne("pages", {
+      id: "geheim",
+      slug__de: "geheim",
+      title__de: "Geheim",
+      status__de: "draft",
+      parent: null,
+    });
+    await db.createOne("pages", {
+      id: "kind",
+      slug__de: "kind",
+      title__de: "Kind",
+      status__de: "published",
+      slug__en: "kid",
+      title__en: "Kid",
+      status__en: "published",
+      parent: "geheim",
+    });
+    await db.createOne("pages", {
+      id: "blog",
+      slug__de: "blog",
+      title__de: "Blog",
+      status__de: "published",
+      parent: null,
+    });
+    await db.createOne("posts", {
+      id: "hallo",
+      slug__de: "hallo",
+      title__de: "Hallo",
+      status__de: "published",
+      slug__en: "hello",
+      title__en: "Hello",
+      status__en: "published",
+    });
     await db.createOne("settings", { id: "settings", mounts: { posts: "blog" } });
     db.close();
     const result = await runDataStep(file, root);
@@ -845,9 +1192,20 @@ describe("runDataStep: translations published without a slug of their own", () =
   });
 
   it("reports nothing without a routed type", async () => {
-    const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-content-default", config: contentConfig }]);
+    const root = await moduleProjectRoot([
+      { use: "@michaelthielemann/kestrel-content-default", config: contentConfig },
+    ]);
     const file = join(dir, "kestrel.db");
-    await pagesDb(file, [{ id: "open", slug__de: "sommerfest", title__de: "Sommerfest", status__de: "published", title__en: "Summer party", status__en: "published" }]);
+    await pagesDb(file, [
+      {
+        id: "open",
+        slug__de: "sommerfest",
+        title__de: "Sommerfest",
+        status__de: "published",
+        title__en: "Summer party",
+        status__en: "published",
+      },
+    ]);
     const result = await runDataStep(file, root);
     expect(result.report?.findings.filter((f) => f.rule === "data/translation-slug")).toEqual([]);
   });
@@ -855,12 +1213,29 @@ describe("runDataStep: translations published without a slug of their own", () =
   it("reads the routes a plugin's dataModel hook supplies", async () => {
     const root = await pluginProjectRoot();
     const file = join(dir, "kestrel.db");
-    await pagesDb(file, [{ id: "open", slug__de: "sommerfest", title__de: "Sommerfest", status__de: "published", title__en: "Summer party", status__en: "published" }]);
+    await pagesDb(file, [
+      {
+        id: "open",
+        slug__de: "sommerfest",
+        title__de: "Sommerfest",
+        status__de: "published",
+        title__en: "Summer party",
+        status__en: "published",
+      },
+    ]);
     const plugin: UpgradePlugin = {
       kind: "test-plugin",
       detect: (candidate) => candidate === root,
       load: () => Promise.resolve({ issues: [] }),
-      dataModel: () => Promise.resolve({ locales: ["de", "en"], defaultLocale: "de", types: { pages: { fields: { slug: { localized: true }, title: { localized: true }, status: { localized: true } } } }, routes: { pages: { liveWhen: { status: "published" } } } }),
+      dataModel: () =>
+        Promise.resolve({
+          locales: ["de", "en"],
+          defaultLocale: "de",
+          types: {
+            pages: { fields: { slug: { localized: true }, title: { localized: true }, status: { localized: true } } },
+          },
+          routes: { pages: { liveWhen: { status: "published" } } },
+        }),
     };
     const result = await runDataStep(file, root, [plugin]);
     expect(result.report?.findings.map((f) => f.rule)).toContain("data/translation-slug");

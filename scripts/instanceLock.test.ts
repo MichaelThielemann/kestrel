@@ -53,7 +53,12 @@ function holderRecord(file: string): string {
 }
 
 function checksums(paths: readonly string[]): Record<string, string | null> {
-  return Object.fromEntries(paths.map((path) => [path, existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null]));
+  return Object.fromEntries(
+    paths.map((path) => [
+      path,
+      existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null,
+    ]),
+  );
 }
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -66,13 +71,20 @@ function failureOf(promise: Promise<unknown>): Promise<unknown> {
 }
 
 function tree(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? tree(join(dir, entry.name), base) : [join(dir, entry.name).slice(base.length + 1)]));
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? tree(join(dir, entry.name), base) : [join(dir, entry.name).slice(base.length + 1)],
+  );
 }
 
 function writeChecksums(blobRoot: string): void {
   for (const key of tree(blobRoot).map((path) => path.split("\\").join("/"))) {
-    const sumKey = /^replica\/.*\/(snapshot\.db|[^/]+\.wal)$/.test(key) ? replicaChecksumKey(key) : key === "backups/kestrel.db" ? backupChecksumKey(key, key) : null;
-    if (sumKey !== null) writeFileSync(join(blobRoot, sumKey), checksumDocument(new Uint8Array(readFileSync(join(blobRoot, key)))));
+    const sumKey = /^replica\/.*\/(snapshot\.db|[^/]+\.wal)$/.test(key)
+      ? replicaChecksumKey(key)
+      : key === "backups/kestrel.db"
+        ? backupChecksumKey(key, key)
+        : null;
+    if (sumKey !== null)
+      writeFileSync(join(blobRoot, sumKey), checksumDocument(new Uint8Array(readFileSync(join(blobRoot, key)))));
   }
 }
 
@@ -106,14 +118,30 @@ function recordingBlobstore(lockFile: string): RecordingBlobs {
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key, size: blobs.get(key)?.byteLength ?? 0 })));
+      return ok(
+        [...blobs.keys()]
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => ({ key, size: blobs.get(key)?.byteLength ?? 0 })),
+      );
     },
   };
-  const module = defineModule({ name: "blobstore/recording", provides: [BLOBSTORE], requires: [], configSchema: z.object({}).strict(), setup: async (): Promise<Blobstore> => store });
+  const module = defineModule({
+    name: "blobstore/recording",
+    provides: [BLOBSTORE],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    setup: async (): Promise<Blobstore> => store,
+  });
   return { module, blobs, puts };
 }
 
-function storageInput(blobs: ModuleDefinition, blobsConfig: Record<string, unknown>, replication: Record<string, unknown>, persistence: Record<string, unknown>, root: string): BootInput {
+function storageInput(
+  blobs: ModuleDefinition,
+  blobsConfig: Record<string, unknown>,
+  replication: Record<string, unknown>,
+  persistence: Record<string, unknown>,
+  root: string,
+): BootInput {
   return {
     config: {
       modules: [
@@ -124,7 +152,11 @@ function storageInput(blobs: ModuleDefinition, blobsConfig: Record<string, unkno
       triggers: [],
       http: null,
     },
-    modules: { "./blobs": blobs, "@michaelthielemann/kestrel-replication-sqlite": replicationSqlite, "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite },
+    modules: {
+      "./blobs": blobs,
+      "@michaelthielemann/kestrel-replication-sqlite": replicationSqlite,
+      "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite,
+    },
     pipelines: [definePipeline({ name: "sync", steps: ["replication.sync"] })],
     logger: silentLogger,
     root,
@@ -194,7 +226,9 @@ describe("instance lock across the storage modules of one boot", () => {
       const file = join(dir, "kestrel.db");
       const recording = recordingBlobstore(lockFileOf(file));
 
-      const error = await failureOf(boot(storageInput(recording.module, {}, { file, ...replication }, { file, ...persistence }, dir)));
+      const error = await failureOf(
+        boot(storageInput(recording.module, {}, { file, ...replication }, { file, ...persistence }, dir)),
+      );
 
       expect(error).toMatchObject({ code: "invalid-module-config", module: failing });
       expect(String(error)).toContain("replication/sqlite");
@@ -210,7 +244,15 @@ describe("instance lock across the storage modules of one boot", () => {
     const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
 
-    const kestrel = await boot(storageInput(recording.module, {}, { file, allowConcurrentProcesses: true }, { file, allowConcurrentProcesses: true }, dir));
+    const kestrel = await boot(
+      storageInput(
+        recording.module,
+        {},
+        { file, allowConcurrentProcesses: true },
+        { file, allowConcurrentProcesses: true },
+        dir,
+      ),
+    );
     await kestrel.stop();
 
     expect(holderRecord(file)).toBe(held);
@@ -224,12 +266,17 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
     cpSync(join(FIXTURE, "blobs", "replica"), join(blobRoot, "replica"), { recursive: true });
     const data = join(work, "data");
     const file = join(data, "kestrel.db");
-    await expect(boot(storageInput(blobstoreFilesystem, { root: blobRoot }, { file }, { file }, work))).rejects.toThrow("has no checksum");
+    await expect(boot(storageInput(blobstoreFilesystem, { root: blobRoot }, { file }, { file }, work))).rejects.toThrow(
+      "has no checksum",
+    );
     expect(existsSync(file)).toBe(false);
   });
 
   it("rebuilds the database from the replica with a checksum next to each object, boots with the lock beside it and reads every row, while the lock stays out of the replica", async () => {
-    const manifest = boundaryCast<{ collections: Record<string, number> }>(JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")), "json");
+    const manifest = boundaryCast<{ collections: Record<string, number> }>(
+      JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")),
+      "json",
+    );
     const work = freshDir();
     const blobRoot = join(work, "blobs");
     cpSync(join(FIXTURE, "blobs", "replica"), join(blobRoot, "replica"), { recursive: true });
@@ -241,7 +288,8 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
     booted.push(kestrel);
 
     expect(readdirSync(data).sort()).toEqual(expect.arrayContaining(["kestrel.db", "kestrel.db.instance-lock"]));
-    for (const [collection, rows] of Object.entries(manifest.collections)) expect([collection, rowCount(file, collection)]).toEqual([collection, rows]);
+    for (const [collection, rows] of Object.entries(manifest.collections))
+      expect([collection, rowCount(file, collection)]).toEqual([collection, rows]);
     expect((await kestrel.run("sync", { trigger: { kind: "event", name: "test" } })).status).toBe(200);
 
     booted.splice(0);
@@ -252,7 +300,10 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
   });
 
   it("restores the database from the backup with a checksum next to it, boots with the lock beside it and reads every row", async () => {
-    const manifest = boundaryCast<{ collections: Record<string, number> }>(JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")), "json");
+    const manifest = boundaryCast<{ collections: Record<string, number> }>(
+      JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")),
+      "json",
+    );
     const work = freshDir();
     const blobRoot = join(work, "blobs");
     cpSync(join(FIXTURE, "blobs", "backups"), join(blobRoot, "backups"), { recursive: true });
@@ -262,13 +313,20 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
       config: {
         modules: [
           { use: "./blobs", config: { root: blobRoot } },
-          { use: "@michaelthielemann/kestrel-backup-blobstore", config: { file, source: join(work, "snapshot.db"), key: "backups/kestrel.db" } },
+          {
+            use: "@michaelthielemann/kestrel-backup-blobstore",
+            config: { file, source: join(work, "snapshot.db"), key: "backups/kestrel.db" },
+          },
           { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file } },
         ],
         triggers: [],
         http: null,
       },
-      modules: { "./blobs": blobstoreFilesystem, "@michaelthielemann/kestrel-backup-blobstore": backupBlobstore, "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite },
+      modules: {
+        "./blobs": blobstoreFilesystem,
+        "@michaelthielemann/kestrel-backup-blobstore": backupBlobstore,
+        "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite,
+      },
       pipelines: [],
       logger: silentLogger,
       root: work,
@@ -278,7 +336,8 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
     booted.push(kestrel);
 
     expect(existsSync(lockFileOf(file))).toBe(true);
-    for (const [collection, rows] of Object.entries(manifest.collections)) expect([collection, rowCount(file, collection)]).toEqual([collection, rows]);
+    for (const [collection, rows] of Object.entries(manifest.collections))
+      expect([collection, rowCount(file, collection)]).toEqual([collection, rows]);
     booted.splice(0);
     await kestrel.stop();
     expect(existsSync(lockFileOf(file))).toBe(false);
@@ -295,7 +354,9 @@ describe("boot checks and the instance lock", () => {
     expect(passed.errors).toEqual([]);
     expect(existsSync(lockFileOf(file))).toBe(false);
 
-    const failed = await checkBoot(storageInput(recording.module, {}, { file }, { file, acquireTimeoutMs: 100 }, dir), { setup: "all" });
+    const failed = await checkBoot(storageInput(recording.module, {}, { file }, { file, acquireTimeoutMs: 100 }, dir), {
+      setup: "all",
+    });
     expect(failed.errors.map((problem) => problem.code)).toEqual(["invalid-module-config"]);
     expect(existsSync(lockFileOf(file))).toBe(false);
   });
@@ -321,9 +382,14 @@ describe("boot checks and the instance lock", () => {
     const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
 
-    const check = await checkBoot(storageInput(recording.module, {}, { file }, { file }, dir), { setup: { only: ["@michaelthielemann/kestrel-persistence-sqlite"] } });
+    const check = await checkBoot(storageInput(recording.module, {}, { file }, { file }, dir), {
+      setup: { only: ["@michaelthielemann/kestrel-persistence-sqlite"] },
+    });
 
-    expect(check.errors.map((problem) => [problem.code, problem.module])).toContainEqual(["instance-locked", "persistence/sqlite"]);
+    expect(check.errors.map((problem) => [problem.code, problem.module])).toContainEqual([
+      "instance-locked",
+      "persistence/sqlite",
+    ]);
     expect(readdirSync(dir).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
     expect(holderRecord(file)).toBe(held);
   });
@@ -337,7 +403,10 @@ describe("boot checks and the instance lock", () => {
     const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
     const input = storageInput(recording.module, {}, { file }, { file }, dir);
-    const box = sandboxBootInput(input, { dir: scratch, consent: ["@michaelthielemann/kestrel-replication-sqlite", "@michaelthielemann/kestrel-persistence-sqlite"] });
+    const box = sandboxBootInput(input, {
+      dir: scratch,
+      consent: ["@michaelthielemann/kestrel-replication-sqlite", "@michaelthielemann/kestrel-persistence-sqlite"],
+    });
 
     const check = await checkBoot(box.input, { setup: box.setup });
 
@@ -351,7 +420,13 @@ describe("boot checks and the instance lock", () => {
     const dir = freshDir();
     const scratch = freshDir();
     const recording = recordingBlobstore(lockFileOf(join(dir, "kestrel.db")));
-    const input = storageInput(recording.module, {}, { file: join(dir, "other.db"), allowConcurrentProcesses: true }, { file: join(dir, "kestrel.db") }, dir);
+    const input = storageInput(
+      recording.module,
+      {},
+      { file: join(dir, "other.db"), allowConcurrentProcesses: true },
+      { file: join(dir, "kestrel.db") },
+      dir,
+    );
 
     const direct = await checkBoot(input, { setup: "all" });
     const box = sandboxBootInput(input, { dir: scratch, consent: ["./blobs"] });
@@ -361,62 +436,101 @@ describe("boot checks and the instance lock", () => {
     expect(sandboxed.errors).toEqual([]);
   });
 
-  it("checks, describes and starts a project whose storage modules name two database files with different allowConcurrentProcesses", { timeout: 60_000 }, async () => {
-    const project = copyProject(MINIMAL, "lock-two-files");
-    dirs.push(project);
-    const config = join(project, "kestrel.config.ts");
-    const replication = '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/kestrel.db", siteId: "minimal-example" } }';
-    const source = readFileSync(config, "utf8");
-    expect(source).toContain(replication);
-    writeFileSync(config, onPort(source.replace(replication, '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/other.db", siteId: "minimal-example", allowConcurrentProcesses: true } }'), 0));
+  it(
+    "checks, describes and starts a project whose storage modules name two database files with different allowConcurrentProcesses",
+    { timeout: 60_000 },
+    async () => {
+      const project = copyProject(MINIMAL, "lock-two-files");
+      dirs.push(project);
+      const config = join(project, "kestrel.config.ts");
+      const replication = 'config: { file: "./data/kestrel.db", siteId: "minimal-example" }';
+      const source = readFileSync(config, "utf8");
+      expect(source).toContain(replication);
+      writeFileSync(
+        config,
+        onPort(
+          source.replace(
+            replication,
+            'config: { file: "./data/other.db", siteId: "minimal-example", allowConcurrentProcesses: true }',
+          ),
+          0,
+        ),
+      );
 
-    const check = await runCli(["check", "--json", "--root", project]);
-    const openapi = await runCli(["openapi", "--root", project, "--out", join(project, "generated.json")]);
-    const start = await startAndStop(["start"], { cwd: project });
+      const check = await runCli(["check", "--json", "--root", project]);
+      const openapi = await runCli(["openapi", "--root", project, "--out", join(project, "generated.json")]);
+      const start = await startAndStop(["start"], { cwd: project });
 
-    expect(check.stdout).not.toContain("invalid-module-config");
-    expect(check.code).toBe(0);
-    expect(openapi.stdout + openapi.stderr).not.toContain("boot failed");
-    expect(openapi.code).toBe(0);
-    expect(existsSync(join(project, "generated.json"))).toBe(true);
-    expect(start.started, start.stderr).toBe(true);
-    expect(start.code).toBe(0);
-    expect(readdirSync(join(project, "data")).filter((name) => name.includes(".instance"))).toEqual([]);
-  });
+      expect(check.stdout).not.toContain("invalid-module-config");
+      expect(check.code).toBe(0);
+      expect(openapi.stdout + openapi.stderr).not.toContain("boot failed");
+      expect(openapi.code).toBe(0);
+      expect(existsSync(join(project, "generated.json"))).toBe(true);
+      expect(start.started, start.stderr).toBe(true);
+      expect(start.code).toBe(0);
+      expect(readdirSync(join(project, "data")).filter((name) => name.includes(".instance"))).toEqual([]);
+    },
+  );
 
-  it("checks a project with kestrel check --run-setup while another process holds its database, without touching that database", { timeout: 60_000 }, async () => {
-    const project = copyProject(MINIMAL, "lock-check");
-    dirs.push(project);
-    const file = join(project, "data", "kestrel.db");
-    await holdForeignLock(file);
-    const held = holderRecord(file);
+  it(
+    "checks a project with kestrel check --run-setup while another process holds its database, without touching that database",
+    { timeout: 60_000 },
+    async () => {
+      const project = copyProject(MINIMAL, "lock-check");
+      dirs.push(project);
+      const file = join(project, "data", "kestrel.db");
+      await holdForeignLock(file);
+      const held = holderRecord(file);
 
-    const result = await runCli(["check", "--json", "--root", project, "--run-setup", "@michaelthielemann/kestrel-persistence-sqlite", "--run-setup", "@michaelthielemann/kestrel-replication-sqlite"]);
+      const result = await runCli([
+        "check",
+        "--json",
+        "--root",
+        project,
+        "--run-setup",
+        "@michaelthielemann/kestrel-persistence-sqlite",
+        "--run-setup",
+        "@michaelthielemann/kestrel-replication-sqlite",
+      ]);
 
-    expect(result.stderr).toBe("");
-    expect(result.code).toBe(0);
-    expect(result.stdout).not.toContain("instance-locked");
-    expect(readdirSync(join(project, "data")).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
-    expect(holderRecord(file)).toBe(held);
-  });
+      expect(result.stderr).toBe("");
+      expect(result.code).toBe(0);
+      expect(result.stdout).not.toContain("instance-locked");
+      expect(readdirSync(join(project, "data")).sort()).toEqual([
+        "kestrel.db.instance-lock",
+        "kestrel.db.instance-lock.info",
+      ]);
+      expect(holderRecord(file)).toBe(held);
+    },
+  );
 
-  it("checks a project module that takes the lock on a relative path with kestrel check --run-setup while another process holds that file", { timeout: 60_000 }, async () => {
-    const project = copyProject(join(FIXTURES, "setup-marker"), "lock-project-module");
-    dirs.push(project);
-    writeFileSync(join(project, "kestrel.config.ts"), 'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\n\nexport default defineConfig({\n  modules: [{ use: "./modules/journal.ts", config: {} }],\n  triggers: [],\n});\n');
-    writeFileSync(
-      join(project, "modules", "journal.ts"),
-      'import { z } from "zod";\nimport { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { acquireInstanceLock } from "@michaelthielemann/kestrel-contracts/helpers/instance-lock";\nimport type { InstanceLock } from "@michaelthielemann/kestrel/instanceLock";\n\nexport default defineModule({\n  name: "journal/local",\n  provides: [],\n  requires: [],\n  configSchema: z.object({}).strict(),\n  async setup(): Promise<InstanceLock> {\n    return acquireInstanceLock("./data/journal.db", { module: "journal/local" });\n  },\n  teardown(lock: InstanceLock) {\n    lock.release();\n  },\n});\n',
-    );
-    const file = join(project, "data", "journal.db");
-    await holdForeignLock(file);
-    const held = holderRecord(file);
+  it(
+    "checks a project module that takes the lock on a relative path with kestrel check --run-setup while another process holds that file",
+    { timeout: 60_000 },
+    async () => {
+      const project = copyProject(join(FIXTURES, "setup-marker"), "lock-project-module");
+      dirs.push(project);
+      writeFileSync(
+        join(project, "kestrel.config.ts"),
+        'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\n\nexport default defineConfig({\n  modules: [{ use: "./modules/journal.ts", config: {} }],\n  triggers: [],\n});\n',
+      );
+      writeFileSync(
+        join(project, "modules", "journal.ts"),
+        'import { z } from "zod";\nimport { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { acquireInstanceLock } from "@michaelthielemann/kestrel-contracts/helpers/instance-lock";\nimport type { InstanceLock } from "@michaelthielemann/kestrel/instanceLock";\n\nexport default defineModule({\n  name: "journal/local",\n  provides: [],\n  requires: [],\n  configSchema: z.object({}).strict(),\n  async setup(): Promise<InstanceLock> {\n    return acquireInstanceLock("./data/journal.db", { module: "journal/local" });\n  },\n  teardown(lock: InstanceLock) {\n    lock.release();\n  },\n});\n',
+      );
+      const file = join(project, "data", "journal.db");
+      await holdForeignLock(file);
+      const held = holderRecord(file);
 
-    const result = await runCli(["check", "--json", "--root", project, "--run-setup", "./modules/journal.ts"]);
+      const result = await runCli(["check", "--json", "--root", project, "--run-setup", "./modules/journal.ts"]);
 
-    expect(result.stdout).not.toContain("instance-locked");
-    expect(result.code).toBe(0);
-    expect(readdirSync(join(project, "data")).sort()).toEqual(["journal.db.instance-lock", "journal.db.instance-lock.info"]);
-    expect(holderRecord(file)).toBe(held);
-  });
+      expect(result.stdout).not.toContain("instance-locked");
+      expect(result.code).toBe(0);
+      expect(readdirSync(join(project, "data")).sort()).toEqual([
+        "journal.db.instance-lock",
+        "journal.db.instance-lock.info",
+      ]);
+      expect(holderRecord(file)).toBe(held);
+    },
+  );
 });

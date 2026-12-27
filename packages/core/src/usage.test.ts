@@ -31,7 +31,11 @@ async function booted(modules: ReturnType<typeof store>[], logger: Logger = sile
 
 describe("kestrel.usage()", () => {
   it("lists what every module with the hook has spent, and leaves the others out", async () => {
-    const kestrel = await booted([store("quiet"), store("first", () => spent), store("second", () => ({ ...spent, busyMs: 1 }))]);
+    const kestrel = await booted([
+      store("quiet"),
+      store("first", () => spent),
+      store("second", () => ({ ...spent, busyMs: 1 })),
+    ]);
     expect(kestrel.usage()).toEqual([
       { module: "first/memory", ...spent },
       { module: "second/memory", ...spent, busyMs: 1 },
@@ -48,14 +52,22 @@ describe("kestrel.usage()", () => {
       setup: async () => ({ spent }),
       usage: (instance) => instance.spent,
     });
-    const kestrel = await boot({ config: { modules: [{ use: "own", config: {} }], triggers: [], http: null }, modules: { own }, pipelines: [], logger: silentLogger });
+    const kestrel = await boot({
+      config: { modules: [{ use: "own", config: {} }], triggers: [], http: null },
+      modules: { own },
+      pipelines: [],
+      logger: silentLogger,
+    });
     expect(kestrel.usage()).toEqual([{ module: "own/memory", ...spent }]);
     await kestrel.stop();
   });
 
   it("leaves out a module whose hook throws and logs that once", async () => {
     const errors: Array<{ message: string; module: unknown }> = [];
-    const logger: Logger = { ...silentLogger, error: (message, data) => void errors.push({ message, module: data?.module }) };
+    const logger: Logger = {
+      ...silentLogger,
+      error: (message, data) => void errors.push({ message, module: data?.module }),
+    };
     const broken = store("broken", () => {
       throw new TypeError("no counters");
     });
@@ -68,14 +80,24 @@ describe("kestrel.usage()", () => {
 
   it("leaves out a module whose hook answers something else, says once what is wrong with it and keeps the others", async () => {
     const lines: Array<{ message: string; module: unknown; hint: unknown }> = [];
-    const logger: Logger = { ...silentLogger, error: (message, data) => void lines.push({ message, module: data?.module, hint: data?.hint }) };
+    const logger: Logger = {
+      ...silentLogger,
+      error: (message, data) => void lines.push({ message, module: data?.module, hint: data?.hint }),
+    };
     const answering = (name: string, answer: unknown) => store(name, () => boundaryCast<ModuleUsage>(answer, "host"));
     const kestrel = await booted(
-      [answering("bare", { busyMs: 1 }), answering("odd", { ...spent, waits: { ...spent.waits, maxMs: Number.NaN } }), answering("late", Promise.resolve(spent)), answering("empty", undefined), store("first", () => spent)],
+      [
+        answering("bare", { busyMs: 1 }),
+        answering("odd", { ...spent, waits: { ...spent.waits, maxMs: Number.NaN } }),
+        answering("late", Promise.resolve(spent)),
+        answering("empty", undefined),
+        store("first", () => spent),
+      ],
       logger,
     );
     for (let i = 0; i < 2; i++) expect(kestrel.usage()).toEqual([{ module: "first/memory", ...spent }]);
-    const hint = "return busyMs and waits { count, over10Ms, timedOut, totalMs, maxMs } from the hook, each a finite number of 0 or more";
+    const hint =
+      "return busyMs and waits { count, over10Ms, timedOut, totalMs, maxMs } from the hook, each a finite number of 0 or more";
     expect(lines).toEqual([
       { message: "bare/memory: usage() answered no valid waits.count", module: "bare/memory", hint },
       { message: "odd/memory: usage() answered no valid waits.maxMs", module: "odd/memory", hint },
@@ -97,7 +119,19 @@ describe("kestrel.usage()", () => {
         view = kestrel;
       },
     });
-    const kestrel = await boot({ config: { modules: [{ use: "watcher", config: {} }, { use: "first", config: {} }], triggers: [], http: null }, modules: { watcher, first: store("first", () => spent) }, pipelines: [], logger: silentLogger });
+    const kestrel = await boot({
+      config: {
+        modules: [
+          { use: "watcher", config: {} },
+          { use: "first", config: {} },
+        ],
+        triggers: [],
+        http: null,
+      },
+      modules: { watcher, first: store("first", () => spent) },
+      pipelines: [],
+      logger: silentLogger,
+    });
     expect(view?.usage?.()).toEqual([{ module: "first/memory", ...spent }]);
     await kestrel.stop();
   });

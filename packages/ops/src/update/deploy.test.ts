@@ -17,7 +17,13 @@ import { abort } from "./abort.ts";
 import { accept } from "./accept.ts";
 import { continueDeploy, deploy } from "./deploy.ts";
 import { fakeRelease } from "./fakeUpdateTarget.fixture.ts";
-import { createUpdateHarness, passTime, useVirtualTime, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
+import {
+  createUpdateHarness,
+  passTime,
+  useVirtualTime,
+  type UpdateHarness,
+  type UpdateHarnessOptions,
+} from "./harness.fixture.ts";
 import { latestDeployRun, readUpdateRun } from "./journal.ts";
 import { resume } from "./resume.ts";
 import { rollback, rollbackCommand } from "./rollback.ts";
@@ -25,7 +31,18 @@ import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { startsAfterNewest, STORE_CLOCKS, storeAhead } from "./scenario.fixture.ts";
 import { renderStatus, updateStatus } from "./status.ts";
-import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type RollbackReason, type RollbackResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun, type UpdateSteps } from "./types.ts";
+import {
+  UPDATE_EXIT,
+  type MigrateInput,
+  type MigrateResult,
+  type RollbackReason,
+  type RollbackResult,
+  type UpdateContext,
+  type UpdatePlan,
+  type UpdateReceipt,
+  type UpdateRun,
+  type UpdateSteps,
+} from "./types.ts";
 import type * as Storages from "./storages.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[], reads: 0 }));
@@ -75,7 +92,15 @@ function fakes(): Fakes {
     rollback: vi.fn(async (ctx: UpdateContext, _run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: reason.kind });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "previous-release" });
-      return { ended: "previous-release", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
+      return {
+        ended: "previous-release",
+        generation: "",
+        seal: "sealed",
+        delivery: { written: [], removed: [], relisted: 0 },
+        originalsRestored: [],
+        configuration: { set: [], removed: [], unrestorable: [] },
+        derived: { added: [], changed: [], missing: [] },
+      };
     }),
     retire: vi.fn(async (_ctx: UpdateContext, run: UpdateRun) => {
       retiredStates.push(run.state);
@@ -98,9 +123,30 @@ interface Scenario {
 }
 
 async function receiptFor(ctx: UpdateContext, storage: UpdatePlan["storage"] = []): Promise<void> {
-  const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage, content: [], questions: [] };
+  const plan: UpdatePlan = {
+    versions: { from: null, to: versionSet(ctx.release.versions) },
+    storage,
+    content: [],
+    questions: [],
+  };
   const hash = planHash(plan);
-  const receipt: UpdateReceipt = { schema: "kestrel-ops/update-receipt@1", env: "prod", runId: "prep01", createdAt: 1, tool: ctx.tool, versions: plan.versions, planHash: hash, plan, rehearsal: { ok: true, checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }], timings: {}, peakRssBytes: null, fullMedia: false } };
+  const receipt: UpdateReceipt = {
+    schema: "kestrel-ops/update-receipt@1",
+    env: "prod",
+    runId: "prep01",
+    createdAt: 1,
+    tool: ctx.tool,
+    versions: plan.versions,
+    planHash: hash,
+    plan,
+    rehearsal: {
+      ok: true,
+      checks: [{ name: "database-check", ok: true, detail: "no problem found", accepted: [] }],
+      timings: {},
+      peakRssBytes: null,
+      fullMedia: false,
+    },
+  };
   await ctx.backups.put(LOCATION + updateKeys.receipt("prod", hash, "prep01"), jsonBytes(receipt));
 }
 
@@ -110,24 +156,31 @@ async function scenario(options: UpdateHarnessOptions = {}, receipt = true): Pro
   await h.target.start();
   await h.target.app?.seed();
   const steps = fakes();
-  const ctx = await h.context({ answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+  const ctx = await h.context({
+    answers: ANSWERS,
+    steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+  });
   if (receipt) await receiptFor(ctx);
   return { h, ctx, steps };
 }
 
-const deployRecords = (run: UpdateRun): string[] => run.records.filter((r) => r.phase === "deploy").map((r) => `${r.step}:${r.state}`);
+const deployRecords = (run: UpdateRun): string[] =>
+  run.records.filter((r) => r.phase === "deploy").map((r) => `${r.step}:${r.state}`);
 const afterStop = (s: Scenario): string[] => s.h.target.actions.slice(s.h.target.actions.indexOf("stop") + 1);
 
 describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () => {
-  it.each(STORE_CLOCKS)("starts the release only once this machine and the store are a second past the name of the promoted generation, when the store's clock %s", async (_what, ahead) => {
-    const s = await scenario({ store: storeAhead(ahead) });
-    const after = startsAfterNewest(s.h, ahead);
-    const outcome = await deploy(s.ctx);
-    expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "verified" });
-    expect(after).toHaveLength(1);
-    expect(after[0]).toBeGreaterThanOrEqual(1000);
-    expect(after[0]).toBeLessThan(1500);
-  });
+  it.each(STORE_CLOCKS)(
+    "starts the release only once this machine and the store are a second past the name of the promoted generation, when the store's clock %s",
+    async (_what, ahead) => {
+      const s = await scenario({ store: storeAhead(ahead) });
+      const after = startsAfterNewest(s.h, ahead);
+      const outcome = await deploy(s.ctx);
+      expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "verified" });
+      expect(after).toHaveLength(1);
+      expect(after[0]).toBeGreaterThanOrEqual(1000);
+      expect(after[0]).toBeLessThan(1500);
+    },
+  );
 
   it("stages before the stop, swaps and starts right after the promotion, verifies, retires and reports the downtime per step", async () => {
     const s = await scenario();
@@ -138,14 +191,40 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(outcome.state).toBe("verified");
     const staged = s.h.target.current;
     expect(staged).not.toBe(before);
-    expect(s.h.target.actions).toEqual(["start", "stage", "stop", `set-droplet ${staged}`, "apply-release-configuration", "start"]);
+    expect(s.h.target.actions).toEqual([
+      "start",
+      "stage",
+      "stop",
+      `set-droplet ${staged}`,
+      "apply-release-configuration",
+      "start",
+    ]);
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     const records = deployRecords(run);
     const promoted = records.indexOf("promote:done");
     expect(records.slice(promoted + 1, promoted + 4)).toEqual(["swap:started", "swap:done", "start:started"]);
-    const done = run.records.filter((r) => r.phase === "deploy" && r.state === "done" && r.step !== "backup" && r.step !== "run-done").map((r) => r.step);
-    expect(done).toEqual(["gate", "stage", "configuration", "precopy", "stop", "seal", "cutover-backup", "database-check", "migrate", "promote", "swap", "start", "verify", "retire"]);
-    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.receipt).toMatch(/^[0-9a-f]{64}\/prep01$/);
+    const done = run.records
+      .filter((r) => r.phase === "deploy" && r.state === "done" && r.step !== "backup" && r.step !== "run-done")
+      .map((r) => r.step);
+    expect(done).toEqual([
+      "gate",
+      "stage",
+      "configuration",
+      "precopy",
+      "stop",
+      "seal",
+      "cutover-backup",
+      "database-check",
+      "migrate",
+      "promote",
+      "swap",
+      "start",
+      "verify",
+      "retire",
+    ]);
+    expect(run.records.find((r) => r.step === "gate" && r.state === "done")?.data.receipt).toMatch(
+      /^[0-9a-f]{64}\/prep01$/,
+    );
     expect(s.steps.retire).toHaveBeenCalledTimes(1);
     expect(s.steps.retiredStates).toEqual(["verified"]);
     expect(s.steps.rollback).not.toHaveBeenCalled();
@@ -178,7 +257,11 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(outcome.exitCode).toBe(1);
     expect(s.h.target.actions).not.toContain("stop");
     expect((await s.h.target.status()).state).toBe("started");
-    expect(await readUpdateRun(s.ctx, s.ctx.run.id).then((run) => run.records.some((r) => r.step === "stop" && r.state === "done"))).toBe(false);
+    expect(
+      await readUpdateRun(s.ctx, s.ctx.run.id).then((run) =>
+        run.records.some((r) => r.step === "stop" && r.state === "done"),
+      ),
+    ).toBe(false);
   });
 
   it("refuses a version change without a receipt before staging", async () => {
@@ -210,7 +293,11 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     s.h.target.probeReady = async () => {
       if (!crashed && s.h.target.release.runtime === "7.0.0") {
         crashed = true;
-        s.h.target.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 137 (out of memory)" });
+        s.h.target.crashes.push({
+          at: Date.now(),
+          type: "audit.app.process.crash",
+          reason: "APP/PROC/WEB: Exited with status 137 (out of memory)",
+        });
       }
       return probe();
     };
@@ -219,7 +306,9 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(s.steps.rollback).toHaveBeenCalledTimes(1);
     expect(s.steps.retire).not.toHaveBeenCalled();
     expect(s.h.target.droplets.size).toBe(2);
-    const verify = (await readUpdateRun(s.ctx, s.ctx.run.id)).records.find((r) => r.step === "verify" && r.state === "done");
+    const verify = (await readUpdateRun(s.ctx, s.ctx.run.id)).records.find(
+      (r) => r.step === "verify" && r.state === "done",
+    );
     expect(verify?.data.verdict).toBe("failed");
     expect(outcome.message).toContain("crashes: ");
   });
@@ -229,7 +318,15 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
-      return { ended: "stopped", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
+      return {
+        ended: "stopped",
+        generation: "",
+        seal: "sealed",
+        delivery: { written: [], removed: [], relisted: 0 },
+        originalsRestored: [],
+        configuration: { set: [], removed: [], unrestorable: [] },
+        derived: { added: [], changed: [], missing: [] },
+      };
     });
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
@@ -238,15 +335,32 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(outcome.message).not.toContain("rolled back to the cutover state");
     expect(outcome.message).not.toContain(".kestrel-ops");
     expect(outcome.message).toContain("the way it was deployed before the update");
-    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe("deploy the previous release of prod again the way it was deployed before the update; it brings no kestrel-ops");
+    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(
+      "deploy the previous release of prod again the way it was deployed before the update; it brings no kestrel-ops",
+    );
   });
 
   it("names a deploy of the previous release through its bundle when that release brings kestrel-ops", async () => {
-    const s = await scenario({ from: { runtime: "6.0.0", versions: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0" } }, to: { runtime: "6.0.1", ready: "not-ready" }, update: { syncWindowSeconds: 30 } });
+    const s = await scenario({
+      from: {
+        runtime: "6.0.0",
+        versions: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0" },
+      },
+      to: { runtime: "6.0.1", ready: "not-ready" },
+      update: { syncWindowSeconds: 30 },
+    });
     s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
-      return { ended: "stopped", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
+      return {
+        ended: "stopped",
+        generation: "",
+        seal: "sealed",
+        delivery: { written: [], removed: [], relisted: 0 },
+        originalsRestored: [],
+        configuration: { set: [], removed: [], unrestorable: [] },
+        derived: { added: [], changed: [], missing: [] },
+      };
     });
     await receiptFor(s.ctx);
     const outcome = await deploy(s.ctx);
@@ -255,22 +369,47 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe("node .kestrel-ops/run.mjs deploy --env prod");
   });
 
-  it.each(["rollback", "abort", "resume"] as const)("names a deploy of the previous release when update %s leaves the app stopped", async (command) => {
-    const s = await scenario({ to: { ready: "forbidden" } });
-    s.steps.rollback.mockImplementation(async (ctx: UpdateContext, _run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> => {
-      await ctx.journal.record("rollback", "started", { phase: "rollback", reason: reason.kind });
-      await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
-      return { ended: "stopped", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
-    });
-    expect((await deploy(s.ctx)).state).toBe("halted");
-    const ctx = await s.h.context({ run: await readUpdateRun(s.ctx, s.ctx.run.id), answers: { ...ANSWERS, "stale-replica": "accept" }, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
-    if (command === "resume") await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "requested" });
-    const run = await readUpdateRun(ctx, s.ctx.run.id);
-    const outcome = command === "rollback" ? await rollbackCommand(ctx, run) : command === "abort" ? await abort(ctx, run) : await resume(ctx, run);
-    expect(outcome.exitCode, outcome.message).toBe(1);
-    expect(outcome.message).toContain("stays stopped");
-    expect(outcome.message).toContain("deploy the previous release of prod again the way it was deployed before the update");
-  });
+  it.each(["rollback", "abort", "resume"] as const)(
+    "names a deploy of the previous release when update %s leaves the app stopped",
+    async (command) => {
+      const s = await scenario({ to: { ready: "forbidden" } });
+      s.steps.rollback.mockImplementation(
+        async (ctx: UpdateContext, _run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> => {
+          await ctx.journal.record("rollback", "started", { phase: "rollback", reason: reason.kind });
+          await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
+          return {
+            ended: "stopped",
+            generation: "",
+            seal: "sealed",
+            delivery: { written: [], removed: [], relisted: 0 },
+            originalsRestored: [],
+            configuration: { set: [], removed: [], unrestorable: [] },
+            derived: { added: [], changed: [], missing: [] },
+          };
+        },
+      );
+      expect((await deploy(s.ctx)).state).toBe("halted");
+      const ctx = await s.h.context({
+        run: await readUpdateRun(s.ctx, s.ctx.run.id),
+        answers: { ...ANSWERS, "stale-replica": "accept" },
+        steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy },
+      });
+      if (command === "resume")
+        await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "requested" });
+      const run = await readUpdateRun(ctx, s.ctx.run.id);
+      const outcome =
+        command === "rollback"
+          ? await rollbackCommand(ctx, run)
+          : command === "abort"
+            ? await abort(ctx, run)
+            : await resume(ctx, run);
+      expect(outcome.exitCode, outcome.message).toBe(1);
+      expect(outcome.message).toContain("stays stopped");
+      expect(outcome.message).toContain(
+        "deploy the previous release of prod again the way it was deployed before the update",
+      );
+    },
+  );
 
   function failSwapOnce(s: Scenario): void {
     const setDroplet = s.h.target.setDroplet.bind(s.h.target);
@@ -293,9 +432,13 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     });
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
-    expect(outcome.message).toContain("the automatic rollback did not finish: the previous release started but its readiness answers not-ready (503)");
+    expect(outcome.message).toContain(
+      "the automatic rollback did not finish: the previous release started but its readiness answers not-ready (503)",
+    );
     expect(outcome.message).toContain("the rollback started the previous release, which runs unverified");
-    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id} verifies it again; once that release is stopped by hand, it runs the whole rollback again, which discards what was saved since, after a question`);
+    expect(outcome.message).toContain(
+      `update resume --env prod --run ${s.ctx.run.id} verifies it again; once that release is stopped by hand, it runs the whole rollback again, which discards what was saved since, after a question`,
+    );
     expect(outcome.message).not.toContain("stays stopped");
   });
 
@@ -325,8 +468,12 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     });
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode).toBe(1);
-    expect(outcome.message).toContain("the automatic rollback did not finish: cf curl /v3/apps/app-guid/processes/web answered no JSON");
-    expect(outcome.message).toContain("the app stays stopped, and once the run goes on, it asks before it discards what the app saves after a start by hand");
+    expect(outcome.message).toContain(
+      "the automatic rollback did not finish: cf curl /v3/apps/app-guid/processes/web answered no JSON",
+    );
+    expect(outcome.message).toContain(
+      "the app stays stopped, and once the run goes on, it asks before it discards what the app saves after a start by hand",
+    );
     expect(outcome.message).toContain("runs the rollback again");
   });
 
@@ -335,7 +482,15 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
       await ctx.journal.record("rollback", "done", { phase: "rollback", ended: "stopped" });
-      return { ended: "stopped", generation: "", seal: "sealed", delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
+      return {
+        ended: "stopped",
+        generation: "",
+        seal: "sealed",
+        delivery: { written: [], removed: [], relisted: 0 },
+        originalsRestored: [],
+        configuration: { set: [], removed: [], unrestorable: [] },
+        derived: { added: [], changed: [], missing: [] },
+      };
     });
     const setDroplet = s.h.target.setDroplet.bind(s.h.target);
     s.h.target.setDroplet = async () => {
@@ -347,16 +502,19 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(outcome.message).toContain("stays stopped");
   });
 
-  it.each(["forbidden", "unreachable"] as const)("halts with exit 1 and leaves the new release running when readiness is %s", async (ready) => {
-    const s = await scenario({ to: { ready } });
-    const outcome = await deploy(s.ctx);
-    expect(outcome.exitCode).toBe(1);
-    expect(outcome.state).toBe("halted");
-    expect(s.steps.rollback).not.toHaveBeenCalled();
-    expect(s.steps.retire).not.toHaveBeenCalled();
-    expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.ready).toBe(ready);
-  });
+  it.each(["forbidden", "unreachable"] as const)(
+    "halts with exit 1 and leaves the new release running when readiness is %s",
+    async (ready) => {
+      const s = await scenario({ to: { ready } });
+      const outcome = await deploy(s.ctx);
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.state).toBe("halted");
+      expect(s.steps.rollback).not.toHaveBeenCalled();
+      expect(s.steps.retire).not.toHaveBeenCalled();
+      expect((await s.h.target.status()).state).toBe("started");
+      expect(s.h.target.release.ready).toBe(ready);
+    },
+  );
 
   function stopThenFail(s: Scenario): void {
     const stop = s.h.target.stop.bind(s.h.target);
@@ -393,7 +551,9 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(outcome.message).not.toContain("production is unchanged");
     expect((await s.h.target.status()).state).toBe("stopped");
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(`kestrel update abort --env prod --run ${s.ctx.run.id}`);
+    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(
+      `kestrel update abort --env prod --run ${s.ctx.run.id}`,
+    );
     const resumed = await continueDeploy(await s.h.context({ run, answers: ANSWERS }), run);
     expect(resumed.exitCode).toBe(1);
     expect(resumed.message).toContain("update abort");
@@ -443,7 +603,10 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(halted.state).toBe("halted");
     s.h.target.release.ready = "ready";
     for (const attempt of [1, 2]) {
-      const ctx = await s.h.context({ answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
+      const ctx = await s.h.context({
+        answers: ANSWERS,
+        steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy },
+      });
       const outcome = await deploy(ctx);
       expect(outcome.exitCode, `attempt ${attempt}`).toBe(1);
       expect(outcome.message).toContain(`update run ${s.ctx.run.id} is halted`);
@@ -478,7 +641,23 @@ describe("a running app whose readiness check cannot be made from the deploy mac
 });
 
 describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
-  const media: ModuleStorage = { module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] };
+  const media: ModuleStorage = {
+    module: "media/default",
+    version: "6.0.0",
+    convertsFrom: "5.0.0",
+    migrations: [
+      {
+        id: "media-default:key-layout",
+        introducedIn: "6.0.0",
+        kind: "auto",
+        blobWrites: true,
+        summary: "moves originals",
+        detect: async () => ok({ pending: 2, sample: [] }),
+        plan: async () => ok({ counts: {}, notes: [] }),
+        apply: async () => ok({ counts: {}, notes: [] }),
+      },
+    ],
+  };
 
   async function cutoverManifest(s: Scenario): Promise<Record<string, unknown>> {
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
@@ -495,7 +674,15 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     s.h.target.describe = async () => {
       calls += 1;
       const facts = await describe();
-      return calls === 1 ? facts : { ...facts, packages: { "@michaelthielemann/kestrel": "7.0.0", "@michaelthielemann/kestrel-replication-sqlite": "7.0.0" } };
+      return calls === 1
+        ? facts
+        : {
+            ...facts,
+            packages: {
+              "@michaelthielemann/kestrel": "7.0.0",
+              "@michaelthielemann/kestrel-replication-sqlite": "7.0.0",
+            },
+          };
     };
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
@@ -517,12 +704,25 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
   it("reads no package list of the checkout for the seal and the cutover backup when the running versions are unknown", async () => {
     storages.list = [media];
     const s = await scenario({ from: { kestrelVersion: null } }, false);
-    await receiptFor(s.ctx, [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }]);
+    await receiptFor(s.ctx, [
+      {
+        module: "media/default",
+        id: "media-default:key-layout",
+        kind: "auto",
+        blobWrites: true,
+        pending: 2,
+        introducedIn: "6.0.0",
+        stored: null,
+      },
+    ]);
     const describe = s.h.target.describe.bind(s.h.target);
     s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
     const scope = join(s.h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    symlinkSync(
+      resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"),
+      join(scope, "kestrel-persistence-sqlite"),
+    );
     const stop = s.h.target.stop.bind(s.h.target);
     let readsAtStop = -1;
     s.h.target.stop = async () => {
@@ -559,10 +759,16 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
   }
 
   async function resumedSeal(s: Scenario, run: UpdateRun): Promise<{ state: unknown; major: unknown }> {
-    const ctx = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
+    const ctx = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy },
+    });
     const outcome = await continueDeploy(ctx, run);
     expect(outcome.exitCode, outcome.message).toBe(0);
-    const seal = (await readUpdateRun(s.ctx, s.ctx.run.id)).records.filter((r) => r.phase === "deploy" && r.step === "seal" && r.state === "done");
+    const seal = (await readUpdateRun(s.ctx, s.ctx.run.id)).records.filter(
+      (r) => r.phase === "deploy" && r.step === "seal" && r.state === "done",
+    );
     return { state: seal.at(-1)?.data.state, major: (await cutoverManifest(s)).major };
   }
 
@@ -589,23 +795,57 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     expect(s.h.output.warn.join("\n")).toContain("the cutover backup records neither");
   });
 
-  const later: ModuleStorage = { module: "media/default", version: "6.1.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:later-layout", introducedIn: "6.1.0", kind: "auto", blobWrites: false, summary: "rewrites rows", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] };
+  const later: ModuleStorage = {
+    module: "media/default",
+    version: "6.1.0",
+    convertsFrom: "5.0.0",
+    migrations: [
+      {
+        id: "media-default:later-layout",
+        introducedIn: "6.1.0",
+        kind: "auto",
+        blobWrites: false,
+        summary: "rewrites rows",
+        detect: async () => ok({ pending: 2, sample: [] }),
+        plan: async () => ok({ counts: {}, notes: [] }),
+        apply: async () => ok({ counts: {}, notes: [] }),
+      },
+    ],
+  };
 
-  async function runningSixWithUnknownVersions(stored: string | null, kestrelVersion: string | null = null): Promise<Scenario> {
+  async function runningSixWithUnknownVersions(
+    stored: string | null,
+    kestrelVersion: string | null = null,
+  ): Promise<Scenario> {
     vi.useRealTimers();
     storages.list = [later];
     const s = await scenario({ from: { runtime: "6.0.0", kestrelVersion }, update: { sealTimeoutSeconds: 10 } }, false);
     if (stored !== null) {
-      s.h.target.app?.run(`CREATE TABLE kestrel_storage_versions ("id" TEXT PRIMARY KEY, "module" TEXT, "version" TEXT, "migrations" TEXT, "updatedAt" REAL)`);
+      s.h.target.app?.run(
+        `CREATE TABLE kestrel_storage_versions ("id" TEXT PRIMARY KEY, "module" TEXT, "version" TEXT, "migrations" TEXT, "updatedAt" REAL)`,
+      );
       s.h.target.app?.run(`INSERT INTO kestrel_storage_versions VALUES ('v1', 'media/default', ?, '[]', 1)`, stored);
       await s.h.target.app?.sync();
     }
-    await receiptFor(s.ctx, [{ module: "media/default", id: "media-default:later-layout", kind: "auto", blobWrites: false, pending: 2, introducedIn: "6.1.0", stored }]);
+    await receiptFor(s.ctx, [
+      {
+        module: "media/default",
+        id: "media-default:later-layout",
+        kind: "auto",
+        blobWrites: false,
+        pending: 2,
+        introducedIn: "6.1.0",
+        stored,
+      },
+    ]);
     const describe = s.h.target.describe.bind(s.h.target);
     s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
     const scope = join(s.h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    symlinkSync(
+      resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"),
+      join(scope, "kestrel-persistence-sqlite"),
+    );
     s.h.target.sealDelayMs = 1500;
     return s;
   }
@@ -679,7 +919,10 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
 
   it("records the running versions and no major from the seal when the run knows them", async () => {
     const s = await runningSixWithUnknownVersions(null, "6.2.0");
-    s.h.target.describe = async () => ({ kind: "fake-update", packages: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-replication-sqlite": "6.0.0" } });
+    s.h.target.describe = async () => ({
+      kind: "fake-update",
+      packages: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-replication-sqlite": "6.0.0" },
+    });
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
     const manifest = await cutoverManifest(s);
@@ -705,7 +948,11 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
 
   it("swaps, starts and verifies a run killed after the promotion", async () => {
     const { s, run } = await killedAfterPromote();
-    const ctx = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
+    const ctx = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire },
+    });
     const outcome = await continueDeploy(ctx, run);
     expect(outcome.exitCode).toBe(0);
     expect(outcome.state).toBe("verified");
@@ -725,12 +972,18 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
     expect(run.state).toBe("verifying");
     expect((await s.h.target.status()).state).toBe("started");
     await passTime(1500);
-    const ctx = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
+    const ctx = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire },
+    });
     const outcome = await continueDeploy(ctx, run);
     expect(outcome.exitCode, outcome.message).toBe(0);
     expect(outcome.state).toBe("verified");
     expect(s.steps.rollback).not.toHaveBeenCalled();
-    const starts = (await readUpdateRun(ctx, run.runId)).records.filter((r) => r.phase === "deploy" && r.step === "start").map((r) => r.data.startedAt);
+    const starts = (await readUpdateRun(ctx, run.runId)).records
+      .filter((r) => r.phase === "deploy" && r.step === "start")
+      .map((r) => r.data.startedAt);
     expect(new Set(starts).size).toBe(1);
   });
 
@@ -741,7 +994,11 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
     if (snapshot === null) throw new Error("no promoted snapshot");
     await s.h.store.put(`${PREFIXES.replica}gen/${stamp(Date.now() + 5000)}/snapshot.db`, snapshot);
     expect((await listGenerations(s.h.store, PREFIXES.replica)).at(-1)?.name).not.toBe(promoted);
-    const ctx = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
+    const ctx = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire },
+    });
     const outcome = await continueDeploy(ctx, run);
     expect(outcome.exitCode).toBe(1);
     expect(outcome.message).toContain("not the newest");
@@ -749,13 +1006,44 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
   });
 
   it("starts a migration killed in the middle again from the cutover backup", async () => {
-    const pending: UpdatePlan["storage"] = [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }];
-    storages.list = [{ module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] }];
+    const pending: UpdatePlan["storage"] = [
+      {
+        module: "media/default",
+        id: "media-default:key-layout",
+        kind: "auto",
+        blobWrites: true,
+        pending: 2,
+        introducedIn: "6.0.0",
+        stored: null,
+      },
+    ];
+    storages.list = [
+      {
+        module: "media/default",
+        version: "6.0.0",
+        convertsFrom: "5.0.0",
+        migrations: [
+          {
+            id: "media-default:key-layout",
+            introducedIn: "6.0.0",
+            kind: "auto",
+            blobWrites: true,
+            summary: "moves originals",
+            detect: async () => ok({ pending: 2, sample: [] }),
+            plan: async () => ok({ counts: {}, notes: [] }),
+            apply: async () => ok({ counts: {}, notes: [] }),
+          },
+        ],
+      },
+    ];
     const h = createUpdateHarness();
     harnesses.push(h);
     const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    symlinkSync(
+      resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"),
+      join(scope, "kestrel-persistence-sqlite"),
+    );
     await h.target.start();
     await h.target.app?.seed();
     const steps = fakes();
@@ -763,22 +1051,34 @@ describe("continuing an interrupted deploy", { timeout: 30_000 }, () => {
     steps.migrateCopy.mockImplementationOnce(async () => {
       throw new Interrupted("SIGTERM");
     });
-    const ctx = await h.context({ answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const ctx = await h.context({
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     await receiptFor(ctx, pending);
     await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
     const run = await readUpdateRun(ctx, ctx.run.id);
     expect(run.lastDone).toEqual({ phase: "deploy", step: "cutover-backup" });
     if (real !== undefined) steps.migrateCopy.mockImplementation(real);
-    const resumed = await h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const resumed = await h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     const outcome = await continueDeploy(resumed, run);
     expect(outcome.exitCode).toBe(0);
     expect(steps.migrateCopy).toHaveBeenCalledTimes(2);
-    expect(steps.migrateCopy.mock.calls.map((call) => call[1].cutoverBackup)).toEqual([run.cutoverBackup, run.cutoverBackup]);
+    expect(steps.migrateCopy.mock.calls.map((call) => call[1].cutoverBackup)).toEqual([
+      run.cutoverBackup,
+      run.cutoverBackup,
+    ]);
   });
 });
 
 describe("continuing a deploy from another process than the one that started it", { timeout: 30_000 }, () => {
-  async function killedInMigration(options: UpdateHarnessOptions): Promise<{ h: UpdateHarness; steps: Fakes; run: UpdateRun }> {
+  async function killedInMigration(
+    options: UpdateHarnessOptions,
+  ): Promise<{ h: UpdateHarness; steps: Fakes; run: UpdateRun }> {
     const h = createUpdateHarness(options);
     harnesses.push(h);
     await h.target.start();
@@ -788,7 +1088,10 @@ describe("continuing a deploy from another process than the one that started it"
     steps.migrateCopy.mockImplementationOnce(async () => {
       throw new Interrupted("SIGTERM");
     });
-    const ctx = await h.context({ answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const ctx = await h.context({
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     ctx.host = { contentMigrations: ["count-hits"] };
     await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
     if (real !== undefined) steps.migrateCopy.mockImplementation(real);
@@ -798,9 +1101,19 @@ describe("continuing a deploy from another process than the one that started it"
   }
 
   it("refuses with exit 2 to continue an ordinary run without the content migrations the gate planned, so the unmigrated copy is never promoted, and continues it with them", async () => {
-    const { h, steps, run } = await killedInMigration({ from: { runtime: "6.0.0" }, to: { runtime: "6.0.0" }, update: { localBoot: { command: ["node", "server.mjs"], dir: ".", env: {}, readyPath: "/ready", timeoutSeconds: 60 } } });
+    const { h, steps, run } = await killedInMigration({
+      from: { runtime: "6.0.0" },
+      to: { runtime: "6.0.0" },
+      update: {
+        localBoot: { command: ["node", "server.mjs"], dir: ".", env: {}, readyPath: "/ready", timeoutSeconds: 60 },
+      },
+    });
     expect(run.receipt).toBeNull();
-    const bare = await h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const bare = await h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     const refused = await continueDeploy(bare, run);
     expect(refused.exitCode, refused.message).toBe(2);
     expect(refused.state).toBe("down");
@@ -808,7 +1121,11 @@ describe("continuing a deploy from another process than the one that started it"
     expect(refused.message).toContain("node .kestrel-ops/run.mjs update resume");
     expect(steps.migrateCopy).toHaveBeenCalledTimes(1);
     expect(steps.retire).not.toHaveBeenCalled();
-    const withFacts = await h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const withFacts = await h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     withFacts.host = { contentMigrations: ["count-hits"] };
     const outcome = await continueDeploy(withFacts, run);
     expect(outcome.exitCode, outcome.message).toBe(0);
@@ -826,8 +1143,15 @@ describe("continuing a deploy from another process than the one that started it"
     await expect(deploy(s.ctx)).rejects.toBeInstanceOf(Interrupted);
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     expect(run.lastDone).toEqual({ phase: "deploy", step: "promote" });
-    const other = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
-    other.release = { ...other.release, versions: { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" } };
+    const other = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire },
+    });
+    other.release = {
+      ...other.release,
+      versions: { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" },
+    };
     const refused = await continueDeploy(other, run);
     expect(refused.exitCode, refused.message).toBe(2);
     expect(refused.message).toContain("5.8.1");
@@ -846,15 +1170,26 @@ describe("continuing a deploy from another process than the one that started it"
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     const otherDir = join(s.h.root, "other-release");
     mkdirSync(otherDir, { recursive: true });
-    s.h.target.releases.set(otherDir, { ...(s.h.target.releases.get(s.h.releaseDir) ?? fakeRelease()), env: { KESTREL_MIGRATIONS: "apply", OLD_ONLY: "1" } });
-    const other = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
+    s.h.target.releases.set(otherDir, {
+      ...(s.h.target.releases.get(s.h.releaseDir) ?? fakeRelease()),
+      env: { KESTREL_MIGRATIONS: "apply", OLD_ONLY: "1" },
+    });
+    const other = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire },
+    });
     other.release = { ...other.release, dir: otherDir };
     const refused = await continueDeploy(other, run);
     expect(refused.exitCode, refused.message).toBe(2);
     expect(refused.message).toContain("configuration");
     expect(afterStop(s)).toEqual([]);
     expect(s.h.target.configuration.env.OLD_ONLY).toBeUndefined();
-    const same = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire } });
+    const same = await s.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire },
+    });
     expect((await continueDeploy(same, run)).exitCode).toBe(0);
   });
 });
@@ -881,11 +1216,18 @@ describe("the next command a failed deploy names", { timeout: 30_000 }, () => {
     const s = await scenario();
     const first = await deploy(s.ctx);
     expect(first.exitCode, first.message).toBe(0);
-    const next = await s.h.context({ answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
+    const next = await s.h.context({
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy },
+    });
     const again = await deploy(next);
     expect(again.exitCode, again.message).toBe(0);
-    expect(s.h.output.info.join("\n")).toContain(`update run ${s.ctx.run.id} is accepted by this deploy; its cutover backup`);
-    expect(s.h.output.info.join("\n")).toContain(`stays pinned until kestrel update cleanup --env prod --run ${s.ctx.run.id}`);
+    expect(s.h.output.info.join("\n")).toContain(
+      `update run ${s.ctx.run.id} is accepted by this deploy; its cutover backup`,
+    );
+    expect(s.h.output.info.join("\n")).toContain(
+      `stays pinned until kestrel update cleanup --env prod --run ${s.ctx.run.id}`,
+    );
   });
 
   it("names update resume when the automatic rollback before the cutover backup does not finish, and resume finishes it", async () => {
@@ -908,7 +1250,9 @@ describe("the next command a failed deploy names", { timeout: 30_000 }, () => {
     expect(outcome.state, outcome.message).toBe("rolling-back");
     expect(outcome.message).toContain(`; update resume --env prod --run ${ctx.run.id} continues the rollback`);
     expect(outcome.message).not.toContain("update rollback");
-    expect((await updateStatus(ctx, ctx.run.id)).run?.next).toBe(`kestrel update resume --env prod --run ${ctx.run.id}`);
+    expect((await updateStatus(ctx, ctx.run.id)).run?.next).toBe(
+      `kestrel update resume --env prod --run ${ctx.run.id}`,
+    );
     const run = await readUpdateRun(ctx, ctx.run.id);
     const resumed = await resume(await s.h.context({ run, answers: ANSWERS }), run);
     expect(resumed).toMatchObject({ exitCode: 3, state: "rolled-back" });
@@ -978,9 +1322,16 @@ describe("the automatic rollback of a deploy whose journal listing lags", { time
     const start = h.target.start.bind(h.target);
     h.target.start = async () => {
       const newest = (await listGenerations(h.store, PREFIXES.replica)).at(-1);
-      const origin = newest === undefined ? null : await h.store.get(`${PREFIXES.replica}gen/${newest.name}/origin.json`);
+      const origin =
+        newest === undefined ? null : await h.store.get(`${PREFIXES.replica}gen/${newest.name}/origin.json`);
       const value: unknown = origin === null ? null : parseJsonOrNull(origin);
-      if (h.target.release.runtime.startsWith("5.") && typeof value === "object" && value !== null && Reflect.get(value, "kind") === "upgrade") violations.push(`runtime ${h.target.release.runtime} started on ${newest?.name ?? ""}`);
+      if (
+        h.target.release.runtime.startsWith("5.") &&
+        typeof value === "object" &&
+        value !== null &&
+        Reflect.get(value, "kind") === "upgrade"
+      )
+        violations.push(`runtime ${h.target.release.runtime} started on ${newest?.name ?? ""}`);
       return start();
     };
     const outcome = await deploy(ctx);
@@ -1036,7 +1387,11 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
   it("keeps a plain variable whose value holds a secret of the tool only as a fingerprint, so the rollback leaves its value as it is", async () => {
     const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     harnesses.push(h);
-    Object.assign(h.target.configuration.env, { STORAGE_SECRET: SHARED, STORAGE_URL: `https://user:${SHARED}@store.example.net`, SITE_NAME: "Studio" });
+    Object.assign(h.target.configuration.env, {
+      STORAGE_SECRET: SHARED,
+      STORAGE_URL: `https://user:${SHARED}@store.example.net`,
+      SITE_NAME: "Studio",
+    });
     await h.target.start();
     await h.target.app?.seed();
     const steps = fakes();
@@ -1045,17 +1400,27 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
     await receiptFor(ctx);
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(3);
-    const text = new TextDecoder().decode((await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array());
+    const text = new TextDecoder().decode(
+      (await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array(),
+    );
     expect(text).not.toContain("[redacted]");
     expect(text).not.toContain(SHARED);
     const recorded: unknown = JSON.parse(text);
     const env: unknown = typeof recorded === "object" && recorded !== null ? Reflect.get(recorded, "env") : null;
-    for (const name of ["STORAGE_SECRET", "STORAGE_URL"]) expect(JSON.stringify(env)).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
+    for (const name of ["STORAGE_SECRET", "STORAGE_URL"])
+      expect(JSON.stringify(env)).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
     expect(env).toMatchObject({ SITE_NAME: { value: "Studio" } });
-    expect(h.target.configuration.env).toMatchObject({ STORAGE_SECRET: SHARED, STORAGE_URL: `https://user:${SHARED}@store.example.net`, SITE_NAME: "Studio" });
+    expect(h.target.configuration.env).toMatchObject({
+      STORAGE_SECRET: SHARED,
+      STORAGE_URL: `https://user:${SHARED}@store.example.net`,
+      SITE_NAME: "Studio",
+    });
   });
 
-  async function recordedEnv(prepare: (ctx: UpdateContext) => void, env: Record<string, string>): Promise<{ env: unknown; text: string; harness: ReturnType<typeof createUpdateHarness> }> {
+  async function recordedEnv(
+    prepare: (ctx: UpdateContext) => void,
+    env: Record<string, string>,
+  ): Promise<{ env: unknown; text: string; harness: ReturnType<typeof createUpdateHarness> }> {
     const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     harnesses.push(h);
     Object.assign(h.target.configuration.env, env);
@@ -1067,14 +1432,31 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
     await receiptFor(ctx);
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(3);
-    const text = new TextDecoder().decode((await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array());
+    const text = new TextDecoder().decode(
+      (await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array(),
+    );
     const recorded: unknown = JSON.parse(text);
-    return { env: typeof recorded === "object" && recorded !== null ? Reflect.get(recorded, "env") : null, text, harness: h };
+    return {
+      env: typeof recorded === "object" && recorded !== null ? Reflect.get(recorded, "env") : null,
+      text,
+      harness: h,
+    };
   }
 
   it("keeps a variable whose name contains SECRET, TOKEN, PASSWORD, KEY or HASH in any case only as a fingerprint and every other one verbatim, so the rollback leaves the secrets as they are", async () => {
-    const secrets = { API_TOKEN: "tok-91c2-live", DB_password: "pw-7731-live", MAIL_PASSWORD: "mail-5512-live", SESSION_KEY: "key-4410-live", ADMIN_PASSWORD_HASH: "hash-3302-live", CLIENT_SECRET: "sec-2209-live" };
-    const { env, text, harness } = await recordedEnv(() => undefined, { ...secrets, SITE_NAME: "Studio", KESTREL_MIGRATIONS: "off" });
+    const secrets = {
+      API_TOKEN: "tok-91c2-live",
+      DB_password: "pw-7731-live",
+      MAIL_PASSWORD: "mail-5512-live",
+      SESSION_KEY: "key-4410-live",
+      ADMIN_PASSWORD_HASH: "hash-3302-live",
+      CLIENT_SECRET: "sec-2209-live",
+    };
+    const { env, text, harness } = await recordedEnv(() => undefined, {
+      ...secrets,
+      SITE_NAME: "Studio",
+      KESTREL_MIGRATIONS: "off",
+    });
     for (const [name, value] of Object.entries(secrets)) {
       expect(JSON.stringify(env), name).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
       expect(text, name).not.toContain(value);
@@ -1098,15 +1480,22 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
       { SMTP_USER: "mailer-user-77", ANALYTICS_ID: "ua-1234-live", SITE_NAME: "Studio" },
     );
     expect([...asked].sort()).toEqual(["ANALYTICS_ID", "SMTP_USER"]);
-    for (const name of ["SMTP_USER", "ANALYTICS_ID"]) expect(JSON.stringify(env), name).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
+    for (const name of ["SMTP_USER", "ANALYTICS_ID"])
+      expect(JSON.stringify(env), name).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
     expect(text).not.toContain("mailer-user-77");
     expect(text).not.toContain("ua-1234-live");
     expect(env).toMatchObject({ SITE_NAME: { value: "Studio" } });
-    expect(harness.target.configuration.env).toMatchObject({ SMTP_USER: "mailer-user-77", ANALYTICS_ID: "ua-1234-live" });
+    expect(harness.target.configuration.env).toMatchObject({
+      SMTP_USER: "mailer-user-77",
+      ANALYTICS_ID: "ua-1234-live",
+    });
   });
 
   it("records a plain value that only contains a short credential of the tool verbatim, so the automatic rollback restores it", async () => {
-    const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready", env: { S3_BUCKET: "kestrel-media-next" } } });
+    const h = createUpdateHarness({
+      update: { syncWindowSeconds: 30 },
+      to: { ready: "not-ready", env: { S3_BUCKET: "kestrel-media-next" } },
+    });
     harnesses.push(h);
     Object.assign(h.target.configuration.env, { S3_BUCKET: "kestrel-media", STORAGE_KEY_ID: "kestrel" });
     await h.target.start();
@@ -1118,7 +1507,11 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(3);
     expect(outcome.message).toContain("rolled back to the cutover state");
-    const recorded: unknown = JSON.parse(new TextDecoder().decode((await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array()));
+    const recorded: unknown = JSON.parse(
+      new TextDecoder().decode(
+        (await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array(),
+      ),
+    );
     const env: unknown = typeof recorded === "object" && recorded !== null ? Reflect.get(recorded, "env") : null;
     expect(env).toMatchObject({ S3_BUCKET: { value: "kestrel-media" } });
     expect(JSON.stringify(env)).toMatch(/"STORAGE_KEY_ID":\{"fingerprint":"[0-9a-f]{64}"\}/);
@@ -1129,7 +1522,13 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
   it("keeps a plain value in which a short credential of the tool stands as a token of its own only as a fingerprint", async () => {
     const h = createUpdateHarness({ update: { syncWindowSeconds: 30 }, to: { ready: "not-ready" } });
     harnesses.push(h);
-    const plain = { DB_DSN: "kestrel:Sh0rtPass!@db.example.net:5432/app", S3_JSON: `{"accessKeyId":"kestrel","secretAccessKey":"Sh0rtPass!"}`, AUTH_HEADER: "Bearer Sh0rtPass!", S3_CREDENTIALS: "minio:minioadmin", S3_ARGS: "--password minioadmin" };
+    const plain = {
+      DB_DSN: "kestrel:Sh0rtPass!@db.example.net:5432/app",
+      S3_JSON: `{"accessKeyId":"kestrel","secretAccessKey":"Sh0rtPass!"}`,
+      AUTH_HEADER: "Bearer Sh0rtPass!",
+      S3_CREDENTIALS: "minio:minioadmin",
+      S3_ARGS: "--password minioadmin",
+    };
     Object.assign(h.target.configuration.env, plain, { S3_BUCKET: "kestrel-media" });
     await h.target.start();
     await h.target.app?.seed();
@@ -1138,42 +1537,75 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
     for (const secret of ["kestrel", "Sh0rtPass!", "minioadmin"]) ctx.redactor.add(secret);
     await receiptFor(ctx);
     await deploy(ctx);
-    const text = new TextDecoder().decode((await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array());
+    const text = new TextDecoder().decode(
+      (await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array(),
+    );
     expect(text).not.toContain("Sh0rtPass!");
     expect(text).not.toContain("minioadmin");
     const recorded: unknown = JSON.parse(text);
     const env: unknown = typeof recorded === "object" && recorded !== null ? Reflect.get(recorded, "env") : null;
-    for (const name of Object.keys(plain)) expect(JSON.stringify(env)).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
+    for (const name of Object.keys(plain))
+      expect(JSON.stringify(env)).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
     expect(env).toMatchObject({ S3_BUCKET: { value: "kestrel-media" } });
   });
 
   it.each([
-    { field: "start command", configuration: { command: `AWS_SECRET_ACCESS_KEY=${SHARED} node .output/server/index.mjs` }, secret: SHARED },
-    { field: "health check endpoint", configuration: { healthCheck: { type: "http", endpoint: "/ready?token=minioadmin", timeoutSeconds: 180, invocationTimeoutSeconds: null } }, secret: "minioadmin" },
-  ])("refuses with exit 2 before the stop to record a $field that holds a credential of the tool, since a rollback restores it verbatim", async ({ field, configuration, secret }) => {
-    const s = await scenario();
-    Object.assign(s.h.target.configuration, configuration);
-    s.ctx.redactor.add(secret);
-    const outcome = await deploy(s.ctx);
-    expect(outcome.exitCode, outcome.message).toBe(2);
-    expect(outcome.message).toContain("the deploy stopped at configuration before the app was stopped; production is unchanged");
-    expect(outcome.message).toContain(`the ${field} of the app holds a credential of the tool`);
-    expect(outcome.message).not.toContain(secret);
-    expect(s.h.target.actions).not.toContain("stop");
-    expect((await s.h.target.status()).state).toBe("started");
-    expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", s.ctx.run.id))).toBeNull();
-    const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(deployRecords(run)).toContain("configuration:failed");
-  });
+    {
+      field: "start command",
+      configuration: { command: `AWS_SECRET_ACCESS_KEY=${SHARED} node .output/server/index.mjs` },
+      secret: SHARED,
+    },
+    {
+      field: "health check endpoint",
+      configuration: {
+        healthCheck: {
+          type: "http",
+          endpoint: "/ready?token=minioadmin",
+          timeoutSeconds: 180,
+          invocationTimeoutSeconds: null,
+        },
+      },
+      secret: "minioadmin",
+    },
+  ])(
+    "refuses with exit 2 before the stop to record a $field that holds a credential of the tool, since a rollback restores it verbatim",
+    async ({ field, configuration, secret }) => {
+      const s = await scenario();
+      Object.assign(s.h.target.configuration, configuration);
+      s.ctx.redactor.add(secret);
+      const outcome = await deploy(s.ctx);
+      expect(outcome.exitCode, outcome.message).toBe(2);
+      expect(outcome.message).toContain(
+        "the deploy stopped at configuration before the app was stopped; production is unchanged",
+      );
+      expect(outcome.message).toContain(`the ${field} of the app holds a credential of the tool`);
+      expect(outcome.message).not.toContain(secret);
+      expect(s.h.target.actions).not.toContain("stop");
+      expect((await s.h.target.status()).state).toBe("started");
+      expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", s.ctx.run.id))).toBeNull();
+      const run = await readUpdateRun(s.ctx, s.ctx.run.id);
+      expect(deployRecords(run)).toContain("configuration:failed");
+    },
+  );
 
   it("records a start command and a health check endpoint verbatim in which a short credential is only part of a name or a path", async () => {
     const s = await scenario();
-    Object.assign(s.h.target.configuration, { command: "node kestrel/server.mjs --name kestrel-media", healthCheck: { type: "http", endpoint: "/kestrel/ready", timeoutSeconds: 180, invocationTimeoutSeconds: null } });
+    Object.assign(s.h.target.configuration, {
+      command: "node kestrel/server.mjs --name kestrel-media",
+      healthCheck: { type: "http", endpoint: "/kestrel/ready", timeoutSeconds: 180, invocationTimeoutSeconds: null },
+    });
     s.ctx.redactor.add("kestrel");
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
-    const recorded: unknown = JSON.parse(new TextDecoder().decode((await s.h.store.get(LOCATION + updateKeys.configuration("prod", s.ctx.run.id))) ?? new Uint8Array()));
-    expect(recorded).toMatchObject({ command: "node kestrel/server.mjs --name kestrel-media", healthCheck: { endpoint: "/kestrel/ready" } });
+    const recorded: unknown = JSON.parse(
+      new TextDecoder().decode(
+        (await s.h.store.get(LOCATION + updateKeys.configuration("prod", s.ctx.run.id))) ?? new Uint8Array(),
+      ),
+    );
+    expect(recorded).toMatchObject({
+      command: "node kestrel/server.mjs --name kestrel-media",
+      healthCheck: { endpoint: "/kestrel/ready" },
+    });
   });
 });
 
@@ -1188,15 +1620,24 @@ describe("a verified deploy whose retire of the previous releases does not finis
     expect(outcome.state).toBe("verified");
     expect(outcome.message).toContain("can still be started");
     expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id}`);
-    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(`kestrel update resume --env prod --run ${s.ctx.run.id}`);
+    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(
+      `kestrel update resume --env prod --run ${s.ctx.run.id}`,
+    );
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     const resumed = await resume(await s.h.context({ run, answers: ANSWERS, steps: { retire: s.steps.retire } }), run);
     expect(resumed.exitCode, resumed.message).toBe(0);
     expect(resumed.state).toBe("verified");
     expect(s.steps.retire).toHaveBeenCalledTimes(2);
     const after = await readUpdateRun(s.ctx, s.ctx.run.id);
-    expect(after.records.filter((r) => r.step === "retire").map((r) => r.state)).toEqual(["started", "failed", "started", "done"]);
-    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(`kestrel update accept --env prod --run ${s.ctx.run.id}`);
+    expect(after.records.filter((r) => r.step === "retire").map((r) => r.state)).toEqual([
+      "started",
+      "failed",
+      "started",
+      "done",
+    ]);
+    expect((await updateStatus(s.ctx, s.ctx.run.id)).run?.next).toBe(
+      `kestrel update accept --env prod --run ${s.ctx.run.id}`,
+    );
   });
 
   it("records the retire as failed and keeps it pending when a signal cuts it off", async () => {
@@ -1208,7 +1649,9 @@ describe("a verified deploy whose retire of the previous releases does not finis
     const run = await readUpdateRun(s.ctx, s.ctx.run.id);
     expect(run.state).toBe("verified");
     expect(run.records.filter((r) => r.step === "retire").map((r) => r.state)).toEqual(["started", "failed"]);
-    expect((await updateStatus(s.ctx, run.runId)).run?.next).toBe(`kestrel update resume --env prod --run ${run.runId}`);
+    expect((await updateStatus(s.ctx, run.runId)).run?.next).toBe(
+      `kestrel update resume --env prod --run ${run.runId}`,
+    );
   });
 
   it("retires them before update accept records the accept, and refuses the accept while they cannot be retired", async () => {
@@ -1226,7 +1669,10 @@ describe("a verified deploy whose retire of the previous releases does not finis
     expect(refused.state).toBe("verified");
     expect(refused.message).toContain("cf api 502 again");
     const again = await readUpdateRun(s.ctx, s.ctx.run.id);
-    const accepted = await accept(await s.h.context({ run: again, answers: ANSWERS, steps: { retire: s.steps.retire } }), again);
+    const accepted = await accept(
+      await s.h.context({ run: again, answers: ANSWERS, steps: { retire: s.steps.retire } }),
+      again,
+    );
     expect(accepted.exitCode, accepted.message).toBe(0);
     expect(accepted.state).toBe("accepted");
     expect(s.steps.retire).toHaveBeenCalledTimes(3);
@@ -1238,14 +1684,24 @@ describe("the deploy run a command without --run picks", { timeout: 30_000 }, ()
     const s = await scenario();
     const verified = await deploy(s.ctx);
     expect(verified.exitCode).toBe(0);
-    const refusedCtx = await s.h.context({ answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
-    refusedCtx.release = { ...refusedCtx.release, versions: { "@michaelthielemann/kestrel": "6.0.2", "@michaelthielemann/kestrel-replication-sqlite": "6.0.2" } };
+    const refusedCtx = await s.h.context({
+      answers: ANSWERS,
+      steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy },
+    });
+    refusedCtx.release = {
+      ...refusedCtx.release,
+      versions: { "@michaelthielemann/kestrel": "6.0.2", "@michaelthielemann/kestrel-replication-sqlite": "6.0.2" },
+    };
     const refused = await deploy(refusedCtx);
     expect(refused.exitCode).toBe(1);
     expect((await readUpdateRun(s.ctx, refusedCtx.run.id)).state).toBe("untouched");
     expect((await latestDeployRun(s.ctx, "prod"))?.runId).toBe(s.ctx.run.id);
     const status = await updateStatus(s.ctx, null);
-    expect(status.run).toMatchObject({ runId: s.ctx.run.id, state: "verified", next: `kestrel update accept --env prod --run ${s.ctx.run.id}` });
+    expect(status.run).toMatchObject({
+      runId: s.ctx.run.id,
+      state: "verified",
+      next: `kestrel update accept --env prod --run ${s.ctx.run.id}`,
+    });
     expect(status.latestAttempt).toMatchObject({ runId: refusedCtx.run.id, state: "untouched" });
     expect(renderStatus(status).join("\n")).toContain(`newest attempt ${refusedCtx.run.id}`);
   });
@@ -1281,17 +1737,44 @@ describe("the cutover database a deploy without a migration promotes", { timeout
   }
 
   function storageModule(h: UpdateHarness, pending: number): void {
-    storages.list = [{ module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] }];
+    storages.list = [
+      {
+        module: "media/default",
+        version: "6.0.0",
+        convertsFrom: "5.0.0",
+        migrations: [
+          {
+            id: "media-default:key-layout",
+            introducedIn: "6.0.0",
+            kind: "auto",
+            blobWrites: true,
+            summary: "moves originals",
+            detect: async () => ok({ pending, sample: [] }),
+            plan: async () => ok({ counts: {}, notes: [] }),
+            apply: async () => ok({ counts: {}, notes: [] }),
+          },
+        ],
+      },
+    ];
     const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    symlinkSync(
+      resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"),
+      join(scope, "kestrel-persistence-sqlite"),
+    );
   }
 
-  async function started(c: Counted, storage: UpdatePlan["storage"] = []): Promise<{ ctx: UpdateContext; steps: Fakes }> {
+  async function started(
+    c: Counted,
+    storage: UpdatePlan["storage"] = [],
+  ): Promise<{ ctx: UpdateContext; steps: Fakes }> {
     await c.h.target.start();
     await c.h.target.app?.seed();
     const steps = fakes();
-    const ctx = await c.h.context({ answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const ctx = await c.h.context({
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     await receiptFor(ctx, storage);
     return { ctx, steps };
   }
@@ -1350,7 +1833,9 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     c.beforePut.hook = (key) => {
       if (!key.endsWith("-promote-started.json")) return;
       c.beforePut.hook = null;
-      const [cutover = ""] = readdirSync(ctx.workspace.dir).filter((name) => name.endsWith(".db") && name.includes("-cutover-"));
+      const [cutover = ""] = readdirSync(ctx.workspace.dir).filter(
+        (name) => name.endsWith(".db") && name.includes("-cutover-"),
+      );
       appendFileSync(ctx.workspace.path(cutover), "changed");
     };
     const outcome = await deploy(ctx);
@@ -1367,7 +1852,17 @@ describe("the cutover database a deploy without a migration promotes", { timeout
   it("downloads it only to verify it and for the migration of the copy when a storage migration is pending", async () => {
     const c = counted();
     storageModule(c.h, 2);
-    const pending: UpdatePlan["storage"] = [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }];
+    const pending: UpdatePlan["storage"] = [
+      {
+        module: "media/default",
+        id: "media-default:key-layout",
+        kind: "auto",
+        blobWrites: true,
+        pending: 2,
+        introducedIn: "6.0.0",
+        stored: null,
+      },
+    ];
     const { ctx, steps } = await started(c, pending);
     const outcome = await deploy(ctx);
     expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
@@ -1394,7 +1889,11 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     const { ctx, steps } = await started(c);
     const run = await killedBeforeMigrate(c, ctx);
     const before = c.gets();
-    const resumed = await c.h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const resumed = await c.h.context({
+      run,
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     const outcome = await resume(resumed, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
     expect(c.gets() - before).toBe(1);
@@ -1412,10 +1911,15 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     const key = LOCATION + keys.journal(run.runId, gate.seq, "gate", "done");
     const entry: unknown = parseJsonOrNull((await c.h.store.get(key)) ?? new Uint8Array());
     const data: unknown = typeof entry === "object" && entry !== null ? Reflect.get(entry, "data") : null;
-    if (typeof entry !== "object" || entry === null || typeof data !== "object" || data === null) throw new Error("unreadable gate record");
+    if (typeof entry !== "object" || entry === null || typeof data !== "object" || data === null)
+      throw new Error("unreadable gate record");
     await c.h.store.put(key, jsonBytes({ ...entry, data: { ...data, receipt: null, planHash: null } }));
     const unplanned = await readUpdateRun(ctx, run.runId);
-    const resumed = await c.h.context({ run: unplanned, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const resumed = await c.h.context({
+      run: unplanned,
+      answers: ANSWERS,
+      steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy },
+    });
     const outcome = await resume(resumed, unplanned);
     expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
     expect(promoteVacuums()).toEqual([]);

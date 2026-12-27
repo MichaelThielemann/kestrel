@@ -20,7 +20,9 @@ const ctx = (path: string) => createContext({ trigger: { kind: "http", name: "t"
 async function steps() {
   const content = await createContentDefault(SITE_TEST_MODEL, createFakePersistence());
   const home = expectOk(await content.create("pages", { slug: "home", title: "Start", status: "published" }));
-  expectOk(await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }));
+  expectOk(
+    await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }),
+  );
   const kontakt = expectOk(await content.create("pages", { slug: "kontakt", title: "Kontakt", status: "published" }));
   expectOk(await content.update("pages", kontakt.id, { slug: "kontakt", status: "published" }, { locale: "en" }));
   expectOk(
@@ -84,7 +86,8 @@ describe("site/default module steps (schema-checked)", () => {
         if (!providers.has(contract.name)) throw new Error(`no provider for "${contract.name}"`);
         return boundaryCast<T>(providers.get(contract.name), "host");
       },
-      find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+      find: <T>(contract: Contract<T>): T | undefined =>
+        boundaryCast<T | undefined>(providers.get(contract.name), "host"),
       logger: silentLogger,
       root: process.cwd(),
       eventTriggers: [],
@@ -102,10 +105,23 @@ describe("site/default module steps (schema-checked)", () => {
   it("resolve then resolveLinks run through the real, schema-checked pipeline", async () => {
     const { instance, content } = await boot();
     const home = expectOk(await content.create("pages", { slug: "home", title: "Start", status: "published" }));
-    expectOk(await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }));
-    expectOk(await content.create("pages", { slug: "links", title: "Links", status: "published", body: `<a href="kestrel:pages:${home.id}">Start</a>` }));
+    expectOk(
+      await content.update("pages", home.id, { slug: "home", title: "Home", status: "published" }, { locale: "en" }),
+    );
+    expectOk(
+      await content.create("pages", {
+        slug: "links",
+        title: "Links",
+        status: "published",
+        body: `<a href="kestrel:pages:${home.id}">Start</a>`,
+      }),
+    );
 
-    const res = await run([`site.resolve:${arg}`, `site.resolveLinks:${arg}`], { params: { path: "links" }, query: { locale: "de" } }, instance);
+    const res = await run(
+      [`site.resolve:${arg}`, `site.resolveLinks:${arg}`],
+      { params: { path: "links" }, query: { locale: "de" } },
+      instance,
+    );
     expect(res.status).toBe(200);
     const doc = boundaryCast<Record<string, unknown>>(res.result, "json");
     expect(doc.body).toBe(`<a href="/">Start</a>`);
@@ -114,9 +130,20 @@ describe("site/default module steps (schema-checked)", () => {
   it("rejects a non-string locale query with 400 VALIDATION from the query schema", async () => {
     const { instance, content } = await boot();
     const home = expectOk(await content.create("pages", { slug: "home", title: "Start", status: "published" }));
-    expectOk(await content.create("pages", { slug: "links", title: "Links", status: "published", body: `<a href="kestrel:pages:${home.id}">Start</a>` }));
+    expectOk(
+      await content.create("pages", {
+        slug: "links",
+        title: "Links",
+        status: "published",
+        body: `<a href="kestrel:pages:${home.id}">Start</a>`,
+      }),
+    );
 
-    const res = await run([`site.resolve:${arg}`, `site.resolveLinks:${arg}`], { params: { path: "links" }, query: { locale: 5 } }, instance);
+    const res = await run(
+      [`site.resolve:${arg}`, `site.resolveLinks:${arg}`],
+      { params: { path: "links" }, query: { locale: 5 } },
+      instance,
+    );
     expect(res.status).toBe(400);
     expect(res.code).toBe("VALIDATION");
   });

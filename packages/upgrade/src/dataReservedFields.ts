@@ -14,7 +14,11 @@ export type ReservedFieldCounts = Record<string, Record<string, number | null>>;
  * in the column the model gives it, `null` where the table has none; a name the model does not declare, as after the
  * rename the finding asks for, is counted in every such column the table still holds, plain or per locale.
  */
-export async function reservedFieldCounts(file: string, db: Persistence, model: DataContentModel): Promise<ReservedFieldCounts> {
+export async function reservedFieldCounts(
+  file: string,
+  db: Persistence,
+  model: DataContentModel,
+): Promise<ReservedFieldCounts> {
   const counts: ReservedFieldCounts = {};
   const locales = model.locales ?? [];
   for (const [typeName, type] of Object.entries(model.types)) {
@@ -23,11 +27,14 @@ export async function reservedFieldCounts(file: string, db: Persistence, model: 
       const definition = type.fields[field];
       const plain = [{ locale: "unlocalized", column: field }];
       const perLocale = locales.map((locale) => ({ locale, column: localizedColumn(field, locale) }));
-      const candidates = definition === undefined ? [...plain, ...perLocale] : definition.localized === true ? perLocale : plain;
-      const targets = definition === undefined ? candidates.filter((target) => columns?.has(target.column) === true) : candidates;
+      const candidates =
+        definition === undefined ? [...plain, ...perLocale] : definition.localized === true ? perLocale : plain;
+      const targets =
+        definition === undefined ? candidates.filter((target) => columns?.has(target.column) === true) : candidates;
       if (targets.length === 0) continue;
       const found: Record<string, number | null> = {};
-      for (const { locale, column } of targets) found[locale] = columns?.has(column) === true ? await countColumn(db, typeName, column) : null;
+      for (const { locale, column } of targets)
+        found[locale] = columns?.has(column) === true ? await countColumn(db, typeName, column) : null;
       counts[`${typeName}.${field}`] = found;
     }
   }
@@ -55,7 +62,8 @@ export function reservedFieldFindings(counts: ReservedFieldCounts): Finding[] {
       tier: "data",
       where: { path: key },
       message: `"${key}": ${describe(perLocale)}; 7.0 refuses a model that declares a field with this name`,
-      suggestion: "rename the field in the model and copy the stored values to the new column with a migration (defineMigration) before the update",
+      suggestion:
+        "rename the field in the model and copy the stored values to the new column with a migration (defineMigration) before the update",
       fix: { kind: "none" },
       docs: upgradingDocs("data-reserved-field-stored"),
     });

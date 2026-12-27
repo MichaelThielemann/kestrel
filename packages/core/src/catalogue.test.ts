@@ -60,7 +60,10 @@ describe("step catalogue", () => {
   });
 
   it("accepts every registered step name, factories with an argument", () => {
-    const pipeline = definePipelineFor({ name: "login", steps: ["authn.login", "authn.requireUser", "authz.require:pages.write"] });
+    const pipeline = definePipelineFor({
+      name: "login",
+      steps: ["authn.login", "authn.requireUser", "authz.require:pages.write"],
+    });
     expect(pipeline.steps).toEqual(["authn.login", "authn.requireUser", "authz.require:pages.write"]);
   });
 
@@ -92,13 +95,44 @@ describe("step catalogue", () => {
 describe("defineModule step typing", () => {
   it("keeps steps and describe in sync at the type level", () => {
     // @ts-expect-error steps without describe
-    defineModule({ name: "broken/nodescribe", provides: [], requires: [], configSchema: empty, setup: async () => ({}), steps: () => ({ s: pass }) });
-    // @ts-expect-error describe() is missing the "b" entry
-    defineModule({ name: "broken/missing", provides: [], requires: [], configSchema: empty, setup: async () => ({}), steps: () => ({ a: pass, b: pass }), describe: () => ({ a: flat("a") }) });
-    // @ts-expect-error a factory step needs a description function
-    defineModule({ name: "broken/factory", provides: [], requires: [], configSchema: empty, setup: async () => ({}), steps: () => ({ a: arg }), describe: () => ({ a: flat("a") }) });
-    // @ts-expect-error summary, reads and writes are required
-    defineModule({ name: "broken/summary", provides: [], requires: [], configSchema: empty, setup: async () => ({}), steps: () => ({ a: pass }), describe: () => ({ a: { summary: "a" } }) });
+    defineModule({
+      name: "broken/nodescribe",
+      provides: [],
+      requires: [],
+      configSchema: empty,
+      setup: async () => ({}),
+      steps: () => ({ s: pass }),
+    });
+    defineModule({
+      name: "broken/missing",
+      provides: [],
+      requires: [],
+      configSchema: empty,
+      setup: async () => ({}),
+      steps: () => ({ a: pass, b: pass }),
+      // @ts-expect-error describe() is missing the "b" entry
+      describe: () => ({ a: flat("a") }),
+    });
+    defineModule({
+      name: "broken/factory",
+      provides: [],
+      requires: [],
+      configSchema: empty,
+      setup: async () => ({}),
+      steps: () => ({ a: arg }),
+      // @ts-expect-error a factory step needs a description function
+      describe: () => ({ a: flat("a") }),
+    });
+    defineModule({
+      name: "broken/summary",
+      provides: [],
+      requires: [],
+      configSchema: empty,
+      setup: async () => ({}),
+      steps: () => ({ a: pass }),
+      // @ts-expect-error summary, reads and writes are required
+      describe: () => ({ a: { summary: "a" } }),
+    });
     expect(authn.name).toBe("authn/single");
   });
 });

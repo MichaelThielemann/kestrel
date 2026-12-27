@@ -19,7 +19,11 @@ export interface BeforeStop {
 export async function prepareStop(ctx: OpsContext): Promise<BeforeStop> {
   const status = await ctx.target.status();
   const wasRunning = status.state !== "stopped" || status.instances > 0;
-  const sealed = wasRunning ? (await listGenerations(ctx.app, ctx.env.app.replicaPrefix)).filter((g) => g.files["sealed.json"] !== undefined).at(-1) : undefined;
+  const sealed = wasRunning
+    ? (await listGenerations(ctx.app, ctx.env.app.replicaPrefix))
+        .filter((g) => g.files["sealed.json"] !== undefined)
+        .at(-1)
+    : undefined;
   const before = { wasRunning, sealedBefore: sealed === undefined ? [] : [sealed.name] };
   await ctx.journal.record("stop", "started", before);
   ctx.interrupt?.check();
@@ -45,7 +49,11 @@ async function startAgain(ctx: OpsContext, hint: string | undefined): Promise<vo
     ctx.out.error("the stop failed and the app still runs");
     return;
   }
-  ctx.out.error(now === null ? "the state of the app cannot be read after the stop; starting it again" : "the app was stopped; starting it again");
+  ctx.out.error(
+    now === null
+      ? "the state of the app cannot be read after the stop; starting it again"
+      : "the app was stopped; starting it again",
+  );
   await startAfterFailure(ctx, hint);
 }
 
@@ -60,7 +68,12 @@ export async function stopTarget(ctx: OpsContext, options: StopOptions = {}): Pr
   try {
     const stoppedAt = wasRunning ? (await ctx.target.stop()).stoppedAt : ctx.clock();
     const after = await ctx.target.status();
-    if (after.state !== "stopped" || after.instances > 0) throw new OpsError(`the target reports ${after.state} with ${after.instances} instance(s) after the stop`, 1, "target");
+    if (after.state !== "stopped" || after.instances > 0)
+      throw new OpsError(
+        `the target reports ${after.state} with ${after.instances} instance(s) after the stop`,
+        1,
+        "target",
+      );
     await ctx.journal.record("stop", "done", { stoppedAt, ...before });
     return { stoppedAt, ...before };
   } catch (caught) {

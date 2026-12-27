@@ -15,13 +15,21 @@ import { tempDir } from "../../test-fixtures/tempDir.ts";
 const IO_FAILED = { message: "disk I/O error", errcode: 778 };
 const DISK_FULL = { message: "database or disk is full", errcode: 13 };
 
-const disk: { fault: { message: string; errcode: number } | null; passes: number; held: boolean; failures: number } = { fault: null, passes: 0, held: false, failures: 0 };
+const disk: { fault: { message: string; errcode: number } | null; passes: number; held: boolean; failures: number } = {
+  fault: null,
+  passes: 0,
+  held: false,
+  failures: 0,
+};
 
 beforeEach(() => {
   Object.assign(disk, { fault: null, passes: 0, held: false, failures: 0 });
   // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the statement as this
   const original = StatementSync.prototype.get;
-  vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
+  vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (
+    this: StatementSync,
+    ...args: Parameters<typeof original>
+  ) {
     if (!this.sourceSQL.includes("wal_checkpoint")) return original.apply(this, args);
     if (disk.held) return { busy: 0, log: 300, checkpointed: 0 };
     if (disk.fault === null || disk.passes-- > 0) return original.apply(this, args);
@@ -40,8 +48,12 @@ afterEach(() => {
 
 function memoryBlobs() {
   const stored = new Map<string, Uint8Array>();
-  const hooks: { refuses: (key: string) => boolean; stored: (key: string) => void } = { refuses: () => false, stored: () => {} };
-  const refused = (key: string): Result<never, BlobstoreError> | null => (hooks.refuses(key) ? err(failure("TRANSIENT", "the store answered 503")) : null);
+  const hooks: { refuses: (key: string) => boolean; stored: (key: string) => void } = {
+    refuses: () => false,
+    stored: () => {},
+  };
+  const refused = (key: string): Result<never, BlobstoreError> | null =>
+    hooks.refuses(key) ? err(failure("TRANSIENT", "the store answered 503")) : null;
   const blobs: Blobstore = {
     async put(key, data) {
       const refusal = refused(key);
@@ -56,7 +68,9 @@ function memoryBlobs() {
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => refused(prefix) ?? ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      refused(prefix) ??
+      ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return { blobs, stored, hooks };
 }
@@ -71,7 +85,10 @@ interface LogLine {
   data: Record<string, unknown> | undefined;
 }
 
-function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]> = {}, options: { copyBackBytes?: number; checkIntervalMs?: number } = {}) {
+function setup(
+  overrides: Partial<Parameters<typeof createReplicationSqlite>[0]> = {},
+  options: { copyBackBytes?: number; checkIntervalMs?: number } = {},
+) {
   const dir = tempDir("kestrel-repl-back-");
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "live.db");
@@ -81,9 +98,24 @@ function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]>
   let t = START;
   const memory = memoryBlobs();
   const lines: LogLine[] = [];
-  const into = (level: LogLine["level"]) => (message: string, data?: Record<string, unknown>) => void lines.push({ level, message, data });
+  const into = (level: LogLine["level"]) => (message: string, data?: Record<string, unknown>) =>
+    void lines.push({ level, message, data });
   const logger = { ...silentLogger, warn: into("warn"), info: into("info"), error: into("error") };
-  const repl: Replication = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 60, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, ...overrides }, memory.blobs, () => t, { logger, checkIntervalMs: 60_000, ...options });
+  const repl: Replication = createReplicationSqlite(
+    {
+      file,
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 60,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: true,
+      ...overrides,
+    },
+    memory.blobs,
+    () => t,
+    { logger, checkIntervalMs: 60_000, ...options },
+  );
   let closed = false;
   const close = () => {
     if (!closed) repl.close();
@@ -103,12 +135,16 @@ function setup(overrides: Partial<Parameters<typeof createReplicationSqlite>[0]>
     expectOk(await restoreFromBlobs(memory.blobs, "replica/", {}, out));
     const copy = new DatabaseSync(out);
     try {
-      return { rows: copy.prepare("SELECT count(*) AS n FROM t").get()?.["n"], check: copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"] };
+      return {
+        rows: copy.prepare("SELECT count(*) AS n FROM t").get()?.["n"],
+        check: copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"],
+      };
     } finally {
       copy.close();
     }
   };
-  const generations = async () => [...new Set(expectOk(await listReplica(memory.blobs, "replica/")).points.map((point) => point.generation))].sort();
+  const generations = async () =>
+    [...new Set(expectOk(await listReplica(memory.blobs, "replica/")).points.map((point) => point.generation))].sort();
   const codes = () => repl.notes().map((note) => note.code);
   const about = (part: string) => lines.filter((line) => line.message.includes(part));
   return { dir, file, repl, close, insert, minutes, restored, generations, codes, about, rows: () => rows, ...memory };
@@ -219,7 +255,14 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
     run.minutes(1);
     run.insert();
     expectOk(await run.repl.sync());
-    expect(run.repl.notes()).toEqual([expect.objectContaining({ since: START + MINUTE, reason: "storage-io-failed", failing: true, text: expect.stringContaining("and no snapshot is taken") as unknown })]);
+    expect(run.repl.notes()).toEqual([
+      expect.objectContaining({
+        since: START + MINUTE,
+        reason: "storage-io-failed",
+        failing: true,
+        text: expect.stringContaining("and no snapshot is taken") as unknown,
+      }),
+    ]);
     disk.fault = null;
     reader.exec("COMMIT");
     run.minutes(1);
@@ -241,7 +284,9 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
     expectErr(await run.repl.sync(), "TRANSIENT");
     const [note] = run.repl.notes();
     expect(note).toMatchObject({ code: "write-back-failed", reason: "storage-full", shippedUntil: START + MINUTE });
-    expect(note?.text).toContain(`The replica holds every change up to ${at(1)}; a start on an empty disk loses the later ones`);
+    expect(note?.text).toContain(
+      `The replica holds every change up to ${at(1)}; a start on an empty disk loses the later ones`,
+    );
     expect(note?.text).toContain("The last sync failed: the store answered 503");
   });
 
@@ -268,7 +313,9 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
     expect(expectOk(await run.repl.sync())).toMatchObject({ checkpointed: true });
     expect(run.codes()).toEqual([]);
     expect((await run.generations()).length).toBe(2);
-    expect(run.about(RECOVERED_LINE)).toEqual([{ level: "info", message: `replication/sqlite: ${RECOVERED_LINE}`, data: { since: at(4) } }]);
+    expect(run.about(RECOVERED_LINE)).toEqual([
+      { level: "info", message: `replication/sqlite: ${RECOVERED_LINE}`, data: { since: at(4) } },
+    ]);
     expect(await run.restored()).toEqual({ rows: run.rows(), check: "ok" });
   });
 
@@ -276,7 +323,8 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
     const run = setup();
     await synced(run);
     const other = "20260101T120000Z-019b7a0f3000019b7a0f300000000000000000000000";
-    for (const name of ["snapshot.db", "sealed.json"]) run.stored.set(`replica/gen/${other}/${name}`, new TextEncoder().encode("{}"));
+    for (const name of ["snapshot.db", "sealed.json"])
+      run.stored.set(`replica/gen/${other}/${name}`, new TextEncoder().encode("{}"));
     disk.fault = IO_FAILED;
     for (let i = 0; i < 4; i++) {
       run.minutes(5);
@@ -412,7 +460,11 @@ describe("replication/sqlite sync while the log cannot be written back", () => {
       ["warn", "storage-io-failed", expect.stringContaining("disk I/O error") as unknown],
       ["warn", "storage-full", expect.stringContaining("database or disk is full") as unknown],
     ]);
-    expect(run.about(FAILED_LINE)[0]?.data).toMatchObject({ since: at(1), shippedUntil: at(0), hint: expect.stringContaining("free space") as unknown });
+    expect(run.about(FAILED_LINE)[0]?.data).toMatchObject({
+      since: at(1),
+      shippedUntil: at(0),
+      hint: expect.stringContaining("free space") as unknown,
+    });
   });
 });
 
@@ -423,7 +475,9 @@ describe("replication/sqlite without a generation while the log cannot be writte
     disk.fault = IO_FAILED;
     for (let i = 0; i < 4; i++) {
       const failed = expectErr(await run.repl.sync(), "TRANSIENT");
-      expect(failed.message).toBe("replication/sqlite: could not write the write-ahead log back into the database file, so no snapshot was taken: read or write failed; the stored data may be intact");
+      expect(failed.message).toBe(
+        "replication/sqlite: could not write the write-ahead log back into the database file, so no snapshot was taken: read or write failed; the stored data may be intact",
+      );
       expect(failed).toMatchObject({ retryable: false, details: { reason: "storage-io-failed" } });
       run.minutes(1);
     }
@@ -432,7 +486,9 @@ describe("replication/sqlite without a generation while the log cannot be writte
     const [behind, back] = run.repl.notes();
     expect(behind?.text).not.toContain("disk I/O error");
     expect(back).toMatchObject({ shippedUntil: null });
-    expect(back?.text).toContain(`No sync of this process has succeeded since its start at ${at(0)}; a start on an empty disk loses every change since then, unless the stop before it still ships them`);
+    expect(back?.text).toContain(
+      `No sync of this process has succeeded since its start at ${at(0)}; a start on an empty disk loses every change since then, unless the stop before it still ships them`,
+    );
   });
 
   it("answers the reason when it seals", async () => {
@@ -467,7 +523,9 @@ describe("replication/sqlite snapshot while the log cannot be written back", () 
     run.insert();
     disk.fault = DISK_FULL;
     const failed = expectErr(await run.repl.snapshot(), "TRANSIENT");
-    expect(failed.message).toBe("replication/sqlite: could not write the write-ahead log back into the database file, so no snapshot was taken: no space left");
+    expect(failed.message).toBe(
+      "replication/sqlite: could not write the write-ahead log back into the database file, so no snapshot was taken: no space left",
+    );
     expect(failed.details).toEqual({ reason: "storage-full" });
     expect(await run.generations()).toEqual(before);
   });
@@ -490,7 +548,10 @@ describe("replication/sqlite between syncs while the log cannot be written back"
       disk.fault = DISK_FULL;
       await until(() => run.about(FAILED_LINE).length === 2);
       await ticks();
-      expect(run.about(FAILED_LINE).map((line) => line.data?.["reason"])).toEqual(["storage-io-failed", "storage-full"]);
+      expect(run.about(FAILED_LINE).map((line) => line.data?.["reason"])).toEqual([
+        "storage-io-failed",
+        "storage-full",
+      ]);
       disk.fault = null;
       await until(() => run.about(RECOVERED_LINE).length === 1);
       await ticks();
@@ -585,20 +646,53 @@ const LIMITED = `
   process.exit(0);
 `;
 
-describe.skipIf(process.platform !== "linux")("replication/sqlite under a real limit on the size of the database file", () => {
-  it("keeps running, ships every row and names the reason", async () => {
-    const dir = tempDir("kestrel-repl-limit-");
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const impl = fileURLToPath(new URL("./impl.ts", import.meta.url));
-    const run = spawnSync("bash", ["-c", 'ulimit -f 1700; exec "$@"', "bash", process.execPath, "--disable-warning=ExperimentalWarning", "--input-type=module", "-e", LIMITED, impl, dir], { encoding: "utf8", timeout: 60_000 });
-    expect(run.stderr).toBe("");
-    expect(JSON.parse(run.stdout)).toEqual({ syncs: [[true, expect.anything()], [true, false], [true, false]], notes: ["storage-io-failed"], lines: [expect.stringContaining(FAILED_LINE)], rows: 441, check: "ok" });
-    const memory = memoryBlobs();
-    for (const name of readdirSync(dir)) if (name.startsWith("replica%2F")) memory.stored.set(decodeURIComponent(name), new Uint8Array(readFileSync(join(dir, name))));
-    const out = join(dir, "restored.db");
-    expectOk(await restoreFromBlobs(memory.blobs, "replica/", {}, out));
-    const copy = new DatabaseSync(out);
-    cleanups.push(() => copy.close());
-    expect([copy.prepare("SELECT count(*) AS n FROM t").get()?.["n"], copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"]]).toEqual([441, "ok"]);
-  });
-});
+describe.skipIf(process.platform !== "linux")(
+  "replication/sqlite under a real limit on the size of the database file",
+  () => {
+    it("keeps running, ships every row and names the reason", async () => {
+      const dir = tempDir("kestrel-repl-limit-");
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+      const impl = fileURLToPath(new URL("./impl.ts", import.meta.url));
+      const run = spawnSync(
+        "bash",
+        [
+          "-c",
+          'ulimit -f 1700; exec "$@"',
+          "bash",
+          process.execPath,
+          "--disable-warning=ExperimentalWarning",
+          "--input-type=module",
+          "-e",
+          LIMITED,
+          impl,
+          dir,
+        ],
+        { encoding: "utf8", timeout: 60_000 },
+      );
+      expect(run.stderr).toBe("");
+      expect(JSON.parse(run.stdout)).toEqual({
+        syncs: [
+          [true, expect.anything()],
+          [true, false],
+          [true, false],
+        ],
+        notes: ["storage-io-failed"],
+        lines: [expect.stringContaining(FAILED_LINE)],
+        rows: 441,
+        check: "ok",
+      });
+      const memory = memoryBlobs();
+      for (const name of readdirSync(dir))
+        if (name.startsWith("replica%2F"))
+          memory.stored.set(decodeURIComponent(name), new Uint8Array(readFileSync(join(dir, name))));
+      const out = join(dir, "restored.db");
+      expectOk(await restoreFromBlobs(memory.blobs, "replica/", {}, out));
+      const copy = new DatabaseSync(out);
+      cleanups.push(() => copy.close());
+      expect([
+        copy.prepare("SELECT count(*) AS n FROM t").get()?.["n"],
+        copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"],
+      ]).toEqual([441, "ok"]);
+    });
+  },
+);

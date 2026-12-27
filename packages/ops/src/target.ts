@@ -1,6 +1,16 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -85,12 +95,16 @@ export interface LocalTargetConfig {
 
 function parseLocal(config: Record<string, unknown>): LocalTargetConfig {
   const { dir, database, command, env, readyUrl, disk } = config;
-  if (typeof dir !== "string" || typeof database !== "string") throw new OpsError("target local: dir and database are required", 2, "target");
-  if (!Array.isArray(command) || command.length === 0 || !command.every((c) => typeof c === "string")) throw new OpsError("target local: command must be a non-empty list of strings", 2, "target");
-  if (disk !== "ephemeral" && disk !== "persistent") throw new OpsError('target local: disk must be "ephemeral" or "persistent"', 2, "target");
+  if (typeof dir !== "string" || typeof database !== "string")
+    throw new OpsError("target local: dir and database are required", 2, "target");
+  if (!Array.isArray(command) || command.length === 0 || !command.every((c) => typeof c === "string"))
+    throw new OpsError("target local: command must be a non-empty list of strings", 2, "target");
+  if (disk !== "ephemeral" && disk !== "persistent")
+    throw new OpsError('target local: disk must be "ephemeral" or "persistent"', 2, "target");
   const out: LocalTargetConfig = { dir, database, command: boundaryCast<string[]>(command, "json"), disk };
   if (env !== undefined) {
-    if (typeof env !== "object" || env === null || !Object.values(env).every((v) => typeof v === "string")) throw new OpsError("target local: env must map names to strings", 2, "target");
+    if (typeof env !== "object" || env === null || !Object.values(env).every((v) => typeof v === "string"))
+      throw new OpsError("target local: env must map names to strings", 2, "target");
     out.env = boundaryCast<Record<string, string>>(env, "json");
   }
   if (readyUrl !== undefined) {
@@ -126,7 +140,12 @@ function startedAt(pid: number): string | null {
     return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
   } catch {
     try {
-      const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { PATH: process.env.PATH ?? "/bin:/usr/bin", LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+      const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "/bin:/usr/bin", LC_ALL: "C" },
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5000,
+      }).trim();
       return out === "" ? null : `ps ${out}`;
     } catch {
       return null;
@@ -150,7 +169,10 @@ function installedPackages(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   const manifestFile = join(dir, "package.json");
   if (!existsSync(manifestFile)) return out;
-  const manifest = boundaryCast<{ dependencies?: Record<string, string> }>(JSON.parse(readFileSync(manifestFile, "utf8")), "json");
+  const manifest = boundaryCast<{ dependencies?: Record<string, string> }>(
+    JSON.parse(readFileSync(manifestFile, "utf8")),
+    "json",
+  );
   const direct = Object.keys(manifest.dependencies ?? {});
   for (const name of direct) {
     const version = packageVersion(name, dir);
@@ -192,7 +214,9 @@ export const localTarget: TargetFactory = (raw, deps) => {
     }
     const pid: unknown = typeof value === "number" ? value : Reflect.get(Object(value), "pid");
     const started: unknown = typeof value === "number" ? null : Reflect.get(Object(value), "started");
-    return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? { pid, started: typeof started === "string" ? started : null } : null;
+    return typeof pid === "number" && Number.isInteger(pid) && pid > 0
+      ? { pid, started: typeof started === "string" ? started : null }
+      : null;
   };
   const running = (): { pid: number; state: "alive" | "foreign" | "unverified" } | null => {
     const recorded = readPid();
@@ -208,20 +232,47 @@ export const localTarget: TargetFactory = (raw, deps) => {
     transport: config.disk === "ephemeral" ? "promote" : "file",
     ...(config.readyUrl === undefined ? {} : { readyUrl: config.readyUrl }),
     async describe() {
-      return { kind: "local", packages: installedPackages(dir), packagesFrom: dir, dir: config.dir, database: config.database, disk: config.disk };
+      return {
+        kind: "local",
+        packages: installedPackages(dir),
+        packagesFrom: dir,
+        dir: config.dir,
+        database: config.database,
+        disk: config.disk,
+      };
     },
     async status() {
       const app = running();
-      return app === null ? { state: "stopped", instances: 0 } : { state: app.state === "alive" ? "started" : "unknown", instances: 1 };
+      return app === null
+        ? { state: "stopped", instances: 0 }
+        : { state: app.state === "alive" ? "started" : "unknown", instances: 1 };
     },
     async stop() {
       const app = running();
-      if (app?.state === "foreign") throw new OpsError(`pid ${app.pid} in ${pidFile} belongs to another user, so this run may not stop it`, 1, "target", { hint: fixedText`stop the app as that user` });
-      if (app?.state === "unverified") throw new OpsError(`cannot tell whether pid ${app.pid} in ${pidFile} is the app: the start time of that process is unknown, and a wrong one would be killed`, 1, "target", { hint: fixedText`stop the app yourself and remove ${literal(pidFile)}` });
+      if (app?.state === "foreign")
+        throw new OpsError(
+          `pid ${app.pid} in ${pidFile} belongs to another user, so this run may not stop it`,
+          1,
+          "target",
+          { hint: fixedText`stop the app as that user` },
+        );
+      if (app?.state === "unverified")
+        throw new OpsError(
+          `cannot tell whether pid ${app.pid} in ${pidFile} is the app: the start time of that process is unknown, and a wrong one would be killed`,
+          1,
+          "target",
+          { hint: fixedText`stop the app yourself and remove ${literal(pidFile)}` },
+        );
       if (app !== null) {
         signalGroup(app.pid, "SIGTERM");
         for (let waited = 0; liveness(app.pid) !== "gone" || groupLiveness(app.pid) !== "gone"; waited += 100) {
-          if (waited >= 60_000) throw new OpsError(`the app (pid ${app.pid}) did not stop within 60 s after SIGTERM and may still write`, 1, "target", { hint: fixedText`look for what it waits for in its log, then stop it yourself` });
+          if (waited >= 60_000)
+            throw new OpsError(
+              `the app (pid ${app.pid}) did not stop within 60 s after SIGTERM and may still write`,
+              1,
+              "target",
+              { hint: fixedText`look for what it waits for in its log, then stop it yourself` },
+            );
           await sleep(100);
         }
       }
@@ -229,20 +280,37 @@ export const localTarget: TargetFactory = (raw, deps) => {
       return { stoppedAt: deps.clock() };
     },
     async start() {
-      if (running() !== null) throw new OpsError(`the app is already running: ${pidFile} names a live process`, 1, "target");
-      if (config.disk === "ephemeral") for (const suffix of ["", "-wal", "-shm"]) rmSync(database + suffix, { force: true });
+      if (running() !== null)
+        throw new OpsError(`the app is already running: ${pidFile} names a live process`, 1, "target");
+      if (config.disk === "ephemeral")
+        for (const suffix of ["", "-wal", "-shm"]) rmSync(database + suffix, { force: true });
       const [file, ...args] = config.command;
       if (file === undefined) throw new OpsError("target local: empty command", 2, "target");
       const log = openSync(join(dir, ".kestrel-ops.log"), "a");
       try {
-        const child = spawn(file, args, { cwd: dir, env: { PATH: process.env.PATH ?? "", ...config.env }, detached: true, stdio: ["ignore", log, log] });
+        const child = spawn(file, args, {
+          cwd: dir,
+          env: { PATH: process.env.PATH ?? "", ...config.env },
+          detached: true,
+          stdio: ["ignore", log, log],
+        });
         const failure = await new Promise<Error | null>((settle) => {
           child.on("error", settle);
           child.once("spawn", () => settle(null));
         });
         if (failure !== null || child.pid === undefined) {
           const code: unknown = failure === null ? undefined : Reflect.get(failure, "code");
-          throw new OpsError(`cannot start ${file} in ${dir}: ${code === "ENOENT" ? "it does not exist" : code === "EACCES" ? "it may not be executed" : `cause unknown (${failure?.message ?? "no process"})`}`, code === "ENOENT" || code === "EACCES" ? 2 : 1, "target", { cause: failure ?? undefined, ...(code === "ENOENT" || code === "EACCES" ? { hint: fixedText`correct target.command of the environment` } : {}) });
+          throw new OpsError(
+            `cannot start ${file} in ${dir}: ${code === "ENOENT" ? "it does not exist" : code === "EACCES" ? "it may not be executed" : `cause unknown (${failure?.message ?? "no process"})`}`,
+            code === "ENOENT" || code === "EACCES" ? 2 : 1,
+            "target",
+            {
+              cause: failure ?? undefined,
+              ...(code === "ENOENT" || code === "EACCES"
+                ? { hint: fixedText`correct target.command of the environment` }
+                : {}),
+            },
+          );
         }
         writeFileSync(pidFile, JSON.stringify({ pid: child.pid, started: startedAt(child.pid) }));
         child.unref();
@@ -266,7 +334,12 @@ export const localTarget: TargetFactory = (raw, deps) => {
       return false;
     },
     async installDatabase(file) {
-      if (running() !== null) throw new OpsError("refusing to place a database while the app runs, since the app would write into the replaced file", 1, "target");
+      if (running() !== null)
+        throw new OpsError(
+          "refusing to place a database while the app runs, since the app would write into the replaced file",
+          1,
+          "target",
+        );
       createDirectorySync(dirname(database));
       const part = `${database}.restore.${randomBytes(4).toString("hex")}.part`;
       try {

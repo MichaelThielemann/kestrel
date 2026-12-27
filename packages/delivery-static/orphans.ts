@@ -9,20 +9,36 @@ import { pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createOrphans(rt: Runtime) {
-  const { config, blobs, db, logger, now, dependencies, claimTtlMs, deliveredTypes, deliveredLocales, uploadedAssets, state } = rt.env;
+  const {
+    config,
+    blobs,
+    db,
+    logger,
+    now,
+    dependencies,
+    claimTtlMs,
+    deliveredTypes,
+    deliveredLocales,
+    uploadedAssets,
+    state,
+  } = rt.env;
   const { dbFailure, pagedRows, eachEntries, writeState } = rt.base;
 
   const publishedWithoutRow = async (state: Filter[string]): Promise<Result<boolean, DeliveryError>> => {
     for (const type of deliveredTypes) {
       for (const locale of deliveredLocales) {
         let missing = false;
-        const walked = await eachEntries(type, { filter: rt.exportfiles.filterFor(type), ...(locale === "" ? {} : { locale }) }, async (entries) => {
-          if (entries.length === 0) return ok();
-          const live = await db.count(STATUS, { type, locale, docId: { in: entries.map((d) => d.id) }, state });
-          if (isErr(live)) return err(dbFailure(live.error));
-          missing = live.value < entries.length;
-          return ok(missing ? "stop" : undefined);
-        });
+        const walked = await eachEntries(
+          type,
+          { filter: rt.exportfiles.filterFor(type), ...(locale === "" ? {} : { locale }) },
+          async (entries) => {
+            if (entries.length === 0) return ok();
+            const live = await db.count(STATUS, { type, locale, docId: { in: entries.map((d) => d.id) }, state });
+            if (isErr(live)) return err(dbFailure(live.error));
+            missing = live.value < entries.length;
+            return ok(missing ? "stop" : undefined);
+          },
+        );
         if (isErr(walked)) return walked;
         if (missing) return ok(true);
       }
@@ -39,7 +55,9 @@ export function createOrphans(rt: Runtime) {
     return sites;
   };
 
-  const findOrphans = async (): Promise<Result<{ orphans: Map<string, string[]>; ownedPaths: number }, DeliveryError>> => {
+  const findOrphans = async (): Promise<
+    Result<{ orphans: Map<string, string[]>; ownedPaths: number }, DeliveryError>
+  > => {
     const listed = await blobs.list(config.prefix);
     if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
     const owned = new Set<string>();
@@ -64,8 +82,20 @@ export function createOrphans(rt: Runtime) {
     const orphans = new Map<string, string[]>();
     for (const { key } of listed.value) {
       const file = pageFileOf(config.prefix, key);
-      if (file === null || file.path === "/" || !extensions.has(file.extension) || owned.has(key) || uploadedAssets.has(key) || ownedPaths.has(file.path)) continue;
-      if (reservedMatch(file.path, config.reservedPaths) !== undefined || reservedMatch(file.path, otherSites) !== undefined) continue;
+      if (
+        file === null ||
+        file.path === "/" ||
+        !extensions.has(file.extension) ||
+        owned.has(key) ||
+        uploadedAssets.has(key) ||
+        ownedPaths.has(file.path)
+      )
+        continue;
+      if (
+        reservedMatch(file.path, config.reservedPaths) !== undefined ||
+        reservedMatch(file.path, otherSites) !== undefined
+      )
+        continue;
       orphans.set(file.path, [...(orphans.get(file.path) ?? []), key]);
     }
     return ok({ orphans, ownedPaths: ownedPaths.size });
@@ -90,13 +120,20 @@ export function createOrphans(rt: Runtime) {
     if (isErr(recorded)) return recorded;
     state.orphansDone = true;
     const cleared = await db.deleteMany(STATE, { id: ORPHAN_CANDIDATES });
-    if (isErr(cleared)) logger.error("delivery/static: could not remove the candidates of the finished orphan removal, they are never read again", errorData(cleared.error));
+    if (isErr(cleared))
+      logger.error(
+        "delivery/static: could not remove the candidates of the finished orphan removal, they are never read again",
+        errorData(cleared.error),
+      );
     return ok();
   };
 
   const waitReason = async (guardRemoval: boolean): Promise<Result<string | null, DeliveryError>> => {
     if (!state.buildChecked) return ok("delivery.checkBuild has not run in this process yet");
-    for (const filter of [{ staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } }, { claimedBy: { ne: null } }]) {
+    for (const filter of [
+      { staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } },
+      { claimedBy: { ne: null } },
+    ]) {
       const busy = await db.count(STATUS, filter);
       if (isErr(busy)) return err(dbFailure(busy.error));
       if (busy.value > 0) return ok("outputs wait for a re-render");
@@ -142,7 +179,16 @@ export function createOrphans(rt: Runtime) {
     const recorded = await writeState(ORPHAN_SCAN, JSON.stringify({ at: now(), count: paths.length }));
     if (isErr(recorded)) return recorded;
     if (paths.length > 0) {
-      logWarn(logger, `delivery/static: ${paths.length} page output paths under the prefix have no status row, so no page updates or removes their files, which stay online`, { code: "orphaned-files", count: paths.length, paths: paths.slice(0, ORPHAN_SCAN_PATHS), hint: "delete the listed files that no page should serve" });
+      logWarn(
+        logger,
+        `delivery/static: ${paths.length} page output paths under the prefix have no status row, so no page updates or removes their files, which stay online`,
+        {
+          code: "orphaned-files",
+          count: paths.length,
+          paths: paths.slice(0, ORPHAN_SCAN_PATHS),
+          hint: "delete the listed files that no page should serve",
+        },
+      );
     }
     return ok();
   };
@@ -151,7 +197,9 @@ export function createOrphans(rt: Runtime) {
     const startedBefore = state.renderStarts;
     if (state.orphansDone || state.stopping) return ok(0);
     if (!config.prefix.endsWith("/")) {
-      logger.info("delivery/static: the one-time removal of orphaned output files does not run with a prefix that does not end in /");
+      logger.info(
+        "delivery/static: the one-time removal of orphaned output files does not run with a prefix that does not end in /",
+      );
       state.orphansDone = true;
       return ok(0);
     }
@@ -162,7 +210,8 @@ export function createOrphans(rt: Runtime) {
       return ok(0);
     }
     const skip = (reason: string): Result<number, DeliveryError> => {
-      if (!state.orphansSkipLogged) logger.info(`delivery/static: the one-time removal of orphaned output files waits: ${reason}`);
+      if (!state.orphansSkipLogged)
+        logger.info(`delivery/static: the one-time removal of orphaned output files waits: ${reason}`);
       state.orphansSkipLogged = true;
       return ok(0);
     };
@@ -175,7 +224,10 @@ export function createOrphans(rt: Runtime) {
     const { orphans, ownedPaths } = found.value;
     if (interrupted()) return skip("a page was published while the files were compared");
     if (orphans.size > ownedPaths) {
-      logWarn(logger, `delivery/static: the one-time removal of orphaned output files found ${orphans.size} paths no status row has, more than the ${ownedPaths} paths status rows own, so it removes nothing; remove files that no page serves by hand`);
+      logWarn(
+        logger,
+        `delivery/static: the one-time removal of orphaned output files found ${orphans.size} paths no status row has, more than the ${ownedPaths} paths status rows own, so it removes nothing; remove files that no page serves by hand`,
+      );
       const gaveUp = await recordOrphansDone({ removed: 0, unowned: orphans.size });
       return isErr(gaveUp) ? gaveUp : ok(0);
     }
@@ -188,7 +240,9 @@ export function createOrphans(rt: Runtime) {
     if (candidates.value === null) {
       const noted = await writeState(ORPHAN_CANDIDATES, JSON.stringify({ at: now(), paths: [...orphans.keys()] }));
       if (isErr(noted)) return noted;
-      logger.info(`delivery/static: the one-time removal of orphaned output files found ${orphans.size} paths no status row has, and removes those a recovery pass at least claimTtlSeconds later still finds unowned`);
+      logger.info(
+        `delivery/static: the one-time removal of orphaned output files found ${orphans.size} paths no status row has, and removes those a recovery pass at least claimTtlSeconds later still finds unowned`,
+      );
       return ok(0);
     }
     if (now() - candidates.value.at < claimTtlMs) return ok(0);
@@ -227,5 +281,14 @@ export function createOrphans(rt: Runtime) {
     return isErr(recordedDone) ? recordedDone : ok(removed);
   };
 
-  return { publishedWithoutRow, otherSitesIn, findOrphans, readCandidates, recordOrphansDone, removeOrphans, readScan, scanOrphans };
+  return {
+    publishedWithoutRow,
+    otherSitesIn,
+    findOrphans,
+    readCandidates,
+    recordOrphansDone,
+    removeOrphans,
+    readScan,
+    scanOrphans,
+  };
 }

@@ -8,7 +8,10 @@ import { extOf } from "./sizes.ts";
 import type { Size } from "./sizes.ts";
 
 /** The media types that get variants: every image type except GIF and the XML image types, SVG among them, whose bytes a browser could open as a document. */
-export const ELIGIBLE = { types: ["image/*"], excludeTypes: ["image/gif", "image/*+xml"] } as const satisfies MediaFilter;
+export const ELIGIBLE = {
+  types: ["image/*"],
+  excludeTypes: ["image/gif", "image/*+xml"],
+} as const satisfies MediaFilter;
 
 /** Whether a media type gets variants, by the same rule `ELIGIBLE` gives a `media@1` provider; parameters and case are ignored, and a value that is not exactly one media type never does. */
 export function eligible(contentType: string): boolean {
@@ -24,7 +27,12 @@ export interface Rendered {
   contentType: string;
 }
 
-const CONTENT_TYPES: Record<string, string> = { webp: "image/webp", jpeg: "image/jpeg", png: "image/png", avif: "image/avif" };
+const CONTENT_TYPES: Record<string, string> = {
+  webp: "image/webp",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  avif: "image/avif",
+};
 
 export function contentTypeOf(format: string): string {
   return CONTENT_TYPES[format] ?? `image/${format}`;
@@ -59,10 +67,20 @@ async function encode(oriented: Sharp, size: Size, planned: Planned): Promise<Re
     crop === null
       ? oriented.resize({ width: planned.width, height: planned.height, fit: size.fit === "cover" ? "cover" : "fill" })
       : oriented.extract(crop).resize({ width: planned.width, height: planned.height, fit: "fill" });
-  const output = size.format === "webp" ? pipeline.webp({ quality: size.quality }) : pipeline.toFormat(boundaryCast<keyof FormatEnum>(planned.format, "host"));
+  const output =
+    size.format === "webp"
+      ? pipeline.webp({ quality: size.quality })
+      : pipeline.toFormat(boundaryCast<keyof FormatEnum>(planned.format, "host"));
   const { data: buffer, info } = await output.toBuffer({ resolveWithObject: true });
   const format = info.format;
-  return { data: buffer, width: info.width, height: info.height, format, ext: extOf(size, format), contentType: contentTypeOf(format) };
+  return {
+    data: buffer,
+    width: info.width,
+    height: info.height,
+    format,
+    ext: extOf(size, format),
+    contentType: contentTypeOf(format),
+  };
 }
 
 function limited(decoder: Sharp, options: RenderOptions): Sharp {
@@ -70,14 +88,30 @@ function limited(decoder: Sharp, options: RenderOptions): Sharp {
 }
 
 /** Renders to exactly `planned.width`x`planned.height` in `planned.format`: the plan, not the decoder, decides the output shape. A `planned.crop` is cut from the oriented original first, then stretched to the planned dimensions. */
-export async function render(data: Uint8Array, size: Size, planned: Planned, options: RenderOptions = {}): Promise<Rendered> {
-  const decoder = sharp(data, { failOn: "error", limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS });
+export async function render(
+  data: Uint8Array,
+  size: Size,
+  planned: Planned,
+  options: RenderOptions = {},
+): Promise<Rendered> {
+  const decoder = sharp(data, {
+    failOn: "error",
+    limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS,
+  });
   return encode(limited(decoder, options).rotate(), size, planned);
 }
 
 /** Renders one size as `render` does, from an original that is already decoded and oriented. */
-export async function renderPixels(pixels: Pixels, size: Size, planned: Planned, options: RenderOptions = {}): Promise<Rendered> {
+export async function renderPixels(
+  pixels: Pixels,
+  size: Size,
+  planned: Planned,
+  options: RenderOptions = {},
+): Promise<Rendered> {
   const { data, width, height, channels } = pixels;
-  const decoder = sharp(data, { raw: { width, height, channels }, limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS });
+  const decoder = sharp(data, {
+    raw: { width, height, channels },
+    limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS,
+  });
   return encode(limited(decoder, options), size, planned);
 }

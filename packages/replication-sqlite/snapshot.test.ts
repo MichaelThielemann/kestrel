@@ -67,7 +67,9 @@ function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
       return ok();
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.byteLength })),
+      );
     },
   };
 }
@@ -95,7 +97,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const hung: Array<() => void> = [];
 const hang = <T>(value: T) => new Promise<T>((resolve) => hung.push(() => resolve(value)));
 
-type Overrides = { checkpointBytes?: number; checkpointSeconds?: number; snapshotSeconds?: number; retentionSeconds?: number };
+type Overrides = {
+  checkpointBytes?: number;
+  checkpointSeconds?: number;
+  snapshotSeconds?: number;
+  retentionSeconds?: number;
+};
 
 function live(overrides: { autoVacuum?: boolean } = {}) {
   const dir = tempDir("kestrel-repl-snap-");
@@ -104,9 +111,16 @@ function live(overrides: { autoVacuum?: boolean } = {}) {
   const app = new DatabaseSync(file);
   apps.push(app);
   if (overrides.autoVacuum) app.exec("PRAGMA auto_vacuum = INCREMENTAL");
-  app.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); CREATE TABLE counter (k TEXT PRIMARY KEY, n INTEGER); INSERT INTO counter VALUES ('main', 0), ('other', 0)");
+  app.exec(
+    "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); CREATE TABLE counter (k TEXT PRIMARY KEY, n INTEGER); INSERT INTO counter VALUES ('main', 0), ('other', 0)",
+  );
   let t = Date.UTC(2026, 0, 1);
-  const clock = { now: () => t, advance: (ms: number) => { t += ms; } };
+  const clock = {
+    now: () => t,
+    advance: (ms: number) => {
+      t += ms;
+    },
+  };
   const stmt = app.prepare("INSERT INTO t (v) VALUES (?)");
   const insert = (n: number, width = 100) => {
     app.exec("BEGIN");
@@ -121,8 +135,25 @@ function live(overrides: { autoVacuum?: boolean } = {}) {
     app.exec("COMMIT");
   };
   const blobs = memoryBlobs();
-  const start = (config: Overrides = {}, options: Pick<ReplicationOptions, "checkIntervalMs" | "copyBackBytes"> = {}) => {
-    const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 1024 * 1024 * 1024, checkpointSeconds: 100_000, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, ...config }, blobs, clock.now, { checkIntervalMs: 3_600_000, ...options });
+  const start = (
+    config: Overrides = {},
+    options: Pick<ReplicationOptions, "checkIntervalMs" | "copyBackBytes"> = {},
+  ) => {
+    const repl = createReplicationSqlite(
+      {
+        file,
+        prefix: "replica/",
+        checkpointBytes: 1024 * 1024 * 1024,
+        checkpointSeconds: 100_000,
+        snapshotSeconds: 24 * 3600,
+        retentionSeconds: 48 * 3600,
+        restoreOnStart: true,
+        ...config,
+      },
+      blobs,
+      clock.now,
+      { checkIntervalMs: 3_600_000, ...options },
+    );
     open.push(repl);
     return repl;
   };
@@ -136,11 +167,22 @@ function live(overrides: { autoVacuum?: boolean } = {}) {
   return { dir, file, app, blobs, clock, insert, counted, start, walSize };
 }
 
-function fingerprint(db: DatabaseSync): { n: number; s: number | null; main: number; other: number; mainRows: number; otherRows: number } {
-  const rows = boundaryCast<{ n: number; s: number | null }>(db.prepare("SELECT count(*) AS n, sum(length(v) * id) AS s FROM t").get(), "host");
+function fingerprint(db: DatabaseSync): {
+  n: number;
+  s: number | null;
+  main: number;
+  other: number;
+  mainRows: number;
+  otherRows: number;
+} {
+  const rows = boundaryCast<{ n: number; s: number | null }>(
+    db.prepare("SELECT count(*) AS n, sum(length(v) * id) AS s FROM t").get(),
+    "host",
+  );
   const counters = boundaryCast<Array<{ k: string; n: number }>>(db.prepare("SELECT k, n FROM counter").all(), "host");
   const by = (k: string) => counters.find((c) => c.k === k)?.n ?? -1;
-  const tagged = (tag: string) => boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t WHERE v LIKE ?").get(`${tag}-%`), "host").n;
+  const tagged = (tag: string) =>
+    boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t WHERE v LIKE ?").get(`${tag}-%`), "host").n;
   return { ...rows, main: by("main"), other: by("other"), mainRows: tagged("main"), otherRows: tagged("other") };
 }
 
@@ -149,7 +191,13 @@ async function restored(blobs: Blobstore, dir: string, target: { generation?: st
   const result = expectOk(await restoreFromBlobs(blobs, "replica/", target, out));
   const db = new DatabaseSync(out);
   try {
-    return { ...result, ...fingerprint(db), check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host").integrity_check, bytes: new Uint8Array(readFileSync(out)) };
+    return {
+      ...result,
+      ...fingerprint(db),
+      check: boundaryCast<{ integrity_check: string }>(db.prepare("PRAGMA integrity_check").get(), "host")
+        .integrity_check,
+      bytes: new Uint8Array(readFileSync(out)),
+    };
   } finally {
     db.close();
   }
@@ -216,15 +264,24 @@ function killedWriter(file: string, imageMb: number, walMb: number): void {
     }
     process.kill(process.pid, "SIGKILL");
   `;
-  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", source, file, String(imageMb), String(walMb)], { encoding: "utf8" });
+  const run = spawnSync(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "-e", source, file, String(imageMb), String(walMb)],
+    { encoding: "utf8" },
+  );
   if (run.signal !== "SIGKILL") throw new Error(`the writer was not killed: ${run.stderr}`);
 }
 
 async function whileCheckpointLockIsHeld<T>(task: () => Promise<T>): Promise<T> {
   // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the statement as this
   const original = StatementSync.prototype.get;
-  const busy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
-    return this.sourceSQL.includes("wal_checkpoint(PASSIVE)") ? { busy: 1, log: -1, checkpointed: -1 } : original.apply(this, args);
+  const busy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (
+    this: StatementSync,
+    ...args: Parameters<typeof original>
+  ) {
+    return this.sourceSQL.includes("wal_checkpoint(PASSIVE)")
+      ? { busy: 1, log: -1, checkpointed: -1 }
+      : original.apply(this, args);
   });
   try {
     return await task();
@@ -238,7 +295,9 @@ function walIndex(file: string): { frames: () => number; backfilled: () => numbe
   const read = (offset: number): number => {
     try {
       const shm = readFileSync(`${file}-shm`);
-      return shm.byteLength < 100 ? 0 : new DataView(shm.buffer, shm.byteOffset, shm.byteLength).getUint32(offset, little);
+      return shm.byteLength < 100
+        ? 0
+        : new DataView(shm.buffer, shm.byteOffset, shm.byteLength).getUint32(offset, little);
     } catch {
       return 0;
     }
@@ -252,7 +311,10 @@ function copiedBackOnThisThread(file: string): { frames: () => number; largest: 
   const original = StatementSync.prototype.get;
   let frames = 0;
   let largest = 0;
-  const spy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
+  const spy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (
+    this: StatementSync,
+    ...args: Parameters<typeof original>
+  ) {
     if (!this.sourceSQL.includes("wal_checkpoint")) return original.apply(this, args);
     const before = backfilled();
     const row = original.apply(this, args);
@@ -264,7 +326,18 @@ function copiedBackOnThisThread(file: string): { frames: () => number; largest: 
   return { frames: () => frames, largest: () => largest, stop: () => spy.mockRestore() };
 }
 
-function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number; holdMs?: number; unsynced?: boolean; gate?: Int32Array; commits?: number }): Promise<number> {
+function threadWriter(
+  file: string,
+  options: {
+    ms: number;
+    rowsPerCommit: number;
+    pauseMs: number;
+    holdMs?: number;
+    unsynced?: boolean;
+    gate?: Int32Array;
+    commits?: number;
+  },
+): Promise<number> {
   const source = `
     const { DatabaseSync } = require("node:sqlite");
     const { workerData, parentPort } = require("node:worker_threads");
@@ -312,7 +385,10 @@ function restartsBetweenCommits(gate: Int32Array): { busy: number[]; stop: () =>
   // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the statement as this
   const original = StatementSync.prototype.get;
   const busy: number[] = [];
-  const spy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
+  const spy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (
+    this: StatementSync,
+    ...args: Parameters<typeof original>
+  ) {
     if (!this.sourceSQL.includes("wal_checkpoint(RESTART)")) return original.apply(this, args);
     if (Atomics.load(gate, 2) === 0) {
       Atomics.store(gate, 1, 0);
@@ -331,7 +407,10 @@ function restartsBetweenCommits(gate: Int32Array): { busy: number[]; stop: () =>
   return { busy, stop: () => spy.mockRestore() };
 }
 
-function checkpointWaitingOnAnotherThread(file: string, busyMs: number): { started: Promise<void>; done: Promise<void> } {
+function checkpointWaitingOnAnotherThread(
+  file: string,
+  busyMs: number,
+): { started: Promise<void>; done: Promise<void> } {
   const source = `
     const { DatabaseSync } = require("node:sqlite");
     const { workerData, parentPort } = require("node:worker_threads");
@@ -357,7 +436,9 @@ function checkpointWaitingOnAnotherThread(file: string, busyMs: number): { start
   return { started: message("started"), done: message("done") };
 }
 
-async function measured<T>(task: () => Promise<T>): Promise<{ value: T; ms: number; longestMs: number; p99Ms: number; peakBuffers: number; peakRss: number }> {
+async function measured<T>(
+  task: () => Promise<T>,
+): Promise<{ value: T; ms: number; longestMs: number; p99Ms: number; peakBuffers: number; peakRss: number }> {
   const delay = monitorEventLoopDelay({ resolution: 5 });
   const baseline = process.memoryUsage();
   let peakBuffers = 0;
@@ -380,7 +461,14 @@ async function measured<T>(task: () => Promise<T>): Promise<{ value: T; ms: numb
   await sleep(20);
   delay.disable();
   clearInterval(sampler);
-  return { value, ms, longestMs: Math.max(delay.max / 1e6, longestGap), p99Ms: delay.percentile(99) / 1e6, peakBuffers, peakRss };
+  return {
+    value,
+    ms,
+    longestMs: Math.max(delay.max / 1e6, longestGap),
+    p99Ms: delay.percentile(99) / 1e6,
+    peakBuffers,
+    peakRss,
+  };
 }
 
 function reportMeasurement(name: string, values: Record<string, number>): void {
@@ -460,23 +548,29 @@ describe("replication/sqlite snapshot image", () => {
     ],
   ];
 
-  it.each(states)("is the database file with every committed frame applied, byte for byte, for %s", async (_name, prepare) => {
-    const l = live();
-    const repl = await prepare(l);
-    const generation = expectOk(await repl.snapshot()).generation;
-    io.beforeRead = null;
-    expect(same(snapshotOf(l.blobs, generation), referenceSnapshot(l.file))).toBe(true);
-    expect(await restored(l.blobs, l.dir, { generation })).toMatchObject({ ...fingerprint(l.app), check: "ok" });
-  });
+  it.each(states)(
+    "is the database file with every committed frame applied, byte for byte, for %s",
+    async (_name, prepare) => {
+      const l = live();
+      const repl = await prepare(l);
+      const generation = expectOk(await repl.snapshot()).generation;
+      io.beforeRead = null;
+      expect(same(snapshotOf(l.blobs, generation), referenceSnapshot(l.file))).toBe(true);
+      expect(await restored(l.blobs, l.dir, { generation })).toMatchObject({ ...fingerprint(l.app), check: "ok" });
+    },
+  );
 
-  it.each(states)("is the same image, byte for byte, when another connection holds the checkpoint lock, for %s", async (_name, prepare) => {
-    const l = live();
-    const repl = await prepare(l);
-    const generation = expectOk(await whileCheckpointLockIsHeld(() => repl.snapshot())).generation;
-    io.beforeRead = null;
-    expect(same(snapshotOf(l.blobs, generation), referenceSnapshot(l.file))).toBe(true);
-    expect(await restored(l.blobs, l.dir, { generation })).toMatchObject({ ...fingerprint(l.app), check: "ok" });
-  });
+  it.each(states)(
+    "is the same image, byte for byte, when another connection holds the checkpoint lock, for %s",
+    async (_name, prepare) => {
+      const l = live();
+      const repl = await prepare(l);
+      const generation = expectOk(await whileCheckpointLockIsHeld(() => repl.snapshot())).generation;
+      io.beforeRead = null;
+      expect(same(snapshotOf(l.blobs, generation), referenceSnapshot(l.file))).toBe(true);
+      expect(await restored(l.blobs, l.dir, { generation })).toMatchObject({ ...fingerprint(l.app), check: "ok" });
+    },
+  );
 
   it("is the database file with every committed frame applied, byte for byte, after transactions that shrink and grow the database", async () => {
     const l = live({ autoVacuum: true });
@@ -538,11 +632,26 @@ describe("replication/sqlite snapshot of a large database", () => {
     }
     const generation = expectOk(run.value).generation;
     const snapshotBytes = snapshotOf(l.blobs, generation).byteLength;
-    reportMeasurement("first snapshot", { imageBytes: statSync(l.file).size, walBytes, snapshotBytes, syncMs: run.ms, longestSliceMs: run.longestMs, p99SliceMs: run.p99Ms, framesCopiedOnThisThread: copied.frames(), peakArrayBuffersMb: run.peakBuffers / MB, peakRssMb: run.peakRss / MB });
+    reportMeasurement("first snapshot", {
+      imageBytes: statSync(l.file).size,
+      walBytes,
+      snapshotBytes,
+      syncMs: run.ms,
+      longestSliceMs: run.longestMs,
+      p99SliceMs: run.p99Ms,
+      framesCopiedOnThisThread: copied.frames(),
+      peakArrayBuffersMb: run.peakBuffers / MB,
+      peakRssMb: run.peakRss / MB,
+    });
     expect(copied.frames()).toBe(0);
     expect(run.longestMs).toBeLessThan(250);
     expect(run.peakBuffers).toBeLessThan(snapshotBytes * 1.5 + 16 * MB);
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, n: fingerprint(l.app).n, s: fingerprint(l.app).s, check: "ok" });
+    expect(await restored(l.blobs, l.dir)).toMatchObject({
+      generation,
+      n: fingerprint(l.app).n,
+      s: fingerprint(l.app).s,
+      check: "ok",
+    });
   }, 600_000);
 
   it(`keeps every synchronous slice of a periodic snapshot under 250 ms and holds about one image in memory while it applies the WAL frames written since the generation before it (${IMAGE_MB} MB image, ${WAL_MB} MB WAL)`, async () => {
@@ -558,11 +667,24 @@ describe("replication/sqlite snapshot of a large database", () => {
     const generation = expectOk(run.value).generation;
     expect(generation > first).toBe(true);
     const snapshotBytes = snapshotOf(l.blobs, generation).byteLength;
-    reportMeasurement("periodic snapshot", { imageBytes: statSync(l.file).size, walBytes, snapshotBytes, syncMs: run.ms, longestSliceMs: run.longestMs, p99SliceMs: run.p99Ms, peakArrayBuffersMb: run.peakBuffers / MB, peakRssMb: run.peakRss / MB });
+    reportMeasurement("periodic snapshot", {
+      imageBytes: statSync(l.file).size,
+      walBytes,
+      snapshotBytes,
+      syncMs: run.ms,
+      longestSliceMs: run.longestMs,
+      p99SliceMs: run.p99Ms,
+      peakArrayBuffersMb: run.peakBuffers / MB,
+      peakRssMb: run.peakRss / MB,
+    });
     expect(run.longestMs).toBeLessThan(250);
     expect(run.peakBuffers).toBeLessThan(snapshotBytes * 1.5 + 16 * MB);
     expect(same(snapshotOf(l.blobs, generation), referenceSnapshot(l.file))).toBe(true);
-    expect(await restored(l.blobs, l.dir, { generation })).toMatchObject({ n: fingerprint(l.app).n, s: fingerprint(l.app).s, check: "ok" });
+    expect(await restored(l.blobs, l.dir, { generation })).toMatchObject({
+      n: fingerprint(l.app).n,
+      s: fingerprint(l.app).s,
+      check: "ok",
+    });
   }, 600_000);
 });
 
@@ -577,7 +699,20 @@ describe("replication/sqlite first sync after the process before it was killed",
     const blobs = memoryBlobs();
     const copied = copiedBackOnThisThread(file);
     const constructing = performance.now();
-    const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * MB, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false }, blobs, () => Date.UTC(2026, 0, 1), { checkIntervalMs: 3_600_000 });
+    const repl = createReplicationSqlite(
+      {
+        file,
+        prefix: "replica/",
+        checkpointBytes: 4 * MB,
+        checkpointSeconds: 300,
+        snapshotSeconds: 24 * 3600,
+        retentionSeconds: 48 * 3600,
+        restoreOnStart: false,
+      },
+      blobs,
+      () => Date.UTC(2026, 0, 1),
+      { checkIntervalMs: 3_600_000 },
+    );
     const constructMs = performance.now() - constructing;
     open.push(repl);
     let run: Awaited<ReturnType<typeof measured<Awaited<ReturnType<Replication["sync"]>>>>>;
@@ -588,13 +723,29 @@ describe("replication/sqlite first sync after the process before it was killed",
     }
     const generation = expectOk(run.value).generation;
     const snapshotBytes = snapshotOf(blobs, generation).byteLength;
-    reportMeasurement("first sync after a kill", { imageBytes: statSync(file).size, walBytes, snapshotBytes, constructMs, syncMs: run.ms, longestSliceMs: run.longestMs, p99SliceMs: run.p99Ms, framesCopiedOnThisThread: copied.frames(), peakArrayBuffersMb: run.peakBuffers / MB, peakRssMb: run.peakRss / MB });
+    reportMeasurement("first sync after a kill", {
+      imageBytes: statSync(file).size,
+      walBytes,
+      snapshotBytes,
+      constructMs,
+      syncMs: run.ms,
+      longestSliceMs: run.longestMs,
+      p99SliceMs: run.p99Ms,
+      framesCopiedOnThisThread: copied.frames(),
+      peakArrayBuffersMb: run.peakBuffers / MB,
+      peakRssMb: run.peakRss / MB,
+    });
     expect(copied.frames()).toBe(0);
     expect(run.longestMs).toBeLessThan(250);
     expect(run.peakBuffers).toBeLessThan(snapshotBytes * 1.5 + 16 * MB);
     const app = new DatabaseSync(file);
     apps.push(app);
-    expect(await restored(blobs, dir)).toMatchObject({ generation, n: fingerprint(app).n, s: fingerprint(app).s, check: "ok" });
+    expect(await restored(blobs, dir)).toMatchObject({
+      generation,
+      n: fingerprint(app).n,
+      s: fingerprint(app).s,
+      check: "ok",
+    });
   }, 600_000);
 
   it("copies the WAL that process left behind back into the database before setup() returns, so a commit right after it starts the WAL over instead of copying it back on this thread", async () => {
@@ -613,7 +764,10 @@ describe("replication/sqlite first sync after the process before it was killed",
       root: dir,
       eventTriggers: [],
     };
-    const instance = await replication.setup(replication.configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), deps);
+    const instance = await replication.setup(
+      replication.configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }),
+      deps,
+    );
     try {
       const index = walIndex(file);
       const left = index.frames();
@@ -623,7 +777,11 @@ describe("replication/sqlite first sync after the process before it was killed",
       apps.push(app);
       app.exec("INSERT INTO t (v) VALUES ('after the start')");
       expect(index.frames()).toBeLessThan(10);
-      expectOk(await replication.steps!(instance).sync(createContext({ trigger: { kind: "cron", name: "* * * * *" }, payload: {} })));
+      expectOk(
+        await replication.steps!(instance).sync(
+          createContext({ trigger: { kind: "cron", name: "* * * * *" }, payload: {} }),
+        ),
+      );
       expect(await restored(blobs, dir)).toMatchObject({ ...fingerprint(app), check: "ok" });
     } finally {
       await replication.teardown!(instance);
@@ -713,7 +871,10 @@ describe("replication/sqlite checkpoint after a snapshot while another thread wr
     l.insert(2000, 3800);
     l.app.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     const copyBackBytes = MB;
-    const repl = l.start({ checkpointBytes: copyBackBytes, snapshotSeconds: 60 }, { checkIntervalMs: 20, copyBackBytes });
+    const repl = l.start(
+      { checkpointBytes: copyBackBytes, snapshotSeconds: 60 },
+      { checkIntervalMs: 20, copyBackBytes },
+    );
     const put = l.blobs.put.bind(l.blobs);
     l.blobs.put = async (key, data, options) => {
       if (key.endsWith("/snapshot.db")) await sleep(1_000);
@@ -738,7 +899,11 @@ describe("replication/sqlite checkpoint after a snapshot while another thread wr
     await writing;
     l.blobs.put = put;
     const { first, second } = run.value;
-    reportMeasurement("checkpoint after a snapshot", { largestFramesCopiedOnThisThread: copied.largest(), framesCopiedOnThisThread: copied.frames(), longestSliceMs: run.longestMs });
+    reportMeasurement("checkpoint after a snapshot", {
+      largestFramesCopiedOnThisThread: copied.largest(),
+      framesCopiedOnThisThread: copied.frames(),
+      longestSliceMs: run.longestMs,
+    });
     expect(second > first).toBe(true);
     expect(copied.largest()).toBeLessThanOrEqual(Math.floor(copyBackBytes / (4096 + 24)));
     expect(run.longestMs).toBeLessThan(250);
@@ -748,7 +913,9 @@ describe("replication/sqlite checkpoint after a snapshot while another thread wr
 });
 
 describe("replication/sqlite copy-back beside a writer on the event loop's thread with SQLite's own checkpoints", () => {
-  function writerOnThisThread(l: ReturnType<typeof live>): { stop: () => Promise<{ commits: number; largestFramesCopiedBack: number; longestCommitMs: number }> } {
+  function writerOnThisThread(l: ReturnType<typeof live>): {
+    stop: () => Promise<{ commits: number; largestFramesCopiedBack: number; longestCommitMs: number }>;
+  } {
     const { attempted } = walIndex(l.file);
     const insert = l.app.prepare("INSERT INTO t (v) VALUES (?)");
     let writing = true;
@@ -792,7 +959,10 @@ describe("replication/sqlite copy-back beside a writer on the event loop's threa
     const started: { writer: ReturnType<typeof writerOnThisThread> | null } = { writer: null };
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the connection as this
     const exec = DatabaseSync.prototype.exec;
-    const began = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, ...args: Parameters<typeof exec>) {
+    const began = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      ...args: Parameters<typeof exec>
+    ) {
       exec.apply(this, args);
       if (started.writer === null && this !== l.app && args[0] === "BEGIN") started.writer = writerOnThisThread(l);
     });
@@ -807,7 +977,11 @@ describe("replication/sqlite copy-back beside a writer on the event loop's threa
     }
     if (written === null) throw new Error("the module never began its read transaction");
     const generation = expectOk(synced).generation;
-    reportMeasurement("first snapshot beside a writer on this thread", { commits: written.commits, largestFramesCopiedBackByACommit: written.largestFramesCopiedBack, longestCommitMs: written.longestCommitMs });
+    reportMeasurement("first snapshot beside a writer on this thread", {
+      commits: written.commits,
+      largestFramesCopiedBackByACommit: written.largestFramesCopiedBack,
+      longestCommitMs: written.longestCommitMs,
+    });
     expect(written.commits).toBeGreaterThan(5);
     expect(written.largestFramesCopiedBack).toBeLessThanOrEqual(Math.floor(copyBackBytes / (4096 + 24)));
     expectOk(await repl.sync());
@@ -831,7 +1005,11 @@ describe("replication/sqlite copy-back beside a writer on the event loop's threa
     } finally {
       written = await writer.stop();
     }
-    reportMeasurement("checkpoint beside a writer on this thread", { commits: written.commits, largestFramesCopiedBackByACommit: written.largestFramesCopiedBack, longestCommitMs: written.longestCommitMs });
+    reportMeasurement("checkpoint beside a writer on this thread", {
+      commits: written.commits,
+      largestFramesCopiedBackByACommit: written.largestFramesCopiedBack,
+      longestCommitMs: written.longestCommitMs,
+    });
     expect(expectOk(synced).checkpointed).toBe(true);
     expect(written.commits).toBeGreaterThan(5);
     expect(written.largestFramesCopiedBack).toBeLessThanOrEqual(Math.floor(copyBackBytes / (4096 + 24)));
@@ -845,7 +1023,10 @@ describe("replication/sqlite copyBackBytes", () => {
     let count = 0;
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the connection as this
     const exec = DatabaseSync.prototype.exec;
-    const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, ...args: Parameters<typeof exec>) {
+    const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      ...args: Parameters<typeof exec>
+    ) {
       exec.apply(this, args);
       if (this !== app && args[0] === "BEGIN IMMEDIATE") count += 1;
     });
@@ -1070,9 +1251,15 @@ describe("replication/sqlite WAL before the first generation", () => {
     restarts.stop();
     expect(restarts.busy.length).toBeGreaterThanOrEqual(5);
     expect(restarts.busy.every((busy) => busy === 0)).toBe(true);
-    const page = boundaryCast<{ page_count: number; page_size: number }>(l.app.prepare("SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()").get(), "host");
+    const page = boundaryCast<{ page_count: number; page_size: number }>(
+      l.app.prepare("SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()").get(),
+      "host",
+    );
     const databaseBytes = page.page_count * page.page_size;
-    reportMeasurement("WAL before the first generation beside a writer without checkpoints", { maxWalMb: maxWal / MB, databaseMb: databaseBytes / MB });
+    reportMeasurement("WAL before the first generation beside a writer without checkpoints", {
+      maxWalMb: maxWal / MB,
+      databaseMb: databaseBytes / MB,
+    });
     expect(maxWal).toBeLessThan(databaseBytes / 2);
     expect((await repl.status()).lastCheckpointAt).not.toBeNull();
     const generation = expectOk(await repl.sync()).generation;
@@ -1083,7 +1270,14 @@ describe("replication/sqlite WAL before the first generation", () => {
     const l = live();
     const repl = l.start({ checkpointBytes: MB }, { checkIntervalMs: 200 });
     let writing = true;
-    const writer = threadWriter(l.file, { ms: 120_000, commits: 600, rowsPerCommit: 8, holdMs: 10, pauseMs: 0.05, unsynced: true }).finally(() => {
+    const writer = threadWriter(l.file, {
+      ms: 120_000,
+      commits: 600,
+      rowsPerCommit: 8,
+      holdMs: 10,
+      pauseMs: 0.05,
+      unsynced: true,
+    }).finally(() => {
       writing = false;
     });
     let maxWal = 0;
@@ -1092,9 +1286,15 @@ describe("replication/sqlite WAL before the first generation", () => {
       await sleep(5);
     }
     await writer;
-    const page = boundaryCast<{ page_count: number; page_size: number }>(l.app.prepare("SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()").get(), "host");
+    const page = boundaryCast<{ page_count: number; page_size: number }>(
+      l.app.prepare("SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()").get(),
+      "host",
+    );
     const databaseBytes = page.page_count * page.page_size;
-    reportMeasurement("WAL before the first generation beside a writer that holds the write lock almost all the time", { maxWalMb: maxWal / MB, databaseMb: databaseBytes / MB });
+    reportMeasurement("WAL before the first generation beside a writer that holds the write lock almost all the time", {
+      maxWalMb: maxWal / MB,
+      databaseMb: databaseBytes / MB,
+    });
     expect(databaseBytes).toBeGreaterThan(8 * MB);
     expect(maxWal).toBeLessThan(databaseBytes / 2);
     expect((await repl.status()).lastCheckpointAt).not.toBeNull();
@@ -1110,7 +1310,11 @@ describe("replication/sqlite WAL before the first generation", () => {
     expect(l.walSize()).toBe(0);
     const sealed = expectOk(await repl.seal());
     if (sealed === null) throw new Error("expected a seal");
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: sealed.generation, ...fingerprint(l.app), check: "ok" });
+    expect(await restored(l.blobs, l.dir)).toMatchObject({
+      generation: sealed.generation,
+      ...fingerprint(l.app),
+      check: "ok",
+    });
   });
 
   it("seals a first snapshot of everything committed before the first sync after checkpoints copied it into the database file", async () => {
@@ -1120,12 +1324,17 @@ describe("replication/sqlite WAL before the first generation", () => {
     await sleep(100);
     const sealed = expectOk(await repl.seal());
     if (sealed === null) throw new Error("expected a seal");
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: sealed.generation, ...fingerprint(l.app), check: "ok" });
+    expect(await restored(l.blobs, l.dir)).toMatchObject({
+      generation: sealed.generation,
+      ...fingerprint(l.app),
+      check: "ok",
+    });
   });
 });
 
 describe("replication/sqlite after quiesce", () => {
-  const keys = (blobs: ReturnType<typeof memoryBlobs>, suffix: string) => [...blobs.blobs.keys()].filter((key) => key.endsWith(suffix)).sort();
+  const keys = (blobs: ReturnType<typeof memoryBlobs>, suffix: string) =>
+    [...blobs.blobs.keys()].filter((key) => key.endsWith(suffix)).sort();
 
   it("ships the new frames at a sync and skips the checkpoint, the periodic snapshot and the prune although all three are due", async () => {
     const l = live();
@@ -1195,7 +1404,11 @@ describe("replication/sqlite after quiesce", () => {
     if (sealed === null) throw new Error("expected a seal");
     expect((await repl.status()).lastCheckpointAt).toBe(checkpointedAt);
     expect(index.backfilled()).toBe(backfilled);
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: sealed.generation, ...fingerprint(l.app), check: "ok" });
+    expect(await restored(l.blobs, l.dir)).toMatchObject({
+      generation: sealed.generation,
+      ...fingerprint(l.app),
+      check: "ok",
+    });
   }, 30_000);
 
   it("ends the checkpoint of a sync after the copy-back round during which the stop begins, without the copy on this thread", async () => {
@@ -1210,7 +1423,10 @@ describe("replication/sqlite after quiesce", () => {
     for (let i = 0; i < 6; i++) l.insert(100, 3800);
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the connection as this
     const exec = DatabaseSync.prototype.exec;
-    const locked = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, ...args: Parameters<typeof exec>) {
+    const locked = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      ...args: Parameters<typeof exec>
+    ) {
       exec.apply(this, args);
       if (this !== l.app && args[0] === "BEGIN IMMEDIATE") repl.quiesce();
     });
@@ -1224,7 +1440,11 @@ describe("replication/sqlite after quiesce", () => {
     expect((await repl.status()).lastCheckpointAt).toBe(checkpointedAt);
     const sealed = expectOk(await repl.seal());
     if (sealed === null) throw new Error("expected a seal");
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: sealed.generation, ...fingerprint(l.app), check: "ok" });
+    expect(await restored(l.blobs, l.dir)).toMatchObject({
+      generation: sealed.generation,
+      ...fingerprint(l.app),
+      check: "ok",
+    });
   }, 30_000);
 
   it("runs no copy-back worker for a snapshot once the stop begins, so the frames another reader kept from being copied back stay in the WAL", async () => {
@@ -1266,11 +1486,15 @@ describe("replication/sqlite failed snapshot upload", () => {
     const put = l.blobs.put.bind(l.blobs);
     l.blobs.put = async (key, data, options) => {
       const stored = await put(key, data, options);
-      return key.endsWith("/snapshot.db") ? err(failure("TRANSIENT", "the store kept the object but answered an error")) : stored;
+      return key.endsWith("/snapshot.db")
+        ? err(failure("TRANSIENT", "the store kept the object but answered an error"))
+        : stored;
     };
     expect((await repl.sync()).ok).toBe(false);
     l.blobs.put = put;
-    expect([...l.blobs.blobs.keys()].filter((key) => key.endsWith("/snapshot.db"))).toEqual([`replica/gen/${first}/snapshot.db`]);
+    expect([...l.blobs.blobs.keys()].filter((key) => key.endsWith("/snapshot.db"))).toEqual([
+      `replica/gen/${first}/snapshot.db`,
+    ]);
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
   });
 
@@ -1285,14 +1509,19 @@ describe("replication/sqlite failed snapshot upload", () => {
     let unreachable = true;
     l.blobs.put = async (key, data, options) => {
       const stored = await put(key, data, options);
-      return unreachable && key.endsWith("/snapshot.db") ? err(failure("TRANSIENT", "the store kept the object but answered an error")) : stored;
+      return unreachable && key.endsWith("/snapshot.db")
+        ? err(failure("TRANSIENT", "the store kept the object but answered an error"))
+        : stored;
     };
     l.blobs.remove = async (key) => (unreachable ? err(failure("TRANSIENT", "the store is unreachable")) : remove(key));
     const keys = (suffix: string) => [...l.blobs.blobs.keys()].filter((key) => key.endsWith(suffix)).sort();
-    const segments = () => [...l.blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${first}/wal/`)).sort();
+    const segments = () =>
+      [...l.blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${first}/wal/`)).sort();
     expect((await repl.snapshot()).ok).toBe(false);
     const atSnapshot = fingerprint(l.app);
-    const orphan = keys("/snapshot.db").find((key) => !key.includes(first))?.split("/")[2];
+    const orphan = keys("/snapshot.db")
+      .find((key) => !key.includes(first))
+      ?.split("/")[2];
     expect(orphan).toBeDefined();
     const shipped = segments();
     for (let round = 0; round < 3; round++) {
@@ -1390,10 +1619,18 @@ describe("replication/sqlite failed snapshot upload", () => {
   function withoutDeleteRight(l: ReturnType<typeof live>, fields: Record<string, unknown>) {
     const put = l.blobs.put.bind(l.blobs);
     const state = { failing: false, removals: 0 };
-    l.blobs.put = async (key, data, options) => (state.failing && key.endsWith("/snapshot.db") ? err(storageFailure(`store: could not write "${key}"`, Object.assign(new Error("refused"), fields))) : put(key, data, options));
+    l.blobs.put = async (key, data, options) =>
+      state.failing && key.endsWith("/snapshot.db")
+        ? err(storageFailure(`store: could not write "${key}"`, Object.assign(new Error("refused"), fields)))
+        : put(key, data, options);
     l.blobs.remove = async (key) => {
       state.removals += 1;
-      return err(storageFailure(`store: could not remove "${key}"`, Object.assign(new Error("Access Denied"), { name: "AccessDenied" })));
+      return err(
+        storageFailure(
+          `store: could not remove "${key}"`,
+          Object.assign(new Error("Access Denied"), { name: "AccessDenied" }),
+        ),
+      );
     };
     return state;
   }
@@ -1403,23 +1640,26 @@ describe("replication/sqlite failed snapshot upload", () => {
     ["storage-credentials-rejected", { name: "InvalidAccessKeyId", $metadata: { attempts: 1 } }],
     ["storage-read-only", { code: "EROFS", path: "/srv/replica" }],
     ["storage-missing", { name: "NoSuchBucket", $metadata: { attempts: 1 } }],
-  ])("goes on shipping with a key that may not delete after the store refused a snapshot with %s, since nothing was written", async (reason, fields) => {
-    const l = live();
-    l.insert(50, 900);
-    const repl = l.start();
-    const state = withoutDeleteRight(l, fields);
-    const first = expectOk(await repl.sync()).generation;
-    state.failing = true;
-    expect(expectErr(await repl.snapshot(), "TRANSIENT")).toMatchObject({ retryable: false, details: { reason } });
-    l.insert(7, 900);
-    expect(expectOk(await repl.sync())).toMatchObject({ generation: first });
-    expect(state.removals).toBe(0);
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
-    state.failing = false;
-    const second = expectOk(await repl.snapshot()).generation;
-    expect(second).not.toBe(first);
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: second, ...fingerprint(l.app), check: "ok" });
-  });
+  ])(
+    "goes on shipping with a key that may not delete after the store refused a snapshot with %s, since nothing was written",
+    async (reason, fields) => {
+      const l = live();
+      l.insert(50, 900);
+      const repl = l.start();
+      const state = withoutDeleteRight(l, fields);
+      const first = expectOk(await repl.sync()).generation;
+      state.failing = true;
+      expect(expectErr(await repl.snapshot(), "TRANSIENT")).toMatchObject({ retryable: false, details: { reason } });
+      l.insert(7, 900);
+      expect(expectOk(await repl.sync())).toMatchObject({ generation: first });
+      expect(state.removals).toBe(0);
+      expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
+      state.failing = false;
+      const second = expectOk(await repl.snapshot()).generation;
+      expect(second).not.toBe(first);
+      expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: second, ...fingerprint(l.app), check: "ok" });
+    },
+  );
 
   it.each([
     ["storage-unknown", { name: "InternalError" }],
@@ -1428,19 +1668,22 @@ describe("replication/sqlite failed snapshot upload", () => {
     ["storage-unreachable", { code: "ECONNRESET" }],
     ["storage-access-denied", { name: "AccessDenied", $metadata: { attempts: 2 } }],
     ["storage-access-denied", { name: "AccessDenied" }],
-  ])("remembers the key of a snapshot that failed with %s and ships nothing until it can be removed, since the object may exist", async (reason, fields) => {
-    const l = live();
-    l.insert(50, 900);
-    const repl = l.start();
-    const state = withoutDeleteRight(l, fields);
-    expectOk(await repl.sync());
-    state.failing = true;
-    expect(expectErr(await repl.snapshot(), "TRANSIENT")).toMatchObject({ details: { reason } });
-    state.failing = false;
-    l.insert(7, 900);
-    expect(expectErr(await repl.sync(), "TRANSIENT").message).toContain("still to be removed");
-    expect(state.removals).toBeGreaterThanOrEqual(2);
-  });
+  ])(
+    "remembers the key of a snapshot that failed with %s and ships nothing until it can be removed, since the object may exist",
+    async (reason, fields) => {
+      const l = live();
+      l.insert(50, 900);
+      const repl = l.start();
+      const state = withoutDeleteRight(l, fields);
+      expectOk(await repl.sync());
+      state.failing = true;
+      expect(expectErr(await repl.snapshot(), "TRANSIENT")).toMatchObject({ details: { reason } });
+      state.failing = false;
+      l.insert(7, 900);
+      expect(expectErr(await repl.sync(), "TRANSIENT").message).toContain("still to be removed");
+      expect(state.removals).toBeGreaterThanOrEqual(2);
+    },
+  );
 
   it.each([
     ["a folder it may not write to", { code: "EACCES" }],
@@ -1452,7 +1695,8 @@ describe("replication/sqlite failed snapshot upload", () => {
     const repl = l.start();
     const first = expectOk(await repl.sync()).generation;
     const put = l.blobs.put.bind(l.blobs);
-    l.blobs.put = async (key) => err(storageFailure(`store: could not write "${key}"`, Object.assign(new Error("refused"), fields)));
+    l.blobs.put = async (key) =>
+      err(storageFailure(`store: could not write "${key}"`, Object.assign(new Error("refused"), fields)));
     for (let round = 0; round < 5; round += 1) {
       l.insert(5, 900);
       expect(expectErr(await repl.sync(), "TRANSIENT").retryable).toBe(false);

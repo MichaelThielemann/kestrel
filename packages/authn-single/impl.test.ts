@@ -42,7 +42,9 @@ describe("authn/single", () => {
     const authn = createAuthnSingle({ ...config, passwordHash: hashPassword("secret", { format: "scrypt2" }) });
     expect(expectOk(await authn.login({ username: "admin", password: "secret" }))).not.toBeNull();
     expect(expectOk(await authn.login({ username: "admin", password: "Secret" }))).toBeNull();
-    expect(() => createAuthnSingle({ ...config, passwordHash: "scrypt2$16384$8$0$abcd$" + "ab".repeat(64) })).toThrow(/passwordHash must look like/);
+    expect(() => createAuthnSingle({ ...config, passwordHash: "scrypt2$16384$8$0$abcd$" + "ab".repeat(64) })).toThrow(
+      /passwordHash must look like/,
+    );
   });
 
   it("rejects wrong username and missing password", async () => {
@@ -80,7 +82,8 @@ describe("authn/single", () => {
   });
 });
 
-const ctx = (headers: Record<string, string> = {}, payload: Record<string, unknown> = {}) => createContext({ trigger: { kind: "http", name: "t" }, headers, payload });
+const ctx = (headers: Record<string, string> = {}, payload: Record<string, unknown> = {}) =>
+  createContext({ trigger: { kind: "http", name: "t" }, headers, payload });
 
 describe("authn/single steps", () => {
   it("login answers UNAUTHENTICATED on wrong credentials and sets token/identity/result on success", async () => {

@@ -34,8 +34,12 @@ describe("lockDatabaseFile", () => {
     const file = databaseFile();
     const open = lockDatabaseFile(file, "first/module", true);
     try {
-      expect(() => lockDatabaseFile(file, "second/module", false)).toThrow(/second\/module is configured without allowConcurrentProcesses for .*, but first\/module names the same database file allowConcurrentProcesses: true/);
-      expect(() => lockDatabaseFile(file, "second/module", false)).toThrow(expect.objectContaining({ code: "invalid-module-config", module: "second/module" }));
+      expect(() => lockDatabaseFile(file, "second/module", false)).toThrow(
+        /second\/module is configured without allowConcurrentProcesses for .*, but first\/module names the same database file allowConcurrentProcesses: true/,
+      );
+      expect(() => lockDatabaseFile(file, "second/module", false)).toThrow(
+        expect.objectContaining({ code: "invalid-module-config", module: "second/module" }),
+      );
     } finally {
       open.release();
     }
@@ -56,7 +60,9 @@ describe("lockDatabaseFile", () => {
     const claims: unknown = Reflect.get(globalThis, Symbol.for("kestrel.instanceLocks.claims"));
     expect(claims).toBeInstanceOf(Map);
     const lock = lockDatabaseFile(file, "first/module", false);
-    expect(claims instanceof Map && claims.get(lockPath)).toEqual([{ module: "first/module", allowConcurrentProcesses: false }]);
+    expect(claims instanceof Map && claims.get(lockPath)).toEqual([
+      { module: "first/module", allowConcurrentProcesses: false },
+    ]);
     lock.release();
     expect(claims instanceof Map && claims.has(lockPath)).toBe(false);
   });
@@ -73,10 +79,18 @@ describe("withLockHealth", () => {
   it("joins the notes of a healthy module and its lock", () => {
     expect(withLockHealth(held, { ok: true, note: "own" })).toEqual({ ok: true, note: "own; lock note" });
     expect(withLockHealth(held, { ok: true })).toEqual({ ok: true, note: "lock note" });
-    expect(withLockHealth(held, { ok: true, progress: { what: "index", done: 1, total: 2 } })).toEqual({ ok: true, note: "lock note", progress: { what: "index", done: 1, total: 2 } });
+    expect(withLockHealth(held, { ok: true, progress: { what: "index", done: 1, total: 2 } })).toEqual({
+      ok: true,
+      note: "lock note",
+      progress: { what: "index", done: 1, total: 2 },
+    });
   });
 
   it("keeps an unhealthy module's own answer", () => {
-    expect(withLockHealth(held, { ok: false, reason: "own", restartRequired: false })).toEqual({ ok: false, reason: "own", restartRequired: false });
+    expect(withLockHealth(held, { ok: false, reason: "own", restartRequired: false })).toEqual({
+      ok: false,
+      reason: "own",
+      restartRequired: false,
+    });
   });
 });

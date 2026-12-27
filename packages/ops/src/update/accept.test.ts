@@ -11,7 +11,8 @@ afterEach(async () => {
 
 async function runIn(h: UpdateHarness, verdict: "passed" | "failed" | "unverifiable" | null): Promise<UpdateContext> {
   const ctx = await h.context();
-  for (const step of ["gate", "stage", "configuration", "precopy"]) await ctx.journal.record(step, "done", { phase: "deploy" });
+  for (const step of ["gate", "stage", "configuration", "precopy"])
+    await ctx.journal.record(step, "done", { phase: "deploy" });
   await ctx.journal.record("stop", "done", { phase: "deploy", stoppedAt: Date.now() });
   await ctx.journal.record("promote", "done", { phase: "deploy", generation: "20261115T010000Z", nonce: "n1" });
   await ctx.journal.record("start", "started", { phase: "deploy" });

@@ -23,7 +23,13 @@ afterEach(async () => {
 });
 
 function context(from?: string): SourceRuleContext {
-  return { root: dir, scratch: dir, readFile: readFileOrUndefined, answers: new Map(), ...(from === undefined ? {} : { from }) };
+  return {
+    root: dir,
+    scratch: dir,
+    readFile: readFileOrUndefined,
+    answers: new Map(),
+    ...(from === undefined ? {} : { from }),
+  };
 }
 
 async function write(relPath: string, content: string): Promise<string> {
@@ -70,12 +76,19 @@ describe("storage/restore-checksum", () => {
 
   it("reports for a version below 6.1.0 and stays silent from 6.1.0 on", async () => {
     await write("kestrel.config.ts", config(REPLICATION));
-    for (const from of ["6.0.0", "6.0.9", "6.1.0-rc.1"]) expect(await restoreChecksumRule.check(context(from)), from).toHaveLength(1);
-    for (const from of ["6.1.0", "6.1.3", "6.2.0"]) expect(await restoreChecksumRule.check(context(from)), from).toEqual([]);
+    for (const from of ["6.0.0", "6.0.9", "6.1.0-rc.1"])
+      expect(await restoreChecksumRule.check(context(from)), from).toHaveLength(1);
+    for (const from of ["6.1.0", "6.1.3", "6.2.0"])
+      expect(await restoreChecksumRule.check(context(from)), from).toEqual([]);
   });
 
   it("stays silent without either module, for another module with a similar name and outside a config file", async () => {
-    await write("kestrel.config.ts", config('{ use: "@michaelthielemann/kestrel-persistence-sqlite", config: {} }, { use: "./replication-sqlite-extras.ts" }'));
+    await write(
+      "kestrel.config.ts",
+      config(
+        '{ use: "@michaelthielemann/kestrel-persistence-sqlite", config: {} }, { use: "./replication-sqlite-extras.ts" }',
+      ),
+    );
     await write("src/other.ts", config(REPLICATION));
     await write("node_modules/dep/kestrel.config.ts", config(REPLICATION));
     await write("broken/kestrel.config.ts", "export default {{{\n");
@@ -101,17 +114,28 @@ describe("versionBelow", () => {
 describe("storage/restore-checksum on a 6.0 project", () => {
   async function check(extra: string[]): Promise<UpgradeReport> {
     const lines: string[] = [];
-    await runCli(["check", "--root", FIXTURE, "--json", ...extra], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+    await runCli(["check", "--root", FIXTURE, "--json", ...extra], {
+      stdout: (line) => lines.push(line),
+      stderr: () => undefined,
+      forceInstalledMajor: ENGINE_MAJOR - 1,
+    });
     return boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
   }
 
   it("is reported by check for a project from 6.0.1, once per module", async () => {
     const report = await check(["--from", "6.0.1"]);
     const found = report.findings.filter((f) => f.rule === "storage/restore-checksum");
-    expect(found.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel-replication-sqlite", "@michaelthielemann/kestrel-backup-blobstore"]);
+    expect(found.map((f) => f.where.module)).toEqual([
+      "@michaelthielemann/kestrel-replication-sqlite",
+      "@michaelthielemann/kestrel-backup-blobstore",
+    ]);
   });
 
   it("is dropped for a project from 6.1.0, which wrote the checksums, and for one that already runs 7.0", async () => {
-    for (const from of ["6.1.0", "7.0.0"]) expect((await check(["--from", from])).findings.some((f) => f.rule === "storage/restore-checksum"), from).toBe(false);
+    for (const from of ["6.1.0", "7.0.0"])
+      expect(
+        (await check(["--from", from])).findings.some((f) => f.rule === "storage/restore-checksum"),
+        from,
+      ).toBe(false);
   });
 });

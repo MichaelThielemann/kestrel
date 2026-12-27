@@ -1,4 +1,10 @@
-import type { ContentDocument, ContentModel, FieldDefinition, FieldType, TypeDefinition } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  ContentDocument,
+  ContentModel,
+  FieldDefinition,
+  FieldType,
+  TypeDefinition,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -32,9 +38,20 @@ export interface Rows {
   /** Whether something was stored in `locale` of `row`; never for a type without a localized field. */
   isStored: (typeName: string, row: Document, locale: string | undefined) => boolean;
   /** Whether a write of `fields` is the first to store content in `locale` of `row`, whatever their values. */
-  isFirst: (typeName: string, row: Document | null, fields: Record<string, unknown>, locale: string | undefined) => boolean;
+  isFirst: (
+    typeName: string,
+    row: Document | null,
+    fields: Record<string, unknown>,
+    locale: string | undefined,
+  ) => boolean;
   /** The columns that record when the content of `locale` changed: a time for a write that changes it or stores it first, and what `keptStamps` finds for one that does neither. */
-  stampPatch: (typeName: string, existing: Document | null, written: Written, locale: string | undefined, at: number) => Record<string, unknown>;
+  stampPatch: (
+    typeName: string,
+    existing: Document | null,
+    written: Written,
+    locale: string | undefined,
+    at: number,
+  ) => Record<string, unknown>;
   fromRow: (typeName: string, row: Document, locale: string | undefined, fallback?: boolean) => ContentDocument;
   toFilter: (typeName: string, filter: Filter, locale: string | undefined) => Filter;
 }
@@ -49,29 +66,55 @@ export function createRows(model: ContentModel, emptyTexts: EmptyTexts): Rows {
     if (!type) throw new Error(`content/default: unknown type "${name}"`);
     return type;
   };
-  const column = (field: string, def: FieldDefinition, locale: string | undefined): string => (def.localized ? localizedColumn(field, locale ?? "") : field);
+  const column = (field: string, def: FieldDefinition, locale: string | undefined): string =>
+    def.localized ? localizedColumn(field, locale ?? "") : field;
 
   const localizedFieldsOf = (typeName: string): Array<[string, FieldDefinition]> =>
-    Object.entries(typeOf(typeName).fields).map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition]).filter(([, def]) => def.localized);
-  const isTracked = (typeName: string): boolean => defaultLocale !== undefined && locales.length > 0 && localizedFieldsOf(typeName).length > 0;
+    Object.entries(typeOf(typeName).fields)
+      .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
+      .filter(([, def]) => def.localized);
+  const isTracked = (typeName: string): boolean =>
+    defaultLocale !== undefined && locales.length > 0 && localizedFieldsOf(typeName).length > 0;
 
-  const toRow = (typeName: string, fields: Record<string, unknown>, locale: string | undefined): Record<string, unknown> => {
+  const toRow = (
+    typeName: string,
+    fields: Record<string, unknown>,
+    locale: string | undefined,
+  ): Record<string, unknown> => {
     const type = typeOf(typeName);
     const row: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(fields)) row[column(field, contentFieldDefinition(boundaryCast<FieldType | FieldDefinition>(type.fields[field], "host")), locale)] = value;
+    for (const [field, value] of Object.entries(fields))
+      row[
+        column(
+          field,
+          contentFieldDefinition(boundaryCast<FieldType | FieldDefinition>(type.fields[field], "host")),
+          locale,
+        )
+      ] = value;
     return row;
   };
 
-  const translationsOf = (typeName: string, row: Document): Record<string, boolean> => translatedLocales(typeOf(typeName), row, locales);
+  const translationsOf = (typeName: string, row: Document): Record<string, boolean> =>
+    translatedLocales(typeOf(typeName), row, locales);
 
-  const isStoredIn: Rows["isStored"] = (typeName, row, locale) => locale !== undefined && isStored(typeOf(typeName), row, locale);
-  const isFirst: Rows["isFirst"] = (typeName, row, fields, locale) => namesContent(typeOf(typeName).fields, fields) && (row === null || !isStoredIn(typeName, row, locale));
+  const isStoredIn: Rows["isStored"] = (typeName, row, locale) =>
+    locale !== undefined && isStored(typeOf(typeName), row, locale);
+  const isFirst: Rows["isFirst"] = (typeName, row, fields, locale) =>
+    namesContent(typeOf(typeName).fields, fields) && (row === null || !isStoredIn(typeName, row, locale));
 
   const stampPatch: Rows["stampPatch"] = (typeName, existing, { fields, columns, whole, amends }, locale, at) => {
     if (locale === undefined || defaultLocale === undefined || !isTracked(typeName)) return {};
     if (amends === true && existing !== null && !isStoredIn(typeName, existing, locale)) return {};
     const values = whole ?? fields;
-    const changed = localizedFieldsOf(typeName).some(([field, def]) => def.type !== "enum" && (whole !== undefined || Object.hasOwn(fields, field)) && !deepEqual(values[field] ?? null, emptyTexts.stored(typeName, field, existing?.[column(field, def, locale)], locale) ?? null));
+    const changed = localizedFieldsOf(typeName).some(
+      ([field, def]) =>
+        def.type !== "enum" &&
+        (whole !== undefined || Object.hasOwn(fields, field)) &&
+        !deepEqual(
+          values[field] ?? null,
+          emptyTexts.stored(typeName, field, existing?.[column(field, def, locale)], locale) ?? null,
+        ),
+    );
     if (changed || isFirst(typeName, existing, fields, locale)) return stampsOf(existing, locale, defaultLocale, at);
     return existing === null ? {} : keptStamps(typeOf(typeName), existing, columns, locales);
   };
@@ -92,9 +135,12 @@ export function createRows(model: ContentModel, emptyTexts: EmptyTexts): Rows {
         if (fallback && locale !== undefined) origins[field] = locale;
         continue;
       }
-      const inherited = fallback ? emptyTexts.shown(typeName, field, row[column(field, def, defaultLocale)], defaultLocale) : undefined;
+      const inherited = fallback
+        ? emptyTexts.shown(typeName, field, row[column(field, def, defaultLocale)], defaultLocale)
+        : undefined;
       doc[field] = inherited ?? null;
-      if (fallback && inherited !== undefined && inherited !== null && defaultLocale !== undefined) origins[field] = defaultLocale;
+      if (fallback && inherited !== undefined && inherited !== null && defaultLocale !== undefined)
+        origins[field] = defaultLocale;
     }
     if (fallback) doc._locales = origins;
     if (locales.length > 0) doc._translations = translationsOf(typeName, row);
@@ -116,5 +162,16 @@ export function createRows(model: ContentModel, emptyTexts: EmptyTexts): Rows {
     return out;
   };
 
-  return { typeOf, column, isTracked, toRow, translationsOf, isStored: isStoredIn, isFirst, stampPatch, fromRow, toFilter };
+  return {
+    typeOf,
+    column,
+    isTracked,
+    toRow,
+    translationsOf,
+    isStored: isStoredIn,
+    isFirst,
+    stampPatch,
+    fromRow,
+    toFilter,
+  };
 }

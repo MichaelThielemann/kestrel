@@ -7,14 +7,29 @@ import type { InputRegister } from "./register.ts";
 
 /** The steps that declare a limit and cannot be run here, each with what covers it instead. */
 export const NOT_RUN: Readonly<Record<string, string>> = {
-  "authn/multi authn.createUserWithRoles:<arg>": "the example fixes no roles; examples/minimal/accountGrantors.test.ts sends a longer name",
-  "bulk/default bulk.start:<arg>": "no example configures the module; packages/bulk-default/media.test.ts starts a move to a longer folder",
+  "authn/multi authn.createUserWithRoles:<arg>":
+    "the example fixes no roles; examples/minimal/accountGrantors.test.ts sends a longer name",
+  "bulk/default bulk.start:<arg>":
+    "no example configures the module; packages/bulk-default/media.test.ts starts a move to a longer folder",
 };
 
-const FILE = { field: "file", filename: "a.pdf", contentType: "application/pdf", data: new TextEncoder().encode("%PDF-1.7") };
+const FILE = {
+  field: "file",
+  filename: "a.pdf",
+  contentType: "application/pdf",
+  data: new TextEncoder().encode("%PDF-1.7"),
+};
 
 function send(kestrel: Kestrel, spec: string, body: unknown, id = "", caller?: string): Promise<StepResult> {
-  return kestrel.steps.resolve(spec).fn({ ...createContext({ trigger: { kind: caller === undefined ? "event" : "http", name: "declared lengths" }, body: boundaryCast<Record<string, unknown>>(body, "host"), params: { id, path: "folder" }, files: [FILE] }), ...(caller === undefined ? {} : { identity: { id: caller, claims: {} } }) });
+  return kestrel.steps.resolve(spec).fn({
+    ...createContext({
+      trigger: { kind: caller === undefined ? "event" : "http", name: "declared lengths" },
+      body: boundaryCast<Record<string, unknown>>(body, "host"),
+      params: { id, path: "folder" },
+      files: [FILE],
+    }),
+    ...(caller === undefined ? {} : { identity: { id: caller, claims: {} } }),
+  });
 }
 
 async function storedBy(kestrel: Kestrel, spec: string, body: Record<string, unknown>): Promise<string> {
@@ -29,10 +44,21 @@ async function storedBy(kestrel: Kestrel, spec: string, body: Record<string, unk
  * Runs each step that declares a limit it judges itself, with a text of one character more, against an account and a file
  * that are stored. Answers one line per field whose step does not refuse it with `too-long`, and per entry of `notRun` no field needs.
  */
-export async function lengthsNotJudged(kestrel: Kestrel, register: InputRegister, notRun: Readonly<Record<string, string>> = NOT_RUN): Promise<string[]> {
-  const caller = await storedBy(kestrel, "authn.createUser", { username: "declared-lengths-admin", password: "a long password 1", roles: ["admin"] });
+export async function lengthsNotJudged(
+  kestrel: Kestrel,
+  register: InputRegister,
+  notRun: Readonly<Record<string, string>> = NOT_RUN,
+): Promise<string[]> {
+  const caller = await storedBy(kestrel, "authn.createUser", {
+    username: "declared-lengths-admin",
+    password: "a long password 1",
+    roles: ["admin"],
+  });
   const ids: Readonly<Record<string, string>> = {
-    "authn/multi": await storedBy(kestrel, "authn.createUser", { username: "declared-lengths", password: "a long password 1" }),
+    "authn/multi": await storedBy(kestrel, "authn.createUser", {
+      username: "declared-lengths",
+      password: "a long password 1",
+    }),
     "media/default": await storedBy(kestrel, "media.upload", {}),
   };
   const lines: string[] = [];

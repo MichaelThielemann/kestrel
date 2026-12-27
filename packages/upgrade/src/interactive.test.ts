@@ -19,11 +19,44 @@ const verifyPathRule: Rule = {
     const file = join(ctx.root, "pipelines", `${PIPELINE}.ts`);
     const source = ctx.readFile(file);
     if (source === undefined || source.includes("authn.verifyUser:")) return [];
-    const base = { id: `host/verify-path:${PIPELINE}`, rule: "host/verify-path", severity: "error" as const, tier: "source" as const, where: { pipeline: PIPELINE, file }, message: `pipeline "${PIPELINE}" reassigns authors without verifying the target`, docs: "n/a" };
+    const base = {
+      id: `host/verify-path:${PIPELINE}`,
+      rule: "host/verify-path",
+      severity: "error" as const,
+      tier: "source" as const,
+      where: { pipeline: PIPELINE, file },
+      message: `pipeline "${PIPELINE}" reassigns authors without verifying the target`,
+      docs: "n/a",
+    };
     const answer = ctx.answers.get(QUESTION);
-    if (answer === undefined) return [{ ...base, suggestion: "choose the path", fix: { kind: "ask", question: QUESTION, prompt: "authn.verifyUser reads which path?", choices: ["reassignTo", "result.reassignTo"], closedChoices: true, defaultValue: "reassignTo" } }];
-    const edit = insertPipelineStep(file, source, { pipelineName: PIPELINE, anchorStep: "revisions.reassignAuthor", position: "before", newStep: `authn.verifyUser:${answer}` });
-    return [{ ...base, suggestion: `insert authn.verifyUser:${answer}`, fix: edit === undefined ? { kind: "manual" } : { kind: "auto", edits: [edit] } }];
+    if (answer === undefined)
+      return [
+        {
+          ...base,
+          suggestion: "choose the path",
+          fix: {
+            kind: "ask",
+            question: QUESTION,
+            prompt: "authn.verifyUser reads which path?",
+            choices: ["reassignTo", "result.reassignTo"],
+            closedChoices: true,
+            defaultValue: "reassignTo",
+          },
+        },
+      ];
+    const edit = insertPipelineStep(file, source, {
+      pipelineName: PIPELINE,
+      anchorStep: "revisions.reassignAuthor",
+      position: "before",
+      newStep: `authn.verifyUser:${answer}`,
+    });
+    return [
+      {
+        ...base,
+        suggestion: `insert authn.verifyUser:${answer}`,
+        fix: edit === undefined ? { kind: "manual" } : { kind: "auto", edits: [edit] },
+      },
+    ];
   },
 };
 
@@ -32,7 +65,13 @@ const plugin: UpgradePlugin = {
   detect: () => true,
   load: (_root, scratch) =>
     Promise.resolve({
-      project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [{ name: PIPELINE, steps: STEPS }] }, kind: "host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [{ file: join(scratch, "pipelines", `${PIPELINE}.ts`), pipelines: [PIPELINE] }] },
+      project: {
+        input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [{ name: PIPELINE, steps: STEPS }] },
+        kind: "host",
+        configFile: join(scratch, "host.config.ts"),
+        moduleFiles: new Map(),
+        pipelineFiles: [{ file: join(scratch, "pipelines", `${PIPELINE}.ts`), pipelines: [PIPELINE] }],
+      },
       issues: [],
     }),
   rules: [verifyPathRule],
@@ -50,7 +89,19 @@ let dir: string;
 beforeEach(async () => {
   dir = tempDir("kestrel-upgrade-interactive-");
   await mkdir(join(dir, "pipelines"));
-  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", private: true, dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE }, devDependencies: { "@michaelthielemann/kestrel-cli": KESTREL_RANGE } }, null, 2));
+  await writeFile(
+    join(dir, "package.json"),
+    JSON.stringify(
+      {
+        name: "app",
+        private: true,
+        dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE },
+        devDependencies: { "@michaelthielemann/kestrel-cli": KESTREL_RANGE },
+      },
+      null,
+      2,
+    ),
+  );
   await writeFile(join(dir, "host.config.ts"), "export default {};\n");
   await writeFile(join(dir, "pipelines", `${PIPELINE}.ts`), PIPELINE_SOURCE);
 });
@@ -62,7 +113,10 @@ function run(argv: string[], options: Parameters<typeof runUpgradeCli>[1] = {}):
   return runUpgradeCli(argv, { stdout: () => undefined, stderr: () => undefined, plugins: [plugin], ...options });
 }
 
-async function runJson(argv: string[], options: Parameters<typeof runUpgradeCli>[1] = {}): Promise<{ code: number; report: UpgradeReport }> {
+async function runJson(
+  argv: string[],
+  options: Parameters<typeof runUpgradeCli>[1] = {},
+): Promise<{ code: number; report: UpgradeReport }> {
   const lines: string[] = [];
   const code = await run(argv, { stdout: (line) => lines.push(line), ...options });
   return { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json") };
@@ -77,7 +131,11 @@ describe("non-interactive: never prompts", () => {
 
   it("fix without --write previews and never asks", async () => {
     const lines: string[] = [];
-    await run(["fix", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, isInteractive: false });
+    await run(["fix", "--root", dir, "--json"], {
+      stdout: (l) => lines.push(l),
+      stderr: () => undefined,
+      isInteractive: false,
+    });
     const reportLine = lines.find((l) => l.startsWith("{"));
     const report = boundaryCast<UpgradeReport>(JSON.parse(reportLine ?? "{}"), "json");
     const finding = report.findings.find((f) => f.rule === "host/verify-path");
@@ -85,9 +143,15 @@ describe("non-interactive: never prompts", () => {
   });
 
   it("fix --write without a TTY and without --yes writes nothing and exits 2", async () => {
-        const before = readFileSync(join(dir, "pipelines", `${PIPELINE}.ts`), "utf8");
+    const before = readFileSync(join(dir, "pipelines", `${PIPELINE}.ts`), "utf8");
     let errored = "";
-    const code = await run(["fix", "--root", dir, "--write"], { stdout: () => undefined, stderr: (l) => { errored = l; }, isInteractive: false });
+    const code = await run(["fix", "--root", dir, "--write"], {
+      stdout: () => undefined,
+      stderr: (l) => {
+        errored = l;
+      },
+      isInteractive: false,
+    });
     expect(code).toBe(2);
     expect(errored).toContain("TTY");
     expect(readFileSync(join(dir, "pipelines", `${PIPELINE}.ts`), "utf8")).toBe(before);
@@ -96,9 +160,13 @@ describe("non-interactive: never prompts", () => {
 
 describe("--answers resolves a question without a TTY", () => {
   it("applies the chosen path and writes under --yes", async () => {
-        const answersFile = join(dir, "answers.json");
+    const answersFile = join(dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ [QUESTION]: "reassignTo" }));
-    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], { stdout: () => undefined, stderr: () => undefined, isInteractive: false });
+    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], {
+      stdout: () => undefined,
+      stderr: () => undefined,
+      isInteractive: false,
+    });
     expect(code).toBe(1);
     const text = await readFile(join(dir, "pipelines", "retryReassignRevisionAuthor.ts"), "utf8");
     expect(text).toContain('"authn.verifyUser:reassignTo", "revisions.reassignAuthor"');
@@ -108,7 +176,11 @@ describe("--answers resolves a question without a TTY", () => {
     const answersFile = join(dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ [QUESTION]: "reassignTo" }));
     const lines: string[] = [];
-    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], { stdout: (l) => lines.push(l), stderr: (l) => lines.push(l), isInteractive: false });
+    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], {
+      stdout: (l) => lines.push(l),
+      stderr: (l) => lines.push(l),
+      isInteractive: false,
+    });
     expect(code).toBe(1);
     expect(lines.some((l) => l.startsWith("wrote "))).toBe(true);
     expect(lines.some((l) => l.includes("package.json"))).toBe(false);
@@ -119,14 +191,25 @@ describe("--answers resolves a question without a TTY", () => {
     const answersFile = join(dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ [QUESTION]: "somewhere" }));
     const errored: string[] = [];
-    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], { stdout: () => undefined, stderr: (l) => errored.push(l), isInteractive: false });
+    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], {
+      stdout: () => undefined,
+      stderr: (l) => errored.push(l),
+      isInteractive: false,
+    });
     expect(code).toBe(2);
-    expect(errored).toContain(`--answers: "${QUESTION}" is "somewhere", which is not one of its choices: reassignTo, result.reassignTo`);
+    expect(errored).toContain(
+      `--answers: "${QUESTION}" is "somewhere", which is not one of its choices: reassignTo, result.reassignTo`,
+    );
   });
 
   it("names the answers file and why it cannot be read", async () => {
     const errored: string[] = [];
-    const answers = async (path: string): Promise<number> => run(["fix", "--root", dir, "--write", "--yes", "--answers", path], { stdout: () => undefined, stderr: (l) => errored.push(l), isInteractive: false });
+    const answers = async (path: string): Promise<number> =>
+      run(["fix", "--root", dir, "--write", "--yes", "--answers", path], {
+        stdout: () => undefined,
+        stderr: (l) => errored.push(l),
+        isInteractive: false,
+      });
     const absent = join(dir, "absent.json");
     expect(await answers(absent)).toBe(2);
     expect(errored.at(-1)).toBe(`fix failed: the --answers file "${absent}" cannot be read: it does not exist`);
@@ -137,22 +220,30 @@ describe("--answers resolves a question without a TTY", () => {
   });
 
   it("warns, and still runs, when the answers file names an id this run never asked", async () => {
-        const answersFile = join(dir, "answers.json");
+    const answersFile = join(dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ "nope:not-a-real-question": "yes" }));
     const errored: string[] = [];
-    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], { stdout: () => undefined, stderr: (l) => errored.push(l), isInteractive: false });
+    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], {
+      stdout: () => undefined,
+      stderr: (l) => errored.push(l),
+      isInteractive: false,
+    });
     expect(code).not.toBe(2);
     expect(errored.some((l) => l.startsWith("warning:") && l.includes("nope:not-a-real-question"))).toBe(true);
   });
 
   it("notes, but does not refuse, a stale answer belonging to a known rule's question family", async () => {
-        const answersFile = join(dir, "answers.json");
+    const answersFile = join(dir, "answers.json");
     await writeFile(
       answersFile,
       JSON.stringify({ [QUESTION]: "reassignTo", "emits:aModuleFromAnEarlierPass": "none" }),
     );
     const lines: string[] = [];
-    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], { stdout: (l) => lines.push(l), stderr: (l) => lines.push(l), isInteractive: false });
+    const code = await run(["fix", "--root", dir, "--write", "--yes", "--answers", answersFile], {
+      stdout: (l) => lines.push(l),
+      stderr: (l) => lines.push(l),
+      isInteractive: false,
+    });
     expect(code).toBe(1);
     expect(lines.some((l) => l.includes("emits:aModuleFromAnEarlierPass") && l.includes("stale"))).toBe(true);
     const text = await readFile(join(dir, "pipelines", "retryReassignRevisionAuthor.ts"), "utf8");
@@ -162,7 +253,7 @@ describe("--answers resolves a question without a TTY", () => {
 
 describe("a scripted TTY prompt", () => {
   it("is asked the question, in order, and its answer is applied", async () => {
-        const asked: string[] = [];
+    const asked: string[] = [];
     const code = await run(["fix", "--root", dir, "--write"], {
       stdout: () => undefined,
       stderr: () => undefined,
@@ -180,7 +271,7 @@ describe("a scripted TTY prompt", () => {
   });
 
   it("shows a diff on demand (d) before asking again, then honours n to skip a file", async () => {
-        const target = join(dir, "pipelines", "retryReassignRevisionAuthor.ts");
+    const target = join(dir, "pipelines", "retryReassignRevisionAuthor.ts");
     const before = readFileSync(target, "utf8");
     const seenDiffs: string[] = [];
     let fileAsked = 0;
@@ -204,8 +295,10 @@ describe("a scripted TTY prompt", () => {
   });
 
   describe("the write question", () => {
-    async function runWithAnswers(answers: string[]): Promise<{ fileQuestions: number; before: string; after: string }> {
-            const path = join(dir, "pipelines", "retryReassignRevisionAuthor.ts");
+    async function runWithAnswers(
+      answers: string[],
+    ): Promise<{ fileQuestions: number; before: string; after: string }> {
+      const path = join(dir, "pipelines", "retryReassignRevisionAuthor.ts");
       const before = readFileSync(path, "utf8");
       let fileQuestions = 0;
       await run(["fix", "--root", dir, "--write"], {

@@ -30,9 +30,14 @@ export function publicTypeOf(contentType: string): string {
 
 /** The failure that `what` could not be read, for a contract that knows only `TRANSIENT`; any other code of its cause is a defect and throws. */
 export function unread(error: KestrelError, what: string): KestrelError<"TRANSIENT"> {
-  if (error.code !== "TRANSIENT") throw new Error(`images/default: unexpected store error ${error.code}: ${error.message}`, { cause: error });
+  if (error.code !== "TRANSIENT")
+    throw new Error(`images/default: unexpected store error ${error.code}: ${error.message}`, { cause: error });
   const reason = storageReasonOf(error);
-  return failure("TRANSIENT", `images/default: could not read ${what}${reason === "storage-unknown" ? "" : `: ${STORAGE_REASONS[reason].text}`}`, { cause: error });
+  return failure(
+    "TRANSIENT",
+    `images/default: could not read ${what}${reason === "storage-unknown" ? "" : `: ${STORAGE_REASONS[reason].text}`}`,
+    { cause: error },
+  );
 }
 
 export function errorMessage(cause: unknown): string {
@@ -71,7 +76,10 @@ export function takeTurns(lists: string[][], limit: number): string[] {
   return [...ids];
 }
 
-export async function pool<T>(tasks: Array<() => Promise<Result<T, KestrelError>>>, limit: number): Promise<Result<T[], KestrelError>> {
+export async function pool<T>(
+  tasks: Array<() => Promise<Result<T, KestrelError>>>,
+  limit: number,
+): Promise<Result<T[], KestrelError>> {
   const results: T[] = [];
   let index = 0;
   let failureError: KestrelError | undefined;
@@ -124,14 +132,21 @@ export const FRAMING_ATTEMPTS = 20;
 
 export function sameFraming(a: Framing, b: Framing): boolean {
   const keys = Object.keys(a.crops);
-  return sameRect(a.focus, b.focus) && keys.length === Object.keys(b.crops).length && keys.every((key) => sameRect(a.crops[key] ?? null, b.crops[key] ?? null));
+  return (
+    sameRect(a.focus, b.focus) &&
+    keys.length === Object.keys(b.crops).length &&
+    keys.every((key) => sameRect(a.crops[key] ?? null, b.crops[key] ?? null))
+  );
 }
 
 export function isEmptyFraming(framing: Framing): boolean {
   return framing.focus === null && Object.keys(framing.crops).length === 0;
 }
 
-export function trashVersionOf(versions: Readonly<Record<string, number>> | undefined, mediaId: string): number | undefined {
+export function trashVersionOf(
+  versions: Readonly<Record<string, number>> | undefined,
+  mediaId: string,
+): number | undefined {
   const version = versions?.[mediaId];
   return version !== undefined && Number.isSafeInteger(version) && version >= 0 ? version : undefined;
 }

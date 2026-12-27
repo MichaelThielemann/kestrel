@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 
-const credential = z.union([z.object({ env: z.string().min(1) }).strict(), z.object({ command: z.array(z.string().min(1)).min(1) }).strict()]);
+const credential = z.union([
+  z.object({ env: z.string().min(1) }).strict(),
+  z.object({ command: z.array(z.string().min(1)).min(1) }).strict(),
+]);
 
 /** The `target` block of an environment in `kestrel.environments.json` that names this adapter. */
 export const configSchema = z
@@ -35,6 +38,11 @@ export type CloudFoundryConfig = z.infer<typeof configSchema>;
 /** Validates a `target` block; an invalid one is a configuration error (exit 2). */
 export function parseConfig(raw: Record<string, unknown>): CloudFoundryConfig {
   const parsed = configSchema.safeParse(raw);
-  if (!parsed.success) throw new OpsError(`target cloudfoundry: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(block)"}: ${i.message}`).join("; ")}`, 2, "target");
+  if (!parsed.success)
+    throw new OpsError(
+      `target cloudfoundry: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(block)"}: ${i.message}`).join("; ")}`,
+      2,
+      "target",
+    );
   return parsed.data;
 }

@@ -32,7 +32,9 @@ describe("the virtual time of the update tests", () => {
   it("names a loop that reads the clock without waiting, instead of standing still in it", async () => {
     const ctx = await (await running(1)).context();
     ctx.poll = { ...ctx.poll, sleep: async () => undefined };
-    await expect(replicaLag(ctx, NEVER_PLACED, WAITING)).rejects.toThrow("the clock was read more than 1000 times without a wait in between");
+    await expect(replicaLag(ctx, NEVER_PLACED, WAITING)).rejects.toThrow(
+      "the clock was read more than 1000 times without a wait in between",
+    );
     await passTime(1);
     expect(ctx.clock()).toBe(Date.now());
   });

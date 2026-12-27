@@ -15,7 +15,12 @@ const RANGES = [
   ["day of week", 0, 7],
 ] as const;
 
-function parseField(field: string, label: string, min: number, max: number): { values: Set<number>; restricted: boolean } {
+function parseField(
+  field: string,
+  label: string,
+  min: number,
+  max: number,
+): { values: Set<number>; restricted: boolean } {
   const values = new Set<number>();
   let restricted = false;
   for (const part of field.split(",")) {
@@ -53,7 +58,8 @@ function partProblem(part: string): string | undefined {
   if (range === "*") return undefined;
   const bounds = range.split("-");
   if (bounds.length > 2) return "has more than one - in its range";
-  if (bounds.some((bound) => bound === "")) return bounds.length === 2 ? "range needs a number on both sides of -" : undefined;
+  if (bounds.some((bound) => bound === ""))
+    return bounds.length === 2 ? "range needs a number on both sides of -" : undefined;
   const bad = bounds.find((bound) => !DECIMAL.test(bound));
   return bad === undefined ? undefined : `"${bad}" is not a decimal number`;
 }
@@ -79,11 +85,19 @@ export function cronSyntaxProblems(expression: string): string[] {
 
 export function parseCron(expression: string): CronSpec {
   const [minute, hour, dayOfMonth, month, dayOfWeek, ...rest] = expression.trim().split(/\s+/);
-  if (minute === undefined || hour === undefined || dayOfMonth === undefined || month === undefined || dayOfWeek === undefined || rest.length > 0) {
+  if (
+    minute === undefined ||
+    hour === undefined ||
+    dayOfMonth === undefined ||
+    month === undefined ||
+    dayOfWeek === undefined ||
+    rest.length > 0
+  ) {
     throw new Error(`cron expression "${expression}" must have 5 fields`);
   }
   const syntax = cronSyntaxProblems(expression);
-  if (syntax.length > 0) throw new Error(`cron expression "${expression}" is outside the documented syntax: ${syntax.join("; ")}`);
+  if (syntax.length > 0)
+    throw new Error(`cron expression "${expression}" is outside the documented syntax: ${syntax.join("; ")}`);
   const [minuteRange, hourRange, dayOfMonthRange, monthRange, dayOfWeekRange] = RANGES;
   const parsed = {
     minute: parseField(minute, ...minuteRange),
@@ -117,7 +131,13 @@ interface WallClock {
 
 export type CronClock = (date: Date) => WallClock;
 
-const processClock: CronClock = (date) => ({ minute: date.getMinutes(), hour: date.getHours(), dayOfMonth: date.getDate(), month: date.getMonth() + 1, dayOfWeek: date.getDay() });
+const processClock: CronClock = (date) => ({
+  minute: date.getMinutes(),
+  hour: date.getHours(),
+  dayOfMonth: date.getDate(),
+  month: date.getMonth() + 1,
+  dayOfWeek: date.getDay(),
+});
 
 /** Whether `name` is an IANA time zone of this runtime; a fixed offset such as `+01:00` is none. */
 export function isTimeZone(name: string): boolean {
@@ -131,14 +151,28 @@ export function isTimeZone(name: string): boolean {
 /** Reads a moment as the wall clock of `timeZone`, or of the process when none is given. */
 export function createCronClock(timeZone?: string): CronClock {
   if (timeZone === undefined) return processClock;
-  const format = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+  });
   return (date) => {
     const parts = new Map(format.formatToParts(date).map((part) => [part.type, Number(part.value)]));
     const part = (type: Intl.DateTimeFormatPartTypes) => parts.get(type) ?? Number.NaN;
     const year = part("year");
     const month = part("month");
     const dayOfMonth = part("day");
-    return { minute: part("minute"), hour: part("hour"), dayOfMonth, month, dayOfWeek: new Date(Date.UTC(year, month - 1, dayOfMonth)).getUTCDay() };
+    return {
+      minute: part("minute"),
+      hour: part("hour"),
+      dayOfMonth,
+      month,
+      dayOfWeek: new Date(Date.UTC(year, month - 1, dayOfMonth)).getUTCDay(),
+    };
   };
 }
 

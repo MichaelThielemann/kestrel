@@ -81,23 +81,34 @@ export async function createInbox(config: InboxConfig, deps: InboxDeps): Promise
   const { db } = deps;
   const clock = deps.now ?? Date.now;
 
-  const prepared = await db.ensureCollection(MESSAGES, {
-    userId: "string",
-    type: "string",
-    params: "json",
-    createdAt: "number",
-    expiresAt: "number",
-    read: "boolean",
-    sourceEventId: { type: "string", unique: true },
-  }, { indexes: [["userId", "createdAt"], ["expiresAt"]] });
+  const prepared = await db.ensureCollection(
+    MESSAGES,
+    {
+      userId: "string",
+      type: "string",
+      params: "json",
+      createdAt: "number",
+      expiresAt: "number",
+      read: "boolean",
+      sourceEventId: { type: "string", unique: true },
+    },
+    { indexes: [["userId", "createdAt"], ["expiresAt"]] },
+  );
   if (isErr(prepared)) throw new Error(`inbox/default: cannot prepare "${MESSAGES}": ${prepared.error.message}`);
 
   const live = (userId: string): Record<string, unknown> => ({ userId, expiresAt: { gt: clock() } });
-  const selected = (userId: string, selection: Selection): Record<string, unknown> => ({ ...live(userId), ...("all" in selection ? {} : { id: { in: [...selection.ids] } }) });
+  const selected = (userId: string, selection: Selection): Record<string, unknown> => ({
+    ...live(userId),
+    ...("all" in selection ? {} : { id: { in: [...selection.ids] } }),
+  });
 
   const trim = async (userId: string): Promise<Result<void, PersistenceError>> => {
     for (;;) {
-      const excess = await db.findMany<MessageRow>(MESSAGES, { userId }, { sort: { createdAt: "desc" }, offset: config.maxPerUser, limit: CAP_BATCH, withTotal: false });
+      const excess = await db.findMany<MessageRow>(
+        MESSAGES,
+        { userId },
+        { sort: { createdAt: "desc" }, offset: config.maxPerUser, limit: CAP_BATCH, withTotal: false },
+      );
       if (isErr(excess)) return excess;
       if (excess.value.items.length === 0) return ok(undefined);
       const removed = await db.deleteMany(MESSAGES, { id: { in: excess.value.items.map((row) => row.id) } });
@@ -109,7 +120,15 @@ export async function createInbox(config: InboxConfig, deps: InboxDeps): Promise
   return {
     async deliver(message) {
       const at = clock();
-      const created = await db.createOne<MessageRow>(MESSAGES, { userId: message.userId, type: message.type, params: message.params, createdAt: at, expiresAt: at + config.retentionDays * DAY_MS, read: false, sourceEventId: message.sourceEventId });
+      const created = await db.createOne<MessageRow>(MESSAGES, {
+        userId: message.userId,
+        type: message.type,
+        params: message.params,
+        createdAt: at,
+        expiresAt: at + config.retentionDays * DAY_MS,
+        read: false,
+        sourceEventId: message.sourceEventId,
+      });
       if (isErr(created)) return created.error.code === "CONFLICT" ? ok("duplicate") : created;
       const trimmed = await trim(message.userId);
       if (isErr(trimmed)) return trimmed;
@@ -117,7 +136,12 @@ export async function createInbox(config: InboxConfig, deps: InboxDeps): Promise
     },
 
     async list(userId, options) {
-      const page = await db.findMany<MessageRow>(MESSAGES, live(userId), { sort: { createdAt: "desc" }, limit: options.limit, offset: options.offset, withTotal: true });
+      const page = await db.findMany<MessageRow>(MESSAGES, live(userId), {
+        sort: { createdAt: "desc" },
+        limit: options.limit,
+        offset: options.offset,
+        withTotal: true,
+      });
       if (isErr(page)) return page;
       const unread = await db.count(MESSAGES, { ...live(userId), read: false });
       if (isErr(unread)) return unread;

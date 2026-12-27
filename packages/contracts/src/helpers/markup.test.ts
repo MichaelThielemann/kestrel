@@ -1,10 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { cleaningGuard, cutOffElement, MARKUP_DEPTH_LIMIT, MARKUP_FORMATTING_LIMIT, MARKUP_FRAME_LIMIT, MARKUP_LIMIT, markupLoss, MarkupRefused, mergedMarkupLoss, tallyMarkup } from "./markup.ts";
+import {
+  cleaningGuard,
+  cutOffElement,
+  MARKUP_DEPTH_LIMIT,
+  MARKUP_FORMATTING_LIMIT,
+  MARKUP_FRAME_LIMIT,
+  MARKUP_LIMIT,
+  markupLoss,
+  MarkupRefused,
+  mergedMarkupLoss,
+  tallyMarkup,
+} from "./markup.ts";
 
 describe("helpers/markup", () => {
   it("adds up what has the same name and keeps the order of the first of each", () => {
-    expect(markupLoss([{ element: "p", attribute: "onclick", count: 2 }, { element: "script", count: 1 }, { element: "p", count: 1 }, { element: "p", attribute: "onclick", count: 1 }])).toEqual({
-      removed: [{ element: "p", attribute: "onclick", count: 3 }, { element: "script", count: 1 }, { element: "p", count: 1 }],
+    expect(
+      markupLoss([
+        { element: "p", attribute: "onclick", count: 2 },
+        { element: "script", count: 1 },
+        { element: "p", count: 1 },
+        { element: "p", attribute: "onclick", count: 1 },
+      ]),
+    ).toEqual({
+      removed: [
+        { element: "p", attribute: "onclick", count: 3 },
+        { element: "script", count: 1 },
+        { element: "p", count: 1 },
+      ],
       total: 5,
     });
   });
@@ -12,22 +34,55 @@ describe("helpers/markup", () => {
   it("names a limited number and counts all", () => {
     const parts = Array.from({ length: MARKUP_LIMIT + 4 }, (_, i) => ({ element: `x${i}`, count: 2 }));
     const loss = markupLoss([...parts, { element: "x0", count: 1 }, { element: `x${MARKUP_LIMIT}`, count: 1 }]);
-    expect(loss.removed.map(({ element }) => element)).toEqual(parts.slice(0, MARKUP_LIMIT).map(({ element }) => element));
+    expect(loss.removed.map(({ element }) => element)).toEqual(
+      parts.slice(0, MARKUP_LIMIT).map(({ element }) => element),
+    );
     expect(loss.removed[0]).toEqual({ element: "x0", count: 3 });
     expect(loss.total).toBe(2 * parts.length + 2);
   });
 
   it("names nothing but letters, digits and a few signs, in at most 64 characters, whatever the name was", () => {
-    const names = ['a"><script>alert(1)</script>', "x\u001b[2J\u0007", "x\r\nset-cookie:a", "=cmd()", "x\u202eabc", "\ud83d", "[a](b)", "$&", "constructor", "__proto__", "x".repeat(100_000)];
-    const { removed, total } = markupLoss(names.flatMap((name) => [{ element: name, count: 1 }, { element: "p", attribute: name, count: 1 }]));
+    const names = [
+      'a"><script>alert(1)</script>',
+      "x\u001b[2J\u0007",
+      "x\r\nset-cookie:a",
+      "=cmd()",
+      "x\u202eabc",
+      "\ud83d",
+      "[a](b)",
+      "$&",
+      "constructor",
+      "__proto__",
+      "x".repeat(100_000),
+    ];
+    const { removed, total } = markupLoss(
+      names.flatMap((name) => [
+        { element: name, count: 1 },
+        { element: "p", attribute: name, count: 1 },
+      ]),
+    );
     expect(total).toBe(2 * names.length);
-    for (const { element, attribute = "" } of removed) for (const name of [element, attribute]) expect(name).toMatch(/^[A-Za-z0-9:._?-]{0,64}$/);
-    expect(markupLoss([{ element: "svg:rect", attribute: "xlink:href", count: 1 }]).removed).toEqual([{ element: "svg:rect", attribute: "xlink:href", count: 1 }]);
+    for (const { element, attribute = "" } of removed)
+      for (const name of [element, attribute]) expect(name).toMatch(/^[A-Za-z0-9:._?-]{0,64}$/);
+    expect(markupLoss([{ element: "svg:rect", attribute: "xlink:href", count: 1 }]).removed).toEqual([
+      { element: "svg:rect", attribute: "xlink:href", count: 1 },
+    ]);
   });
 
   it("merges two losses and keeps the number of all", () => {
     const many = markupLoss(Array.from({ length: MARKUP_LIMIT + 1 }, (_, i) => ({ element: `x${i}`, count: 1 })));
-    expect(mergedMarkupLoss(many, markupLoss([{ element: "x1", count: 2 }, { element: "y", count: 1 }]))).toEqual({ removed: many.removed.map((part) => (part.element === "x1" ? { ...part, count: 3 } : part)), total: MARKUP_LIMIT + 4 });
+    expect(
+      mergedMarkupLoss(
+        many,
+        markupLoss([
+          { element: "x1", count: 2 },
+          { element: "y", count: 1 },
+        ]),
+      ),
+    ).toEqual({
+      removed: many.removed.map((part) => (part.element === "x1" ? { ...part, count: 3 } : part)),
+      total: MARKUP_LIMIT + 4,
+    });
   });
 
   it("adds up the elements that are not kept, and the attributes a kept one has lost by the time the next is opened", () => {
@@ -41,7 +96,13 @@ describe("helpers/markup", () => {
     tally.opened("a");
     tally.opened("a");
     tally.kept("a", ["onclick"], {});
-    expect(tally.parts()).toEqual([{ element: "a", count: 1 }, { element: "a", attribute: "href", count: 1 }, { element: "a", attribute: "onclick", count: 2 }, { element: "a", attribute: "constructor", count: 1 }, { element: "b", count: 1 }]);
+    expect(tally.parts()).toEqual([
+      { element: "a", count: 1 },
+      { element: "a", attribute: "href", count: 1 },
+      { element: "a", attribute: "onclick", count: 2 },
+      { element: "a", attribute: "constructor", count: 1 },
+      { element: "b", count: 1 },
+    ]);
     expect(tallyMarkup().parts()).toEqual([]);
   });
 
@@ -97,12 +158,18 @@ describe("helpers/markup", () => {
     expect(cutOffElement("a <b>c</b> < 3", 1, opens([]))).toBeUndefined();
     expect(asked).toEqual([]);
     expect(cutOffElement("<b>a</b><I title='", 1, opens(["b", "I"]))).toBe("I");
-    expect(cutOffElement("<b>a</b><i><u", 1, (_text, onOpenTag) => {
-      onOpenTag("b");
-      onOpenTag("i");
-      throw new Error("it read on");
-    })).toBe("i");
-    expect(() => cutOffElement("<b", 0, () => { throw new Error("it cannot be read"); })).toThrow("it cannot be read");
+    expect(
+      cutOffElement("<b>a</b><i><u", 1, (_text, onOpenTag) => {
+        onOpenTag("b");
+        onOpenTag("i");
+        throw new Error("it read on");
+      }),
+    ).toBe("i");
+    expect(() =>
+      cutOffElement("<b", 0, () => {
+        throw new Error("it cannot be read");
+      }),
+    ).toThrow("it cannot be read");
     expect(cutOffElement("<!-- <b> -->", 0, opens([]))).toBeUndefined();
     expect(asked).toHaveLength(2);
   });

@@ -16,16 +16,34 @@ export function expectStep(content: ContentDefault) {
   return stepFactory((arg: string) => {
     const { type, optional } = expectArgument(arg);
     const definition = Object.hasOwn(content.model().types, type) ? content.model().types[type] : undefined;
-    if (definition === undefined) throw new KestrelBootError("content/default", `content.expect:${arg}: the content model has no type "${type}"`, "step-argument");
-    if (definition.kind === "single") throw new KestrelBootError("content/default", `content.expect:${arg}: "${type}" is a single type, which has no id to compare; expect is for multi types`, "step-argument");
+    if (definition === undefined)
+      throw new KestrelBootError(
+        "content/default",
+        `content.expect:${arg}: the content model has no type "${type}"`,
+        "step-argument",
+      );
+    if (definition.kind === "single")
+      throw new KestrelBootError(
+        "content/default",
+        `content.expect:${arg}: "${type}" is a single type, which has no id to compare; expect is for multi types`,
+        "step-argument",
+      );
     return async (ctx: Context) => {
       if (optional && ctx.query.expectedUpdatedAt === undefined) return ok(ctx);
       const expected = expectedUpdatedAt(ctx.query.expectedUpdatedAt);
-      if (!ctx.params.id || expected === undefined) return ctx.fail("VALIDATION", `content/default: expect:${type} needs params.id and expectedUpdatedAt, the updatedAt of the document as read`);
+      if (!ctx.params.id || expected === undefined)
+        return ctx.fail(
+          "VALIDATION",
+          `content/default: expect:${type} needs params.id and expectedUpdatedAt, the updatedAt of the document as read`,
+        );
       const stored = await content.get(type, ctx.params.id);
       if (isErr(stored)) return ctx.fail(stored.error);
       if (stored.value === null) return ctx.fail("NOT_FOUND", `${type}/${ctx.params.id} not found`);
-      if (stored.value.updatedAt !== expected) return ctx.fail("CONFLICT", `${type}/${ctx.params.id} was changed since it was read`, { reason: "stale" satisfies ContentReason, updatedAt: stored.value.updatedAt });
+      if (stored.value.updatedAt !== expected)
+        return ctx.fail("CONFLICT", `${type}/${ctx.params.id} was changed since it was read`, {
+          reason: "stale" satisfies ContentReason,
+          updatedAt: stored.value.updatedAt,
+        });
       return ok(ctx);
     };
   });

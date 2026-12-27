@@ -4,10 +4,16 @@ import { DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, readRequestBody } 
 
 const MIB = 1024 * 1024;
 
-function limitsOf(options: { maxBodyBytes?: number; maxJsonBodyBytes?: number; maxBufferedBodyBytes?: number }): Record<BodyPot, number> {
+function limitsOf(options: {
+  maxBodyBytes?: number;
+  maxJsonBodyBytes?: number;
+  maxBufferedBodyBytes?: number;
+}): Record<BodyPot, number> {
   const limitOf = (pot: BodyPot): number => {
     try {
-      createBodyBudget({ ...options, setting: "limit" }).open(pot).take(Number.MAX_SAFE_INTEGER);
+      createBodyBudget({ ...options, setting: "limit" })
+        .open(pot)
+        .take(Number.MAX_SAFE_INTEGER);
     } catch (error) {
       if (error instanceof BodyBudgetExceeded) return error.use.bufferLimitBytes;
       throw error;
@@ -35,7 +41,9 @@ describe("body budget", () => {
 
   it("refuses a limit below maxBodyBytes and the part for JSON", () => {
     const options = { maxBodyBytes: 100, maxJsonBodyBytes: 10, setting: "http.maxBufferedBodyBytes" };
-    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 139 })).toThrow("http.maxBufferedBodyBytes: must be at least 140 (maxBodyBytes plus 4 times maxJsonBodyBytes), got 139");
+    expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 139 })).toThrow(
+      "http.maxBufferedBodyBytes: must be at least 140 (maxBodyBytes plus 4 times maxJsonBodyBytes), got 139",
+    );
     expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: Number.NaN })).toThrow(/must be at least 140/);
     expect(() => createBodyBudget({ ...options, maxBufferedBodyBytes: 140 })).not.toThrow();
   });
@@ -55,14 +63,28 @@ describe("body budget", () => {
   });
 
   it("claims nothing for a declared length and gives back what a body has taken once its next bytes do not fit", () => {
-    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140, setting: "limit" });
+    const budget = createBodyBudget({
+      maxBodyBytes: 100,
+      maxJsonBodyBytes: 10,
+      maxBufferedBodyBytes: 140,
+      setting: "limit",
+    });
     const lease = budget.open("files");
     lease.check(100);
     expect(budget.bufferedBytes).toBe(0);
     lease.take(60);
     expect(() => lease.check(41)).toThrow(BodyBudgetExceeded);
     expect(budget.bufferedBytes).toBe(60);
-    expect(() => lease.take(41)).toThrow(expect.objectContaining({ use: { pot: "files", bufferedBytes: 60, bufferLimitBytes: 100, hint: "raise limit if the server has the memory for it" } }));
+    expect(() => lease.take(41)).toThrow(
+      expect.objectContaining({
+        use: {
+          pot: "files",
+          bufferedBytes: 60,
+          bufferLimitBytes: 100,
+          hint: "raise limit if the server has the memory for it",
+        },
+      }),
+    );
     expect(budget.bufferedBytes).toBe(0);
   });
 
@@ -81,7 +103,16 @@ describe("body budget", () => {
     const over = budget.open("files");
     over.take(70);
     budget.open("json").take(40);
-    expect(() => over.moveToJson(1)).toThrow(expect.objectContaining({ use: { pot: "json", bufferedBytes: 40, bufferLimitBytes: 40, hint: "the limit is 4 times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it" } }));
+    expect(() => over.moveToJson(1)).toThrow(
+      expect.objectContaining({
+        use: {
+          pot: "json",
+          bufferedBytes: 40,
+          bufferLimitBytes: 40,
+          hint: "the limit is 4 times maxJsonBodyBytes; raise maxJsonBodyBytes if the server has the memory for it",
+        },
+      }),
+    );
     expect(budget.bufferedBytes).toBe(770);
   });
 
@@ -91,7 +122,16 @@ describe("body budget", () => {
     unread.moveToJson(30);
     expect(budget.bufferedBytes).toBe(30);
     budget.open("files").take(796);
-    expect(() => budget.open("files").check(5)).toThrow(expect.objectContaining({ use: { pot: "files", bufferedBytes: 796, bufferLimitBytes: 800, hint: "raise limit if the server has the memory for it" } }));
+    expect(() => budget.open("files").check(5)).toThrow(
+      expect.objectContaining({
+        use: {
+          pot: "files",
+          bufferedBytes: 796,
+          bufferLimitBytes: 800,
+          hint: "raise limit if the server has the memory for it",
+        },
+      }),
+    );
     unread.release();
     expect(budget.bufferedBytes).toBe(796);
     const partly = budget.open("files");
@@ -108,7 +148,21 @@ describe("body budget", () => {
 describe("readRequestBody with a lease", () => {
   const recording = (): { lease: BodyLease; calls: string[] } => {
     const calls: string[] = [];
-    return { calls, lease: { check: (bytes) => { calls.push(`check ${bytes}`); }, take: (bytes) => { calls.push(`take ${bytes}`); }, moveToJson: () => undefined, release: () => { calls.push("release"); } } };
+    return {
+      calls,
+      lease: {
+        check: (bytes) => {
+          calls.push(`check ${bytes}`);
+        },
+        take: (bytes) => {
+          calls.push(`take ${bytes}`);
+        },
+        moveToJson: () => undefined,
+        release: () => {
+          calls.push("release");
+        },
+      },
+    };
   };
 
   it("checks the declared length once and takes each chunk as it arrives", async () => {
@@ -118,7 +172,12 @@ describe("readRequestBody with a lease", () => {
   });
 
   it("reads a body that runs out of room to its end and refuses it then, keeping and counting no further chunk", async () => {
-    const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140, setting: "limit" });
+    const budget = createBodyBudget({
+      maxBodyBytes: 100,
+      maxJsonBodyBytes: 10,
+      maxBufferedBodyBytes: 140,
+      setting: "limit",
+    });
     budget.open("files").take(90);
     const heldBefore: number[] = [];
     const chunks = async function* () {
@@ -128,20 +187,31 @@ describe("readRequestBody with a lease", () => {
       }
       heldBefore.push(budget.bufferedBytes);
     };
-    await expect(readRequestBody(chunks(), 100, undefined, undefined, budget.open("files"))).rejects.toThrow(BodyBudgetExceeded);
+    await expect(readRequestBody(chunks(), 100, undefined, undefined, budget.open("files"))).rejects.toThrow(
+      BodyBudgetExceeded,
+    );
     expect(heldBefore).toEqual([90, 98, 90, 90, 90]);
   });
 
   it("refuses a body over the limit for one body before it asks for room", async () => {
     const { lease, calls } = recording();
-    await expect(readRequestBody([new Uint8Array(3)], 10, "11", undefined, lease)).rejects.toThrow("body exceeds 10 bytes");
-    await expect(readRequestBody([new Uint8Array(11)], 10, undefined, undefined, lease)).rejects.toThrow("body exceeds 10 bytes");
+    await expect(readRequestBody([new Uint8Array(3)], 10, "11", undefined, lease)).rejects.toThrow(
+      "body exceeds 10 bytes",
+    );
+    await expect(readRequestBody([new Uint8Array(11)], 10, undefined, undefined, lease)).rejects.toThrow(
+      "body exceeds 10 bytes",
+    );
     expect(calls).toEqual([]);
   });
 
   it("keeps the refusal of a body that ran out of room when its rest fails, unless the body is too large for any request", async () => {
     const readFull = (rest: () => Uint8Array): Promise<Buffer> => {
-      const budget = createBodyBudget({ maxBodyBytes: 100, maxJsonBodyBytes: 10, maxBufferedBodyBytes: 140, setting: "limit" });
+      const budget = createBodyBudget({
+        maxBodyBytes: 100,
+        maxJsonBodyBytes: 10,
+        maxBufferedBodyBytes: 140,
+        setting: "limit",
+      });
       budget.open("files").take(95);
       const chunks = async function* () {
         yield new Uint8Array(8);
@@ -149,7 +219,11 @@ describe("readRequestBody with a lease", () => {
       };
       return readRequestBody(chunks(), 100, undefined, undefined, budget.open("files"));
     };
-    await expect(readFull(() => { throw new Error("aborted"); })).rejects.toThrow(BodyBudgetExceeded);
+    await expect(
+      readFull(() => {
+        throw new Error("aborted");
+      }),
+    ).rejects.toThrow(BodyBudgetExceeded);
     await expect(readFull(() => new Uint8Array(100))).rejects.toThrow("body exceeds 100 bytes");
   });
 });

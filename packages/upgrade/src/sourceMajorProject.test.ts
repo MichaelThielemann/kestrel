@@ -24,7 +24,10 @@ afterEach(async () => {
 
 async function run(argv: readonly string[]): Promise<{ code: number; report: UpgradeReport }> {
   const lines: string[] = [];
-  const code = await runCli([argv[0]!, "--root", dir, "--json", "--from", "6.0.1", ...argv.slice(1)], { stdout: (line) => lines.push(line), stderr: () => undefined });
+  const code = await runCli([argv[0]!, "--root", dir, "--json", "--from", "6.0.1", ...argv.slice(1)], {
+    stdout: (line) => lines.push(line),
+    stderr: () => undefined,
+  });
   const reportLine = lines.find((line) => line.startsWith("{"));
   return { code, report: boundaryCast<UpgradeReport>(JSON.parse(reportLine ?? "{}"), "json") };
 }
@@ -32,11 +35,15 @@ async function run(argv: readonly string[]): Promise<{ code: number; report: Upg
 const JUMP_RULE_IDS = new Set(JUMP_RULES.map((r) => r.id));
 
 function errorsOutsideJumpRules(report: UpgradeReport): string[] {
-  return report.findings.filter((f) => f.severity === "error" && !JUMP_RULE_IDS.has(f.rule)).map((f) => `${f.rule}: ${f.message}`);
+  return report.findings
+    .filter((f) => f.severity === "error" && !JUMP_RULE_IDS.has(f.rule))
+    .map((f) => `${f.rule}: ${f.message}`);
 }
 
 function jumpErrorsWithAnAutoFix(report: UpgradeReport): string[] {
-  return report.findings.filter((f) => f.severity === "error" && JUMP_RULE_IDS.has(f.rule) && f.fix.kind === "auto").map((f) => f.id);
+  return report.findings
+    .filter((f) => f.severity === "error" && JUMP_RULE_IDS.has(f.rule) && f.fix.kind === "auto")
+    .map((f) => f.id);
 }
 
 describe("a project created on 6.0.1", { timeout: 60_000 }, () => {

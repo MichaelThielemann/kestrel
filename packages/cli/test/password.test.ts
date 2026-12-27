@@ -4,7 +4,11 @@ import { readPassword } from "../src/password.ts";
 
 function terminal(): PassThrough & { isTTY: true; setRawMode: (mode: boolean) => void; raw: boolean[] } {
   const raw: boolean[] = [];
-  return Object.assign(new PassThrough(), { isTTY: true as const, raw, setRawMode: (mode: boolean) => void raw.push(mode) });
+  return Object.assign(new PassThrough(), {
+    isTTY: true as const,
+    raw,
+    setRawMode: (mode: boolean) => void raw.push(mode),
+  });
 }
 
 describe("readPassword", () => {

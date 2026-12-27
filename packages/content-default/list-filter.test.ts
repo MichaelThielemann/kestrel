@@ -46,7 +46,8 @@ async function boot() {
     get<T>(contract: Contract<T>): T {
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      boundaryCast<T | undefined>(providers.get(contract.name), "host"),
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -54,21 +55,55 @@ async function boot() {
   const instance = await module.setup(configSchema.parse(MODEL), deps);
   const under = { modules: [{ module, instance }] };
   for (const row of ROWS) {
-    const created = await runPipeline(definePipeline({ name: "seed", steps: ["content.create:notes"] }), { body: { slug: row.slug, title: row.title.de, status: row.status, qty: row.qty, due: Date.parse(row.due), flag: row.flag } }, under);
+    const created = await runPipeline(
+      definePipeline({ name: "seed", steps: ["content.create:notes"] }),
+      {
+        body: {
+          slug: row.slug,
+          title: row.title.de,
+          status: row.status,
+          qty: row.qty,
+          due: Date.parse(row.due),
+          flag: row.flag,
+        },
+      },
+      under,
+    );
     expect(created, JSON.stringify(created)).toMatchObject({ status: 200 });
-    const english = await runPipeline(definePipeline({ name: "seed", steps: ["content.update:notes"] }), { params: { id: boundaryCast<{ id: string }>(created.result, "host").id }, body: { title: row.title.en }, query: { locale: "en" } }, under);
+    const english = await runPipeline(
+      definePipeline({ name: "seed", steps: ["content.update:notes"] }),
+      {
+        params: { id: boundaryCast<{ id: string }>(created.result, "host").id },
+        body: { title: row.title.en },
+        query: { locale: "en" },
+      },
+      under,
+    );
     expect(english, JSON.stringify(english)).toMatchObject({ status: 200 });
   }
   return instance;
 }
 
-const bareDeps: Deps = { get: () => boundaryCast<never>(undefined, "host"), find: () => undefined, logger: silentLogger, root: process.cwd(), eventTriggers: [] };
+const bareDeps: Deps = {
+  get: () => boundaryCast<never>(undefined, "host"),
+  find: () => undefined,
+  logger: silentLogger,
+  root: process.cwd(),
+  eventTriggers: [],
+};
 
-const slugs = (res: RunResult): string[] => boundaryCast<{ items: Array<{ slug: string }> }>(res.result, "host").items.map((i) => i.slug).sort();
+const slugs = (res: RunResult): string[] =>
+  boundaryCast<{ items: Array<{ slug: string }> }>(res.result, "host")
+    .items.map((i) => i.slug)
+    .sort();
 
 async function list(arg: string, query: Record<string, unknown>) {
   const instance = await boot();
-  return runPipeline(definePipeline({ name: "p", steps: [`content.list:notes${arg}`] }), { query }, { modules: [{ module, instance }] });
+  return runPipeline(
+    definePipeline({ name: "p", steps: [`content.list:notes${arg}`] }),
+    { query },
+    { modules: [{ module, instance }] },
+  );
 }
 
 describe("content/default: list?filter=", () => {
@@ -120,14 +155,28 @@ describe("content/default: list?filter=", () => {
   });
 
   it("refuses a value that does not fit the field with a machine-readable reason", async () => {
-    for (const query of [{ "due[gte]": "soon" }, { "qty[in]": "1,x" }, { "status[in]": "draft,archived" }, { slug: "" }]) {
+    for (const query of [
+      { "due[gte]": "soon" },
+      { "qty[in]": "1,x" },
+      { "status[in]": "draft,archived" },
+      { slug: "" },
+    ]) {
       const res = await list(ARG, query);
-      expect(res, JSON.stringify(query)).toMatchObject({ status: 400, code: "VALIDATION", details: { reason: "invalid-filter-value" } });
+      expect(res, JSON.stringify(query)).toMatchObject({
+        status: 400,
+        code: "VALIDATION",
+        details: { reason: "invalid-filter-value" },
+      });
     }
   });
 
   it("refuses a value the described parameter's schema rejects, naming the parameter", async () => {
-    for (const [key, value] of [["status", "archived"], ["qty", "many"], ["flag", "yes"], ["createdAt[gte]", "1.5"]] as const) {
+    for (const [key, value] of [
+      ["status", "archived"],
+      ["qty", "many"],
+      ["flag", "yes"],
+      ["createdAt[gte]", "1.5"],
+    ] as const) {
       const res = await list(ARG, { [key]: value });
       expect(res, key).toMatchObject({ status: 400, code: "VALIDATION" });
       expect(res.details?.problems, key).toEqual([expect.objectContaining({ path: `$.${key}` })]);
@@ -135,23 +184,49 @@ describe("content/default: list?filter=", () => {
   });
 
   it("refuses an operator the field type does not take, naming field and operator", async () => {
-    for (const [key, field, operator] of [["slug[gte]", "slug", "gte"], ["flag[in]", "flag", "in"], ["status[like]", "status", "like"], ["qty[]", "qty", ""]] as const) {
+    for (const [key, field, operator] of [
+      ["slug[gte]", "slug", "gte"],
+      ["flag[in]", "flag", "in"],
+      ["status[like]", "status", "like"],
+      ["qty[]", "qty", ""],
+    ] as const) {
       const res = await list(ARG, { [key]: "1" });
-      expect(res, key).toMatchObject({ status: 400, code: "VALIDATION", details: { reason: "unsupported-filter-operator", field, operator } });
+      expect(res, key).toMatchObject({
+        status: 400,
+        code: "VALIDATION",
+        details: { reason: "unsupported-filter-operator", field, operator },
+      });
     }
   });
 
   it("refuses two operators or two values for one field", async () => {
-    expect(await list(ARG, { "qty[gte]": "1", "qty[lte]": "9" })).toMatchObject({ status: 400, details: { reason: "conflicting-filter-operators", field: "qty" } });
-    expect(await list(ARG, { status: "draft", "status[in]": "draft,published" })).toMatchObject({ status: 400, details: { reason: "conflicting-filter-operators" } });
+    expect(await list(ARG, { "qty[gte]": "1", "qty[lte]": "9" })).toMatchObject({
+      status: 400,
+      details: { reason: "conflicting-filter-operators", field: "qty" },
+    });
+    expect(await list(ARG, { status: "draft", "status[in]": "draft,published" })).toMatchObject({
+      status: 400,
+      details: { reason: "conflicting-filter-operators" },
+    });
     expect(await list(ARG, { qty: ["1", "2"] })).toMatchObject({ status: 400, code: "VALIDATION" });
   });
 
   it("fails to build the step with step-argument for an unusable filter argument", async () => {
     const instance = await boot();
     const steps = module.steps!(instance);
-    for (const arg of ["notes?filter=", "notes?filter=nope", "notes?filter=body", "notes?filter=extra", "notes?status=published&filter=status", "notes?filter=sort", "notes?filter=limit", "notes?fallback=true&filter=slug"]) {
-      expect(() => steps.list(arg), arg).toThrow(expect.objectContaining({ code: "step-argument", module: "content/default" }));
+    for (const arg of [
+      "notes?filter=",
+      "notes?filter=nope",
+      "notes?filter=body",
+      "notes?filter=extra",
+      "notes?status=published&filter=status",
+      "notes?filter=sort",
+      "notes?filter=limit",
+      "notes?fallback=true&filter=slug",
+    ]) {
+      expect(() => steps.list(arg), arg).toThrow(
+        expect.objectContaining({ code: "step-argument", module: "content/default" }),
+      );
     }
   });
 
@@ -160,8 +235,34 @@ describe("content/default: list?filter=", () => {
     const list = module.describe!(instance).list;
     const description = typeof list === "function" ? list("notes?filter=slug,status,qty,due,flag,id") : list;
     const query = boundaryCast<Record<string, Record<string, unknown>>>(description.query, "host");
-    expect(Object.keys(query).filter((key) => /^(slug|status|qty|due|flag|id)/.test(key)).sort()).toEqual(
-      ["slug", "slug[eq]", "slug[in]", "status", "status[eq]", "status[in]", "qty", "qty[eq]", "qty[in]", "qty[gte]", "qty[lte]", "due", "due[eq]", "due[in]", "due[gte]", "due[lte]", "flag", "flag[eq]", "id", "id[eq]", "id[in]"].sort(),
+    expect(
+      Object.keys(query)
+        .filter((key) => /^(slug|status|qty|due|flag|id)/.test(key))
+        .sort(),
+    ).toEqual(
+      [
+        "slug",
+        "slug[eq]",
+        "slug[in]",
+        "status",
+        "status[eq]",
+        "status[in]",
+        "qty",
+        "qty[eq]",
+        "qty[in]",
+        "qty[gte]",
+        "qty[lte]",
+        "due",
+        "due[eq]",
+        "due[in]",
+        "due[gte]",
+        "due[lte]",
+        "flag",
+        "flag[eq]",
+        "id",
+        "id[eq]",
+        "id[in]",
+      ].sort(),
     );
     expect(query.status).toMatchObject({ type: "string", enum: ["draft", "published"] });
     expect(query.qty).toMatchObject({ type: "number" });
@@ -177,7 +278,12 @@ describe("content/default: list?filter=", () => {
       seen = ctx.searchedFields;
       return ok(ctx);
     };
-    const run = (query: Record<string, unknown>) => runPipeline(definePipeline({ name: "p", steps: [`content.list:notes${ARG}`, "probe.read"] }), { query }, { modules: [{ module, instance }], steps: { "probe.read": probe }, writes: { "probe.read": [] } });
+    const run = (query: Record<string, unknown>) =>
+      runPipeline(
+        definePipeline({ name: "p", steps: [`content.list:notes${ARG}`, "probe.read"] }),
+        { query },
+        { modules: [{ module, instance }], steps: { "probe.read": probe }, writes: { "probe.read": [] } },
+      );
     await run({ status: "draft", "qty[gte]": "1", "createdAt[gte]": "0" });
     expect(seen).toEqual(["status", "qty"]);
     await run({ limit: "1" });
@@ -196,18 +302,41 @@ describe("content/default: list?filter= under a field grant", () => {
   async function request(query: Record<string, unknown>, role?: string) {
     const instance = await boot();
     const authzInstance = await authz.setup(authzConfig, bareDeps);
-    const signIn = async (ctx: Context) => ok(role === undefined ? ctx : { ...ctx, identity: { id: "u", claims: { roles: [role] } } });
+    const signIn = async (ctx: Context) =>
+      ok(role === undefined ? ctx : { ...ctx, identity: { id: "u", claims: { roles: [role] } } });
     return runPipeline(
-      definePipeline({ name: "grant", steps: ["probe.signIn", "authz.require:notes.read", `content.list:notes${"?filter=slug,status,qty,due,createdAt,id"}`, "authz.fields:notes?shape=list"] }),
+      definePipeline({
+        name: "grant",
+        steps: [
+          "probe.signIn",
+          "authz.require:notes.read",
+          `content.list:notes${"?filter=slug,status,qty,due,createdAt,id"}`,
+          "authz.fields:notes?shape=list",
+        ],
+      }),
       { query },
-      { modules: [{ module, instance }, { module: authz, instance: authzInstance }], steps: { "probe.signIn": signIn }, writes: { "probe.signIn": ["identity?"] } },
+      {
+        modules: [
+          { module, instance },
+          { module: authz, instance: authzInstance },
+        ],
+        steps: { "probe.signIn": signIn },
+        writes: { "probe.signIn": ["identity?"] },
+      },
     );
   }
 
   it("refuses a filter on a field the caller's grant does not name whole, with a stable reason and the field", async () => {
     const res = await request({ qty: "5" });
-    expect(res).toMatchObject({ status: 400, code: "VALIDATION", details: { reason: "unreadable-field", field: "qty" } });
-    expect(await request({ "due[gte]": "2026-01-01" })).toMatchObject({ status: 400, details: { reason: "unreadable-field", field: "due" } });
+    expect(res).toMatchObject({
+      status: 400,
+      code: "VALIDATION",
+      details: { reason: "unreadable-field", field: "qty" },
+    });
+    expect(await request({ "due[gte]": "2026-01-01" })).toMatchObject({
+      status: 400,
+      details: { reason: "unreadable-field", field: "due" },
+    });
   });
 
   it("refuses the filter whatever its operator, so a count or a hit never shows the withheld field", async () => {
@@ -222,14 +351,29 @@ describe("content/default: list?filter= under a field grant", () => {
 
   it("lets a role whose grant names the field filter it, and a role without a field grant filter anything", async () => {
     expect(await request({ qty: "5" }, "reviewer")).toMatchObject({ status: 200 });
-    expect(await request({ "due[gte]": "2026-01-01" }, "reviewer")).toMatchObject({ status: 400, details: { reason: "unreadable-field", field: "due" } });
+    expect(await request({ "due[gte]": "2026-01-01" }, "reviewer")).toMatchObject({
+      status: 400,
+      details: { reason: "unreadable-field", field: "due" },
+    });
     expect(await request({ "due[gte]": "2026-01-01" }, "editor")).toMatchObject({ status: 200 });
   });
 
   it("does not refuse a parameter the step did not apply as a filter", async () => {
     const instance = await boot();
     const authzInstance = await authz.setup(authzConfig, bareDeps);
-    const res = await runPipeline(definePipeline({ name: "g", steps: ["authz.require:notes.read", "content.list:notes?filter=slug", "authz.fields:notes?shape=list"] }), { query: { qty: "5" } }, { modules: [{ module, instance }, { module: authz, instance: authzInstance }] });
+    const res = await runPipeline(
+      definePipeline({
+        name: "g",
+        steps: ["authz.require:notes.read", "content.list:notes?filter=slug", "authz.fields:notes?shape=list"],
+      }),
+      { query: { qty: "5" } },
+      {
+        modules: [
+          { module, instance },
+          { module: authz, instance: authzInstance },
+        ],
+      },
+    );
     expect(res.status).toBe(200);
   });
 });

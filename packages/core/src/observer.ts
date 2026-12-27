@@ -85,8 +85,22 @@ interface ObservedRun {
   group?: number;
 }
 
-function threwLine(method: keyof RunObserver, { runId, requestId, pipeline, step, group }: ObservedRun, thrown: unknown): [string, Record<string, unknown>] {
-  return [`run observer ${method} threw ${thrownName(thrown)}`, { ...(runId === undefined ? {} : { runId }), ...(requestId === undefined ? {} : { requestId }), pipeline, ...(step === undefined ? {} : { step }), ...(group === undefined ? {} : { group }), ...errorData(thrown) }];
+function threwLine(
+  method: keyof RunObserver,
+  { runId, requestId, pipeline, step, group }: ObservedRun,
+  thrown: unknown,
+): [string, Record<string, unknown>] {
+  return [
+    `run observer ${method} threw ${thrownName(thrown)}`,
+    {
+      ...(runId === undefined ? {} : { runId }),
+      ...(requestId === undefined ? {} : { requestId }),
+      pipeline,
+      ...(step === undefined ? {} : { step }),
+      ...(group === undefined ? {} : { group }),
+      ...errorData(thrown),
+    },
+  ];
 }
 
 export function createObserverHub(logger: Logger): ObserverHub {

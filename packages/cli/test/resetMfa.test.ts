@@ -42,7 +42,11 @@ export default {
 };
 `;
 
-function project(label: string, mfa: { requireEnrollmentCode?: boolean } = {}, options: { mfaDefaults?: Record<string, unknown>; authn?: string } = {}): string {
+function project(
+  label: string,
+  mfa: { requireEnrollmentCode?: boolean } = {},
+  options: { mfaDefaults?: Record<string, unknown>; authn?: string } = {},
+): string {
   const dir = tempDir(label);
   symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
@@ -50,10 +54,30 @@ function project(label: string, mfa: { requireEnrollmentCode?: boolean } = {}, o
   writeFileSync(join(dir, "meanwhile.js"), SIGNS_IN_MEANWHILE);
   const modules = [
     { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: "./data/kestrel.db" } },
-    { use: options.authn ?? "@michaelthielemann/kestrel-authn-multi", config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
-    { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "ab".repeat(32), ...mfa }, ...(options.mfaDefaults === undefined ? {} : { defaults: { from: "host", values: options.mfaDefaults } }) },
+    {
+      use: options.authn ?? "@michaelthielemann/kestrel-authn-multi",
+      config: {
+        identifier: "username",
+        minPasswordLength: 8,
+        sessionTtlSeconds: 3600,
+        bootstrap: {
+          username: "admin",
+          passwordHash:
+            "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd",
+          roles: ["admin"],
+        },
+      },
+    },
+    {
+      use: "@michaelthielemann/kestrel-mfa-totp",
+      config: { secretKey: "ab".repeat(32), ...mfa },
+      ...(options.mfaDefaults === undefined ? {} : { defaults: { from: "host", values: options.mfaDefaults } }),
+    },
   ];
-  writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
+  writeFileSync(
+    join(dir, "kestrel.config.ts"),
+    `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`,
+  );
   return dir;
 }
 
@@ -81,15 +105,22 @@ async function withServer<T>(dir: string, work: (server: Kestrel) => Promise<T>)
 const trigger = { kind: "cron", name: "test" } as const;
 
 function login(server: Kestrel, code?: string): Promise<RunResult> {
-  return server.run("login", { trigger, body: { username: "admin", password: PASSWORD, ...(code === undefined ? {} : { code }) } });
+  return server.run("login", {
+    trigger,
+    body: { username: "admin", password: PASSWORD, ...(code === undefined ? {} : { code }) },
+  });
 }
 
 function startSetup(server: Kestrel, enrollmentCode?: string): Promise<RunResult> {
-  return server.run("setup", { trigger, body: { username: "admin", password: PASSWORD, ...(enrollmentCode === undefined ? {} : { enrollmentCode }) } });
+  return server.run("setup", {
+    trigger,
+    body: { username: "admin", password: PASSWORD, ...(enrollmentCode === undefined ? {} : { enrollmentCode }) },
+  });
 }
 
 function codeFor(setup: RunResult): string {
-  const secret: unknown = typeof setup.result === "object" && setup.result !== null ? Reflect.get(setup.result, "secret") : undefined;
+  const secret: unknown =
+    typeof setup.result === "object" && setup.result !== null ? Reflect.get(setup.result, "secret") : undefined;
   if (typeof secret !== "string") throw new Error(`no secret, status ${setup.status}`);
   return totp(base32Decode(secret), Math.floor(Date.now() / 30_000));
 }
@@ -257,7 +288,9 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
       expect(result.stderr).toContain("the reset did not finish");
       expect(result.stderr).toContain("no room");
       const after = new DatabaseSync(join(dir, "data", "kestrel.db"));
-      expect(after.prepare("select confirmed, enrollment from mfa_factors").all()).toEqual([{ confirmed: 1, enrollment: null }]);
+      expect(after.prepare("select confirmed, enrollment from mfa_factors").all()).toEqual([
+        { confirmed: 1, enrollment: null },
+      ]);
       after.close();
     } finally {
       removeDir(dir);

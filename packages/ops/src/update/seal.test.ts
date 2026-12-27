@@ -10,7 +10,10 @@ afterEach(async () => {
 });
 
 async function seeded(runtime: string, sealDelayMs: number, kestrelVersion?: string | null): Promise<UpdateHarness> {
-  const h = createUpdateHarness({ from: { runtime, ...(kestrelVersion === undefined ? {} : { kestrelVersion }) }, update: { sealTimeoutSeconds: 5 } });
+  const h = createUpdateHarness({
+    from: { runtime, ...(kestrelVersion === undefined ? {} : { kestrelVersion }) },
+    update: { sealTimeoutSeconds: 5 },
+  });
   harnesses.push(h);
   await h.target.start();
   await h.target.app?.seed();
@@ -41,7 +44,9 @@ describe("waiting for the seal after a stop", () => {
   it("keeps the runtime version the run names over the Kestrel version of the seal", async () => {
     const h = await seeded("6.0.0", 0, "6.2.0");
     const { stoppedAt } = await h.target.stop();
-    const seal = await waitForSeal(await h.context(), stoppedAt, { "@michaelthielemann/kestrel-replication-sqlite": "6.0.1" });
+    const seal = await waitForSeal(await h.context(), stoppedAt, {
+      "@michaelthielemann/kestrel-replication-sqlite": "6.0.1",
+    });
     expect(seal.seal?.kestrelVersion).toBe("6.2.0");
     expect(seal.runtime).toBe("6.0.1");
   });
@@ -92,10 +97,16 @@ describe("waiting for the seal after a stop", () => {
 
   it("reads no package list, neither the target's nor the checkout's: a runtime only the run names counts", async () => {
     const h = await seeded("6.0.0", 0, null);
-    h.target.reported = { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" };
+    h.target.reported = {
+      "@michaelthielemann/kestrel": "5.8.1",
+      "@michaelthielemann/kestrel-replication-sqlite": "5.8.1",
+    };
     const { stoppedAt } = await h.target.stop();
     const ctx = await h.context();
-    ctx.release = { ...ctx.release, versions: { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" } };
+    ctx.release = {
+      ...ctx.release,
+      versions: { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" },
+    };
     let described = 0;
     ctx.target.describe = async () => {
       described += 1;

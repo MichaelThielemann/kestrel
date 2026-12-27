@@ -45,7 +45,10 @@ describe("eventEnvelope", () => {
   });
 
   it("derives id from result.id first", () => {
-    const { envelope } = eventEnvelope("page.created", fakeCtx({ params: { id: "p-params" }, result: { id: "p-result" } }));
+    const { envelope } = eventEnvelope(
+      "page.created",
+      fakeCtx({ params: { id: "p-params" }, result: { id: "p-result" } }),
+    );
     expect(envelope.id).toBe("p-result");
   });
 
@@ -82,7 +85,10 @@ describe("eventEnvelope", () => {
 
   it("stamps a fresh eventId, the emitting runId, identity and params", () => {
     const identity = { id: "u1", claims: {} };
-    const { envelope, name } = eventEnvelope("page.created", fakeCtx({ runId: "run-a", identity, params: { slug: "x" } }));
+    const { envelope, name } = eventEnvelope(
+      "page.created",
+      fakeCtx({ runId: "run-a", identity, params: { slug: "x" } }),
+    );
     expect(name).toBe("page.created");
     expect(envelope.event).toBe("page.created");
     expect(envelope.runId).toBe("run-a");
@@ -136,6 +142,14 @@ describe("withEventIdentity", () => {
     expect(Reflect.get(out, "toString")).toBe("x");
     expect(Reflect.get(out, "hasOwnProperty")).toBe(1);
     expect(out.real).toBe(2);
-    expect(Object.keys(out).sort()).toEqual(["at", "constructor", "event", "eventId", "hasOwnProperty", "real", "toString"]);
+    expect(Object.keys(out).sort()).toEqual([
+      "at",
+      "constructor",
+      "event",
+      "eventId",
+      "hasOwnProperty",
+      "real",
+      "toString",
+    ]);
   });
 });

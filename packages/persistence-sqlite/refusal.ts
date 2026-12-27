@@ -7,10 +7,14 @@ export const UNUSABLE = { hint: "restart the process" } as const;
 
 /** The answer of every call after a rollback failed while its transaction stayed open. */
 export function unusableError(): PersistenceError {
-  return failure("TRANSIENT", "persistence/sqlite: the store refuses every call after a failed rollback until the process restarts", {
-    details: { reason: "store-unusable", retryAfterSeconds: 30 },
-    ...UNUSABLE,
-  });
+  return failure(
+    "TRANSIENT",
+    "persistence/sqlite: the store refuses every call after a failed rollback until the process restarts",
+    {
+      details: { reason: "store-unusable", retryAfterSeconds: 30 },
+      ...UNUSABLE,
+    },
+  );
 }
 
 /**
@@ -20,7 +24,12 @@ export function unusableError(): PersistenceError {
 export function refusalsOf(file: string, unusable: () => boolean): (reads?: boolean) => PersistenceError | null {
   const loss = databaseLossState(file);
   return (reads = false) => {
-    if (loss.lost !== null && (!reads || loss.replaced)) return failure("TRANSIENT", "persistence/sqlite: the database files were removed or replaced under this process, so this call is refused until it restarts; see its health report", { details: { reason: "database-lost" } });
+    if (loss.lost !== null && (!reads || loss.replaced))
+      return failure(
+        "TRANSIENT",
+        "persistence/sqlite: the database files were removed or replaced under this process, so this call is refused until it restarts; see its health report",
+        { details: { reason: "database-lost" } },
+      );
     return unusable() ? unusableError() : null;
   };
 }

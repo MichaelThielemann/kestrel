@@ -6,12 +6,24 @@ import type { ObjectStore } from "./store.ts";
 
 const ID = "prod-20261001T000000Z-manual-abcd";
 
-function counted(name: string): { h: Harness; bucket: MemoryBucket; counts: { commands: number; loads: number }; extra: () => Parameters<Harness["run"]>[1] } {
+function counted(name: string): {
+  h: Harness;
+  bucket: MemoryBucket;
+  counts: { commands: number; loads: number };
+  extra: () => Parameters<Harness["run"]>[1];
+} {
   const bucket = new MemoryBucket(name);
   const h = createHarness({ store: memoryStore(bucket) });
   h.editEnvironments((file) => {
     const prod = file.environments.prod;
-    if (prod) prod.storage = { bucket: "kestrel-test", credentials: { accessKeyId: { command: ["pass", "show", "ops/key"] }, secretAccessKey: { command: ["pass", "show", "ops/secret"] } } };
+    if (prod)
+      prod.storage = {
+        bucket: "kestrel-test",
+        credentials: {
+          accessKeyId: { command: ["pass", "show", "ops/key"] },
+          secretAccessKey: { command: ["pass", "show", "ops/secret"] },
+        },
+      };
   });
   const counts = { commands: 0, loads: 0 };
   return {
@@ -117,7 +129,11 @@ describe("--json", () => {
   it("prints one error document for a usage error", async () => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("json-usage")) });
     try {
-      for (const line of [["backup", "verify", "--json"], ["status", "--json", "--env"], ["status", "--json", "--bogus"]]) {
+      for (const line of [
+        ["backup", "verify", "--json"],
+        ["status", "--json", "--env"],
+        ["status", "--json", "--bogus"],
+      ]) {
         const outcome = await h.run(line);
         expect(outcome.code, line.join(" ")).toBe(2);
         expect(documents(outcome.stdout), line.join(" ")).toMatchObject({ schema: "kestrel-ops/error@1", ok: false });
@@ -130,7 +146,13 @@ describe("--json", () => {
   it("prints only the result document when the end entry of the journal cannot be written after a backup", async () => {
     const inner = memoryStore(new MemoryBucket("json-run-done"));
     let failRunDone = false;
-    const store: ObjectStore = { ...inner, put: async (key, data, options) => (failRunDone && key.endsWith("-run-done-done.json") ? Promise.reject(new Error(`connection reset writing ${key}`)) : inner.put(key, data, options)) };
+    const store: ObjectStore = {
+      ...inner,
+      put: async (key, data, options) =>
+        failRunDone && key.endsWith("-run-done-done.json")
+          ? Promise.reject(new Error(`connection reset writing ${key}`))
+          : inner.put(key, data, options),
+    };
     const h = createHarness({ store });
     try {
       await h.app.start();

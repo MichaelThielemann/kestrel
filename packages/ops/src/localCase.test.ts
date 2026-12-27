@@ -70,8 +70,12 @@ describe("restore --to local --with-media and keys that differ only in case", ()
       const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--with-media", "--yes"]);
       expect(copied.stderr).toBe("");
       expect(copied.code).toBe(0);
-      expect(fs.readFileSync(join(out, "blobs", PREFIXES.media, "Team", "photo.png"), "utf8")).toBe("the team in summer");
-      expect(fs.readFileSync(join(out, "blobs", PREFIXES.media, "team", "photo.png"), "utf8")).toBe("the team in winter");
+      expect(fs.readFileSync(join(out, "blobs", PREFIXES.media, "Team", "photo.png"), "utf8")).toBe(
+        "the team in summer",
+      );
+      expect(fs.readFileSync(join(out, "blobs", PREFIXES.media, "team", "photo.png"), "utf8")).toBe(
+        "the team in winter",
+      );
     } finally {
       await h.dispose();
     }

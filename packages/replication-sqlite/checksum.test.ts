@@ -43,7 +43,9 @@ function store(): Blobstore & { blobs: Map<string, Uint8Array>; failPut(match: (
       return err(failure("TRANSIENT", "not needed"));
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
 }
@@ -61,12 +63,30 @@ function freshDir(): string {
   return dir;
 }
 
-function live(blobs = store(), clock = { at: Date.UTC(2026, 0, 1) }, retention: { snapshotSeconds: number; retentionSeconds: number } = { snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600 }) {
+function live(
+  blobs = store(),
+  clock = { at: Date.UTC(2026, 0, 1) },
+  retention: { snapshotSeconds: number; retentionSeconds: number } = {
+    snapshotSeconds: 24 * 3600,
+    retentionSeconds: 48 * 3600,
+  },
+) {
   const dir = freshDir();
   const file = join(dir, "live.db");
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, restoreOnStart: false, ...retention }, blobs, () => clock.at);
+  const repl = createReplicationSqlite(
+    {
+      file,
+      prefix: "replica/",
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      restoreOnStart: false,
+      ...retention,
+    },
+    blobs,
+    () => clock.at,
+  );
   open.push(repl);
   const insert = (n: number): void => {
     for (let i = 0; i < n; i++) app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
@@ -76,7 +96,8 @@ function live(blobs = store(), clock = { at: Date.UTC(2026, 0, 1) }, retention: 
 
 const isObject = (key: string): boolean => /\/(snapshot\.db|wal\/[^/]+\.wal)$/.test(key);
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
-const readJson = (data: Uint8Array | undefined): unknown => (data === undefined ? undefined : JSON.parse(new TextDecoder().decode(data)));
+const readJson = (data: Uint8Array | undefined): unknown =>
+  data === undefined ? undefined : JSON.parse(new TextDecoder().decode(data));
 
 function rows(file: string): number {
   const db = new DatabaseSync(file, { readOnly: true });
@@ -95,7 +116,11 @@ async function replicaWithSegments() {
   l.insert(2);
   expectOk(await l.repl.sync());
   const keys = [...l.blobs.blobs.keys()].filter(isObject).sort();
-  return { ...l, snapshot: keys.find((key) => key.endsWith("/snapshot.db")) ?? "", segments: keys.filter((key) => key.endsWith(".wal")) };
+  return {
+    ...l,
+    snapshot: keys.find((key) => key.endsWith("/snapshot.db")) ?? "",
+    segments: keys.filter((key) => key.endsWith(".wal")),
+  };
 }
 
 describe("replication/sqlite checksums", () => {
@@ -104,9 +129,16 @@ describe("replication/sqlite checksums", () => {
     expect(l.segments.length).toBeGreaterThan(0);
     for (const key of [l.snapshot, ...l.segments]) {
       const data = l.blobs.blobs.get(key) ?? new Uint8Array();
-      expect(readJson(l.blobs.blobs.get(checksumKey(key))), key).toEqual({ sha256: sha256(data), size: data.byteLength });
+      expect(readJson(l.blobs.blobs.get(checksumKey(key))), key).toEqual({
+        sha256: sha256(data),
+        size: data.byteLength,
+      });
     }
-    expect(expectOk(await l.repl.points()).map((point) => point.key).sort()).toEqual([l.snapshot, ...l.segments].sort());
+    expect(
+      expectOk(await l.repl.points())
+        .map((point) => point.key)
+        .sort(),
+    ).toEqual([l.snapshot, ...l.segments].sort());
   });
 
   it("restores a replica this release wrote, checking every object", async () => {
@@ -136,7 +168,9 @@ describe("replication/sqlite checksums", () => {
     data[data.byteLength - 1] = (data[data.byteLength - 1] ?? 0) ^ 0xff;
     l.blobs.blobs.set(segment, data);
     const out = join(l.dir, "restored.db");
-    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "CONFLICT").message).toContain(`${segment} does not match its checksum`);
+    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "CONFLICT").message).toContain(
+      `${segment} does not match its checksum`,
+    );
     expect(existsSync(out)).toBe(false);
     expect(existsSync(`${out}.part`)).toBe(false);
   });
@@ -144,15 +178,22 @@ describe("replication/sqlite checksums", () => {
   it("refuses a checksum it cannot read", async () => {
     const l = await replicaWithSegments();
     l.blobs.blobs.set(checksumKey(l.snapshot), new TextEncoder().encode("{"));
-    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, join(l.dir, "restored.db")), "CONFLICT").message).toContain(`${l.snapshot}.sha256, the checksum of ${l.snapshot}, cannot be read`);
+    expect(
+      expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, join(l.dir, "restored.db")), "CONFLICT").message,
+    ).toContain(`${l.snapshot}.sha256, the checksum of ${l.snapshot}, cannot be read`);
   });
 
   it("answers TRANSIENT, and writes no file, when the snapshot read first does not match but the snapshot and checksum read again do", async () => {
     const l = await replicaWithSegments();
     let reads = 0;
-    const racing: Blobstore = { ...l.blobs, get: async (key) => (key === l.snapshot && reads++ === 0 ? ok(new Uint8Array([1, 2, 3])) : l.blobs.get(key)) };
+    const racing: Blobstore = {
+      ...l.blobs,
+      get: async (key) => (key === l.snapshot && reads++ === 0 ? ok(new Uint8Array([1, 2, 3])) : l.blobs.get(key)),
+    };
     const out = join(l.dir, "restored.db");
-    expect(expectErr(await restoreFromBlobs(racing, "replica/", {}, out), "TRANSIENT").message).toContain("changed while it was read");
+    expect(expectErr(await restoreFromBlobs(racing, "replica/", {}, out), "TRANSIENT").message).toContain(
+      "changed while it was read",
+    );
     expect(reads).toBe(2);
     expect(existsSync(out)).toBe(false);
   });
@@ -172,7 +213,9 @@ describe("replication/sqlite checksums", () => {
     const l = await replicaWithSegments();
     for (const key of [...l.blobs.blobs.keys()]) if (key.endsWith(".sha256")) l.blobs.blobs.delete(key);
     const out = join(l.dir, "restored.db");
-    const restored = expectOk(await restoreFromBlobs(l.blobs, "replica/", {}, out, undefined, undefined, { acceptMissingChecksums: true }));
+    const restored = expectOk(
+      await restoreFromBlobs(l.blobs, "replica/", {}, out, undefined, undefined, { acceptMissingChecksums: true }),
+    );
     expect(restored.unverified).toEqual([l.snapshot, ...l.segments].sort());
     expect(rows(out)).toBe(5);
   });
@@ -184,7 +227,9 @@ describe("replication/sqlite checksums", () => {
     const out = join(l.dir, "restored.db");
     const error = expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "CONFLICT");
     expect(error.message).toContain(`${segment} has no checksum`);
-    expect(error.message).toContain(`when ${segment} is the last segment of its generation, moving it out of the replica restores the generation without it`);
+    expect(error.message).toContain(
+      `when ${segment} is the last segment of its generation, moving it out of the replica restores the generation without it`,
+    );
     expect(error.message).toContain("drops the transactions that segment committed");
     expect(error.message).toContain("kestrel restore --at");
     expect(existsSync(out)).toBe(false);
@@ -243,11 +288,16 @@ describe("replication/sqlite checksums", () => {
     l.insert(1);
     expect(expectOk(await l.repl.sync()).pruned).toBeGreaterThan(0);
     expect([...l.blobs.blobs.keys()].filter((key) => key.includes(`/${first}/`))).toEqual([]);
-    for (const key of [...l.blobs.blobs.keys()].filter((name) => name.endsWith(".sha256"))) expect(l.blobs.blobs.has(key.slice(0, -".sha256".length)), key).toBe(true);
+    for (const key of [...l.blobs.blobs.keys()].filter((name) => name.endsWith(".sha256")))
+      expect(l.blobs.blobs.has(key.slice(0, -".sha256".length)), key).toBe(true);
   });
 });
 
-const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+const stamp = (ms: number): string =>
+  new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
 const orderKey = (ms: number): string => ms.toString(16).padStart(12, "0");
 
 function image(rowCount: number): Uint8Array {
@@ -279,7 +329,10 @@ function deps(blobs: Blobstore, logger: Logger = silentLogger): Deps {
 }
 
 async function start(file: string, blobs: Blobstore, logger?: Logger): Promise<Replication> {
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), deps(blobs, logger)), "host");
+  const instance = boundaryCast<Replication>(
+    await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), deps(blobs, logger)),
+    "host",
+  );
   open.push(instance);
   return instance;
 }
@@ -294,8 +347,12 @@ describe("replication/sqlite start restore", () => {
     const file = join(dir, "live.db");
     blobs.blobs.set("replica/replica.json", new TextEncoder().encode(JSON.stringify({ siteId: "test-site" })));
     const writes = blobs.blobs.size;
-    await expect(start(file, blobs)).rejects.toThrow(`refusing to restore ${file} from generation ${generation}: its snapshot replica/gen/${generation}/snapshot.db is stamped ${new Date(ahead).toISOString()}, more than 5 minutes after this machine's time`);
-    await expect(start(file, blobs)).rejects.toThrow(`move replica/gen/${generation}/ out of replica/gen/ to start from the generation before it`);
+    await expect(start(file, blobs)).rejects.toThrow(
+      `refusing to restore ${file} from generation ${generation}: its snapshot replica/gen/${generation}/snapshot.db is stamped ${new Date(ahead).toISOString()}, more than 5 minutes after this machine's time`,
+    );
+    await expect(start(file, blobs)).rejects.toThrow(
+      `move replica/gen/${generation}/ out of replica/gen/ to start from the generation before it`,
+    );
     expect(readdirSync(dir).filter((name) => name.startsWith("live.db") && !name.endsWith(".lock"))).toEqual([]);
     expect(blobs.blobs.size).toBe(writes);
   });
@@ -345,7 +402,9 @@ describe("replication/sqlite start restore", () => {
     const generation = stamp(Math.floor((Date.now() - 60_000) / 1000) * 1000);
     blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, image(1));
     const dir = freshDir();
-    await expect(start(join(dir, "live.db"), blobs)).rejects.toThrow(`replica/gen/${generation}/snapshot.db has no checksum`);
+    await expect(start(join(dir, "live.db"), blobs)).rejects.toThrow(
+      `replica/gen/${generation}/snapshot.db has no checksum`,
+    );
     expect(readdirSync(dir).filter((name) => name.startsWith("live.db") && !name.endsWith(".lock"))).toEqual([]);
   });
 

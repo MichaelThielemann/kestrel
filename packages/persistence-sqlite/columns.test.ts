@@ -44,6 +44,8 @@ describe("adding the columns of new fields", () => {
   it("passes on what SQLite says when the column is not there afterwards either", () => {
     const [own] = twoConnections();
     own.exec('ALTER TABLE "things" ADD COLUMN "NAME" TEXT');
-    expect(() => addMissingColumns(own, '"things"', definitions, columnsOf(own, '"things"'), COLUMN_TYPE)).toThrow("duplicate column name: name");
+    expect(() => addMissingColumns(own, '"things"', definitions, columnsOf(own, '"things"'), COLUMN_TYPE)).toThrow(
+      "duplicate column name: name",
+    );
   });
 });

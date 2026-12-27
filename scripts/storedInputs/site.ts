@@ -26,10 +26,26 @@ const RENEW_AFTER_MS = 120_000;
 const NO_LIMIT = 1_000_000;
 
 const NOT_IN_THE_EXAMPLE = [
-  { http: "POST /import/users/:id", pipeline: "importUser", steps: ["authz.require:users.manage", "authz.validateRoles:roles", "authn.importUser"] },
-  { http: "POST /import/media/:id", pipeline: "importMedia", steps: ["authz.require:media.write", "sanitize.svg", "media.uploadWithId"] },
-  { http: "POST /import/media/:id/texts", pipeline: "importMediaTexts", steps: ["authz.require:media.write", "media.importTexts"] },
-  { http: "PUT /media/:id/file", pipeline: "replaceMedia", steps: ["authz.require:media.write", "sanitize.svg", "media.replace"] },
+  {
+    http: "POST /import/users/:id",
+    pipeline: "importUser",
+    steps: ["authz.require:users.manage", "authz.validateRoles:roles", "authn.importUser"],
+  },
+  {
+    http: "POST /import/media/:id",
+    pipeline: "importMedia",
+    steps: ["authz.require:media.write", "sanitize.svg", "media.uploadWithId"],
+  },
+  {
+    http: "POST /import/media/:id/texts",
+    pipeline: "importMediaTexts",
+    steps: ["authz.require:media.write", "media.importTexts"],
+  },
+  {
+    http: "PUT /media/:id/file",
+    pipeline: "replaceMedia",
+    steps: ["authz.require:media.write", "sanitize.svg", "media.replace"],
+  },
 ];
 
 function configured({ use, config }: { use: string; config?: unknown }): unknown {
@@ -37,7 +53,15 @@ function configured({ use, config }: { use: string; config?: unknown }): unknown
   if (use.endsWith("/kestrel-media-default")) return { ...config, replaceOriginals: true };
   if (use.endsWith("/kestrel-authn-multi")) return { ...config, hashFormat: "scrypt" };
   if (!isRecord(config.buckets)) return config;
-  return { ...config, buckets: Object.fromEntries(Object.entries(config.buckets).map(([name, bucket]) => [name, isRecord(bucket) ? { ...bucket, limit: NO_LIMIT } : bucket])) };
+  return {
+    ...config,
+    buckets: Object.fromEntries(
+      Object.entries(config.buckets).map(([name, bucket]) => [
+        name,
+        isRecord(bucket) ? { ...bucket, limit: NO_LIMIT } : bucket,
+      ]),
+    ),
+  };
 }
 
 /**
@@ -54,19 +78,43 @@ export async function startSite(root: string, data: string, logger: Logger): Pro
     modules: own.modules.map((module) => ({ ...module, config: configured(module) })),
     triggers: [...own.triggers, ...NOT_IN_THE_EXAMPLE.map(({ http, pipeline }) => ({ http, pipeline }))],
   };
-  const added = NOT_IN_THE_EXAMPLE.map(({ pipeline, steps }) => definePipeline({ name: pipeline, steps: ["authn.requireUser", "authz.requireRole", ...steps] }));
+  const added = NOT_IN_THE_EXAMPLE.map(({ pipeline, steps }) =>
+    definePipeline({ name: pipeline, steps: ["authn.requireUser", "authz.requireRole", ...steps] }),
+  );
   const pipelines = [...(await loadPipelines(example, own.pipelinesDir ?? "./pipelines")), ...added];
-  const kestrel = await boot({ config, modules: await loadModules(example, own), pipelines, logger, root: example, validateOutput: true });
+  const kestrel = await boot({
+    config,
+    modules: await loadModules(example, own),
+    pipelines,
+    logger,
+    root: example,
+    validateOutput: true,
+  });
   const { http } = await kestrel.start();
   const base = `http://127.0.0.1:${http?.port ?? 0}`;
 
-  const send = async (method: string, path: string, body?: Json | FormData, token?: string): Promise<{ status: number; json: Json }> => {
-    const headers = { ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), ...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }) };
-    const response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }) });
+  const send = async (
+    method: string,
+    path: string,
+    body?: Json | FormData,
+    token?: string,
+  ): Promise<{ status: number; json: Json }> => {
+    const headers = {
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      ...(body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" }),
+    };
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers,
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
+    });
     const text = await response.text();
     return { status: response.status, json: text === "" ? {} : boundaryCast<Json>(JSON.parse(text), "json") };
   };
-  const problem = (method: string, path: string, { status, json }: { status: number; json: Json }): Error => new Error(`${method} ${path.replaceAll(/[0-9a-f-]{36}/g, ":id")} answered ${status} ${String(json.code)}: ${String(json.error)}`);
+  const problem = (method: string, path: string, { status, json }: { status: number; json: Json }): Error =>
+    new Error(
+      `${method} ${path.replaceAll(/[0-9a-f-]{36}/g, ":id")} answered ${status} ${String(json.code)}: ${String(json.error)}`,
+    );
 
   let session = { token: "", since: 0 };
   const tokenNow = async (): Promise<string> => {

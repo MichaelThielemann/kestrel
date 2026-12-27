@@ -85,7 +85,10 @@ export function searchValueOf(item: DataItem, { path, kind }: SearchField): stri
  * `entries` are the pages of the same search index file: only a page among them is led to, so an entry whose own page is
  * `noindex` is no hit, although its data file names that page.
  */
-export function searchTargetsOf(source: SearchSource, entries: ReadonlyArray<Pick<SearchIndexEntry, "url">>): (item: DataItem) => string | null {
+export function searchTargetsOf(
+  source: SearchSource,
+  entries: ReadonlyArray<Pick<SearchIndexEntry, "url">>,
+): (item: DataItem) => string | null {
   const listed = new Set(entries.map(({ url }) => url));
   const anchored = new Set(source.anchored);
   return (item) => {

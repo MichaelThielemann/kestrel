@@ -67,8 +67,11 @@ function problems(changelog: string, ids: ReadonlySet<string>): string[] {
     const last = [...entry.lines].reverse().find((text) => text.trim() !== "");
     const value = last === undefined ? null : MARK.exec(last)?.[1];
     if (value === null || value === undefined) found.push(`${where}: the entry does not end with "Upgrade rule: …"`);
-    else if (!VALUE.test(value)) found.push(`${where}: "${value}" is neither rule ids in backticks nor "none, by hand"`);
-    else if (entry.inReference) for (const id of value.matchAll(/`([^`]+)`/g)) if (!ids.has(id[1]!)) found.push(`${where}: "${id[1]}" is not in the rule reference`);
+    else if (!VALUE.test(value))
+      found.push(`${where}: "${value}" is neither rule ids in backticks nor "none, by hand"`);
+    else if (entry.inReference)
+      for (const id of value.matchAll(/`([^`]+)`/g))
+        if (!ids.has(id[1]!)) found.push(`${where}: "${id[1]}" is not in the rule reference`);
   }
   return found;
 }
@@ -121,49 +124,123 @@ describe("breaking entries marked with their upgrade rule", () => {
   });
 
   it("fails an entry without a mark", () => {
-    const changelog = ["## 6.1.0 – 2026-12-01", "### Breaking", "- Marked.", "", "  Upgrade rule: none, by hand", "- Not marked.", "", "  More text."].join("\n");
-    expect(problems(changelog, sampleIds)).toEqual(["6.1.0 line 6: the entry does not end with \"Upgrade rule: …\""]);
+    const changelog = [
+      "## 6.1.0 – 2026-12-01",
+      "### Breaking",
+      "- Marked.",
+      "",
+      "  Upgrade rule: none, by hand",
+      "- Not marked.",
+      "",
+      "  More text.",
+    ].join("\n");
+    expect(problems(changelog, sampleIds)).toEqual(['6.1.0 line 6: the entry does not end with "Upgrade rule: …"']);
   });
 
   it("does not take a nested list item for the mark", () => {
-    const changelog = ["## Unreleased", "### Breaking", "- Another list:", "  - one", "  - Upgrade rule: `steps/removed`"].join("\n");
+    const changelog = [
+      "## Unreleased",
+      "### Breaking",
+      "- Another list:",
+      "  - one",
+      "  - Upgrade rule: `steps/removed`",
+    ].join("\n");
     expect(problems(changelog, sampleIds)).toHaveLength(1);
   });
 
   it("checks entries written with an asterisk and a heading that goes on after Breaking", () => {
-    const changelog = ["## Unreleased", "### Breaking changes", "* Starred entry.", "", "  Upgrade rule: none, by hand", "* Starred and not marked."].join("\n");
+    const changelog = [
+      "## Unreleased",
+      "### Breaking changes",
+      "* Starred entry.",
+      "",
+      "  Upgrade rule: none, by hand",
+      "* Starred and not marked.",
+    ].join("\n");
     expect(breakingEntries(changelog)).toHaveLength(2);
     expect(problems(changelog, sampleIds)).toHaveLength(1);
   });
 
   it("fails a mark that is not the last line of its entry", () => {
-    const changelog = ["## 6.1.0 – 2026-12-01", "### Breaking", "- Entry.", "", "  Upgrade rule: none, by hand", "", "  Trailing text."].join("\n");
+    const changelog = [
+      "## 6.1.0 – 2026-12-01",
+      "### Breaking",
+      "- Entry.",
+      "",
+      "  Upgrade rule: none, by hand",
+      "",
+      "  Trailing text.",
+    ].join("\n");
     expect(problems(changelog, sampleIds)).toHaveLength(1);
   });
 
   it("fails a rule id that is not in the rule reference", () => {
-    const changelog = ["## Unreleased", "### Breaking", "- Entry.", "", "  Upgrade rule: `steps/removed`, `steps/invented`"].join("\n");
-    expect(problems(changelog, sampleIds)).toEqual(["Unreleased line 3: \"steps/invented\" is not in the rule reference"]);
+    const changelog = [
+      "## Unreleased",
+      "### Breaking",
+      "- Entry.",
+      "",
+      "  Upgrade rule: `steps/removed`, `steps/invented`",
+    ].join("\n");
+    expect(problems(changelog, sampleIds)).toEqual([
+      'Unreleased line 3: "steps/invented" is not in the rule reference',
+    ]);
   });
 
   it("fails a mark that is neither rule ids nor the by-hand form", () => {
-    const changelog = ["## Unreleased", "### Breaking", "- One.", "", "  Upgrade rule: manual", "- Two.", "", "  Upgrade rule: steps/removed"].join("\n");
+    const changelog = [
+      "## Unreleased",
+      "### Breaking",
+      "- One.",
+      "",
+      "  Upgrade rule: manual",
+      "- Two.",
+      "",
+      "  Upgrade rule: steps/removed",
+    ].join("\n");
     expect(problems(changelog, sampleIds)).toHaveLength(2);
   });
 
   it("checks the mark of a 6.x entry but not whether its rules are still in the reference", () => {
-    const changelog = ["## 6.0.0 – 2026-11-16", "### Breaking", "- Gone.", "", "  Upgrade rule: `steps/gone`", "- Bad.", "", "  Upgrade rule: manual"].join("\n");
-    expect(problems(changelog, sampleIds)).toEqual(["6.0.0 line 6: \"manual\" is neither rule ids in backticks nor \"none, by hand\""]);
+    const changelog = [
+      "## 6.0.0 – 2026-11-16",
+      "### Breaking",
+      "- Gone.",
+      "",
+      "  Upgrade rule: `steps/gone`",
+      "- Bad.",
+      "",
+      "  Upgrade rule: manual",
+    ].join("\n");
+    expect(problems(changelog, sampleIds)).toEqual([
+      '6.0.0 line 6: "manual" is neither rule ids in backticks nor "none, by hand"',
+    ]);
   });
 
   it("does not check the 5.x sections", () => {
-    const changelog = ["## 6.0.1 – 2026-11-18", "### Fixed", "- A fix.", "## 5.5.0 – 2026-09-19", "### Breaking", "- Without a mark."].join("\n");
+    const changelog = [
+      "## 6.0.1 – 2026-11-18",
+      "### Fixed",
+      "- A fix.",
+      "## 5.5.0 – 2026-09-19",
+      "### Breaking",
+      "- Without a mark.",
+    ].join("\n");
     expect(breakingEntries(changelog)).toEqual([]);
     expect(problems(changelog, sampleIds)).toEqual([]);
   });
 
   it("keeps a list item inside a code fence out of the entries", () => {
-    const changelog = ["## Unreleased", "### Breaking", "- Entry with a fence:", "  ```", "- not an entry", "  ```", "", "  Upgrade rule: none, by hand"].join("\n");
+    const changelog = [
+      "## Unreleased",
+      "### Breaking",
+      "- Entry with a fence:",
+      "  ```",
+      "- not an entry",
+      "  ```",
+      "",
+      "  Upgrade rule: none, by hand",
+    ].join("\n");
     expect(breakingEntries(changelog)).toHaveLength(1);
     expect(problems(changelog, sampleIds)).toEqual([]);
   });

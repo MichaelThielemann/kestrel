@@ -52,8 +52,15 @@ function pipelineOf(file: string): ExamplePipeline | undefined {
       const arg = node.arguments[0];
       if (arg && ts.isObjectLiteralExpression(arg)) {
         for (const prop of arg.properties) {
-          if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === "name" && ts.isStringLiteral(prop.initializer)) name = prop.initializer.text;
-          if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === "steps") steps = stringArrayLiteral(prop.initializer);
+          if (
+            ts.isPropertyAssignment(prop) &&
+            ts.isIdentifier(prop.name) &&
+            prop.name.text === "name" &&
+            ts.isStringLiteral(prop.initializer)
+          )
+            name = prop.initializer.text;
+          if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === "steps")
+            steps = stringArrayLiteral(prop.initializer);
         }
       }
     }

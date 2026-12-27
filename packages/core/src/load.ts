@@ -10,7 +10,14 @@ import { KestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 
 function isModuleDefinition(value: unknown): value is ModuleDefinition {
-  return isRecord(value) && typeof value.name === "string" && typeof value.setup === "function" && Array.isArray(value.provides) && Array.isArray(value.requires) && value.configSchema !== undefined;
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.setup === "function" &&
+    Array.isArray(value.provides) &&
+    Array.isArray(value.requires) &&
+    value.configSchema !== undefined
+  );
 }
 
 function isPipelineDefinition(value: unknown): value is PipelineDefinition {
@@ -26,7 +33,11 @@ async function importDefault(file: string, owner: string): Promise<unknown> {
   try {
     mod = await import(pathToFileURL(file).href);
   } catch (err) {
-    throw new KestrelBootError(owner, `cannot load ${file}: ${err instanceof Error ? err.message : String(err)}`, "load-failed");
+    throw new KestrelBootError(
+      owner,
+      `cannot load ${file}: ${err instanceof Error ? err.message : String(err)}`,
+      "load-failed",
+    );
   }
   const def = boundaryCast<{ default?: unknown }>(mod, "host").default;
   if (def === undefined) throw new KestrelBootError(owner, `${file} has no default export`, "no-default-export");
@@ -35,7 +46,8 @@ async function importDefault(file: string, owner: string): Promise<unknown> {
 
 export async function loadConfig(file: string): Promise<KestrelConfigInput> {
   const def = await importDefault(file, "kestrel.config");
-  if (typeof def !== "object" || def === null) throw new KestrelBootError("kestrel.config", "default export is not an object", "config-not-object");
+  if (typeof def !== "object" || def === null)
+    throw new KestrelBootError("kestrel.config", "default export is not an object", "config-not-object");
   return boundaryCast<KestrelConfigInput>(def, "host");
 }
 
@@ -50,7 +62,11 @@ export async function loadModule(root: string, entry: { use: string }): Promise<
   try {
     file = resolveModuleFile(root, entry.use);
   } catch (err) {
-    throw new KestrelBootError(entry.use, `cannot resolve module: ${err instanceof Error ? err.message : String(err)}`, "module-unresolved");
+    throw new KestrelBootError(
+      entry.use,
+      `cannot resolve module: ${err instanceof Error ? err.message : String(err)}`,
+      "module-unresolved",
+    );
   }
   const def = await importDefault(file, entry.use);
   if (!isModuleDefinition(def)) {
@@ -70,7 +86,8 @@ export async function loadModules(root: string, config: KestrelConfigInput): Pro
 export async function pipelineFiles(root: string, dir: string): Promise<string[]> {
   const abs = resolve(root, dir);
   try {
-    if (!(await stat(abs)).isDirectory()) throw new KestrelBootError("pipelines", `${abs} is not a directory`, "pipelines-not-directory");
+    if (!(await stat(abs)).isDirectory())
+      throw new KestrelBootError("pipelines", `${abs} is not a directory`, "pipelines-not-directory");
   } catch (err) {
     if (isErrno(err) && err.code === "ENOENT") return [];
     throw err;

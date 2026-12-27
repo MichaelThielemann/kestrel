@@ -26,7 +26,11 @@ describe("loss report", () => {
 
   it("counts the audit entries the backup does not hold, also ones written before its manifest", () => {
     const backup = database("backup.db", [["a1", 900]]);
-    const current = database("current.db", [["a1", 900], ["a2", 1100], ["a3", 1400]]);
+    const current = database("current.db", [
+      ["a1", 900],
+      ["a2", 1100],
+      ["a3", 1400],
+    ]);
     const report = lossReport(current, backup, 1300);
     expect(report.auditEntriesAfter).toBe(2);
   });
@@ -41,7 +45,15 @@ describe("loss report", () => {
       const source: unknown = Reflect.get(Object(backup.json.manifest), "source");
       h.app.run(`INSERT INTO pages VALUES ('later', 'Later', 'x')`);
       await h.app.sync();
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code).toBe(0);
       expect(Reflect.get(Object(restored.json.loss), "since")).toBe(Reflect.get(Object(source), "lastFrameAt"));
     } finally {
@@ -59,20 +71,35 @@ describe("loss report", () => {
       db.close();
       return file;
     };
-    const both = (added: readonly string[], base: readonly string[] = [PAGES, ROWS]): { newer: ReturnType<typeof lossReport>; older: ReturnType<typeof lossReport> } => {
+    const both = (
+      added: readonly string[],
+      base: readonly string[] = [PAGES, ROWS],
+    ): { newer: ReturnType<typeof lossReport>; older: ReturnType<typeof lossReport> } => {
       const plain = build("plain.db", base);
       const extended = build("extended.db", [...base, ...added]);
       return { newer: lossReport(extended, plain, 0), older: lossReport(plain, extended, 0) };
     };
 
     it("counts a row as changed when such a column holds a value, whichever database has the column", () => {
-      const { newer, older } = both([`ALTER TABLE pages ADD COLUMN "subtitle" TEXT`, `UPDATE pages SET "subtitle" = 'Hello' WHERE "id" = 'home'`]);
-      for (const report of [newer, older]) expect(report).toMatchObject({ identical: false, tables: { pages: { added: 0, changed: 1, removed: 0 } } });
+      const { newer, older } = both([
+        `ALTER TABLE pages ADD COLUMN "subtitle" TEXT`,
+        `UPDATE pages SET "subtitle" = 'Hello' WHERE "id" = 'home'`,
+      ]);
+      for (const report of [newer, older])
+        expect(report).toMatchObject({ identical: false, tables: { pages: { added: 0, changed: 1, removed: 0 } } });
     });
 
     it("counts a row once that differs in several columns", () => {
       const plain = build("plain.db", [PAGES, ROWS]);
-      const extended = build("extended.db", [PAGES, ROWS, `ALTER TABLE pages ADD COLUMN "subtitle" TEXT`, `ALTER TABLE pages ADD COLUMN "teaser" TEXT`, `UPDATE pages SET "title" = 'New', "subtitle" = 'Hello', "teaser" = 'Hi' WHERE "id" = 'home'`, `INSERT INTO pages VALUES ('later', 'Later', 'Filled', NULL)`, `DELETE FROM pages WHERE "id" = 'about'`]);
+      const extended = build("extended.db", [
+        PAGES,
+        ROWS,
+        `ALTER TABLE pages ADD COLUMN "subtitle" TEXT`,
+        `ALTER TABLE pages ADD COLUMN "teaser" TEXT`,
+        `UPDATE pages SET "title" = 'New', "subtitle" = 'Hello', "teaser" = 'Hi' WHERE "id" = 'home'`,
+        `INSERT INTO pages VALUES ('later', 'Later', 'Filled', NULL)`,
+        `DELETE FROM pages WHERE "id" = 'about'`,
+      ]);
       expect(lossReport(extended, plain, 0).tables).toEqual({ pages: { added: 1, changed: 1, removed: 1 } });
     });
 
@@ -92,25 +119,44 @@ describe("loss report", () => {
     }
 
     it("counts the rows where a value replaced the default, an emptied one included", () => {
-      const { newer } = both([`ALTER TABLE pages ADD COLUMN "layout" TEXT DEFAULT 'wide'`, `UPDATE pages SET "layout" = NULL WHERE "id" = 'home'`, `UPDATE pages SET "layout" = 'narrow' WHERE "id" = 'about'`]);
+      const { newer } = both([
+        `ALTER TABLE pages ADD COLUMN "layout" TEXT DEFAULT 'wide'`,
+        `UPDATE pages SET "layout" = NULL WHERE "id" = 'home'`,
+        `UPDATE pages SET "layout" = 'narrow' WHERE "id" = 'about'`,
+      ]);
       expect(newer.tables).toEqual({ pages: { added: 0, changed: 2, removed: 0 } });
     });
 
     it("counts a value that is only as true or as false as the default", () => {
-      const { newer } = both([`ALTER TABLE pages ADD COLUMN "shown" TEXT DEFAULT true`, `ALTER TABLE pages ADD COLUMN "note" TEXT DEFAULT false`, `UPDATE pages SET "shown" = '5' WHERE "id" = 'home'`, `UPDATE pages SET "note" = 'Saved' WHERE "id" = 'about'`]);
+      const { newer } = both([
+        `ALTER TABLE pages ADD COLUMN "shown" TEXT DEFAULT true`,
+        `ALTER TABLE pages ADD COLUMN "note" TEXT DEFAULT false`,
+        `UPDATE pages SET "shown" = '5' WHERE "id" = 'home'`,
+        `UPDATE pages SET "note" = 'Saved' WHERE "id" = 'about'`,
+      ]);
       expect(newer.tables).toEqual({ pages: { added: 0, changed: 2, removed: 0 } });
     });
 
     it("counts every row whose default is computed, since the stored value does not tell who wrote it", () => {
       const plain = build("plain.db", [PAGES, ROWS]);
-      const extended = build("extended.db", [`CREATE TABLE pages ("id" TEXT PRIMARY KEY, "title" TEXT, "day" TEXT DEFAULT CURRENT_DATE, "kind" TEXT DEFAULT (lower('A')))`, ROWS]);
+      const extended = build("extended.db", [
+        `CREATE TABLE pages ("id" TEXT PRIMARY KEY, "title" TEXT, "day" TEXT DEFAULT CURRENT_DATE, "kind" TEXT DEFAULT (lower('A')))`,
+        ROWS,
+      ]);
       expect(lossReport(extended, plain, 0).tables).toEqual({ pages: { added: 0, changed: 2, removed: 0 } });
     });
 
     it("counts such values in a table without an id column too", () => {
-      const base = [`CREATE TABLE tags ("page" TEXT, "tag" TEXT)`, `INSERT INTO tags VALUES ('home', 'a'), ('home', 'b')`];
-      const { newer, older } = both([`ALTER TABLE tags ADD COLUMN "weight" INTEGER DEFAULT 1`, `UPDATE tags SET "weight" = 2 WHERE "tag" = 'a'`], base);
-      for (const report of [newer, older]) expect(report.tables).toEqual({ tags: { added: 0, changed: 1, removed: 0 } });
+      const base = [
+        `CREATE TABLE tags ("page" TEXT, "tag" TEXT)`,
+        `INSERT INTO tags VALUES ('home', 'a'), ('home', 'b')`,
+      ];
+      const { newer, older } = both(
+        [`ALTER TABLE tags ADD COLUMN "weight" INTEGER DEFAULT 1`, `UPDATE tags SET "weight" = 2 WHERE "tag" = 'a'`],
+        base,
+      );
+      for (const report of [newer, older])
+        expect(report.tables).toEqual({ tags: { added: 0, changed: 1, removed: 0 } });
     });
   });
 
@@ -118,7 +164,8 @@ describe("loss report", () => {
     const USERS = `CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER, "createdAt" REAL)`;
     const SESSIONS = `CREATE TABLE authn_sessions ("id" TEXT PRIMARY KEY, "userId" TEXT, "expiresAt" REAL)`;
     const FACTORS = `CREATE TABLE mfa_factors ("id" TEXT PRIMARY KEY, "userId" TEXT, "secret" TEXT, "confirmed" INTEGER)`;
-    const user = (id: string, name: string): string => `INSERT INTO authn_users VALUES ('${id}', '${name}', 'hash', '["editor"]', 1, 1)`;
+    const user = (id: string, name: string): string =>
+      `INSERT INTO authn_users VALUES ('${id}', '${name}', 'hash', '["editor"]', 1, 1)`;
 
     const build = (name: string, statements: string[]): string => {
       const file = join(dir, name);
@@ -144,8 +191,19 @@ describe("loss report", () => {
     });
 
     it("reports checked false when neither database has the users table", () => {
-      const report = lossReport(build("a.db", [`CREATE TABLE pages ("id" TEXT PRIMARY KEY)`]), build("b.db", [`CREATE TABLE pages ("id" TEXT PRIMARY KEY)`]), 0);
-      expect(report.access).toEqual({ checked: false, created: [], deleted: [], deactivated: [], rolesChanged: [], mfaReset: [] });
+      const report = lossReport(
+        build("a.db", [`CREATE TABLE pages ("id" TEXT PRIMARY KEY)`]),
+        build("b.db", [`CREATE TABLE pages ("id" TEXT PRIMARY KEY)`]),
+        0,
+      );
+      expect(report.access).toEqual({
+        checked: false,
+        created: [],
+        deleted: [],
+        deactivated: [],
+        rolesChanged: [],
+        mfaReset: [],
+      });
     });
 
     it("lists every current user as created when the backup has no users table", () => {
@@ -161,14 +219,23 @@ describe("loss report", () => {
     });
 
     it("lists the users whose factor only the backup holds as reset", () => {
-      const backup = build("backup.db", [USERS, SESSIONS, FACTORS, user("u1", "ann"), `INSERT INTO mfa_factors VALUES ('f1', 'u1', 'secret', 1)`]);
+      const backup = build("backup.db", [
+        USERS,
+        SESSIONS,
+        FACTORS,
+        user("u1", "ann"),
+        `INSERT INTO mfa_factors VALUES ('f1', 'u1', 'secret', 1)`,
+      ]);
       const current = build("current.db", [USERS, SESSIONS, user("u1", "ann")]);
       expect(lossReport(current, backup, 0).access.mfaReset).toEqual(["ann"]);
     });
 
     it("fails with the database's own error when the users table lacks a column the comparison reads", () => {
       const backup = build("backup.db", [USERS, SESSIONS]);
-      const current = build("current.db", [`CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT, "roleList" TEXT, "active" INTEGER)`, SESSIONS]);
+      const current = build("current.db", [
+        `CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT, "roleList" TEXT, "active" INTEGER)`,
+        SESSIONS,
+      ]);
       expect(() => lossReport(current, backup, 0)).toThrow(/roles/);
     });
   });

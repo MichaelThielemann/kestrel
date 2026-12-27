@@ -30,9 +30,26 @@ export interface TracedEnvelope extends EventEnvelope {
 export function eventEnvelope(spec: string, ctx: Context): { name: string; envelope: TracedEnvelope } {
   const { name, withResult } = parseEmitSpec(spec);
   const result = boundaryCast<ResultShape | undefined>(ctx.result, "json");
-  const id = typeof result?.id === "string" ? result.id : typeof result?.document?.id === "string" ? result.document.id : typeof ctx.params.id === "string" ? ctx.params.id : null;
-  const envelope: TracedEnvelope = { eventId: randomUUID(), event: name, at: Date.now(), runId: ctx.runId, identity: ctx.identity ?? null, params: ctx.params, id, ip: ctx.ip ?? null };
-  if (Array.isArray(result?.ids) && result.ids.every((v): v is string => typeof v === "string")) envelope.ids = result.ids;
+  const id =
+    typeof result?.id === "string"
+      ? result.id
+      : typeof result?.document?.id === "string"
+        ? result.document.id
+        : typeof ctx.params.id === "string"
+          ? ctx.params.id
+          : null;
+  const envelope: TracedEnvelope = {
+    eventId: randomUUID(),
+    event: name,
+    at: Date.now(),
+    runId: ctx.runId,
+    identity: ctx.identity ?? null,
+    params: ctx.params,
+    id,
+    ip: ctx.ip ?? null,
+  };
+  if (Array.isArray(result?.ids) && result.ids.every((v): v is string => typeof v === "string"))
+    envelope.ids = result.ids;
   if (withResult) envelope.result = ctx.result ?? null;
   if (ctx.requestId !== undefined) envelope.requestId = ctx.requestId;
   return { name, envelope };
@@ -50,7 +67,10 @@ export interface EventOrigin {
  */
 export function eventOrigin(data: EventData): EventOrigin {
   const requestId = typeof data.requestId === "string" ? requestIdOf(data.requestId) : undefined;
-  return { ...(typeof data.runId === "string" ? { parentRunId: data.runId } : {}), ...(requestId === undefined ? {} : { requestId }) };
+  return {
+    ...(typeof data.runId === "string" ? { parentRunId: data.runId } : {}),
+    ...(requestId === undefined ? {} : { requestId }),
+  };
 }
 
 /** An event run that did not succeed. */
@@ -68,14 +88,25 @@ export interface FailedRun {
 export function failedRunData(result: RunResult): FailedRun {
   const { runId, status, step, code, error } = result;
   const reason = result.details?.reason;
-  return { runId, status, ...(step === undefined ? {} : { step }), error: error ?? code ?? `status ${status}`, ...(code === undefined ? {} : { code }), ...(typeof reason === "string" ? { reason } : {}) };
+  return {
+    runId,
+    status,
+    ...(step === undefined ? {} : { step }),
+    error: error ?? code ?? `status ${status}`,
+    ...(code === undefined ? {} : { code }),
+    ...(typeof reason === "string" ? { reason } : {}),
+  };
 }
 
 /**
  * The data of a log line about a failed event run. A run refused with a status below 500 leaves `error` out, since that
  * text may repeat what the caller sent.
  */
-export function failedRunLine<T extends Partial<FailedRun>>({ status, error, ...rest }: T): Omit<T, "status" | "error"> & { error?: string } {
+export function failedRunLine<T extends Partial<FailedRun>>({
+  status,
+  error,
+  ...rest
+}: T): Omit<T, "status" | "error"> & { error?: string } {
   return { ...rest, ...(error === undefined || (status !== undefined && status < 500) ? {} : { error }) };
 }
 

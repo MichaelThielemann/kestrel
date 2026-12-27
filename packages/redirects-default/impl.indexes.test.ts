@@ -19,14 +19,46 @@ afterEach(() => probe.stop());
 
 function movesOf(live: number, moved: number): Move[] {
   const moves: Move[] = [];
-  for (let i = 0; i < live; i++) moves.push({ type: "pages", id: `p${i}`, locale: "de", from: null, to: `/page-${String(i).padStart(4, "0")}`, seq: 1 });
-  for (let i = 0; i < moved; i++) moves.push({ type: "pages", id: `p${i}`, locale: "de", from: `/page-${String(i).padStart(4, "0")}`, to: `/new-${String(i).padStart(4, "0")}`, seq: 2 });
+  for (let i = 0; i < live; i++)
+    moves.push({
+      type: "pages",
+      id: `p${i}`,
+      locale: "de",
+      from: null,
+      to: `/page-${String(i).padStart(4, "0")}`,
+      seq: 1,
+    });
+  for (let i = 0; i < moved; i++)
+    moves.push({
+      type: "pages",
+      id: `p${i}`,
+      locale: "de",
+      from: `/page-${String(i).padStart(4, "0")}`,
+      to: `/new-${String(i).padStart(4, "0")}`,
+      seq: 2,
+    });
   return moves;
 }
 
 const unused = () => Promise.reject(new Error("not needed"));
-const CONTENT: Content = { model: () => ({ types: {} }), validate: () => ({ ok: true, data: {} }), get: async () => ok({ id: "redirects", createdAt: 1, updatedAt: 1, rules: [] }), list: unused, create: unused, set: unused, update: unused, remove: unused, removeTranslation: unused };
-const BLOBS: Blobstore = { put: async () => ok(), get: async () => ok(null), remove: async () => ok(), move: async () => ok(), list: async () => ok([]) };
+const CONTENT: Content = {
+  model: () => ({ types: {} }),
+  validate: () => ({ ok: true, data: {} }),
+  get: async () => ok({ id: "redirects", createdAt: 1, updatedAt: 1, rules: [] }),
+  list: unused,
+  create: unused,
+  set: unused,
+  update: unused,
+  remove: unused,
+  removeTranslation: unused,
+};
+const BLOBS: Blobstore = {
+  put: async () => ok(),
+  get: async () => ok(null),
+  remove: async () => ok(),
+  move: async () => ok(),
+  list: async () => ok([]),
+};
 
 async function filled(live: number, moved: number) {
   const read = { rows: 0, calls: 0 };
@@ -71,7 +103,12 @@ describe("redirects/default reads for an export", () => {
   it("reads the targets of a page of redirects in one query and lists every redirect", async () => {
     const { redirects, read } = await filled(450, 450);
     const listed = expectOk(await redirects.listAuto());
-    expect(listed.map(({ from, to }) => [from, to])).toEqual(Array.from({ length: 450 }, (_, i) => [`/page-${String(i).padStart(4, "0")}`, `/new-${String(i).padStart(4, "0")}`]));
+    expect(listed.map(({ from, to }) => [from, to])).toEqual(
+      Array.from({ length: 450 }, (_, i) => [
+        `/page-${String(i).padStart(4, "0")}`,
+        `/new-${String(i).padStart(4, "0")}`,
+      ]),
+    );
     expect(read).toEqual({ rows: 900, calls: 6 });
   });
 

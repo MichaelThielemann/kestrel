@@ -99,11 +99,18 @@ function rowsIn(file: string): unknown {
   }
 }
 
-function serve(scenario: "opened-elsewhere" | "opened-while-writing" | "wal-removed"): { report: unknown; file: string } {
+function serve(scenario: "opened-elsewhere" | "opened-while-writing" | "wal-removed"): {
+  report: unknown;
+  file: string;
+} {
   const dir = tempDir("kestrel-repl-second-");
   dirs.push(dir);
   const file = join(dir, "live.db");
-  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SERVER, IMPL, PERSISTENCE, file, scenario], { encoding: "utf8", timeout: 60_000 });
+  const run = spawnSync(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SERVER, IMPL, PERSISTENCE, file, scenario],
+    { encoding: "utf8", timeout: 60_000 },
+  );
   expect({ signal: run.signal, stderr: run.stderr }).toEqual({ signal: "SIGKILL", stderr: "" });
   return { report: JSON.parse(run.stdout), file };
 }
@@ -122,6 +129,14 @@ describe.skipIf(process.platform === "win32")("replication/sqlite beside another
   });
 
   it("asks for a restart, logs and refuses writes once the WAL was removed under it", () => {
-    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, answeredAtOnce: true, syncOk: false, sealOk: true, notes: ["wal-lost"], logged: 1 });
+    expect(serve("wal-removed").report).toEqual({
+      health: { ok: false, restartRequired: true, namesWal: true },
+      writeAccepted: false,
+      answeredAtOnce: true,
+      syncOk: false,
+      sealOk: true,
+      notes: ["wal-lost"],
+      logged: 1,
+    });
   });
 });

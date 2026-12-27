@@ -17,7 +17,14 @@ import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { checksumDocument, checksumKey, REPLICATION_NOTE_SCHEMA, restoreFromBlobs, snapshotTime, type Replication } from "./impl.ts";
+import {
+  checksumDocument,
+  checksumKey,
+  REPLICATION_NOTE_SCHEMA,
+  restoreFromBlobs,
+  snapshotTime,
+  type Replication,
+} from "./impl.ts";
 import module, { configSchema, REPLICATION_NOTE_CODES } from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -165,15 +172,29 @@ function writeResult(result: unknown): Step {
 }
 
 describe("replication/sqlite checkRestored", () => {
-  async function start(file: string, dir: string, blobs: Blobstore): Promise<{ instance: Replication; bootStartedAt: number }> {
+  async function start(
+    file: string,
+    dir: string,
+    blobs: Blobstore,
+  ): Promise<{ instance: Replication; bootStartedAt: number }> {
     await new Promise((resolve) => setTimeout(resolve, 5));
     const bootStartedAt = Date.now();
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, dir, bootStartedAt)), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(
+        configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+        moduleDeps(blobs, dir, bootStartedAt),
+      ),
+      "host",
+    );
     return { instance, bootStartedAt };
   }
 
   async function restoredAt(instance: Replication): Promise<unknown> {
-    const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["replication.checkRestored"] }), {}, { modules: [{ module, instance }] });
+    const run = await runPipeline(
+      definePipeline({ name: "checkRestored", steps: ["replication.checkRestored"] }),
+      {},
+      { modules: [{ module, instance }] },
+    );
     expect(run.status).toBe(200);
     return boundaryCast<Record<string, unknown>>(run.result, "host")._databaseRestoredAt;
   }
@@ -229,7 +250,15 @@ describe("replication/sqlite checkRestored", () => {
 
   it("keeps the other members of the result", async () => {
     const { instance } = await boot();
-    const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["test.earlier", "replication.checkRestored"] }), {}, { modules: [{ module, instance }], steps: { "test.earlier": writeResult({ kept: 1 }) }, writes: { "test.earlier": ["result"] } });
+    const run = await runPipeline(
+      definePipeline({ name: "checkRestored", steps: ["test.earlier", "replication.checkRestored"] }),
+      {},
+      {
+        modules: [{ module, instance }],
+        steps: { "test.earlier": writeResult({ kept: 1 }) },
+        writes: { "test.earlier": ["result"] },
+      },
+    );
     expect(run.result).toEqual({ kept: 1, _databaseRestoredAt: null });
   });
 });
@@ -249,15 +278,32 @@ function image(rows: number): Uint8Array {
   return new Uint8Array(readFileSync(file));
 }
 
-function place(blobs: ReturnType<typeof fakeBlobs>, generation: string, rows: number, origin: { nonce?: string } | null): void {
+function place(
+  blobs: ReturnType<typeof fakeBlobs>,
+  generation: string,
+  rows: number,
+  origin: { nonce?: string } | null,
+): void {
   const data = image(rows);
   blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, { data, contentType: "application/vnd.sqlite3" });
-  blobs.blobs.set(checksumKey(`replica/gen/${generation}/snapshot.db`), { data: checksumDocument(data), contentType: "application/json" });
-  if (origin) blobs.blobs.set(`replica/gen/${generation}/origin.json`, { data: new TextEncoder().encode(JSON.stringify({ kind: "restore", source: "backup-1", requestedAt: "2026-01-01T00:00:00Z", ...origin })), contentType: "application/json" });
+  blobs.blobs.set(checksumKey(`replica/gen/${generation}/snapshot.db`), {
+    data: checksumDocument(data),
+    contentType: "application/json",
+  });
+  if (origin)
+    blobs.blobs.set(`replica/gen/${generation}/origin.json`, {
+      data: new TextEncoder().encode(
+        JSON.stringify({ kind: "restore", source: "backup-1", requestedAt: "2026-01-01T00:00:00Z", ...origin }),
+      ),
+      contentType: "application/json",
+    });
 }
 
 function withMarker(blobs: ReturnType<typeof fakeBlobs>, siteId = "test-site"): void {
-  blobs.blobs.set("replica/replica.json", { data: new TextEncoder().encode(JSON.stringify({ siteId })), contentType: "application/json" });
+  blobs.blobs.set("replica/replica.json", {
+    data: new TextEncoder().encode(JSON.stringify({ siteId })),
+    contentType: "application/json",
+  });
 }
 
 function readJson(blobs: ReturnType<typeof fakeBlobs>, key: string): unknown {
@@ -279,32 +325,60 @@ function removeDatabase(file: string): void {
   for (const suffix of ["", "-wal", "-shm", ".restored-at"]) rmSync(`${file}${suffix}`, { force: true });
 }
 
-async function startOn(file: string, blobs: Blobstore, logger: Logger = silentLogger, extra: { siteId?: string } = {}): Promise<{ instance: Replication; bootStartedAt: number }> {
+async function startOn(
+  file: string,
+  blobs: Blobstore,
+  logger: Logger = silentLogger,
+  extra: { siteId?: string } = {},
+): Promise<{ instance: Replication; bootStartedAt: number }> {
   await new Promise((resolve) => setTimeout(resolve, 5));
   const bootStartedAt = Date.now();
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true, ...extra }), moduleDeps(blobs, freshDir(), bootStartedAt, logger)), "host");
+  const instance = boundaryCast<Replication>(
+    await module.setup(
+      configSchema.parse({ siteId: "test-site", file, restoreOnStart: true, ...extra }),
+      moduleDeps(blobs, freshDir(), bootStartedAt, logger),
+    ),
+    "host",
+  );
   return { instance, bootStartedAt };
 }
 
 async function databaseRestoredAt(instance: Replication): Promise<unknown> {
-  const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["replication.checkRestored"] }), {}, { modules: [{ module, instance }] });
+  const run = await runPipeline(
+    definePipeline({ name: "checkRestored", steps: ["replication.checkRestored"] }),
+    {},
+    { modules: [{ module, instance }] },
+  );
   expect(run.status).toBe(200);
   return boundaryCast<Record<string, unknown>>(run.result, "host")._databaseRestoredAt;
 }
 
-const sixGeneration = (stamp: string, order: number): string => `${stamp}-${order.toString(16).padStart(12, "0")}${"5a".repeat(16)}`;
+const sixGeneration = (stamp: string, order: number): string =>
+  `${stamp}-${order.toString(16).padStart(12, "0")}${"5a".repeat(16)}`;
 
 const stepModules: Record<string, string> = { replication: "replication/sqlite", backup: "backup/blobstore" };
 
 const CORE_VERSION = "6.4.2";
 
-function introspection(pipelines: readonly (readonly string[])[]): Introspection & { stepStart(runId: string, pipeline: string, step: string): void; runEnd(runId: string, outcome: RunEndEvent["outcome"]): void } {
+function introspection(pipelines: readonly (readonly string[])[]): Introspection & {
+  stepStart(runId: string, pipeline: string, step: string): void;
+  runEnd(runId: string, outcome: RunEndEvent["outcome"]): void;
+} {
   const observers = new Set<RunObserver>();
   const manifest: Pick<Manifest, "core" | "pipelines"> = {
     core: { version: CORE_VERSION },
     pipelines: pipelines.map((steps, i) => ({
       name: `pipeline-${i}`,
-      steps: steps.map((name) => ({ spec: name, name, module: stepModules[name.slice(0, name.indexOf("."))] ?? "test", description: { summary: name, reads: [], writes: name.endsWith(".checkRestored") ? ["result._databaseRestoredAt"] : [] } })),
+      steps: steps.map((name) => ({
+        spec: name,
+        name,
+        module: stepModules[name.slice(0, name.indexOf("."))] ?? "test",
+        description: {
+          summary: name,
+          reads: [],
+          writes: name.endsWith(".checkRestored") ? ["result._databaseRestoredAt"] : [],
+        },
+      })),
     })),
   };
   return {
@@ -318,18 +392,38 @@ function introspection(pipelines: readonly (readonly string[])[]): Introspection
       for (const observer of observers) observer.stepStart?.({ runId, pipeline, step, at: Date.now() });
     },
     runEnd(runId, outcome) {
-      for (const observer of observers) observer.runEnd?.({ runId, pipeline: "pipeline-0", trigger: { kind: "http", name: "test" }, at: Date.now(), ms: 1, status: outcome === "ok" ? 200 : 500, outcome });
+      for (const observer of observers)
+        observer.runEnd?.({
+          runId,
+          pipeline: "pipeline-0",
+          trigger: { kind: "http", name: "test" },
+          at: Date.now(),
+          ms: 1,
+          status: outcome === "ok" ? 200 : 500,
+          outcome,
+        });
     },
   };
 }
 
 async function checkRestoredRun(instance: Replication): Promise<{ runId: string; restoredAt: unknown }> {
-  const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["replication.checkRestored"] }), {}, { modules: [{ module, instance }] });
+  const run = await runPipeline(
+    definePipeline({ name: "checkRestored", steps: ["replication.checkRestored"] }),
+    {},
+    { modules: [{ module, instance }] },
+  );
   expect(run.status).toBe(200);
-  return { runId: run.runId, restoredAt: boundaryCast<Record<string, unknown>>(run.result, "host")._databaseRestoredAt };
+  return {
+    runId: run.runId,
+    restoredAt: boundaryCast<Record<string, unknown>>(run.result, "host")._databaseRestoredAt,
+  };
 }
 
-function listingLate(blobs: ReturnType<typeof fakeBlobs>, hidden: readonly string[], listings: number): ReturnType<typeof fakeBlobs> & { lists: () => number } {
+function listingLate(
+  blobs: ReturnType<typeof fakeBlobs>,
+  hidden: readonly string[],
+  listings: number,
+): ReturnType<typeof fakeBlobs> & { lists: () => number } {
   let lists = 0;
   return {
     ...blobs,
@@ -366,7 +460,19 @@ describe("replication/sqlite teardown seal", () => {
       app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
       app.prepare("INSERT INTO t (v) VALUES ('x')").run();
       const blobs = fakeBlobs();
-      const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false, snapshotSeconds: 60, retentionSeconds: 60 }), moduleDeps(blobs, dir)), "host");
+      const instance = boundaryCast<Replication>(
+        await module.setup(
+          configSchema.parse({
+            siteId: "test-site",
+            file,
+            restoreOnStart: false,
+            snapshotSeconds: 60,
+            retentionSeconds: 60,
+          }),
+          moduleDeps(blobs, dir),
+        ),
+        "host",
+      );
       const generation = (await instance.sync()).ok ? (await instance.status()).generation : null;
       if (generation === null) throw new Error("expected a generation after the first sync");
       place(blobs, "20251201T000000Z", 1, null);
@@ -389,8 +495,15 @@ describe("replication/sqlite teardown seal", () => {
       expect(written.at(-1)).toBe(`replica/gen/${generation}/sealed.json`);
       expect(written.slice(0, -1).length).toBeGreaterThan(0);
       expect(written.slice(0, -1).every((key) => key.startsWith(`replica/gen/${generation}/wal/`))).toBe(true);
-      const segments = [...blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${generation}/wal/`) && key.endsWith(".wal")).length;
-      expect(readJson(blobs, `replica/gen/${generation}/sealed.json`)).toEqual({ lineage: expect.any(Number) as unknown, lastFrame: expect.any(Number) as unknown, segments, at: Date.UTC(2026, 0, 1, 0, 5) });
+      const segments = [...blobs.blobs.keys()].filter(
+        (key) => key.startsWith(`replica/gen/${generation}/wal/`) && key.endsWith(".wal"),
+      ).length;
+      expect(readJson(blobs, `replica/gen/${generation}/sealed.json`)).toEqual({
+        lineage: expect.any(Number) as unknown,
+        lastFrame: expect.any(Number) as unknown,
+        segments,
+        at: Date.UTC(2026, 0, 1, 0, 5),
+      });
       const out = join(dir, "restored.db");
       expect((await restoreFromBlobs(blobs, "replica/", { generation }, out)).ok).toBe(true);
       expect(rowsIn(out)).toBe(4);
@@ -442,11 +555,19 @@ describe("replication/sqlite restore from a placed generation", () => {
     kestrel.runEnd(run.runId, "ok");
     const synced = await instance.sync();
     if (!synced.ok) throw new Error("expected a sync");
-    const applied = { generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION };
+    const applied = {
+      generation: "20260102T000000Z",
+      nonce: "nonce-1",
+      restoredAt: bootStartedAt,
+      kestrelVersion: CORE_VERSION,
+    };
     expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual(applied);
     expect(readJson(blobs, `replica/gen/${synced.value.generation}/origin.json`)).toMatchObject({ nonce: "nonce-1" });
     expect(readJson(blobs, `replica/gen/${synced.value.generation}/applied.json`)).toEqual(applied);
-    expect(JSON.parse(readFileSync(`${file}.restored-at`, "utf8"))).toEqual({ restoredAtBootStartedAt: bootStartedAt, reported: true });
+    expect(JSON.parse(readFileSync(`${file}.restored-at`, "utf8"))).toEqual({
+      restoredAtBootStartedAt: bootStartedAt,
+      reported: true,
+    });
   });
 
   it("leaves the restore from a placed generation reported to the next start when the process stops before a run handled the report", async () => {
@@ -542,7 +663,12 @@ describe("replication/sqlite restore from a placed generation", () => {
     kestrel.stepStart("boot-run", "pipeline-0", "backup.checkRestored");
     kestrel.runEnd("boot-run", "ok");
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({
+      generation: "20260102T000000Z",
+      nonce: "nonce-1",
+      restoredAt: bootStartedAt,
+      kestrelVersion: CORE_VERSION,
+    });
   });
 
   it("acknowledges the restore at the first sync when no pipeline reads the report", async () => {
@@ -553,7 +679,12 @@ describe("replication/sqlite restore from a placed generation", () => {
     open.push(instance);
     module.attach!(instance, introspection([["replication.sync"]]));
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({
+      generation: "20260102T000000Z",
+      nonce: "nonce-1",
+      restoredAt: bootStartedAt,
+      kestrelVersion: CORE_VERSION,
+    });
   });
 
   it("acknowledges the restore in a later start on the same file when the start that restored it stopped first", async () => {
@@ -568,8 +699,16 @@ describe("replication/sqlite restore from a placed generation", () => {
     expect(await databaseRestoredAt(second.instance)).toBe(first.bootStartedAt);
     module.attach!(second.instance, introspection([]));
     expect((await second.instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: first.bootStartedAt, kestrelVersion: CORE_VERSION });
-    expect(JSON.parse(readFileSync(`${file}.restored-at`, "utf8"))).toEqual({ restoredAtBootStartedAt: first.bootStartedAt, reported: true });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({
+      generation: "20260102T000000Z",
+      nonce: "nonce-1",
+      restoredAt: first.bootStartedAt,
+      kestrelVersion: CORE_VERSION,
+    });
+    expect(JSON.parse(readFileSync(`${file}.restored-at`, "utf8"))).toEqual({
+      restoredAtBootStartedAt: first.bootStartedAt,
+      reported: true,
+    });
   });
 
   it("reports the placed generation again only while no applied.json acknowledges it", async () => {
@@ -628,7 +767,12 @@ describe("replication/sqlite restore from a placed generation", () => {
     open.push(instance);
     module.attach!(instance, introspection([]));
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({
+      generation: "20260102T000000Z",
+      nonce: "nonce-1",
+      restoredAt: bootStartedAt,
+      kestrelVersion: CORE_VERSION,
+    });
     expect(reads.keys.filter((key) => key.endsWith("/applied.json"))).toEqual([]);
   });
 
@@ -637,7 +781,12 @@ describe("replication/sqlite restore from a placed generation", () => {
     const blobs = fakeBlobs();
     place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
     withMarker(blobs);
-    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode(JSON.stringify({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: 1 })), contentType: "application/json" });
+    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", {
+      data: new TextEncoder().encode(
+        JSON.stringify({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: 1 }),
+      ),
+      contentType: "application/json",
+    });
     const late = readsOf(listingLate(blobs, ["replica/gen/20260102T000000Z/applied.json"], 1));
     const { instance, bootStartedAt } = await startOn(file, late);
     open.push(instance);
@@ -651,7 +800,10 @@ describe("replication/sqlite restore from a placed generation", () => {
     place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
     withMarker(blobs);
     const applied = { generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: 1 };
-    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode(JSON.stringify(applied)), contentType: "application/json" });
+    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", {
+      data: new TextEncoder().encode(JSON.stringify(applied)),
+      contentType: "application/json",
+    });
     const written: string[] = [];
     const unreadable: Blobstore = {
       ...blobs,
@@ -694,7 +846,15 @@ describe("replication/sqlite restore from a placed generation", () => {
     const late = listingLate(blobs, ["replica/gen/20260102T000000Z/snapshot.db"], 100);
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(late, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module
+        .setup(
+          configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+          moduleDeps(late, freshDir(), Date.now()),
+        )
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
       await vi.runAllTimersAsync();
       expect(String(await started)).toMatch(/origin\.json in generation 20260102T000000Z [^]*no snapshot\.db/);
     } finally {
@@ -714,7 +874,12 @@ describe("replication/sqlite restore from a placed generation", () => {
         return blobs.get(key);
       },
     };
-    await expect(module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(stopping, freshDir(), Date.now()))).rejects.toThrow("process stopped");
+    await expect(
+      module.setup(
+        configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+        moduleDeps(stopping, freshDir(), Date.now()),
+      ),
+    ).rejects.toThrow("process stopped");
 
     const second = await startOn(file, blobs);
     open.push(second.instance);
@@ -728,7 +893,9 @@ describe("replication/sqlite restore from a placed generation", () => {
     place(blobs, "20260102T000000Z", 2, null);
     const otherFile = join(freshDir(), "other.db");
     const other = new DatabaseSync(otherFile);
-    other.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+    other.exec(
+      "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)",
+    );
     for (let i = 0; i < 5; i++) other.prepare("INSERT INTO t (v) VALUES ('stale')").run();
     copyFileSync(`${otherFile}-wal`, `${file}-wal`);
     other.close();
@@ -746,7 +913,12 @@ describe("replication/sqlite restore from a placed generation", () => {
     open.push(instance);
     module.attach!(instance, introspection([]));
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: null, restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({
+      generation: "20260102T000000Z",
+      nonce: null,
+      restoredAt: bootStartedAt,
+      kestrelVersion: CORE_VERSION,
+    });
   });
 });
 
@@ -800,8 +972,14 @@ describe("replication/sqlite another writer after the start", () => {
     place(blobs, previous, 1, null);
     const { instance } = await startOn(file, blobs);
     open.push(instance);
-    const late = new Date(Date.now() + 2000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-    blobs.blobs.set(`replica/gen/${previous}/wal/000001-000000-${late}.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
+    const late = new Date(Date.now() + 2000)
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}Z$/, "Z");
+    blobs.blobs.set(`replica/gen/${previous}/wal/000001-000000-${late}.wal`, {
+      data: new Uint8Array([1]),
+      contentType: "application/octet-stream",
+    });
     expect((await instance.sync()).ok).toBe(true);
     expect(instance.health()).toEqual({ ok: true, note: expect.stringContaining(`${previous}/wal/`) as unknown });
   });
@@ -840,7 +1018,11 @@ describe("replication/sqlite restore of a sealed generation", () => {
     expect(rowsIn(file)).toBe(5);
   });
 
-  async function teardownAfterUnsyncedRows(): Promise<{ file: string; blobs: ReturnType<typeof fakeBlobs>; written: string[] }> {
+  async function teardownAfterUnsyncedRows(): Promise<{
+    file: string;
+    blobs: ReturnType<typeof fakeBlobs>;
+    written: string[];
+  }> {
     const file = join(freshDir(), "live.db");
     const blobs = fakeBlobs();
     const first = await startOn(file, blobs);
@@ -854,7 +1036,11 @@ describe("replication/sqlite restore of a sealed generation", () => {
     await module.teardown!(first.instance);
     removeDatabase(file);
     const written = [...blobs.blobs.keys()].filter((key) => !before.has(key));
-    expect(written).toEqual([expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal\.sha256$/), expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal$/), expect.stringMatching(/\/sealed\.json$/)]);
+    expect(written).toEqual([
+      expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal\.sha256$/),
+      expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal$/),
+      expect.stringMatching(/\/sealed\.json$/),
+    ]);
     return { file, blobs, written };
   }
 
@@ -872,9 +1058,19 @@ describe("replication/sqlite restore of a sealed generation", () => {
     const late = listingLate(blobs, written, 100);
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(late, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module
+        .setup(
+          configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+          moduleDeps(late, freshDir(), Date.now()),
+        )
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
       await vi.runAllTimersAsync();
-      expect(String(await started)).toMatch(/sealed\.json names 1 WAL segments, but repeated listings of replica\/gen\/[^/]+\/wal\/ show only 0/);
+      expect(String(await started)).toMatch(
+        /sealed\.json names 1 WAL segments, but repeated listings of replica\/gen\/[^/]+\/wal\/ show only 0/,
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -886,15 +1082,33 @@ describe("replication/sqlite restore of a sealed generation", () => {
     const blobs = fakeBlobs();
     const generation = sixGeneration("20260101T000000Z", Date.UTC(2026, 0, 1));
     place(blobs, generation, 1, null);
-    blobs.blobs.set(`replica/gen/${generation}/sealed.json`, { data: new TextEncoder().encode(JSON.stringify({ lineage: 1, lastFrame: 4, segments: 2, at: 0 })), contentType: "application/json" });
-    blobs.blobs.set(`replica/gen/${generation}/wal/000001-000000-20260101T000001Z.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
+    blobs.blobs.set(`replica/gen/${generation}/sealed.json`, {
+      data: new TextEncoder().encode(JSON.stringify({ lineage: 1, lastFrame: 4, segments: 2, at: 0 })),
+      contentType: "application/json",
+    });
+    blobs.blobs.set(`replica/gen/${generation}/wal/000001-000000-20260101T000001Z.wal`, {
+      data: new Uint8Array([1]),
+      contentType: "application/octet-stream",
+    });
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module
+        .setup(
+          configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+          moduleDeps(blobs, freshDir(), Date.now()),
+        )
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
       await vi.runAllTimersAsync();
       const error = await started;
       expect(error).toBeInstanceOf(Error);
-      expect(String(error)).toMatch(new RegExp(`sealed\\.json names 2 WAL segments, but repeated listings of replica/gen/${generation}/wal/ show only 1`));
+      expect(String(error)).toMatch(
+        new RegExp(
+          `sealed\\.json names 2 WAL segments, but repeated listings of replica/gen/${generation}/wal/ show only 1`,
+        ),
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -909,7 +1123,11 @@ describe("replication/sqlite restore of an unsealed generation whose listing lac
     const blobs = fakeBlobs();
     place(blobs, generation, 1, null);
     withMarker(blobs);
-    for (const [seq, stamp] of segments) blobs.blobs.set(`replica/gen/${generation}/wal/000001-${String(seq).padStart(6, "0")}-${stamp}.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
+    for (const [seq, stamp] of segments)
+      blobs.blobs.set(`replica/gen/${generation}/wal/000001-${String(seq).padStart(6, "0")}-${stamp}.wal`, {
+        data: new Uint8Array([1]),
+        contentType: "application/octet-stream",
+      });
     return blobs;
   }
 
@@ -925,7 +1143,15 @@ describe("replication/sqlite restore of an unsealed generation whose listing lac
     };
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(counted, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module
+        .setup(
+          configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+          moduleDeps(counted, freshDir(), Date.now()),
+        )
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
       await vi.runAllTimersAsync();
       return { error: await started, file, lists };
     } finally {
@@ -934,18 +1160,38 @@ describe("replication/sqlite restore of an unsealed generation whose listing lac
   }
 
   it("refuses to start after repeated listings, naming the generation, the missing numbers and the one command that restores the newest complete state", async () => {
-    const { error, file, lists } = await refusal(gapped([[0, "20260101T000001Z"], [1, "20260101T000002Z"], [3, "20260101T000004Z"], [4, "20260101T000005Z"]]));
+    const { error, file, lists } = await refusal(
+      gapped([
+        [0, "20260101T000001Z"],
+        [1, "20260101T000002Z"],
+        [3, "20260101T000004Z"],
+        [4, "20260101T000005Z"],
+      ]),
+    );
     expect(lists).toBe(10);
-    expect(isKestrelBootError(error) ? { module: error.module, code: error.code } : error).toEqual({ module: "replication/sqlite", code: "setup-failed" });
+    expect(isKestrelBootError(error) ? { module: error.module, code: error.code } : error).toEqual({
+      module: "replication/sqlite",
+      code: "setup-failed",
+    });
     const message = String(error);
-    expect(message).toContain(`from generation ${generation}: it has no sealed.json, and repeated listings of replica/gen/${generation}/wal/ lack WAL segment 2 below later ones`);
-    expect(message).toContain("its segments up to number 1, run `kestrel restore --at 2026-01-01T00:00:02.000Z` of kestrel-ops");
+    expect(message).toContain(
+      `from generation ${generation}: it has no sealed.json, and repeated listings of replica/gen/${generation}/wal/ lack WAL segment 2 below later ones`,
+    );
+    expect(message).toContain(
+      "its segments up to number 1, run `kestrel restore --at 2026-01-01T00:00:02.000Z` of kestrel-ops",
+    );
     expect(message.match(/kestrel restore/g)).toHaveLength(1);
     expect(existsSync(file)).toBe(false);
   });
 
   it("names every missing number and a time before the second in which the last segment before the gap shares its stamp with one after it", async () => {
-    const { error } = await refusal(gapped([[0, "20260101T000001Z"], [1, "20260101T000002Z"], [4, "20260101T000002Z"]]));
+    const { error } = await refusal(
+      gapped([
+        [0, "20260101T000001Z"],
+        [1, "20260101T000002Z"],
+        [4, "20260101T000002Z"],
+      ]),
+    );
     const message = String(error);
     expect(message).toContain("lack WAL segments 2, 3 below later ones");
     expect(message).toContain("its segments up to number 0, run `kestrel restore --at 2026-01-01T00:00:01.000Z`");
@@ -993,7 +1239,12 @@ function lockFileOf(file: string): string {
 }
 
 function checksums(paths: readonly string[]): Record<string, string | null> {
-  return Object.fromEntries(paths.map((path) => [path, existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null]));
+  return Object.fromEntries(
+    paths.map((path) => [
+      path,
+      existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null,
+    ]),
+  );
 }
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -1027,7 +1278,9 @@ describe("replication/sqlite instance lock", () => {
     const blobs = readsOf(fakeBlobs());
     place(blobs, "20260101T000000Z", 3, null);
 
-    const error = await failureOf(module.setup(configSchema.parse({ siteId: "test-site", file }), moduleDeps(blobs, dir, Date.now())));
+    const error = await failureOf(
+      module.setup(configSchema.parse({ siteId: "test-site", file }), moduleDeps(blobs, dir, Date.now())),
+    );
 
     expect(error).toMatchObject({ code: "instance-locked", module: "replication/sqlite" });
     expect(String(error)).toContain(`host "${holder.host}", pid ${holder.pid}`);
@@ -1037,7 +1290,10 @@ describe("replication/sqlite instance lock", () => {
     app.close();
 
     await holder.release();
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file }), moduleDeps(blobs, dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(configSchema.parse({ siteId: "test-site", file }), moduleDeps(blobs, dir, Date.now())),
+      "host",
+    );
     open.push(instance);
     expect(existsSync(`${file}.restore`)).toBe(false);
     expect(rowsIn(file)).toBe(2);
@@ -1050,7 +1306,14 @@ describe("replication/sqlite instance lock", () => {
     const blobs = readsOf(fakeBlobs());
     place(blobs, "20260101T000000Z", 3, null);
 
-    expect(await failureOf(module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())))).toMatchObject({ code: "instance-locked" });
+    expect(
+      await failureOf(
+        module.setup(
+          configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+          moduleDeps(blobs, freshDir(), Date.now()),
+        ),
+      ),
+    ).toMatchObject({ code: "instance-locked" });
 
     expect(readdirSync(dir).sort()).toEqual(["live.db.instance-lock", "live.db.instance-lock.info"]);
     expect(blobs.keys).toEqual([]);
@@ -1064,7 +1327,13 @@ describe("replication/sqlite instance lock", () => {
     const blobs = fakeBlobs();
     place(blobs, "20260101T000000Z", 3, null);
 
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, allowConcurrentProcesses: true }), moduleDeps(blobs, dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(
+        configSchema.parse({ siteId: "test-site", file, allowConcurrentProcesses: true }),
+        moduleDeps(blobs, dir, Date.now()),
+      ),
+      "host",
+    );
     expect(rowsIn(file)).toBe(3);
     await module.teardown!(instance);
 
@@ -1079,7 +1348,14 @@ describe("replication/sqlite instance lock", () => {
     place(blobs, generation, 1, null);
     place(blobs, "20260102T000000Z", 1, null);
 
-    expect(await failureOf(module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, dir, Date.now())))).toBeInstanceOf(Error);
+    expect(
+      await failureOf(
+        module.setup(
+          configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }),
+          moduleDeps(blobs, dir, Date.now()),
+        ),
+      ),
+    ).toBeInstanceOf(Error);
 
     expect(existsSync(lockFileOf(file))).toBe(false);
   });
@@ -1091,7 +1367,13 @@ describe("replication/sqlite instance lock", () => {
     seed.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
     seed.close();
     const blobs = fakeBlobs();
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(blobs, dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(
+        configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }),
+        moduleDeps(blobs, dir, Date.now()),
+      ),
+      "host",
+    );
     expect(existsSync(lockFileOf(file))).toBe(true);
     expect((await instance.sync()).ok).toBe(true);
     const lockedDuringPut: boolean[] = [];
@@ -1115,7 +1397,13 @@ describe("replication/sqlite instance lock", () => {
     const dir = freshDir();
     const file = join(dir, "live.db");
     shares.push(acquireInstanceLock(file, { module: "persistence/sqlite" }));
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(
+        configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }),
+        moduleDeps(fakeBlobs(), dir, Date.now()),
+      ),
+      "host",
+    );
 
     await module.teardown!(instance);
 
@@ -1127,7 +1415,13 @@ describe("replication/sqlite instance lock", () => {
     const dir = freshDir();
     const file = join(dir, "live.db");
     shares.push(acquireInstanceLock(file, { module: "test" }));
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(
+      await module.setup(
+        configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }),
+        moduleDeps(fakeBlobs(), dir, Date.now()),
+      ),
+      "host",
+    );
     open.push(instance);
     expect(module.health!(instance)).toMatchObject({ ok: true });
 
@@ -1159,7 +1453,13 @@ async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number, s
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   app.prepare("INSERT INTO t (v) VALUES ('first')").run();
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(blobs, dir)), "host");
+  const instance = boundaryCast<Replication>(
+    await module.setup(
+      configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }),
+      moduleDeps(blobs, dir),
+    ),
+    "host",
+  );
   expect((await instance.sync()).ok).toBe(true);
   for (let i = 0; i < writes; i++) {
     app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
@@ -1171,7 +1471,11 @@ async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number, s
 }
 
 describe("replication/sqlite start restore log line", () => {
-  const measured = { durationMs: expect.any(Number) as unknown, segments: expect.any(Number) as unknown, bytes: expect.any(Number) as unknown };
+  const measured = {
+    durationMs: expect.any(Number) as unknown,
+    segments: expect.any(Number) as unknown,
+    bytes: expect.any(Number) as unknown,
+  };
 
   it("logs one line with the duration, the segments applied and the bytes read when the start restores its own generation", async () => {
     const blobs = fakeBlobs();
@@ -1180,13 +1484,17 @@ describe("replication/sqlite start restore log line", () => {
     const { logger, lines } = recordingLogger();
     const { instance } = await startOn(file, blobs, logger);
     open.push(instance);
-    const generation = [...blobs.blobs.keys()].map((k) => /gen\/([^/]+)\/snapshot\.db$/.exec(k)?.[1]).find((g) => g !== undefined);
+    const generation = [...blobs.blobs.keys()]
+      .map((k) => /gen\/([^/]+)\/snapshot\.db$/.exec(k)?.[1])
+      .find((g) => g !== undefined);
     const restored = lines.filter((l) => l.message.includes("restored"));
     expect(restored).toHaveLength(1);
     expect(restored[0]).toMatchObject({ level: "info", data: { file, generation, ...measured } });
     const data = restored[0]?.data ?? {};
     expect(data.segments).toBeGreaterThanOrEqual(3);
-    const sizes = [...blobs.blobs].filter(([k]) => k.includes(`/gen/${generation}/`) && (k.endsWith("snapshot.db") || k.endsWith(".wal"))).map(([, b]) => b.data.byteLength);
+    const sizes = [...blobs.blobs]
+      .filter(([k]) => k.includes(`/gen/${generation}/`) && (k.endsWith("snapshot.db") || k.endsWith(".wal")))
+      .map(([, b]) => b.data.byteLength);
     expect(data.bytes).toBe(sizes.reduce((a, b) => a + b, 0));
   });
 
@@ -1209,14 +1517,23 @@ describe("replication/sqlite start restore log line", () => {
     const first = await startOn(join(freshDir(), "live.db"), blobs, reported.logger);
     open.push(first.instance);
     expect(reported.lines.filter((l) => l.message.includes("restored"))).toHaveLength(1);
-    expect(reported.lines.find((l) => l.message.includes("restored"))).toMatchObject({ level: "info", data: { generation: "20260102T000000Z", nonce: "nonce-1", ...measured } });
+    expect(reported.lines.find((l) => l.message.includes("restored"))).toMatchObject({
+      level: "info",
+      data: { generation: "20260102T000000Z", nonce: "nonce-1", ...measured },
+    });
 
-    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode("{}"), contentType: "application/json" });
+    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", {
+      data: new TextEncoder().encode("{}"),
+      contentType: "application/json",
+    });
     const acknowledged = recordingLogger();
     const second = await startOn(join(freshDir(), "live.db"), blobs, acknowledged.logger);
     open.push(second.instance);
     expect(acknowledged.lines.filter((l) => l.message.includes("restored"))).toHaveLength(1);
-    expect(acknowledged.lines[0]).toMatchObject({ level: "info", data: { generation: "20260102T000000Z", ...measured } });
+    expect(acknowledged.lines[0]).toMatchObject({
+      level: "info",
+      data: { generation: "20260102T000000Z", ...measured },
+    });
   });
 });
 
@@ -1235,7 +1552,15 @@ describe("replication/sqlite start restore log line when origin.json cannot be r
     open.push(instance);
     const restored = lines.filter((l) => l.message.includes("restored"));
     expect(restored).toHaveLength(1);
-    expect(restored[0]).toMatchObject({ level: "warn", data: { generation: "20260102T000000Z", durationMs: expect.any(Number) as unknown, segments: 0, bytes: expect.any(Number) as unknown } });
+    expect(restored[0]).toMatchObject({
+      level: "warn",
+      data: {
+        generation: "20260102T000000Z",
+        durationMs: expect.any(Number) as unknown,
+        segments: 0,
+        bytes: expect.any(Number) as unknown,
+      },
+    });
   });
 });
 
@@ -1248,7 +1573,10 @@ describe("replication/sqlite readStatus segmentsSinceSnapshot", () => {
     const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
     expect(result.result).toMatchObject({ segmentsSinceSnapshot: expect.any(Number) as unknown });
     const output = module.describe?.(instance).readStatus?.output;
-    expect(output).toMatchObject({ properties: { segmentsSinceSnapshot: { type: "number" } }, required: expect.arrayContaining(["segmentsSinceSnapshot"]) as unknown });
+    expect(output).toMatchObject({
+      properties: { segmentsSinceSnapshot: { type: "number" } },
+      required: expect.arrayContaining(["segmentsSinceSnapshot"]) as unknown,
+    });
   });
 });
 
@@ -1259,9 +1587,24 @@ describe("replication/sqlite readStatus newerGeneration", () => {
     await runPipeline(sync, {}, { modules: [{ module, instance }] });
     const pipeline = definePipeline({ name: "readStatus", steps: ["replication.readStatus"] });
     const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
-    expect(result.result).toMatchObject({ generation: expect.any(String) as unknown, newerGeneration: { replicaChecked: true, listedAt: expect.any(Number) as unknown, generation: null }, note: null });
+    expect(result.result).toMatchObject({
+      generation: expect.any(String) as unknown,
+      newerGeneration: { replicaChecked: true, listedAt: expect.any(Number) as unknown, generation: null },
+      note: null,
+    });
     const output = module.describe?.(instance).readStatus?.output;
-    expect(output).toMatchObject({ properties: { newerGeneration: { oneOf: [{ required: ["replicaChecked", "listedAt", "generation", "at", "origin"] }, { required: ["replicaChecked", "listedAt", "generation"] }, { required: ["replicaChecked", "reason"] }] } }, required: expect.arrayContaining(["newerGeneration"]) as unknown });
+    expect(output).toMatchObject({
+      properties: {
+        newerGeneration: {
+          oneOf: [
+            { required: ["replicaChecked", "listedAt", "generation", "at", "origin"] },
+            { required: ["replicaChecked", "listedAt", "generation"] },
+            { required: ["replicaChecked", "reason"] },
+          ],
+        },
+      },
+      required: expect.arrayContaining(["newerGeneration"]) as unknown,
+    });
   });
 });
 
@@ -1273,18 +1616,31 @@ describe("replication/sqlite snapshot with expectedNewerGeneration", () => {
     const run = (body: Record<string, unknown>) => runPipeline(snapshot, { body }, { modules: [{ module, instance }] });
     expect((await run({})).status).toBe(200);
     const placed = `${new Date(Date.now() + 2000).toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
-    for (const file of ["snapshot.db", "origin.json"]) await blobs.put(`replica/gen/${placed}/${file}`, new Uint8Array());
-    expect(await run({ expectedNewerGeneration: null })).toMatchObject({ status: 409, code: "NEWER_GENERATION", retryable: false, details: { generation: placed, at: snapshotTime(placed), origin: "placed-restore" } });
-    expect(await run({ expectedNewerGeneration: "20260101T000000Z" })).toMatchObject({ status: 409, details: { generation: placed } });
+    for (const file of ["snapshot.db", "origin.json"])
+      await blobs.put(`replica/gen/${placed}/${file}`, new Uint8Array());
+    expect(await run({ expectedNewerGeneration: null })).toMatchObject({
+      status: 409,
+      code: "NEWER_GENERATION",
+      retryable: false,
+      details: { generation: placed, at: snapshotTime(placed), origin: "placed-restore" },
+    });
+    expect(await run({ expectedNewerGeneration: "20260101T000000Z" })).toMatchObject({
+      status: 409,
+      details: { generation: placed },
+    });
     expect((await run({ expectedNewerGeneration: placed })).status).toBe(200);
-    for (const file of ["snapshot.db", "origin.json"]) await blobs.put(`replica/gen/29990101T000000Z/${file}`, new Uint8Array());
+    for (const file of ["snapshot.db", "origin.json"])
+      await blobs.put(`replica/gen/29990101T000000Z/${file}`, new Uint8Array());
     expect((await run({})).status).toBe(200);
   });
 
   it("refuses a name that is neither text nor null, and ignores members it does not know", async () => {
     const { instance } = await boot();
     const run = (body: Record<string, unknown>) => runPipeline(snapshot, { body }, { modules: [{ module, instance }] });
-    expect(await run({ expectedNewerGeneration: { generation: null } })).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(await run({ expectedNewerGeneration: { generation: null } })).toMatchObject({
+      status: 400,
+      code: "VALIDATION",
+    });
     expect((await run({ comment: "before the release" })).status).toBe(200);
   });
 });
@@ -1325,7 +1681,9 @@ describe("replication/sqlite start restore log lines by the state of the replica
     open.push(instance);
     const restored = restoredLines(lines);
     expect(restored.filter((l) => l.level === "info")).toHaveLength(1);
-    expect(restored.find((l) => l.level === "info")?.data).toMatchObject({ at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) as unknown });
+    expect(restored.find((l) => l.level === "info")?.data).toMatchObject({
+      at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) as unknown,
+    });
     const warnings = lines.filter((l) => l.level === "warn");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain("no sealed.json");
@@ -1365,10 +1723,22 @@ describe("replication/sqlite start restore log lines by the state of the replica
 
 describe("replication/sqlite siteId", () => {
   const markerKey = "replica/replica.json";
-  const marker = (siteId: string) => ({ data: new TextEncoder().encode(JSON.stringify({ siteId })), contentType: "application/json" });
+  const marker = (siteId: string) => ({
+    data: new TextEncoder().encode(JSON.stringify({ siteId })),
+    contentType: "application/json",
+  });
   const puts = (blobs: ReturnType<typeof fakeBlobs>): { store: Blobstore; keys: string[] } => {
     const keys: string[] = [];
-    return { keys, store: { ...blobs, async put(key, data, options) { keys.push(key); return blobs.put(key, data, options); } } };
+    return {
+      keys,
+      store: {
+        ...blobs,
+        async put(key, data, options) {
+          keys.push(key);
+          return blobs.put(key, data, options);
+        },
+      },
+    };
   };
 
   it("requires siteId as a non-empty string", () => {
@@ -1417,7 +1787,9 @@ describe("replication/sqlite siteId", () => {
 
   it("writes the marker into an empty replica", async () => {
     const blobs = fakeBlobs();
-    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" });
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, silentLogger, {
+      siteId: "https://a.example",
+    });
     open.push(instance);
     expect(readJson(blobs, markerKey)).toEqual({ siteId: "https://a.example" });
   });
@@ -1425,14 +1797,23 @@ describe("replication/sqlite siteId", () => {
   it("refuses a marker it cannot read as a siteId", async () => {
     const blobs = fakeBlobs();
     blobs.blobs.set(markerKey, { data: new TextEncoder().encode("{not json"), contentType: "application/json" });
-    await expect(startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" })).rejects.toThrow(/replica\.json/);
-    blobs.blobs.set(markerKey, { data: new TextEncoder().encode(JSON.stringify({ other: 1 })), contentType: "application/json" });
-    await expect(startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" })).rejects.toSatisfy(isKestrelBootError);
+    await expect(
+      startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" }),
+    ).rejects.toThrow(/replica\.json/);
+    blobs.blobs.set(markerKey, {
+      data: new TextEncoder().encode(JSON.stringify({ other: 1 })),
+      contentType: "application/json",
+    });
+    await expect(
+      startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" }),
+    ).rejects.toSatisfy(isKestrelBootError);
   });
 
   it("keeps the marker out of the listing of generations", async () => {
     const blobs = fakeBlobs();
-    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" });
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, silentLogger, {
+      siteId: "https://a.example",
+    });
     open.push(instance);
     expect((await instance.sync()).ok).toBe(true);
     const points = await instance.points();
@@ -1461,10 +1842,23 @@ describe("replication/sqlite readStatus notes", () => {
 
   it("codes a prepared restore as restore-prepared and keeps note the joined text", async () => {
     const { instance } = await boot();
-    await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
-    await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
+    await runPipeline(
+      definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }),
+      {},
+      { modules: [{ module, instance }] },
+    );
+    await runPipeline(
+      definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }),
+      { body: {} },
+      { modules: [{ module, instance }] },
+    );
     const status = await statusOf(instance);
-    expect(status.notes).toEqual([expect.objectContaining({ code: "restore-prepared", text: expect.stringContaining("a restore is prepared") as unknown })]);
+    expect(status.notes).toEqual([
+      expect.objectContaining({
+        code: "restore-prepared",
+        text: expect.stringContaining("a restore is prepared") as unknown,
+      }),
+    ]);
     expect(status.note).toBe(status.notes.map((note) => note.text).join("; "));
   });
 
@@ -1473,14 +1867,24 @@ describe("replication/sqlite readStatus notes", () => {
     const { instance } = await startOn(file, fakeBlobs());
     open.push(instance);
     const status = await statusOf(instance);
-    expect(status.notes).toEqual([{ code: "empty-start", text: expect.stringContaining("expected on a first start") as unknown }]);
+    expect(status.notes).toEqual([
+      { code: "empty-start", text: expect.stringContaining("expected on a first start") as unknown },
+    ]);
     expect(status.note).toBe(status.notes[0]?.text);
   });
 
   it("codes a failed lock check as lock-check-failed after the notes of the replication", async () => {
     const { instance } = await boot();
-    await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
-    await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
+    await runPipeline(
+      definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }),
+      {},
+      { modules: [{ module, instance }] },
+    );
+    await runPipeline(
+      definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }),
+      { body: {} },
+      { modules: [{ module, instance }] },
+    );
     lockHealth(instance, { ok: true, note: "the instance lock could not be checked: disk full" });
     const status = await statusOf(instance);
     expect(status.notes.map((note) => note.code)).toEqual(["restore-prepared", "lock-check-failed"]);
@@ -1490,7 +1894,10 @@ describe("replication/sqlite readStatus notes", () => {
   it("answers a lost lock with the single note lock-lost and the reason as note", async () => {
     const { instance } = await boot();
     lockHealth(instance, { ok: false, restartRequired: true, reason: "the instance lock is gone" });
-    expect(await statusOf(instance)).toMatchObject({ note: "the instance lock is gone", notes: [{ code: "lock-lost", text: "the instance lock is gone" }] });
+    expect(await statusOf(instance)).toMatchObject({
+      note: "the instance lock is gone",
+      notes: [{ code: "lock-lost", text: "the instance lock is gone" }],
+    });
   });
 
   it("reports note as the module health does for every lock state", async () => {
@@ -1502,10 +1909,22 @@ describe("replication/sqlite readStatus notes", () => {
     };
     for (const prepared of [false, true]) {
       if (prepared) {
-        await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
-        await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
+        await runPipeline(
+          definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }),
+          {},
+          { modules: [{ module, instance }] },
+        );
+        await runPipeline(
+          definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }),
+          { body: {} },
+          { modules: [{ module, instance }] },
+        );
       }
-      for (const health of [{ ok: true }, { ok: true, note: "the lock could not be checked" }, { ok: false, restartRequired: true, reason: "the lock is gone" }] as const) {
+      for (const health of [
+        { ok: true },
+        { ok: true, note: "the lock could not be checked" },
+        { ok: false, restartRequired: true, reason: "the lock is gone" },
+      ] as const) {
         lockHealth(instance, health);
         expect((await statusOf(instance)).note).toBe(healthNote());
       }
@@ -1515,10 +1934,34 @@ describe("replication/sqlite readStatus notes", () => {
   it("names every code in the output schema and describes each one", async () => {
     const { instance } = await boot();
     const output = module.describe?.(instance).readStatus?.output;
-    expect(output).toMatchObject({ properties: { notes: { type: "array", items: { oneOf: expect.any(Array) as unknown } } }, required: expect.arrayContaining(["notes"]) as unknown });
-    const variants = REPLICATION_NOTE_SCHEMA.oneOf.map((variant) => boundaryCast<{ properties: { code: { enum: string[] } } }>(variant, "host").properties.code.enum);
+    expect(output).toMatchObject({
+      properties: { notes: { type: "array", items: { oneOf: expect.any(Array) as unknown } } },
+      required: expect.arrayContaining(["notes"]) as unknown,
+    });
+    const variants = REPLICATION_NOTE_SCHEMA.oneOf.map(
+      (variant) => boundaryCast<{ properties: { code: { enum: string[] } } }>(variant, "host").properties.code.enum,
+    );
     expect([...new Set(variants.flat())].sort()).toEqual(Object.keys(REPLICATION_NOTE_CODES).sort());
     expect(Object.values(REPLICATION_NOTE_CODES).every((situation) => situation.length > 0)).toBe(true);
-    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "earlier-loss", "empty-start", "files-check-failed", "local-start", "lock-check-failed", "lock-lost", "other-writer", "replica-unused", "restore-applied", "restore-elsewhere", "restore-prepared", "restore-rejected", "restore-superseded", "superseded-generation", "sync-behind", "wal-lost", "write-back-failed"]);
+    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual([
+      "database-size",
+      "earlier-loss",
+      "empty-start",
+      "files-check-failed",
+      "local-start",
+      "lock-check-failed",
+      "lock-lost",
+      "other-writer",
+      "replica-unused",
+      "restore-applied",
+      "restore-elsewhere",
+      "restore-prepared",
+      "restore-rejected",
+      "restore-superseded",
+      "superseded-generation",
+      "sync-behind",
+      "wal-lost",
+      "write-back-failed",
+    ]);
   });
 });

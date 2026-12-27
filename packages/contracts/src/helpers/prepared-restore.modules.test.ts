@@ -10,12 +10,19 @@ const stop = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY, done: 0 }));
 
 vi.mock("node:fs", async (load) => {
   const actual = await load<typeof Fs>();
-  const step = <A extends unknown[], R>(change: (...args: A) => R) => (...args: A): R => {
-    if (stop.done >= stop.after) throw new Error("stopped");
-    stop.done++;
-    return change(...args);
+  const step =
+    <A extends unknown[], R>(change: (...args: A) => R) =>
+    (...args: A): R => {
+      if (stop.done >= stop.after) throw new Error("stopped");
+      stop.done++;
+      return change(...args);
+    };
+  return {
+    ...actual,
+    renameSync: step(actual.renameSync),
+    rmSync: step(actual.rmSync),
+    writeSync: step(actual.writeSync),
   };
-  return { ...actual, renameSync: step(actual.renameSync), rmSync: step(actual.rmSync), writeSync: step(actual.writeSync) };
 });
 
 const dirs: string[] = [];
@@ -52,7 +59,13 @@ function prepared(): { dir: string; file: string } {
   return { dir, file };
 }
 
-const holding = (dir: string, count: number): number => readdirSync(dir).filter((name) => name.startsWith("app.db") && !/-(wal|shm)$|restored-at|marker|staged/.test(name) && rows(join(dir, name)) === count).length;
+const holding = (dir: string, count: number): number =>
+  readdirSync(dir).filter(
+    (name) =>
+      name.startsWith("app.db") &&
+      !/-(wal|shm)$|restored-at|marker|staged/.test(name) &&
+      rows(join(dir, name)) === count,
+  ).length;
 
 describe("applyPreparedRestores with a prepared file of the other module", () => {
   it("leaves one without a marker alone", async () => {
@@ -71,33 +84,41 @@ describe("applyPreparedRestores with a prepared file of the other module", () =>
   });
 });
 
-describe.each(["replication", "backup"] as const)("applyPreparedRestores with both restores prepared, %s first", (first) => {
-  it("ends with the same files wherever the start stops", async () => {
-    const second = first === "replication" ? "backup" : "replication";
-    let boot = 0;
-    const start = async (file: string): Promise<void> => {
-      boot++;
-      await applyPreparedRestores(file, first, boot);
-      await applyPreparedRestores(file, second, boot);
-    };
-    let changes = 0;
-    for (let after = 0; after === 0 || after <= changes; after++) {
-      const { dir, file } = prepared();
-      stop.done = 0;
-      stop.after = Number.POSITIVE_INFINITY;
-      if (after === 0) {
-        await start(file);
-        changes = stop.done;
-      } else {
-        stop.after = after - 1;
-        await expect(start(file)).rejects.toThrow("stopped");
+describe.each(["replication", "backup"] as const)(
+  "applyPreparedRestores with both restores prepared, %s first",
+  (first) => {
+    it("ends with the same files wherever the start stops", async () => {
+      const second = first === "replication" ? "backup" : "replication";
+      let boot = 0;
+      const start = async (file: string): Promise<void> => {
+        boot++;
+        await applyPreparedRestores(file, first, boot);
+        await applyPreparedRestores(file, second, boot);
+      };
+      let changes = 0;
+      for (let after = 0; after === 0 || after <= changes; after++) {
+        const { dir, file } = prepared();
+        stop.done = 0;
         stop.after = Number.POSITIVE_INFINITY;
-        await start(file);
+        if (after === 0) {
+          await start(file);
+          changes = stop.done;
+        } else {
+          stop.after = after - 1;
+          await expect(start(file)).rejects.toThrow("stopped");
+          stop.after = Number.POSITIVE_INFINITY;
+          await start(file);
+        }
+        stop.after = Number.POSITIVE_INFINITY;
+        expect({ after, database: rows(file), previous: holding(dir, 3), backup: holding(dir, 7) }).toEqual({
+          after,
+          database: 9,
+          previous: 1,
+          backup: 1,
+        });
+        expect(existsSync(`${file}.restore`) || existsSync(`${file}.restore-pending`)).toBe(false);
       }
-      stop.after = Number.POSITIVE_INFINITY;
-      expect({ after, database: rows(file), previous: holding(dir, 3), backup: holding(dir, 7) }).toEqual({ after, database: 9, previous: 1, backup: 1 });
-      expect(existsSync(`${file}.restore`) || existsSync(`${file}.restore-pending`)).toBe(false);
-    }
-    expect(changes).toBeGreaterThan(3);
-  });
-});
+      expect(changes).toBeGreaterThan(3);
+    });
+  },
+);

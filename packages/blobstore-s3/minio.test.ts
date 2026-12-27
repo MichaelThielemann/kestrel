@@ -7,7 +7,8 @@ import { createS3Admin } from "./admin.ts";
 import { createBlobstoreS3, createClient, type Config } from "./impl.ts";
 
 const endpoint = process.env.KESTREL_S3_ENDPOINT;
-if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint) throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
+if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint)
+  throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
 
 describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
   const bucket = process.env.KESTREL_S3_BUCKET ?? "kestrel-test";
@@ -25,7 +26,9 @@ describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
   async function clearPrefix(prefix: string): Promise<void> {
     let token: string | undefined;
     do {
-      const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+      const page = await client.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+      );
       for (const item of page.Contents ?? []) {
         if (item.Key === undefined) continue;
         await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: item.Key }));
@@ -42,17 +45,28 @@ describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
   }
 
   async function contentTypeOf(prefix: string, key: string): Promise<string | undefined> {
-    const out = boundaryCast<{ ContentType?: string }>(await client.send(new GetObjectCommand({ Bucket: bucket, Key: prefix + key })), "host");
+    const out = boundaryCast<{ ContentType?: string }>(
+      await client.send(new GetObjectCommand({ Bucket: bucket, Key: prefix + key })),
+      "host",
+    );
     return out.ContentType;
   }
 
   const runPrefix = `minio-test/${Date.now()}-${Math.random().toString(36).slice(2)}/`;
 
-  blobstoreContractTests(makeWith(runPrefix), async () => createBlobstoreS3({ ...baseConfig, prefix: runPrefix, secretAccessKey: "not-the-secret-of-this-store" }));
+  blobstoreContractTests(makeWith(runPrefix), async () =>
+    createBlobstoreS3({ ...baseConfig, prefix: runPrefix, secretAccessKey: "not-the-secret-of-this-store" }),
+  );
 
   it("answers a rejected key and a missing bucket with their reasons", async () => {
-    const rejected = createBlobstoreS3({ ...baseConfig, prefix: runPrefix, secretAccessKey: "not-the-secret-of-this-store" });
-    expect(expectErr(await rejected.put("k", new Uint8Array([1])), "TRANSIENT").details).toEqual({ reason: "storage-credentials-rejected" });
+    const rejected = createBlobstoreS3({
+      ...baseConfig,
+      prefix: runPrefix,
+      secretAccessKey: "not-the-secret-of-this-store",
+    });
+    expect(expectErr(await rejected.put("k", new Uint8Array([1])), "TRANSIENT").details).toEqual({
+      reason: "storage-credentials-rejected",
+    });
     const missing = createBlobstoreS3({ ...baseConfig, prefix: runPrefix, bucket: `${bucket}-missing` });
     expect(expectErr(await missing.list(""), "TRANSIENT").details).toEqual({ reason: "storage-missing" });
     expect(expectErr(await missing.move("a", "b"), "TRANSIENT").details).toEqual({ reason: "storage-missing" });
@@ -79,7 +93,11 @@ describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
         const data = expectOk(await store.get(key));
         expect(Array.from(data ?? [])).toEqual(Array.from(bytes));
       }
-      expect(expectOk(await store.list("")).map((i) => i.key).sort()).toEqual([...keys].sort());
+      expect(
+        expectOk(await store.list(""))
+          .map((i) => i.key)
+          .sort(),
+      ).toEqual([...keys].sort());
     });
 
     it("move onto an existing key overwrites it", async () => {
@@ -125,7 +143,10 @@ describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
       expectOk(await store.put("a/x.txt", bytes, { contentType: "text/plain" }));
       expectOk(await store.put("b.txt", new Uint8Array([1, 2]), { contentType: "text/plain" }));
       const listed = expectOk(await admin.listDetailed(""));
-      expect(listed.map((item) => [item.key, item.size])).toEqual([["a/x.txt", bytes.byteLength], ["b.txt", 2]]);
+      expect(listed.map((item) => [item.key, item.size])).toEqual([
+        ["a/x.txt", bytes.byteLength],
+        ["b.txt", 2],
+      ]);
       expect(listed[0]?.etag).toMatch(/^[0-9a-f]{32}$/);
       expect(listed[0]?.lastModified).toBeGreaterThan(Date.now() - 60_000);
       const head = expectOk(await admin.head("a/x.txt"));

@@ -20,7 +20,10 @@ function canonical(from: string): string {
 }
 
 function segmentPattern(segment: string): string {
-  return segment.replace(/[.+?^${}()|[\]\\-]/g, "\\$&").split("*").join("[^/]+");
+  return segment
+    .replace(/[.+?^${}()|[\]\\-]/g, "\\$&")
+    .split("*")
+    .join("[^/]+");
 }
 
 function matchesReserved(path: string, reserved: string): boolean {
@@ -47,7 +50,13 @@ interface AutoPathRow extends Document {
   kind: string;
 }
 
-function finding(collection: string, hits: string[], what: string, reservedPaths: readonly string[], consequence: string): Finding[] {
+function finding(
+  collection: string,
+  hits: string[],
+  what: string,
+  reservedPaths: readonly string[],
+  consequence: string,
+): Finding[] {
   if (hits.length === 0) return [];
   const shown = hits.slice(0, SHOWN).join(", ");
   return [
@@ -73,7 +82,11 @@ async function attempt(run: () => Promise<Finding[]>): Promise<Finding[]> {
   }
 }
 
-async function storedRuleHits(db: Persistence, settings: Record<string, unknown>, reservedPaths: readonly string[]): Promise<string[]> {
+async function storedRuleHits(
+  db: Persistence,
+  settings: Record<string, unknown>,
+  reservedPaths: readonly string[],
+): Promise<string[]> {
   const collection = typeof settings.type === "string" ? settings.type : "redirects";
   const field = typeof settings.field === "string" ? settings.field : "rules";
   const ensured = await db.ensureCollection(collection, { [field]: "json" });
@@ -85,18 +98,29 @@ async function storedRuleHits(db: Persistence, settings: Record<string, unknown>
     const rules = row[field];
     if (!Array.isArray(rules)) continue;
     for (const rule of rules) {
-      if (isRecord(rule) && typeof rule.from === "string" && reservedBy(rule.from, reservedPaths) !== undefined) hits.push(canonical(rule.from));
+      if (isRecord(rule) && typeof rule.from === "string" && reservedBy(rule.from, reservedPaths) !== undefined)
+        hits.push(canonical(rule.from));
     }
   }
   return hits;
 }
 
 async function automaticHits(db: Persistence, reservedPaths: readonly string[]): Promise<string[]> {
-  const ensured = await db.ensureCollection(AUTO_PATHS, { kind: "string", type: "string", docId: "string", locale: "string", seq: "number" });
+  const ensured = await db.ensureCollection(AUTO_PATHS, {
+    kind: "string",
+    type: "string",
+    docId: "string",
+    locale: "string",
+    seq: "number",
+  });
   if (isErr(ensured)) return [];
   const hits: string[] = [];
   for (let offset = 0; ; offset += PAGE) {
-    const page = await db.findMany<AutoPathRow>(AUTO_PATHS, { kind: "redirect" }, { sort: { id: "asc" }, limit: PAGE, offset });
+    const page = await db.findMany<AutoPathRow>(
+      AUTO_PATHS,
+      { kind: "redirect" },
+      { sort: { id: "asc" }, limit: PAGE, offset },
+    );
     if (isErr(page)) return hits;
     for (const row of page.value.items) {
       if (reservedBy(row.id, reservedPaths) !== undefined) hits.push(canonical(row.id));
@@ -111,7 +135,23 @@ export async function redirectReservedPathFindings(db: Persistence, config: unkn
   const settings = isRecord(config) ? config : {};
   const collection = typeof settings.type === "string" ? settings.type : "redirects";
   const reservedPaths = stringList(settings.reservedPaths) ?? DEFAULT_RESERVED_PATHS;
-  const rules = await attempt(async () => finding(collection, await storedRuleHits(db, settings, reservedPaths), "stored redirect rule(s) have a source that can match a reserved path", reservedPaths, "redirects-default refuses such a source in 6.0.0 and leaves a stored one out of the published list"));
-  const automatic = await attempt(async () => finding(AUTO_PATHS, await automaticHits(db, reservedPaths), "stored automatic redirect(s) have a source at a reserved path", reservedPaths, "redirects-default leaves an automatic redirect from such a path out of the lookup and the published list in 6.0.0"));
+  const rules = await attempt(async () =>
+    finding(
+      collection,
+      await storedRuleHits(db, settings, reservedPaths),
+      "stored redirect rule(s) have a source that can match a reserved path",
+      reservedPaths,
+      "redirects-default refuses such a source in 6.0.0 and leaves a stored one out of the published list",
+    ),
+  );
+  const automatic = await attempt(async () =>
+    finding(
+      AUTO_PATHS,
+      await automaticHits(db, reservedPaths),
+      "stored automatic redirect(s) have a source at a reserved path",
+      reservedPaths,
+      "redirects-default leaves an automatic redirect from such a path out of the lookup and the published list in 6.0.0",
+    ),
+  );
   return [...rules, ...automatic];
 }

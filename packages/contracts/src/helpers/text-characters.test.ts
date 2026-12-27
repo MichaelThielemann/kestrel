@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { controlCharactersIn, REMOVED_LIMIT, removedCharacters, unstorableCharactersIn, withoutControlCharacters, withoutUnstorableCharacters } from "./text-characters.ts";
+import {
+  controlCharactersIn,
+  REMOVED_LIMIT,
+  removedCharacters,
+  unstorableCharactersIn,
+  withoutControlCharacters,
+  withoutUnstorableCharacters,
+} from "./text-characters.ts";
 
 describe("helpers/text-characters", () => {
   it("names every control character with its code point and its position", () => {
@@ -12,7 +19,12 @@ describe("helpers/text-characters", () => {
   });
 
   it("holds the C0 and C1 ranges, the two noncharacters and a surrogate without its partner, and nothing beside them", () => {
-    const inRanges = (code: number) => code <= 0x1f || (code >= 0x7f && code <= 0x9f) || (code >= 0xd800 && code <= 0xdfff) || code === 0xfffe || code === 0xffff;
+    const inRanges = (code: number) =>
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      (code >= 0xd800 && code <= 0xdfff) ||
+      code === 0xfffe ||
+      code === 0xffff;
     for (let code = 0; code <= 0xffff; code += 1) {
       const text = String.fromCharCode(code);
       if ((withoutControlCharacters(text) === "") !== inRanges(code)) expect.fail(`U+${code.toString(16)}`);

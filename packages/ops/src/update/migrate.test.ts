@@ -17,7 +17,12 @@ import type { StartedWork, UpdateContext, UpdatePlan } from "./types.ts";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-const MODULES = { "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
+const MODULES = {
+  "kestrel-media-default": "media-default",
+  "kestrel-images-default": "images-default",
+  "kestrel-persistence-sqlite": "persistence-sqlite",
+  "kestrel-sanitize-svg": "sanitize-svg",
+};
 
 const harnesses: UpdateHarness[] = [];
 const dirs: string[] = [];
@@ -46,25 +51,40 @@ function installModules(h: UpdateHarness): Record<string, string> {
 }
 
 function files(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)],
+  );
 }
 
 function loadFixtureInto(h: UpdateHarness): void {
   const blobs = join(FIXTURE, "blobs");
   for (const file of files(blobs)) {
     const key = relative(blobs, file).split("\\").join("/");
-    h.bucket?.write(key.startsWith("replica/") ? PREFIXES.replica + key.slice("replica/".length) : key, readFileSync(file), "put");
+    h.bucket?.write(
+      key.startsWith("replica/") ? PREFIXES.replica + key.slice("replica/".length) : key,
+      readFileSync(file),
+      "put",
+    );
   }
 }
 
 async function cutoverOf(h: UpdateHarness, database: string | null): Promise<{ ctx: UpdateContext; backupId: string }> {
-  if (database !== null) await h.store.put(`${PREFIXES.replica}gen/${stamp(Date.now() - 60_000)}/snapshot.db`, new Uint8Array(readFileSync(database)));
+  if (database !== null)
+    await h.store.put(
+      `${PREFIXES.replica}gen/${stamp(Date.now() - 60_000)}/snapshot.db`,
+      new Uint8Array(readFileSync(database)),
+    );
   const ctx = await h.context({ command: "update deploy", answers: { "unsealed-stop": "accept" } });
   const backup = await createBackup(ctx, { kind: "cutover", mode: { kind: "freeze" } });
   return { ctx, backupId: backup.id };
 }
 
-const plan = (storage: UpdatePlan["storage"], content: string[] = []): UpdatePlan => ({ versions: { from: null, to: {} }, storage, content, questions: [] });
+const plan = (storage: UpdatePlan["storage"], content: string[] = []): UpdatePlan => ({
+  versions: { from: null, to: {} },
+  storage,
+  content,
+  questions: [],
+});
 
 const STAND_IN = `import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
@@ -87,7 +107,17 @@ createServer((req, res) => {
 `;
 
 function counterHarness(crashMark: string): UpdateHarness {
-  const h = harness({ update: { localBoot: { command: ["node", "stand-in.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}", CRASH_MARK: crashMark }, readyPath: "/ready", timeoutSeconds: 30 } } });
+  const h = harness({
+    update: {
+      localBoot: {
+        command: ["node", "stand-in.mjs"],
+        dir: ".",
+        env: { DB: "{database}", PORT: "{port}", CRASH_MARK: crashMark },
+        readyPath: "/ready",
+        timeoutSeconds: 30,
+      },
+    },
+  });
   writeFileSync(join(h.releaseDir, "stand-in.mjs"), STAND_IN);
   return h;
 }
@@ -117,23 +147,51 @@ describe("the migration of the cutover copy", () => {
     counterDatabase(database);
     const { ctx, backupId } = await cutoverOf(h, database);
     const outFile = join(work, "migrated.sqlite");
-    const killed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
+    const killed = await migrateCopy(ctx, {
+      cutoverBackup: backupId,
+      plan: plan([], ["count-hits"]),
+      outFile,
+      checkStorageCopy: async () => undefined,
+    }).catch((caught: unknown) => caught);
     expect(killed instanceof OpsError ? killed.message : killed).toContain("signal SIGKILL");
     const halfway = allRows(outFile);
     expect(halfway.counters).toEqual([{ id: "hits", n: 1 }]);
     expect(halfway.content_migrations).toEqual([]);
 
-    const resumed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined });
+    const resumed = await migrateCopy(ctx, {
+      cutoverBackup: backupId,
+      plan: plan([], ["count-hits"]),
+      outFile,
+      checkStorageCopy: async () => undefined,
+    });
     expect(resumed.content).toEqual(["count-hits"]);
     const undisturbedFile = join(work, "undisturbed.sqlite");
-    const undisturbed = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile: undisturbedFile, checkStorageCopy: async () => undefined });
+    const undisturbed = await migrateCopy(ctx, {
+      cutoverBackup: backupId,
+      plan: plan([], ["count-hits"]),
+      outFile: undisturbedFile,
+      checkStorageCopy: async () => undefined,
+    });
     expect(allRows(outFile)).toEqual(allRows(undisturbedFile));
     expect(allRows(outFile).counters).toEqual([{ id: "hits", n: 1 }]);
     expect(resumed.sha256).toBe(undisturbed.sha256);
     expect(resumed.changedTables).toEqual(["content_migrations", "counters"]);
     const journal = await readUpdateRun(ctx, ctx.run.id);
-    const migrating = journal.records.filter((r) => r.phase === "contentMigrations" && r.state === "done").map((r) => r.step);
-    expect(migrating).toEqual(["copy", "storage-migrations", "copy", "storage-migrations", "content-migrations", "migrate-check", "copy", "storage-migrations", "content-migrations", "migrate-check"]);
+    const migrating = journal.records
+      .filter((r) => r.phase === "contentMigrations" && r.state === "done")
+      .map((r) => r.step);
+    expect(migrating).toEqual([
+      "copy",
+      "storage-migrations",
+      "copy",
+      "storage-migrations",
+      "content-migrations",
+      "migrate-check",
+      "copy",
+      "storage-migrations",
+      "content-migrations",
+      "migrate-check",
+    ]);
   }, 60_000);
 
   it("promotes what the start for a content migration wrote, except the instance state, which has the rows of before that start", async () => {
@@ -141,20 +199,46 @@ describe("the migration of the cutover copy", () => {
     const crashMark = join(work, "crashed");
     writeFileSync(crashMark, "crashed already");
     const h = counterHarness(crashMark);
-    writeFileSync(join(h.releaseDir, "stand-in.mjs"), STAND_IN.replace("db.close();", `db.exec("INSERT INTO render_state VALUES ('/of-the-copy'); INSERT INTO authn_sessions VALUES ('s2', 2); INSERT INTO events VALUES ('content.migrated')");\ndb.close();`));
+    writeFileSync(
+      join(h.releaseDir, "stand-in.mjs"),
+      STAND_IN.replace(
+        "db.close();",
+        `db.exec("INSERT INTO render_state VALUES ('/of-the-copy'); INSERT INTO authn_sessions VALUES ('s2', 2); INSERT INTO events VALUES ('content.migrated')");\ndb.close();`,
+      ),
+    );
     const database = join(work, "cutover.sqlite");
     counterDatabase(database);
     const db = new DatabaseSync(database);
-    db.exec(`CREATE TABLE render_state ("id" TEXT PRIMARY KEY); INSERT INTO render_state VALUES ('/'); CREATE TABLE events ("id" TEXT PRIMARY KEY)`);
+    db.exec(
+      `CREATE TABLE render_state ("id" TEXT PRIMARY KEY); INSERT INTO render_state VALUES ('/'); CREATE TABLE events ("id" TEXT PRIMARY KEY)`,
+    );
     db.close();
     const { ctx, backupId } = await cutoverOf(h, database);
     const outFile = join(work, "migrated.sqlite");
-    const started: StartedWork = { file: join(work, "started.sqlite"), instanceState: ["render_state"], wrote: ["counters"], unnamed: ["counters"], takeOver: null };
-    const result = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined, started });
+    const started: StartedWork = {
+      file: join(work, "started.sqlite"),
+      instanceState: ["render_state"],
+      wrote: ["counters"],
+      unnamed: ["counters"],
+      takeOver: null,
+    };
+    const result = await migrateCopy(ctx, {
+      cutoverBackup: backupId,
+      plan: plan([], ["count-hits"]),
+      outFile,
+      checkStorageCopy: async () => undefined,
+      started,
+    });
     expect(result.changedTables).toEqual(["content_migrations", "counters", "events"]);
-    expect(allRows(outFile)).toMatchObject({ counters: [{ id: "hits", n: 1 }], render_state: [{ id: "/" }], authn_sessions: [{ id: "s1" }] });
+    expect(allRows(outFile)).toMatchObject({
+      counters: [{ id: "hits", n: 1 }],
+      render_state: [{ id: "/" }],
+      authn_sessions: [{ id: "s1" }],
+    });
     expect(h.output.warn.join("\n")).not.toContain("names that as the result of its own work");
-    expect(h.output.warn.join("\n")).toContain("the start that applied the content migrations also changed counters, events, and the update carries these rows into the app");
+    expect(h.output.warn.join("\n")).toContain(
+      "the start that applied the content migrations also changed counters, events, and the update carries these rows into the app",
+    );
     expect((await readUpdateRun(ctx, ctx.run.id)).records.map(({ step }) => step)).not.toContain("take-over");
   }, 60_000);
 
@@ -164,18 +248,48 @@ describe("the migration of the cutover copy", () => {
     const versions = installModules(h);
     const { ctx: base, backupId } = await cutoverOf(h, null);
     const ctx: UpdateContext = { ...base, release: { ...base.release, versions } };
-    expect((await releaseStorages(ctx)).map((s) => s.module)).toEqual(["authn/multi", "media/default", "images/default"]);
+    expect((await releaseStorages(ctx)).map((s) => s.module)).toEqual([
+      "authn/multi",
+      "media/default",
+      "images/default",
+    ]);
     const objects = h.bucket?.objects ?? new Map<string, { etag: string }>();
-    const before = new Map<string, string>([...objects].filter(([key]) => key.startsWith("media/")).map(([key, object]) => [key, object.etag]));
+    const before = new Map<string, string>(
+      [...objects].filter(([key]) => key.startsWith("media/")).map(([key, object]) => [key, object.etag]),
+    );
     const writes = h.bucket?.writes.length ?? 0;
     const work = workDir();
     const outFile = join(work, "migrated.sqlite");
     const result = await migrateCopy(ctx, {
       cutoverBackup: backupId,
       plan: plan([
-        { module: "authn/multi", id: "authn-multi:username-key", kind: "auto", blobWrites: false, pending: 0, introducedIn: "7.0.0", stored: null },
-        { module: "media/default", id: "media-default:id-key-layout", kind: "auto", blobWrites: true, pending: 0, introducedIn: "6.0.0", stored: null },
-        { module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null },
+        {
+          module: "authn/multi",
+          id: "authn-multi:username-key",
+          kind: "auto",
+          blobWrites: false,
+          pending: 0,
+          introducedIn: "7.0.0",
+          stored: null,
+        },
+        {
+          module: "media/default",
+          id: "media-default:id-key-layout",
+          kind: "auto",
+          blobWrites: true,
+          pending: 0,
+          introducedIn: "6.0.0",
+          stored: null,
+        },
+        {
+          module: "images/default",
+          id: "images-default:variant-slots",
+          kind: "auto",
+          blobWrites: false,
+          pending: 0,
+          introducedIn: "6.0.0",
+          stored: null,
+        },
       ]),
       outFile,
       checkStorageCopy: async () => undefined,
@@ -198,7 +312,11 @@ describe("the migration of the cutover copy", () => {
     expect(result.changedTables).toContain("media_items");
     expect(result.changedTables).toContain("kestrel_storage_versions");
     expect(result.changedTables).toContain("authn_users");
-    expect(result.changedTables.filter((table) => ["pages", "authn_sessions", "redirects", "settings", "content_migrations", "audit_entries"].includes(table))).toEqual([]);
+    expect(
+      result.changedTables.filter((table) =>
+        ["pages", "authn_sessions", "redirects", "settings", "content_migrations", "audit_entries"].includes(table),
+      ),
+    ).toEqual([]);
     const original = join(work, "fixture.db");
     copyFixtureDatabase(original);
     expect(changedTables(original, outFile)).toEqual(result.changedTables);
@@ -211,11 +329,31 @@ describe("the migration of the cutover copy", () => {
     const { ctx: base, backupId } = await cutoverOf(h, null);
     const ctx: UpdateContext = { ...base, release: { ...base.release, versions } };
     const writes = h.bucket?.writes.length ?? 0;
-    const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([{ module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null }]), outFile: join(workDir(), "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
-    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([1, expect.stringContaining("media-default:id-key-layout")]);
+    const error = await migrateCopy(ctx, {
+      cutoverBackup: backupId,
+      plan: plan([
+        {
+          module: "images/default",
+          id: "images-default:variant-slots",
+          kind: "auto",
+          blobWrites: false,
+          pending: 0,
+          introducedIn: "6.0.0",
+          stored: null,
+        },
+      ]),
+      outFile: join(workDir(), "migrated.sqlite"),
+      checkStorageCopy: async () => undefined,
+    }).catch((caught: unknown) => caught);
+    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([
+      1,
+      expect.stringContaining("media-default:id-key-layout"),
+    ]);
     expect(h.bucket?.writes.slice(writes).filter((w) => !w.key.startsWith("kestrel-backups/"))).toEqual([]);
     for (const secret of ["update", "prepare", "layout"]) ctx.redactor.add(secret);
-    expect(ctx.redactor.apply(error instanceof Error ? error.message : "")).toMatch(/^the copy needs storage migrations the plan does not name: .*media-default:id-key-\[redacted\]$/);
+    expect(ctx.redactor.apply(error instanceof Error ? error.message : "")).toMatch(
+      /^the copy needs storage migrations the plan does not name: .*media-default:id-key-\[redacted\]$/,
+    );
     expect(ctx.redactor.apply(notesOf(error).hint ?? "")).toBe("run update prepare again");
   }, 120_000);
 
@@ -227,7 +365,12 @@ describe("the migration of the cutover copy", () => {
     const { ctx, backupId } = await cutoverOf(h, database);
     h.bucket?.tamper(`kestrel-backups/backups/${backupId}/db.sqlite`, new Uint8Array([1, 2, 3]));
     const elsewhere = await h.context({ run: await readUpdateRun(ctx, ctx.run.id) });
-    const error = await migrateCopy(elsewhere, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
+    const error = await migrateCopy(elsewhere, {
+      cutoverBackup: backupId,
+      plan: plan([]),
+      outFile: join(work, "migrated.sqlite"),
+      checkStorageCopy: async () => undefined,
+    }).catch((caught: unknown) => caught);
     expect(error instanceof OpsError ? error.message : error).toContain("differs from its manifest");
   });
 
@@ -240,7 +383,15 @@ describe("the migration of the cutover copy", () => {
     const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(join(scope, "kestrel-stray"), { recursive: true });
     symlinkSync(join(REPO, "packages", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"), "dir");
-    writeFileSync(join(scope, "kestrel-stray", "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel-stray", version: "6.0.0", type: "module", exports: { "./storage": "./storage.mjs" } }));
+    writeFileSync(
+      join(scope, "kestrel-stray", "package.json"),
+      JSON.stringify({
+        name: "@michaelthielemann/kestrel-stray",
+        version: "6.0.0",
+        type: "module",
+        exports: { "./storage": "./storage.mjs" },
+      }),
+    );
     writeFileSync(
       join(scope, "kestrel-stray", "storage.mjs"),
       `const done = { ok: true, value: { counts: {}, notes: [] } };
@@ -255,9 +406,26 @@ export function storage() {
 }
 `,
     );
-    const release = { ...ctx.release, versions: { "@michaelthielemann/kestrel-stray": "6.0.0", "@michaelthielemann/kestrel-persistence-sqlite": "6.0.0" } };
-    const error = await migrateCopy({ ...ctx, release }, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
+    const release = {
+      ...ctx.release,
+      versions: {
+        "@michaelthielemann/kestrel-stray": "6.0.0",
+        "@michaelthielemann/kestrel-persistence-sqlite": "6.0.0",
+      },
+    };
+    const error = await migrateCopy(
+      { ...ctx, release },
+      {
+        cutoverBackup: backupId,
+        plan: plan([]),
+        outFile: join(work, "migrated.sqlite"),
+        checkStorageCopy: async () => undefined,
+      },
+    ).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OpsError);
-    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([1, expect.stringMatching(/the migration changed .*stray_settings.* although no migration converted it/)]);
+    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([
+      1,
+      expect.stringMatching(/the migration changed .*stray_settings.* although no migration converted it/),
+    ]);
   });
 });

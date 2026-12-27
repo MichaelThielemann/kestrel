@@ -1,10 +1,26 @@
-import { closeSync, existsSync, fsyncSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
-import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseFileReader, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import {
+  databaseLossState,
+  isDatabaseSaved,
+  openDatabaseFile,
+  type DatabaseFileReader,
+  type DatabaseLossState,
+} from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { customFailure, STATUS_OF, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -101,7 +117,8 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
         if (current === undefined) continue;
         if (suffix === "-wal") walFd = openSync(path, "r");
         seen.set(suffix, current);
-      } else if (current !== before) return `${path} was ${current === undefined ? "removed" : "replaced by another file"}`;
+      } else if (current !== before)
+        return `${path} was ${current === undefined ? "removed" : "replaced by another file"}`;
     }
     return null;
   };
@@ -147,14 +164,21 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
       }
       if (found === null) return false;
       state.lost = `replication/sqlite: ${found} while this process had the database open; another program that opened the database, or removed or moved its files, does this`;
-      logger.error(`${state.lost}; writes are refused, reads too once the database file itself is gone, and what the replica lacks is shipped from the open log`, { file });
+      logger.error(
+        `${state.lost}; writes are refused, reads too once the database file itself is gone, and what the replica lacks is shipped from the open log`,
+        { file },
+      );
     }
     watchDatabase();
     if (first) {
       try {
         onLoss();
       } catch (cause) {
-        logWarn(logger, "replication/sqlite: could not leave a note next to the database, so the next start does not name the generation that holds the later writes", { file, ...errorData(cause) });
+        logWarn(
+          logger,
+          "replication/sqlite: could not leave a note next to the database, so the next start does not name the generation that holds the later writes",
+          { file, ...errorData(cause) },
+        );
       }
     }
     if (!state.fenced) {
@@ -172,7 +196,8 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
     const fd = walFd;
     if (fd === null) return null;
     return {
-      read: (buffer, offset, length, position) => Promise.resolve({ bytesRead: readSync(fd, buffer, offset, length, position) }),
+      read: (buffer, offset, length, position) =>
+        Promise.resolve({ bytesRead: readSync(fd, buffer, offset, length, position) }),
       close: () => Promise.resolve(),
     };
   };
@@ -203,7 +228,10 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
       if (index === null) return err(indexMissing(indexFile));
       const { handle } = index;
       const bytes = new Uint8Array(WAL_INDEX_HEADER_SIZE);
-      return ok({ file: indexFile, read: () => parseWalIndex(bytes.subarray(0, readSync(handle.fd, bytes, 0, bytes.byteLength, 0))) });
+      return ok({
+        file: indexFile,
+        read: () => parseWalIndex(bytes.subarray(0, readSync(handle.fd, bytes, 0, bytes.byteLength, 0))),
+      });
     },
     checkFailure: () => failed,
     foreign,
@@ -238,7 +266,11 @@ export interface LossShipping<T> {
 }
 
 /** What happens after a loss: the record of the database is `saved`, which lets the health ask for a restart, only once `seal` succeeded. */
-export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseGuard, logger: Logger, shipping: LossShipping<T>) {
+export function shipAfterLoss<T extends { generation: string }>(
+  guard: DatabaseGuard,
+  logger: Logger,
+  shipping: LossShipping<T>,
+) {
   let failed: KestrelError | null = null;
   const loggedCauses = new Set<string>();
   let retrying = false;
@@ -250,12 +282,15 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
     if (lost === null) return null;
     if (isDatabaseSaved(guard.state)) {
       const state = `generation ${sealedGeneration ?? "none"} of the replica`;
-      if (shipping.prepared()) return `${lost}. Every write of this process is sealed in ${state}. A restore prepared before is applied by the next start instead: delete ${shipping.file}.restore to keep that from happening. Restart the process`;
-      if (!guard.foreign()) return `${lost}. Every write of this process is sealed in ${state}: restart the process. A clean stop writes the lost log back into the database file; after a stop that was not clean the next start uses the file as it is and names the generation in a health note`;
+      if (shipping.prepared())
+        return `${lost}. Every write of this process is sealed in ${state}. A restore prepared before is applied by the next start instead: delete ${shipping.file}.restore to keep that from happening. Restart the process`;
+      if (!guard.foreign())
+        return `${lost}. Every write of this process is sealed in ${state}: restart the process. A clean stop writes the lost log back into the database file; after a stop that was not clean the next start uses the file as it is and names the generation in a health note`;
       const log = detachedLog === null ? "" : `, and the log it wrote to is ${detachedLog}-wal`;
       return `${lost}. The file at ${shipping.file} is not the one this process wrote; it stays as it is and the next start opens it. What this process had is sealed in ${state}${log}; to return to it, call replication.prepareRestore with that generation and restart. Restart the process`;
     }
-    if (guard.own.saved) return `${lost}. Another replication of this database has not saved what its replica lacks yet, and a restart before that can lose it`;
+    if (guard.own.saved)
+      return `${lost}. Another replication of this database has not saved what its replica lacks yet, and a restart before that can lose it`;
     if (shipping.unshippable()) return `${lost}. This cannot be shipped. Copy the data out now, then stop the server.`;
     const why = failed === null ? "" : ` (last attempt: ${failed.message})`;
     return `${lost}. Writes the replica lacks are only in this process, and a restart before they are shipped can lose them; shipping them is retried${why}. See "Opening the database next to a running server" in the operations guide`;
@@ -270,11 +305,27 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
         ...(hint === undefined ? {} : { hint }),
       });
     };
-    if (isDatabaseSaved(guard.state)) return answer("every write of this process is in the replica, and the call works again after a restart", true, "restart the process");
-    if (guard.own.saved) return answer("another replication of the database has not shipped what its replica lacks, and a restart before that can lose it", true);
-    if (shipping.unshippable()) return answer("the replica holds no snapshot of this process, so its writes cannot be shipped, and a restart can lose those the database file lacks", false, "copy the data out, then stop the server");
+    if (isDatabaseSaved(guard.state))
+      return answer(
+        "every write of this process is in the replica, and the call works again after a restart",
+        true,
+        "restart the process",
+      );
+    if (guard.own.saved)
+      return answer(
+        "another replication of the database has not shipped what its replica lacks, and a restart before that can lose it",
+        true,
+      );
+    if (shipping.unshippable())
+      return answer(
+        "the replica holds no snapshot of this process, so its writes cannot be shipped, and a restart can lose those the database file lacks",
+        false,
+        "copy the data out, then stop the server",
+      );
     const unshipped = "the replica lacks writes of this process, and a restart before they are shipped can lose them";
-    return failed === null ? answer(unshipped, true) : answer(`${unshipped}. The last attempt failed: ${failed.message}`, failed.retryable, failed.hint, failed);
+    return failed === null
+      ? answer(unshipped, true)
+      : answer(`${unshipped}. The last attempt failed: ${failed.message}`, failed.retryable, failed.hint, failed);
   };
   const save = async (): Promise<Result<T | null, BlobstoreError>> => {
     let sealed: Result<T | null, BlobstoreError>;
@@ -286,14 +337,22 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
     if (isErr(sealed)) {
       failed = sealed.error;
       const key = causeKey(failed);
-      if (!loggedCauses.has(key)) logger.error("replication/sqlite: could not ship the writes the replica lacks; they are only in this process, and a restart before they are shipped can lose them; trying again", { file: shipping.file, ...errorData(failed) });
+      if (!loggedCauses.has(key))
+        logger.error(
+          "replication/sqlite: could not ship the writes the replica lacks; they are only in this process, and a restart before they are shipped can lose them; trying again",
+          { file: shipping.file, ...errorData(failed) },
+        );
       loggedCauses.add(key);
       delay = Math.min(delay === 0 ? shipping.retryMs : delay * 2, 60_000);
       notBefore = performance.now() + delay;
       return sealed;
     }
     sealedGeneration = sealed.value?.generation ?? null;
-    if (!guard.own.saved) logger.info("replication/sqlite: shipped and sealed everything this process committed", { file: shipping.file, generation: sealedGeneration });
+    if (!guard.own.saved)
+      logger.info("replication/sqlite: shipped and sealed everything this process committed", {
+        file: shipping.file,
+        generation: sealedGeneration,
+      });
     guard.own.saved = true;
     return sealed;
   };
@@ -313,7 +372,9 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
 }
 
 /** Reads how far a checkpoint has set out to copy the WAL of `file` back, from its `-shm`; null when that file cannot be read. */
-export async function backfillAttempted(file: string): Promise<{ read: () => number | null; release: () => Promise<void> } | null> {
+export async function backfillAttempted(
+  file: string,
+): Promise<{ read: () => number | null; release: () => Promise<void> } | null> {
   const shm = await openDatabaseFile(`${file}-shm`).catch(() => null);
   if (shm === null) return null;
   const bytes = new Uint8Array(4);
@@ -321,7 +382,9 @@ export async function backfillAttempted(file: string): Promise<{ read: () => num
   return {
     read: () => {
       try {
-        return readSync(shm.handle.fd, bytes, 0, 4, SHM_BACKFILL_ATTEMPTED) === 4 ? new DataView(bytes.buffer).getUint32(0, little) : null;
+        return readSync(shm.handle.fd, bytes, 0, 4, SHM_BACKFILL_ATTEMPTED) === 4
+          ? new DataView(bytes.buffer).getUint32(0, little)
+          : null;
       } catch {
         return null;
       }

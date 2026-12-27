@@ -1,5 +1,9 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { fileBirthMs, freshnessOf, restoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
+import {
+  fileBirthMs,
+  freshnessOf,
+  restoredThisBoot,
+} from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { bootError } from "./failures.ts";
@@ -27,28 +31,49 @@ function freshRestoreError(file: string): string {
  * SQLite, so an unavailable birth time is only logged. A blobstore failure for a fresh file fails
  * the boot, since the file is already a plausible loss and the check could not rule it out.
  */
-export async function checkSkippedRestore(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number, readBirth: (file: string) => number = fileBirthMs): Promise<void> {
+export async function checkSkippedRestore(
+  config: Config,
+  blobs: Blobstore,
+  logger: Logger,
+  bootStartedAt: number,
+  readBirth: (file: string) => number = fileBirthMs,
+): Promise<void> {
   if (restoredThisBoot(config.file, bootStartedAt)) {
-    logger.info("backup/blobstore: restore-on-start skipped", { file: config.file, reason: "file restored earlier in this boot" });
+    logger.info("backup/blobstore: restore-on-start skipped", {
+      file: config.file,
+      reason: "file restored earlier in this boot",
+    });
     return;
   }
   const freshness = freshnessOf(readBirth(config.file), bootStartedAt);
   if (freshness === "old") {
-    logger.info("backup/blobstore: restore-on-start skipped", { file: config.file, reason: "file present, older than this process" });
+    logger.info("backup/blobstore: restore-on-start skipped", {
+      file: config.file,
+      reason: "file present, older than this process",
+    });
     return;
   }
   if (freshness === "unknown") {
-    logger.info("backup/blobstore: restore-on-start skipped", { file: config.file, reason: "file present, birth time unavailable on this file system; the order is not checked here" });
+    logger.info("backup/blobstore: restore-on-start skipped", {
+      file: config.file,
+      reason: "file present, birth time unavailable on this file system; the order is not checked here",
+    });
     return;
   }
   let hasPoint: boolean;
   try {
     hasPoint = await hasBackup(blobs, config.key);
   } catch (err) {
-    throw new Error(`backup/blobstore: could not check whether a restore point exists for ${config.file} before judging the skipped restore over it: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    throw new Error(
+      `backup/blobstore: could not check whether a restore point exists for ${config.file} before judging the skipped restore over it: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
   }
   if (!hasPoint) {
-    logger.info("backup/blobstore: restore-on-start skipped", { file: config.file, reason: "file present, no restore point" });
+    logger.info("backup/blobstore: restore-on-start skipped", {
+      file: config.file,
+      reason: "file present, no restore point",
+    });
     return;
   }
   throw new Error(freshRestoreError(config.file));

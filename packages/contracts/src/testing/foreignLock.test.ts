@@ -23,7 +23,9 @@ describe("holdForeignLock", () => {
     const holder = await holdForeignLock(file);
 
     expect(holder.pid).not.toBe(process.pid);
-    expect(() => acquireInstanceLock(file, { module: "store/sqlite" })).toThrow(`host "${holder.host}", pid ${holder.pid}`);
+    expect(() => acquireInstanceLock(file, { module: "store/sqlite" })).toThrow(
+      `host "${holder.host}", pid ${holder.pid}`,
+    );
   });
 
   it("gives the lock up on release and removes its files", async () => {

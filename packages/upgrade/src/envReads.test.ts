@@ -29,7 +29,12 @@ function load(file: string): Promise<unknown> {
 describe("recording the unset environment variables a project reads while it loads", () => {
   it("names a variable probed with Object.hasOwn and hasOwnProperty, and not one that is set", async () => {
     process.env.ENVREADS_OWN_SET = "1";
-    const config = await write("kestrel.config.ts", ['export default { a: Object.hasOwn(process.env, "ENVREADS_OWN_MISSING"), b: process.env.hasOwnProperty("ENVREADS_OWN_MISSING_TOO"), c: Object.hasOwn(process.env, "ENVREADS_OWN_SET") };'].join("\n"));
+    const config = await write(
+      "kestrel.config.ts",
+      [
+        'export default { a: Object.hasOwn(process.env, "ENVREADS_OWN_MISSING"), b: process.env.hasOwnProperty("ENVREADS_OWN_MISSING_TOO"), c: Object.hasOwn(process.env, "ENVREADS_OWN_SET") };',
+      ].join("\n"),
+    );
     try {
       const { unset } = await recordEnvReads(dir, () => load(config));
       expect(unset).toEqual([
@@ -42,7 +47,17 @@ describe("recording the unset environment variables a project reads while it loa
   });
 
   it("names a variable read through a property, a bracket, a destructuring and a spread, once and sorted, with its file", async () => {
-    const config = await write("kestrel.config.ts", ["const { ENVREADS_C } = process.env;", 'const b = process.env["ENVREADS_B"];', "const a = process.env.ENVREADS_A;", "const again = process.env.ENVREADS_A;", "const s = { ...(process.env.ENVREADS_D ? { d: 1 } : {}) };", "export default { a, again, b, c: ENVREADS_C, s };"].join("\n"));
+    const config = await write(
+      "kestrel.config.ts",
+      [
+        "const { ENVREADS_C } = process.env;",
+        'const b = process.env["ENVREADS_B"];',
+        "const a = process.env.ENVREADS_A;",
+        "const again = process.env.ENVREADS_A;",
+        "const s = { ...(process.env.ENVREADS_D ? { d: 1 } : {}) };",
+        "export default { a, again, b, c: ENVREADS_C, s };",
+      ].join("\n"),
+    );
     const { unset } = await recordEnvReads(dir, () => load(config));
     expect(unset).toEqual([
       { name: "ENVREADS_A", files: ["kestrel.config.ts"] },
@@ -56,7 +71,12 @@ describe("recording the unset environment variables a project reads while it loa
     process.env.ENVREADS_SET = "value";
     process.env.ENVREADS_EMPTY = "";
     try {
-      const config = await write("kestrel.config.ts", ['export default { a: process.env.ENVREADS_SET, b: process.env.ENVREADS_EMPTY, c: "ENVREADS_PROBED" in process.env };'].join("\n"));
+      const config = await write(
+        "kestrel.config.ts",
+        [
+          'export default { a: process.env.ENVREADS_SET, b: process.env.ENVREADS_EMPTY, c: "ENVREADS_PROBED" in process.env };',
+        ].join("\n"),
+      );
       const { unset } = await recordEnvReads(dir, () => load(config));
       expect(unset).toEqual([{ name: "ENVREADS_PROBED", files: ["kestrel.config.ts"] }]);
     } finally {
@@ -66,14 +86,20 @@ describe("recording the unset environment variables a project reads while it loa
   });
 
   it("names the project-local file an import reads in, not the file that imports it", async () => {
-    const config = await write("kestrel.config.ts", 'import { origin } from "./lib/origin.ts";\nexport default { origin };');
+    const config = await write(
+      "kestrel.config.ts",
+      'import { origin } from "./lib/origin.ts";\nexport default { origin };',
+    );
     await write("lib/origin.ts", "export const origin = process.env.ENVREADS_IMPORTED ?? 'x';");
     const { unset } = await recordEnvReads(dir, () => load(config));
     expect(unset).toEqual([{ name: "ENVREADS_IMPORTED", files: ["lib/origin.ts"] }]);
   });
 
   it("lists every file that reads the same variable, sorted", async () => {
-    const config = await write("kestrel.config.ts", 'import "./lib/b.ts";\nimport "./lib/a.ts";\nexport default { v: process.env.ENVREADS_SHARED };');
+    const config = await write(
+      "kestrel.config.ts",
+      'import "./lib/b.ts";\nimport "./lib/a.ts";\nexport default { v: process.env.ENVREADS_SHARED };',
+    );
     await write("lib/a.ts", "export const a = process.env.ENVREADS_SHARED;");
     await write("lib/b.ts", "export const b = process.env.ENVREADS_SHARED;");
     const { unset } = await recordEnvReads(dir, () => load(config));
@@ -81,7 +107,10 @@ describe("recording the unset environment variables a project reads while it loa
   });
 
   it("ignores a read from a file below node_modules, also when the project file imports it", async () => {
-    const config = await write("kestrel.config.ts", 'import { value } from "./node_modules/dep/index.mjs";\nexport default { value };');
+    const config = await write(
+      "kestrel.config.ts",
+      'import { value } from "./node_modules/dep/index.mjs";\nexport default { value };',
+    );
     await write("node_modules/dep/index.mjs", "export const value = process.env.ENVREADS_DEPENDENCY;");
     const { unset } = await recordEnvReads(dir, () => load(config));
     expect(unset).toEqual([]);
@@ -92,7 +121,10 @@ describe("recording the unset environment variables a project reads while it loa
     try {
       const file = join(outside, "lib.mjs");
       await writeFile(file, "export const value = process.env.ENVREADS_OUTSIDE;");
-      const config = await write("kestrel.config.ts", `import { value } from ${JSON.stringify(pathToFileURL(file).href)};\nexport default { value };`);
+      const config = await write(
+        "kestrel.config.ts",
+        `import { value } from ${JSON.stringify(pathToFileURL(file).href)};\nexport default { value };`,
+      );
       const { unset } = await recordEnvReads(dir, () => load(config));
       expect(unset).toEqual([]);
     } finally {
@@ -102,7 +134,10 @@ describe("recording the unset environment variables a project reads while it loa
 
   it("puts the original process.env object back after a load, and also when the load throws", async () => {
     const original = process.env;
-    const config = await write("kestrel.config.ts", 'void process.env.ENVREADS_BEFORE_THROW;\nthrow new Error("config broke");');
+    const config = await write(
+      "kestrel.config.ts",
+      'void process.env.ENVREADS_BEFORE_THROW;\nthrow new Error("config broke");',
+    );
     await expect(recordEnvReads(dir, () => load(config))).rejects.toThrow("config broke");
     expect(process.env).toBe(original);
     const ok = await recordEnvReads(dir, async () => process.env === original);
@@ -138,14 +173,22 @@ describe("recording the unset environment variables a project reads while it loa
   });
 
   it("merges reads of several loads into one sorted entry per name", () => {
-    expect(mergeUnsetEnv([{ name: "B", files: ["x.ts"] }], undefined, [{ name: "A", files: ["y.ts"] }, { name: "B", files: ["a.ts", "x.ts"] }])).toEqual([
+    expect(
+      mergeUnsetEnv([{ name: "B", files: ["x.ts"] }], undefined, [
+        { name: "A", files: ["y.ts"] },
+        { name: "B", files: ["a.ts", "x.ts"] },
+      ]),
+    ).toEqual([
       { name: "A", files: ["y.ts"] },
       { name: "B", files: ["a.ts", "x.ts"] },
     ]);
   });
 
   it("words the warning with each name and its files", () => {
-    const text = describeUnsetEnv([{ name: "A", files: ["kestrel.config.ts"] }, { name: "B", files: ["lib/x.ts", "kestrel.config.ts"] }]);
+    const text = describeUnsetEnv([
+      { name: "A", files: ["kestrel.config.ts"] },
+      { name: "B", files: ["lib/x.ts", "kestrel.config.ts"] },
+    ]);
     expect(text).toContain("A (kestrel.config.ts), B (lib/x.ts, kestrel.config.ts)");
     expect(text).toContain("holds only for this assignment of the variables");
   });

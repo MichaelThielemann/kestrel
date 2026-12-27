@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 import { everyLineReported, renderHuman, summarize, type Finding, type UpgradeReport } from "./report.ts";
 
 function finding(id: string, severity: Finding["severity"], fix: Finding["fix"]): Finding {
-  return { id, rule: id, severity, tier: "source", where: {}, message: `${id} message`, suggestion: `${id} suggestion`, fix, docs: "n/a" };
+  return {
+    id,
+    rule: id,
+    severity,
+    tier: "source",
+    where: {},
+    message: `${id} message`,
+    suggestion: `${id} suggestion`,
+    fix,
+    docs: "n/a",
+  };
 }
 
 describe("renderHuman", () => {
@@ -31,16 +41,32 @@ describe("renderHuman", () => {
 });
 
 describe("everyLineReported", () => {
-  const reported = (module: string, message: string): Finding => ({ ...finding("r", "error", { kind: "manual" }), where: { module }, message });
+  const reported = (module: string, message: string): Finding => ({
+    ...finding("r", "error", { kind: "manual" }),
+    where: { module },
+    message,
+  });
 
   it("holds when every line of an attach error is the message of a finding for the same module", () => {
     const problem = { module: "authz/roles", reason: "attach() threw: first line\nsecond line" };
-    expect(everyLineReported([reported("authz/roles", "first line"), reported("authz/roles", "second line")], problem)).toBe(true);
+    expect(
+      everyLineReported([reported("authz/roles", "first line"), reported("authz/roles", "second line")], problem),
+    ).toBe(true);
   });
 
   it("fails for a line no finding carries, a finding for another module, or a problem without a module", () => {
-    expect(everyLineReported([reported("authz/roles", "first line")], { module: "authz/roles", reason: "attach() threw: first line\nsecond line" })).toBe(false);
-    expect(everyLineReported([reported("other/module", "first line")], { module: "authz/roles", reason: "attach() threw: first line" })).toBe(false);
+    expect(
+      everyLineReported([reported("authz/roles", "first line")], {
+        module: "authz/roles",
+        reason: "attach() threw: first line\nsecond line",
+      }),
+    ).toBe(false);
+    expect(
+      everyLineReported([reported("other/module", "first line")], {
+        module: "authz/roles",
+        reason: "attach() threw: first line",
+      }),
+    ).toBe(false);
     expect(everyLineReported([reported("authz/roles", "first line")], { reason: "first line" })).toBe(false);
   });
 });

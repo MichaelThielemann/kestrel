@@ -28,8 +28,19 @@ describe("ratelimit/memory", () => {
   });
 
   it("two boots keep their own buckets; the first instance's check step still resolves against it", async () => {
-    const deps: Deps = { get: () => { throw new Error("not needed"); }, find: () => undefined, logger: { step() {}, info() {}, error() {} }, root: process.cwd(), eventTriggers: [] };
-    const first = await module.setup(module.configSchema.parse({ buckets: { login: { limit: 1, windowSeconds: 60 } } }), deps);
+    const deps: Deps = {
+      get: () => {
+        throw new Error("not needed");
+      },
+      find: () => undefined,
+      logger: { step() {}, info() {}, error() {} },
+      root: process.cwd(),
+      eventTriggers: [],
+    };
+    const first = await module.setup(
+      module.configSchema.parse({ buckets: { login: { limit: 1, windowSeconds: 60 } } }),
+      deps,
+    );
     await module.setup(module.configSchema.parse({ buckets: { other: { limit: 5, windowSeconds: 60 } } }), deps);
     const check = module.steps!(first).check;
     expect(() => check("login")).not.toThrow();
@@ -37,8 +48,19 @@ describe("ratelimit/memory", () => {
   });
 
   it("check step fails RATE_LIMITED with details.retryAfterSeconds once the bucket is exhausted", async () => {
-    const deps: Deps = { get: () => { throw new Error("not needed"); }, find: () => undefined, logger: { step() {}, info() {}, error() {} }, root: process.cwd(), eventTriggers: [] };
-    const instance = await module.setup(module.configSchema.parse({ buckets: { login: { limit: 1, windowSeconds: 60 } } }), deps);
+    const deps: Deps = {
+      get: () => {
+        throw new Error("not needed");
+      },
+      find: () => undefined,
+      logger: { step() {}, info() {}, error() {} },
+      root: process.cwd(),
+      eventTriggers: [],
+    };
+    const instance = await module.setup(
+      module.configSchema.parse({ buckets: { login: { limit: 1, windowSeconds: 60 } } }),
+      deps,
+    );
     const check = module.steps!(instance).check("login");
     const ctx = createContext({ trigger: { kind: "http", name: "t" }, ip: "1.2.3.4" });
 
@@ -54,8 +76,19 @@ describe("ratelimit/memory", () => {
   });
 
   it("counts requests without a client ip in one shared bucket key instead of skipping them", async () => {
-    const deps: Deps = { get: () => { throw new Error("not needed"); }, find: () => undefined, logger: { step() {}, info() {}, error() {} }, root: process.cwd(), eventTriggers: [] };
-    const instance = await module.setup(module.configSchema.parse({ buckets: { login: { limit: 1, windowSeconds: 60 } } }), deps);
+    const deps: Deps = {
+      get: () => {
+        throw new Error("not needed");
+      },
+      find: () => undefined,
+      logger: { step() {}, info() {}, error() {} },
+      root: process.cwd(),
+      eventTriggers: [],
+    };
+    const instance = await module.setup(
+      module.configSchema.parse({ buckets: { login: { limit: 1, windowSeconds: 60 } } }),
+      deps,
+    );
     const check = module.steps!(instance).check("login");
     expect(isErr(await check(createContext({ trigger: { kind: "http", name: "t" } })))).toBe(false);
     const second = await check(createContext({ trigger: { kind: "cron", name: "t" } }));
@@ -65,7 +98,10 @@ describe("ratelimit/memory", () => {
   });
 
   it("reserve counts an attempt up front, refund gives it back and fail blocks the key once the failures reach the limit", () => {
-    const limit = createRateLimitMemory({ buckets: { account: { limit: 2, windowSeconds: 60, counts: "failures" } } }, () => 1000);
+    const limit = createRateLimitMemory(
+      { buckets: { account: { limit: 2, windowSeconds: 60, counts: "failures" } } },
+      () => 1000,
+    );
     expect(limit.reserve("account", "k").allowed).toBe(true);
     expect(limit.reserve("account", "k").allowed).toBe(true);
     expect(limit.reserve("account", "k").allowed).toBe(false);
@@ -76,4 +112,3 @@ describe("ratelimit/memory", () => {
     expect(limit.reserve("account", "k").allowed).toBe(false);
   });
 });
-

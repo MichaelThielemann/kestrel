@@ -49,7 +49,8 @@ export function parseTextOrigin(path: string, value: unknown): Result<TextOrigin
   if (extra !== undefined) return err(invalid(`${path} has the unknown member ${JSON.stringify(extra)}`));
   if (!isKind(value.kind)) return err(invalid(`${path}.kind must be ai or mixed`));
   for (const member of ["tool", "model"] as const) {
-    if (!boundedName(value[member])) return err(invalid(`${path}.${member} must be a non-blank string of at most ${MAX_ORIGIN_CHARS} characters`));
+    if (!boundedName(value[member]))
+      return err(invalid(`${path}.${member} must be a non-blank string of at most ${MAX_ORIGIN_CHARS} characters`));
   }
   return ok({ kind: value.kind, tool: String(value.tool), model: String(value.model) });
 }
@@ -59,7 +60,11 @@ export function parseTextOrigin(path: string, value: unknown): Result<TextOrigin
  * `null`. An origin needs a new, non-empty text of its field in the same change (`texts`), so an origin never outlives
  * or precedes the text it describes. `undefined` is no origin for any field.
  */
-export function parseTextOriginPatch(value: unknown, fields: readonly string[], texts: Readonly<Record<string, unknown>>): Result<Record<string, TextOrigin | null>, KestrelError<"VALIDATION">> {
+export function parseTextOriginPatch(
+  value: unknown,
+  fields: readonly string[],
+  texts: Readonly<Record<string, unknown>>,
+): Result<Record<string, TextOrigin | null>, KestrelError<"VALIDATION">> {
   if (value === undefined) return ok({});
   if (!isPlainRecord(value)) return err(invalid("textOrigin must be an object keyed by text field"));
   const out: Record<string, TextOrigin | null> = {};
@@ -72,7 +77,8 @@ export function parseTextOriginPatch(value: unknown, fields: readonly string[], 
     const parsed = parseTextOrigin(`textOrigin.${field}`, origin);
     if (isErr(parsed)) return parsed;
     const text = texts[field];
-    if (typeof text !== "string" || text === "") return err(invalid(`textOrigin.${field} needs a new ${field} text in the same change`));
+    if (typeof text !== "string" || text === "")
+      return err(invalid(`textOrigin.${field} needs a new ${field} text in the same change`));
     out[field] = parsed.value;
   }
   return ok(out);
@@ -102,21 +108,31 @@ function storedOf(value: unknown): StoredTextOrigins {
  * The origin of each of `fields` in `locale` of a stored row: `null` where none is recorded, and where the recorded one
  * was taken for another text than the one the row holds now. A row without origins reads as no origin anywhere.
  */
-export function textOriginsIn(row: Readonly<Record<string, unknown>>, fields: readonly string[], locale: string): Record<string, TextOrigin | null> {
+export function textOriginsIn(
+  row: Readonly<Record<string, unknown>>,
+  fields: readonly string[],
+  locale: string,
+): Record<string, TextOrigin | null> {
   const all = storedOf(row.textOrigin);
   return Object.fromEntries(
     fields.map((field) => {
       const stored = all[field]?.[locale];
       const texts = row[field];
       const text = isPlainRecord(texts) ? texts[locale] : undefined;
-      if (stored === undefined || typeof text !== "string" || fingerprintOf(text) !== stored.textSha256) return [field, null];
+      if (stored === undefined || typeof text !== "string" || fingerprintOf(text) !== stored.textSha256)
+        return [field, null];
       return [field, { kind: stored.kind, tool: stored.tool, model: stored.model }];
     }),
   );
 }
 
 /** The stored origins after a text change in `locale`: every field `changed` names, with its new text, takes its origin from `origins` together with the fingerprint of that text, and loses the one it had when `origins` holds none for it. */
-export function nextTextOrigins(stored: unknown, locale: string, changed: Readonly<Record<string, string | null>>, origins: Readonly<Record<string, TextOrigin | null>>): StoredTextOrigins {
+export function nextTextOrigins(
+  stored: unknown,
+  locale: string,
+  changed: Readonly<Record<string, string | null>>,
+  origins: Readonly<Record<string, TextOrigin | null>>,
+): StoredTextOrigins {
   const next = storedOf(stored);
   for (const [field, text] of Object.entries(changed)) {
     const byLocale = { ...(next[field] ?? {}) };

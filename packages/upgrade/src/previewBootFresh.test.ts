@@ -17,7 +17,12 @@ describe("previewBoot reloads from a fresh directory instead of the ESM-cached s
         if (!ctx.previewBoot) return [];
         const source = ctx.readFile(ctx.project.configFile)!;
         const insertAt = source.indexOf("triggers: [") + "triggers: [".length;
-        const edit = { file: ctx.project.configFile, start: insertAt, end: insertAt, text: '{ event: "no.such.event", pipeline: "noSuchPipeline" }, ' };
+        const edit = {
+          file: ctx.project.configFile,
+          start: insertAt,
+          end: insertAt,
+          text: '{ event: "no.such.event", pipeline: "noSuchPipeline" }, ',
+        };
         const check = await ctx.previewBoot([edit]);
         seenErrorCount = check?.errors.length;
         return [];

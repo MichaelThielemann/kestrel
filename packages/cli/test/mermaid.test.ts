@@ -23,7 +23,11 @@ async function diagrams(root: string, extra: readonly string[] = []): Promise<st
   const config = await loadConfig(join(root, "kestrel.config.ts"));
   const pipelines = await loadPipelines(root, config.pipelinesDir ?? "./pipelines");
   return pipelines.map((p) => {
-    const built = buildGraph({ manifest, pipelines, triggers: config.triggers, problems: [], notChecked: [] }, { kind: "pipeline", name: p.name }, 4);
+    const built = buildGraph(
+      { manifest, pipelines, triggers: config.triggers, problems: [], notChecked: [] },
+      { kind: "pipeline", name: p.name },
+      4,
+    );
     if (!built.ok) throw new Error(built.message);
     return renderMermaid(built.graph);
   });
@@ -38,7 +42,7 @@ describe("kestrel explain --mermaid", { timeout: 120_000 }, () => {
       await expect(mermaid.parse(chart)).resolves.toBeTruthy();
     }
     expect(charts.join("\n")).toContain("-.->");
-    await expect(mermaid.parse("flowchart LR\n  a[\"x\"] -->|")).rejects.toThrow();
+    await expect(mermaid.parse('flowchart LR\n  a["x"] -->|')).rejects.toThrow();
   });
 
   it("renders a flowchart mermaid accepts for every pipeline of the minimal example", async () => {

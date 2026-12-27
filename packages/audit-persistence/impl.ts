@@ -1,5 +1,11 @@
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
-import type { Document, Filter, Page, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type {
+  Document,
+  Filter,
+  Page,
+  Persistence,
+  PersistenceError,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -61,7 +67,10 @@ export interface Audit {
    * the user had, a `username` param that holds that name as a sign-in entry keeps it goes as well.
    * Returns how many entries changed; a second call for the same user changes nothing and returns 0.
    */
-  anonymize(identityId: string, username?: string): Promise<Result<number, PersistenceError | KestrelError<"VALIDATION">>>;
+  anonymize(
+    identityId: string,
+    username?: string,
+  ): Promise<Result<number, PersistenceError | KestrelError<"VALIDATION">>>;
   /** How many entries are older than `days` days, the ones `prune(days)` would remove. */
   countOlderThan(days: number): Promise<Result<number, PersistenceError>>;
   /** Removes every entry older than `retentionDays` days and returns how many were removed. */
@@ -71,7 +80,10 @@ export interface Audit {
 }
 
 function baseFilter(query: AuditQuery): Filter {
-  return { ...(query.event === undefined ? {} : { event: query.event }), ...(query.identityId === undefined ? {} : { identityId: query.identityId }) };
+  return {
+    ...(query.event === undefined ? {} : { event: query.event }),
+    ...(query.identityId === undefined ? {} : { identityId: query.identityId }),
+  };
 }
 
 function upperBound(query: AuditQuery): Filter {
@@ -83,13 +95,19 @@ function upperBound(query: AuditQuery): Filter {
 function idListOf(value: string): string[] | undefined {
   try {
     const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) && parsed.every((item): item is string => typeof item === "string") ? parsed : undefined;
+    return Array.isArray(parsed) && parsed.every((item): item is string => typeof item === "string")
+      ? parsed
+      : undefined;
   } catch {
     return undefined;
   }
 }
 
-function withoutUser(params: Record<string, string>, identityId: string, username: string | undefined): Record<string, string> {
+function withoutUser(
+  params: Record<string, string>,
+  identityId: string,
+  username: string | undefined,
+): Record<string, string> {
   let changed = false;
   const kept: [string, string][] = [];
   for (const [key, value] of Object.entries(params)) {
@@ -114,7 +132,11 @@ function withoutUser(params: Record<string, string>, identityId: string, usernam
 }
 
 export async function createAuditPersistence(db: Persistence, now: () => number = Date.now): Promise<Audit> {
-  const prepared = await db.ensureCollection(COLLECTION, { eventId: "string", event: "string", at: "number", identityId: "string", ip: "string", params: "json" }, { indexes: [["at"]] });
+  const prepared = await db.ensureCollection(
+    COLLECTION,
+    { eventId: "string", event: "string", at: "number", identityId: "string", ip: "string", params: "json" },
+    { indexes: [["at"]] },
+  );
   if (isErr(prepared)) throw new Error(`audit/persistence: ${prepared.error.message}`);
   const anonymising = new Set<ReturnType<typeof db.createOne<EntryRow>>[]>();
   async function recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>> {
@@ -148,7 +170,11 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
           const params = withoutUser(row.params, identityId, name);
           const clearIdentity = row.identityId === identityId;
           if (!clearIdentity && params === row.params) continue;
-          const updated = await db.updateMany<EntryRow>(COLLECTION, { id: row.id }, { ...(clearIdentity ? { identityId: null } : {}), ...(params === row.params ? {} : { params }) });
+          const updated = await db.updateMany<EntryRow>(
+            COLLECTION,
+            { id: row.id },
+            { ...(clearIdentity ? { identityId: null } : {}), ...(params === row.params ? {} : { params }) },
+          );
           if (isErr(updated)) return updated;
           changed += updated.value;
         }
@@ -173,7 +199,11 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
     },
 
     async list(query) {
-      const page = await db.findMany<EntryRow>(COLLECTION, { ...baseFilter(query), ...upperBound(query) }, { sort: { at: "desc" }, limit: query.limit, offset: query.offset, withTotal: true });
+      const page = await db.findMany<EntryRow>(
+        COLLECTION,
+        { ...baseFilter(query), ...upperBound(query) },
+        { sort: { at: "desc" }, limit: query.limit, offset: query.offset, withTotal: true },
+      );
       if (isErr(page)) return page;
       const { from } = query;
       let earlier = 0;
@@ -183,7 +213,15 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
         earlier = counted.value;
       }
       const rows = from === undefined ? page.value.items : page.value.items.filter((row) => row.at >= from);
-      const items = rows.map((row) => ({ id: row.id, eventId: row.eventId, event: row.event, at: row.at, identityId: row.identityId, ip: row.ip, params: row.params }));
+      const items = rows.map((row) => ({
+        id: row.id,
+        eventId: row.eventId,
+        event: row.event,
+        at: row.at,
+        identityId: row.identityId,
+        ip: row.ip,
+        params: row.params,
+      }));
       return ok({ items, total: Math.max(0, page.value.total - earlier) });
     },
 
@@ -214,8 +252,12 @@ function rolesOf(result: unknown): string[] | undefined {
  */
 export function entryFromEventData(data: Record<string, unknown>): AuditEntry {
   const { eventId, event, at, identity, params, id, ids, ip, result } = data;
-  if (typeof event !== "string" || typeof at !== "number") throw new Error("audit/persistence: payload is not event data (expected event and at)");
-  const identityId = typeof identity === "object" && identity !== null && "id" in identity && typeof identity.id === "string" ? identity.id : null;
+  if (typeof event !== "string" || typeof at !== "number")
+    throw new Error("audit/persistence: payload is not event data (expected event and at)");
+  const identityId =
+    typeof identity === "object" && identity !== null && "id" in identity && typeof identity.id === "string"
+      ? identity.id
+      : null;
   const own = typeof params === "object" && params !== null ? boundaryCast<Record<string, string>>(params, "json") : {};
   const merged: Record<string, string> = { ...own };
   if (typeof id === "string" && own.id === undefined) merged.id = id;
@@ -223,7 +265,14 @@ export function entryFromEventData(data: Record<string, unknown>): AuditEntry {
   if (idList !== undefined && own.ids === undefined) merged.ids = JSON.stringify(idList);
   const roles = rolesOf(result);
   if (roles !== undefined && own.roles === undefined) merged.roles = JSON.stringify([...roles].sort());
-  return { eventId: typeof eventId === "string" ? eventId : null, event, at, identityId, ip: typeof ip === "string" ? ip : null, params: merged };
+  return {
+    eventId: typeof eventId === "string" ? eventId : null,
+    event,
+    at,
+    identityId,
+    ip: typeof ip === "string" ? ip : null,
+    params: merged,
+  };
 }
 
 const EVENT_IDENTITY = new Set(["eventId", "event", "at"]);
@@ -261,8 +310,14 @@ function moduleEventParam(value: unknown): string | undefined {
  * Answers why it cannot when the data carries the envelope of an `events.emit` step (its `identity`) or no
  * user id in `userMember`.
  */
-export function entryFromModuleEvent(event: string, data: Record<string, unknown>, userMember: string, at: number): AuditEntry | string {
-  if ("identity" in data) return "the event data carries the event envelope of an events.emit step (identity); record it with audit.record";
+export function entryFromModuleEvent(
+  event: string,
+  data: Record<string, unknown>,
+  userMember: string,
+  at: number,
+): AuditEntry | string {
+  if ("identity" in data)
+    return "the event data carries the event envelope of an events.emit step (identity); record it with audit.record";
   const identityId = data[userMember];
   if (typeof identityId !== "string" || identityId === "") return `the event data carries no user id in ${userMember}`;
   const params: Record<string, string> = {};
@@ -287,7 +342,13 @@ function loggable(text: string): string {
 }
 
 /** The steps whose failure `auth.failed` records by default: every check of a password or a second factor. */
-export const DEFAULT_FAILED_STEPS: readonly string[] = ["authn.login", "authn.confirmPassword", "authn.changePassword", "mfa.check", "mfa.startSetup"];
+export const DEFAULT_FAILED_STEPS: readonly string[] = [
+  "authn.login",
+  "authn.confirmPassword",
+  "authn.changePassword",
+  "mfa.check",
+  "mfa.startSetup",
+];
 
 const THROTTLE_MS = 60_000;
 
@@ -307,16 +368,36 @@ function asksForSecondFactor(event: RunEndEvent): boolean {
  * `access.denied` for a 403 and `access.rateLimited` for a 429. The entry carries the client address, the
  * identity known at the end of the run and the pipeline, step and code; never a body.
  */
-export function securityEntry(event: RunEndEvent, failedSteps: readonly string[], options: { recordAttemptedUsername?: boolean } = {}): AuditEntry | null {
+export function securityEntry(
+  event: RunEndEvent,
+  failedSteps: readonly string[],
+  options: { recordAttemptedUsername?: boolean } = {},
+): AuditEntry | null {
   if (event.trigger.kind !== "http" || event.status < 400) return null;
   const step = event.step ?? "";
   const signIn = event.step !== undefined && failedSteps.includes(event.step);
-  const name = signIn ? (asksForSecondFactor(event) ? "auth.secondFactorRequested" : "auth.failed") : event.status === 403 ? "access.denied" : event.status === 429 ? "access.rateLimited" : null;
+  const name = signIn
+    ? asksForSecondFactor(event)
+      ? "auth.secondFactorRequested"
+      : "auth.failed"
+    : event.status === 403
+      ? "access.denied"
+      : event.status === 429
+        ? "access.rateLimited"
+        : null;
   if (name === null) return null;
   const params: Record<string, string> = { pipeline: event.pipeline, step, code: event.code ?? "" };
   const username = event.details?.username;
-  if (signIn && options.recordAttemptedUsername !== false && typeof username === "string") params.username = loggable(username);
-  return { eventId: null, event: name, at: event.at, identityId: event.identityId ?? null, ip: event.ip ?? null, params };
+  if (signIn && options.recordAttemptedUsername !== false && typeof username === "string")
+    params.username = loggable(username);
+  return {
+    eventId: null,
+    event: name,
+    at: event.at,
+    identityId: event.identityId ?? null,
+    ip: event.ip ?? null,
+    params,
+  };
 }
 
 /**
@@ -327,7 +408,13 @@ export function securityThrottle(): (entry: AuditEntry) => boolean {
   const seen = new Map<string, { at: number; suppressed: number }>();
   return (entry) => {
     if (entry.event !== "access.rateLimited" && entry.event !== "access.denied") return true;
-    const key = [entry.event, entry.ip ?? "", entry.identityId ?? "", entry.params.pipeline ?? "", entry.params.step ?? ""].join(" ");
+    const key = [
+      entry.event,
+      entry.ip ?? "",
+      entry.identityId ?? "",
+      entry.params.pipeline ?? "",
+      entry.params.step ?? "",
+    ].join(" ");
     const previous = seen.get(key);
     if (previous !== undefined && entry.at - previous.at < THROTTLE_MS) {
       previous.suppressed += 1;

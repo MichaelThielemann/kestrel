@@ -1,5 +1,16 @@
 import { basename, relative } from "node:path";
-import { arrayElements, findAll, isAstNode, objectProperty, objectPropertyNodes, parseTs, propertyKeyName, span, stringValue, type AstNode } from "./ast.ts";
+import {
+  arrayElements,
+  findAll,
+  isAstNode,
+  objectProperty,
+  objectPropertyNodes,
+  parseTs,
+  propertyKeyName,
+  span,
+  stringValue,
+  type AstNode,
+} from "./ast.ts";
 import { moduleListArray } from "./edits.ts";
 import type { SourceRuleContext } from "./plugin.ts";
 import { projectSourceFiles } from "./projectFiles.ts";

@@ -12,7 +12,11 @@ import { createWorkflowDefault, SCHEDULES, type ScheduleRow } from "./impl.ts";
 import { createMissedSchedules } from "./missed.ts";
 
 const ALICE = { id: "u-alice", name: "Alice" };
-const CONFIG = configSchema.parse({ collections: { articles: { transitions: { publish: { from: "draft", to: "published", schedulable: true } } } }, claimSeconds: 60, latenessSeconds: 600 });
+const CONFIG = configSchema.parse({
+  collections: { articles: { transitions: { publish: { from: "draft", to: "published", schedulable: true } } } },
+  claimSeconds: 60,
+  latenessSeconds: 600,
+});
 const NOTHING_HAPPENS = async () => {};
 
 async function harness() {
@@ -23,7 +27,14 @@ async function harness() {
   const lines: unknown[] = [];
   const keep = (message: string, data?: Record<string, unknown>) => void lines.push([message, data]);
   const logger: Logger = { step: () => {}, info: keep, warn: keep, error: keep };
-  const process = async (inWrite: { store?: (patch: Record<string, unknown>) => Promise<void>; content?: Content["update"]; read?: Content["get"]; config?: typeof CONFIG } = {}) => {
+  const process = async (
+    inWrite: {
+      store?: (patch: Record<string, unknown>) => Promise<void>;
+      content?: Content["update"];
+      read?: Content["get"];
+      config?: typeof CONFIG;
+    } = {},
+  ) => {
     const store: Persistence = {
       ...db,
       updateMany: async (collection, filter, patch) => {
@@ -31,9 +42,18 @@ async function harness() {
         return db.updateMany(collection, filter, patch);
       },
     };
-    const own: Content = { ...content, ...(inWrite.content === undefined ? {} : { update: inWrite.content }), ...(inWrite.read === undefined ? {} : { get: inWrite.read }) };
+    const own: Content = {
+      ...content,
+      ...(inWrite.content === undefined ? {} : { update: inWrite.content }),
+      ...(inWrite.read === undefined ? {} : { get: inWrite.read }),
+    };
     const config = inWrite.config ?? CONFIG;
-    const workflow = await createWorkflowDefault(config, expandWorkflows(config, WORKFLOW_TEST_MODEL), { db: store, content: own, now, logger });
+    const workflow = await createWorkflowDefault(config, expandWorkflows(config, WORKFLOW_TEST_MODEL), {
+      db: store,
+      content: own,
+      now,
+      logger,
+    });
     workflow.reportsMissed = true;
     return { workflow, missed: createMissedSchedules(config, { db: store, now }) };
   };
@@ -94,9 +114,13 @@ describe("a schedule two processes work on", () => {
       content: async () => {
         h.at(2000 + 60_002);
         const [won] = expectOk(await second.workflow.claimDue()).won;
-        expect(expectOk(await second.workflow.applyScheduled(won?.id ?? ""))).toMatchObject({ missed: { code: "invalid" } });
+        expect(expectOk(await second.workflow.applyScheduled(won?.id ?? ""))).toMatchObject({
+          missed: { code: "invalid" },
+        });
         for (const row of expectOk(await second.missed.claim())) expectOk(await second.missed.recordAnnounced(row));
-        return err(outcome === "down" ? failure("TRANSIENT", "database is locked") : failure("NOT_FOUND", "no such article"));
+        return err(
+          outcome === "down" ? failure("TRANSIENT", "database is locked") : failure("NOT_FOUND", "no such article"),
+        );
       },
     });
     h.at(2001);
@@ -151,26 +175,60 @@ describe("a schedule that is refused as invalid", () => {
     const { process, plan, target, lines, at } = await harness();
     const { workflow } = await process({ content: async () => err(failure("VALIDATION", "the title is too long")) });
     at(2001);
-    expect(expectOk(await workflow.applyScheduled(plan.id))).toEqual({ missed: { code: "invalid", details: { message: "the title is too long" } } });
-    expect(lines).toEqual([[REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error: "the title is too long", hint: "correct the document and plan the transition again" }]]);
+    expect(expectOk(await workflow.applyScheduled(plan.id))).toEqual({
+      missed: { code: "invalid", details: { message: "the title is too long" } },
+    });
+    expect(lines).toEqual([
+      [
+        REFUSED,
+        {
+          scheduleId: plan.id,
+          ...target,
+          transition: "publish",
+          error: "the title is too long",
+          hint: "correct the document and plan the transition again",
+        },
+      ],
+    ]);
   });
 
   it("names the workflow and not the document when the transition is no longer in it", async () => {
     const { process, plan, target, lines, at } = await harness();
-    const renamed = configSchema.parse({ collections: { articles: { transitions: { release: { from: "draft", to: "published", schedulable: true } } } }, claimSeconds: 60, latenessSeconds: 600 });
+    const renamed = configSchema.parse({
+      collections: { articles: { transitions: { release: { from: "draft", to: "published", schedulable: true } } } },
+      claimSeconds: 60,
+      latenessSeconds: 600,
+    });
     const { workflow } = await process({ config: renamed });
     at(2001);
     const error = 'workflow/default: "articles" has no transition "publish"';
-    expect(expectOk(await workflow.applyScheduled(plan.id))).toEqual({ missed: { code: "invalid", details: { message: error } } });
-    expect(lines).toEqual([[REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error, hint: 'name the transition "publish" in the workflow of "articles" again, or plan one it has' }]]);
+    expect(expectOk(await workflow.applyScheduled(plan.id))).toEqual({
+      missed: { code: "invalid", details: { message: error } },
+    });
+    expect(lines).toEqual([
+      [
+        REFUSED,
+        {
+          scheduleId: plan.id,
+          ...target,
+          transition: "publish",
+          error,
+          hint: 'name the transition "publish" in the workflow of "articles" again, or plan one it has',
+        },
+      ],
+    ]);
   });
 
   it("leaves a warning without a fix when the document could not be judged", async () => {
     const { process, plan, target, lines, at } = await harness();
-    const { workflow } = await process({ read: async () => err(failure("VALIDATION", "the id is not one of this store")) });
+    const { workflow } = await process({
+      read: async () => err(failure("VALIDATION", "the id is not one of this store")),
+    });
     at(2001);
     expect(expectOk(await workflow.applyScheduled(plan.id))).toMatchObject({ missed: { code: "invalid" } });
-    expect(lines).toEqual([[REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error: "the id is not one of this store" }]]);
+    expect(lines).toEqual([
+      [REFUSED, { scheduleId: plan.id, ...target, transition: "publish", error: "the id is not one of this store" }],
+    ]);
   });
 
   it("is the only reason that leaves one", async () => {

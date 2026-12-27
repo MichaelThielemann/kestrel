@@ -3,7 +3,12 @@ import { MarkdownWriter, type Region } from "./markdownwriter.ts";
 import { edgesOf, shownPage, textOf, type ShownElement } from "./shown.ts";
 
 const HEADING = /^h([1-6])$/;
-const DELIMITERS = new Map([["em", "*"], ["i", "*"], ["strong", "**"], ["b", "**"]]);
+const DELIMITERS = new Map([
+  ["em", "*"],
+  ["i", "*"],
+  ["strong", "**"],
+  ["b", "**"],
+]);
 
 function escaped(text: string): string {
   return text
@@ -166,7 +171,9 @@ export function markdownOf(page: HtmlElement, { siteUrl, headingOffset = 0 }: Ma
     }
   };
 
-  const open: Array<{ element: ShownElement; at: number; end: () => void }> = [{ element: shown.root, at: 0, end: none }];
+  const open: Array<{ element: ShownElement; at: number; end: () => void }> = [
+    { element: shown.root, at: 0, end: none },
+  ];
   for (let next = open.at(-1); next !== undefined && !writer.isTooLong; next = open.at(-1)) {
     const { element: around, at } = next;
     const child = around.children[at];
@@ -181,5 +188,10 @@ export function markdownOf(page: HtmlElement, { siteUrl, headingOffset = 0 }: Ma
     } else if (child.isBlock) writer.block(2);
     else writer.child(edgesOf(shown, around, at).before);
   }
-  return writer.isTooLong ? null : writer.content().replace(/\n{3,}/g, "\n\n").trim();
+  return writer.isTooLong
+    ? null
+    : writer
+        .content()
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
 }

@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -37,7 +46,14 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     const result = await runCli(["check", "--json"], { cwd: dir });
     expect(result.code).toBe(0);
     const parsed = report(result.stdout);
-    expect(parsed).toMatchObject({ schema: 1, tool: { name: "kestrel" }, project: { kind: "backend" }, plugins: [], errors: [], issues: [] });
+    expect(parsed).toMatchObject({
+      schema: 1,
+      tool: { name: "kestrel" },
+      project: { kind: "backend" },
+      plugins: [],
+      errors: [],
+      issues: [],
+    });
     expect(parsed.sandbox.outside).toEqual([]);
     expect(snapshot(dir)).toEqual(before);
   });
@@ -45,7 +61,10 @@ describe("kestrel check", { timeout: 60_000 }, () => {
   it("fails a pipeline whose step argument its module refuses, naming the pipeline, the module and the reason", async () => {
     const dir = copyProject(MINIMAL, "check-broken");
     dirs.push(dir);
-    writeFileSync(join(dir, "pipelines", "broken.ts"), 'import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";\nexport default definePipeline({ name: "broken", steps: ["content.get:pages?fallback=true&status=published"] });\n');
+    writeFileSync(
+      join(dir, "pipelines", "broken.ts"),
+      'import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";\nexport default definePipeline({ name: "broken", steps: ["content.get:pages?fallback=true&status=published"] });\n',
+    );
     const before = snapshot(dir);
     const json = await runCli(["check", "--json", "--root", dir]);
     expect(json.code).toBe(1);
@@ -70,7 +89,9 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     expect(report(skipped.stdout).sandbox.outside).toEqual(["./modules/marker.ts"]);
     expect(existsSync(log)).toBe(false);
 
-    const consented = await runCli(["check", "--json", "--root", dir, "--run-setup", "./modules/marker.ts"], { env: { KESTREL_MARKER_LOG: log } });
+    const consented = await runCli(["check", "--json", "--root", dir, "--run-setup", "./modules/marker.ts"], {
+      env: { KESTREL_MARKER_LOG: log },
+    });
     expect(consented.code).toBe(0);
     const cwd = readFileSync(log, "utf8").trim();
     expect(cwd).not.toBe(dir);
@@ -84,7 +105,9 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     dirs.push(dir);
     expect((await runCli(["check", "--root", dir])).code).toBe(0);
     expect((await runCli(["check", "--root", dir, "--fail-on", "warning"])).code).toBe(1);
-    expect((await runCli(["check", "--root", dir, "--fail-on", "warning", "--run-setup", "./modules/marker.ts"])).code).toBe(0);
+    expect(
+      (await runCli(["check", "--root", dir, "--fail-on", "warning", "--run-setup", "./modules/marker.ts"])).code,
+    ).toBe(0);
     expect((await runCli(["check", "--root", dir, "--fail-on", "info"])).code).toBe(2);
     expect((await runCli(["check", "--root", dir, "--bogus"])).code).toBe(2);
   });
@@ -92,7 +115,9 @@ describe("kestrel check", { timeout: 60_000 }, () => {
   it("prints a note of a module, lists it apart from the warnings and does not fail on it with --fail-on warning", async () => {
     const dir = copyProject(join(FIXTURES, "setup-marker"), "check-note");
     dirs.push(dir);
-    writeFileSync(join(dir, "modules", "marker.ts"), `import { z } from "zod";
+    writeFileSync(
+      join(dir, "modules", "marker.ts"),
+      `import { z } from "zod";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 
 export default defineModule({
@@ -103,14 +128,22 @@ export default defineModule({
   setup: async () => ({}),
   attach: (_instance, kestrel) => kestrel.warn?.({ check: "marker-check", message: "the marker shows a title", note: true }),
 });
-`);
+`,
+    );
     const options = ["check", "--root", dir, "--fail-on", "warning", "--run-setup", "./modules/marker.ts"];
     const json = await runCli([...options, "--json"]);
     expect(json.code).toBe(0);
-    expect(report(json.stdout)).toMatchObject({ warnings: [], notes: [{ code: "module-warning", module: "marker/local", check: "marker-check", note: true }] });
+    expect(report(json.stdout)).toMatchObject({
+      warnings: [],
+      notes: [{ code: "module-warning", module: "marker/local", check: "marker-check", note: true }],
+    });
     const human = await runCli(options);
     expect(human.code).toBe(0);
-    expect(human.stdout.trimEnd().split("\n").slice(1)).toEqual(["note     module-warning    module marker/local · check marker-check", "         the marker shows a title", "0 problems: 0 errors, 0 warnings · 1 note"]);
+    expect(human.stdout.trimEnd().split("\n").slice(1)).toEqual([
+      "note     module-warning    module marker/local · check marker-check",
+      "         the marker shows a title",
+      "0 problems: 0 errors, 0 warnings · 1 note",
+    ]);
   });
 
   it("fails on a schema keyword the validator does not evaluate, naming the step and the keyword's path once for two pipelines", async () => {
@@ -120,7 +153,12 @@ export default defineModule({
     expect(json.code).toBe(1);
     const errors = report(json.stdout).errors.filter((e) => e.code === "unsupported-schema-keyword");
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ code: "unsupported-schema-keyword", module: "combine/local", step: "combine.merge", path: "$.input.allOf" });
+    expect(errors[0]).toMatchObject({
+      code: "unsupported-schema-keyword",
+      module: "combine/local",
+      step: "combine.merge",
+      path: "$.input.allOf",
+    });
     const human = await runCli(["check", "--root", dir, "--run-setup", "./modules/combine.ts"]);
     const lines = human.stdout.split("\n");
     const line = lines.findIndex((l) => l.startsWith("error    unsupported-schema-keyword"));
@@ -150,7 +188,10 @@ export default defineModule({ name: "probe/${name.replace(/[^a-z0-9]+/gi, "-")}"
 function writePackage(dir: string, name: string, version: string, extra: Record<string, unknown> = {}): string {
   const pkgDir = join(dir, "node_modules", name);
   mkdirSync(pkgDir, { recursive: true });
-  writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name, version, type: "module", exports: { ".": "./module.mjs" }, ...extra }));
+  writeFileSync(
+    join(pkgDir, "package.json"),
+    JSON.stringify({ name, version, type: "module", exports: { ".": "./module.mjs" }, ...extra }),
+  );
   writeFileSync(join(pkgDir, "module.mjs"), moduleSource(name));
   return pkgDir;
 }
@@ -161,8 +202,19 @@ function linkedProject(label: string, uses: string[], dependencies: Record<strin
   mkdirSync(join(dir, "node_modules", "@michaelthielemann"), { recursive: true });
   symlinkSync(join(REPO, "packages", "core"), join(dir, "node_modules", "@michaelthielemann", "kestrel"), "dir");
   symlinkSync(realpathSync(join(CLI_DIR, "node_modules", "zod")), join(dir, "node_modules", "zod"), "dir");
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", private: true, type: "module", dependencies: { "@michaelthielemann/kestrel": "*", ...dependencies } }));
-  writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: [${uses.map((use) => `{ use: ${JSON.stringify(use)}, config: {} }`).join(", ")}], triggers: [] };\n`);
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({
+      name: "app",
+      private: true,
+      type: "module",
+      dependencies: { "@michaelthielemann/kestrel": "*", ...dependencies },
+    }),
+  );
+  writeFileSync(
+    join(dir, "kestrel.config.ts"),
+    `export default { modules: [${uses.map((use) => `{ use: ${JSON.stringify(use)}, config: {} }`).join(", ")}], triggers: [] };\n`,
+  );
   return dir;
 }
 
@@ -176,7 +228,10 @@ describe("kestrel check names a mixed package set", { timeout: 60_000 }, () => {
   it("warns about a backend module installed at another version than the core, with the package and both versions, and fails with --fail-on warning", async () => {
     const dir = linkedProject("mixed-root", [IMAGES]);
     writePackage(dir, IMAGES, "0.0.1");
-    const core = boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(REPO, "packages", "core", "package.json"), "utf8")), "json").version;
+    const core = boundaryCast<{ version: string }>(
+      JSON.parse(readFileSync(join(REPO, "packages", "core", "package.json"), "utf8")),
+      "json",
+    ).version;
     const json = await runCli(["check", "--json", "--root", dir], { env: NO_NODE_PATH });
     expect(json.code).toBe(0);
     const found = mixedVersions(report(json.stdout));
@@ -202,7 +257,9 @@ describe("kestrel check names a mixed package set", { timeout: 60_000 }, () => {
   it("finds a module that only the host package installs, not the project root", async () => {
     const dir = linkedProject("mixed-host", [IMAGES], { "example-host": "1.0.0" });
     const engine = `^${boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")), "json").version.split(".")[0] ?? "0"}.0.0`;
-    const host = writePackage(dir, "example-host", "1.0.0", { kestrel: { plugin: "./plugin.mjs", pluginApi: 9, engine } });
+    const host = writePackage(dir, "example-host", "1.0.0", {
+      kestrel: { plugin: "./plugin.mjs", pluginApi: 9, engine },
+    });
     writeFileSync(
       join(host, "plugin.mjs"),
       `import { join } from "node:path";
@@ -233,7 +290,22 @@ describe("kestrel check text output", () => {
       plugins: [],
       issues: [],
       errors: [],
-      warnings: [{ code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" }, { code: "module-warning", message: "the probe is not cleaned up", hint: "run probe.clean on a cron", module: "probe/warner", check: "probe-clean" }],
+      warnings: [
+        {
+          code: "module-warning",
+          message: "the probe found something odd",
+          module: "probe/warner",
+          check: "probe-check",
+          pipeline: "probe",
+        },
+        {
+          code: "module-warning",
+          message: "the probe is not cleaned up",
+          hint: "run probe.clean on a cron",
+          module: "probe/warner",
+          check: "probe-clean",
+        },
+      ],
       notes: [],
       notChecked: [],
       host: [],

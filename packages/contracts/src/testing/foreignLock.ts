@@ -1,7 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { hostname } from "node:os";
 
-const LOCK_MODULE = new URL(`../helpers/instance-lock.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url).href;
+const LOCK_MODULE = new URL(
+  `../helpers/instance-lock.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`,
+  import.meta.url,
+).href;
 
 const SCRIPT = [
   `import { acquireInstanceLock } from ${JSON.stringify(LOCK_MODULE)};`,
@@ -32,7 +35,11 @@ function exited(child: ChildProcess): Promise<void> {
 
 /** Starts a process that takes the instance lock of `file` and holds it until it is released or killed. */
 export async function holdForeignLock(file: string): Promise<ForeignLock> {
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SCRIPT, file], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", SCRIPT, file],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
   live.add(child);
   child.once("exit", () => live.delete(child));
   await new Promise<void>((resolve, reject) => {
@@ -41,7 +48,9 @@ export async function holdForeignLock(file: string): Promise<ForeignLock> {
       out += chunk.toString();
       if (out.includes("held\n")) resolve();
     });
-    child.once("exit", (code, signal) => reject(new Error(`the lock holder exited with ${String(code ?? signal)} before it held the lock`)));
+    child.once("exit", (code, signal) =>
+      reject(new Error(`the lock holder exited with ${String(code ?? signal)} before it held the lock`)),
+    );
   });
   if (child.pid === undefined) throw new Error("the lock holder has no pid");
   return {

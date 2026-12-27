@@ -47,7 +47,9 @@ function countingBlobs(): Blobstore & { blobs: Map<string, Uint8Array>; lists: n
         failing = false;
         return err(failure("TRANSIENT", "store answered 503 Slow Down"));
       }
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
   return self;
@@ -66,11 +68,30 @@ function tempDir(): string {
   return dir;
 }
 
-function live(blobs: Blobstore, clock: { at: number }, timing: { snapshotSeconds: number; retentionSeconds: number } = { snapshotSeconds: 86_400, retentionSeconds: 172_800 }) {
+function live(
+  blobs: Blobstore,
+  clock: { at: number },
+  timing: { snapshotSeconds: number; retentionSeconds: number } = {
+    snapshotSeconds: 86_400,
+    retentionSeconds: 172_800,
+  },
+) {
   const file = join(tempDir(), "live.db");
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-  const repl = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 3600, restoreOnStart: false, ...timing }, blobs, () => clock.at, { checkIntervalMs: 60_000 });
+  const repl = createReplicationSqlite(
+    {
+      file,
+      prefix: PREFIX,
+      checkpointBytes: 64 * 1024 * 1024,
+      checkpointSeconds: 3600,
+      restoreOnStart: false,
+      ...timing,
+    },
+    blobs,
+    () => clock.at,
+    { checkIntervalMs: 60_000 },
+  );
   open.push(app, repl);
   const insert = (): void => void app.prepare("INSERT INTO t (v) VALUES ('row')").run();
   return { repl, insert };
@@ -82,7 +103,11 @@ const generations = (blobs: { blobs: Map<string, Uint8Array> }): string[] =>
     .map((key) => key.slice(`${PREFIX}gen/`.length, -"/snapshot.db".length))
     .sort();
 
-const stampOf = (minute: number): string => new Date(START + minute * MINUTE).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+const stampOf = (minute: number): string =>
+  new Date(START + minute * MINUTE)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
 
 describe("replication/sqlite listing of the replica by syncs", () => {
   it("lists the replica at the first sync and then once every five minutes over an idle hour of syncs a minute apart", async () => {
@@ -135,7 +160,12 @@ describe("replication/sqlite listing of the replica by syncs", () => {
     }
     expect(prunedAt.every((minute) => minute % 5 === 0)).toBe(true);
     expect(prunedAt.length).toBeGreaterThan(0);
-    expect(generations(blobs).map((generation) => generation.slice(0, 16))).toEqual([stampOf(120), stampOf(180), stampOf(240), stampOf(300)]);
+    expect(generations(blobs).map((generation) => generation.slice(0, 16))).toEqual([
+      stampOf(120),
+      stampOf(180),
+      stampOf(240),
+      stampOf(300),
+    ]);
 
     const rowsAt = (out: string): number => {
       const db = new DatabaseSync(out, { readOnly: true });

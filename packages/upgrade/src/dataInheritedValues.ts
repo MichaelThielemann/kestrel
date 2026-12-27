@@ -1,4 +1,9 @@
-import type { Document, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type {
+  Document,
+  Persistence,
+  PersistenceError,
+  Schema,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 import { ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
@@ -44,34 +49,65 @@ function deliveredPages(delivery: unknown): Record<string, DataRoute> {
   return Object.fromEntries(
     Object.entries(delivery.types).map(([name, options]): [string, DataRoute] => {
       const { slugField, statusField = "status", publishedValue = "published" } = isRecord(options) ? options : {};
-      return [name, { ...(typeof slugField === "string" ? { slugField } : {}), liveWhen: { [String(statusField)]: publishedValue } }];
+      return [
+        name,
+        {
+          ...(typeof slugField === "string" ? { slugField } : {}),
+          liveWhen: { [String(statusField)]: publishedValue },
+        },
+      ];
     }),
   );
 }
 
-async function hitsOf(db: Persistence, typeName: string, { fields }: DataContentType, route: DataRoute, locales: readonly string[], defaultLocale: string, seoField: string): Promise<Result<{ hidden: Hit[]; empty: Hit[] }, PersistenceError | KestrelError>> {
-  const columnOf = (field: string, locale: string): string => (fields[field]?.localized === true ? localizedColumn(field, locale) : field);
+async function hitsOf(
+  db: Persistence,
+  typeName: string,
+  { fields }: DataContentType,
+  route: DataRoute,
+  locales: readonly string[],
+  defaultLocale: string,
+  seoField: string,
+): Promise<Result<{ hidden: Hit[]; empty: Hit[] }, PersistenceError | KestrelError>> {
+  const columnOf = (field: string, locale: string): string =>
+    fields[field]?.localized === true ? localizedColumn(field, locale) : field;
   const slugField = route.slugField ?? "slug";
   const liveWhen = Object.entries(route.liveWhen ?? {});
   const localized = Object.keys(fields).filter((field) => fields[field]?.localized === true);
   const columns: Record<string, Schema[string]> = {};
   for (const locale of locales) {
-    for (const field of [...localized, slugField]) columns[columnOf(field, locale)] = fields[field]?.type === "boolean" ? "boolean" : "string";
-    for (const [field, value] of liveWhen) columns[columnOf(field, locale)] = fields[field]?.type ?? (typeof value === "boolean" ? "boolean" : "string");
+    for (const field of [...localized, slugField])
+      columns[columnOf(field, locale)] = fields[field]?.type === "boolean" ? "boolean" : "string";
+    for (const [field, value] of liveWhen)
+      columns[columnOf(field, locale)] = fields[field]?.type ?? (typeof value === "boolean" ? "boolean" : "string");
   }
   const found: { hidden: Hit[]; empty: Hit[] } = { hidden: [], empty: [] };
   const ensured = await db.ensureCollection(typeName, columns);
   if (isErr(ensured)) return ensured;
   const eachLive = (locale: string, visit: (row: Document) => void) =>
-    eachPage<Document>(db, typeName, { filter: boundaryCast<Filter>(Object.fromEntries(liveWhen.map(([field, value]) => [columnOf(field, locale), value])), "host"), pageSize: PAGE }, (rows) => {
-      rows.forEach(visit);
-      return ok();
-    });
+    eachPage<Document>(
+      db,
+      typeName,
+      {
+        filter: boundaryCast<Filter>(
+          Object.fromEntries(liveWhen.map(([field, value]) => [columnOf(field, locale), value])),
+          "host",
+        ),
+        pageSize: PAGE,
+      },
+      (rows) => {
+        rows.forEach(visit);
+        return ok();
+      },
+    );
   const sources = new Map<string, Source>();
   const read = await eachLive(defaultLocale, (row) => {
     const valueOf = (field: string): unknown => parsed(row[columnOf(field, defaultLocale)]);
     const seo = fields[seoField]?.localized === true ? valueOf(seoField) : undefined;
-    sources.set(row.id, { fields: localized.filter((field) => shows(valueOf(field))), hidden: isRecord(seo) && seo.noindex === true });
+    sources.set(row.id, {
+      fields: localized.filter((field) => shows(valueOf(field))),
+      hidden: isRecord(seo) && seo.noindex === true,
+    });
   });
   if (isErr(read)) return read;
   for (const locale of locales) {
@@ -93,7 +129,13 @@ async function hitsOf(db: Persistence, typeName: string, { fields }: DataContent
 
 function notRun(type: string, cause: string): Finding {
   return {
-    ...finding("data/inherited-noindex", "error", type, `the published entries of "${type}" could not be read (${cause}), so data/inherited-noindex and data/inherited-values did not run for this type`, "remove the cause, then run data again on a new copy of the database"),
+    ...finding(
+      "data/inherited-noindex",
+      "error",
+      type,
+      `the published entries of "${type}" could not be read (${cause}), so data/inherited-noindex and data/inherited-values did not run for this type`,
+      "remove the cause, then run data again on a new copy of the database",
+    ),
     id: `data/inherited-noindex:${type}:not-run`,
   };
 }
@@ -105,7 +147,17 @@ function listed(hits: readonly Hit[], text: (hit: Hit) => string): string {
 }
 
 function finding(rule: string, severity: Severity, type: string, message: string, suggestion: string): Finding {
-  return { id: `${rule}:${type}`, rule, severity, tier: "data", where: { path: type }, message, suggestion, fix: { kind: "none" }, docs: upgradingDocs(rule.replace("/", "-")) };
+  return {
+    id: `${rule}:${type}`,
+    rule,
+    severity,
+    tier: "data",
+    where: { path: type },
+    message,
+    suggestion,
+    fix: { kind: "none" },
+    docs: upgradingDocs(rule.replace("/", "-")),
+  };
 }
 
 /**
@@ -116,7 +168,12 @@ function finding(rule: string, severity: Severity, type: string, message: string
  * A type whose entries cannot be read is an error of the first rule. The pages are the types `delivery-static` delivers, none while its `fallback` is `true`, or, where a host plugin gives the
  * content model (`isHosted`), the types of its `routes`.
  */
-export async function inheritedValueFindings(db: Persistence, model: DataContentModel | undefined, delivery: unknown, isHosted: boolean): Promise<Finding[]> {
+export async function inheritedValueFindings(
+  db: Persistence,
+  model: DataContentModel | undefined,
+  delivery: unknown,
+  isHosted: boolean,
+): Promise<Finding[]> {
   const locales = model?.locales ?? [];
   const defaultLocale = model?.defaultLocale ?? locales[0];
   if (model === undefined || defaultLocale === undefined || locales.length < 2) return [];

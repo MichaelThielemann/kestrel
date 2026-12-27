@@ -1,7 +1,15 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { boot, loadConfig, loadModules, loadPipelines, silentLogger, type ModuleDefinition, type StepDescription } from "../packages/core/src/index.ts";
+import {
+  boot,
+  loadConfig,
+  loadModules,
+  loadPipelines,
+  silentLogger,
+  type ModuleDefinition,
+  type StepDescription,
+} from "../packages/core/src/index.ts";
 import { stepPrefix } from "../packages/core/src/defineModule.ts";
 import { PLACEHOLDER_ARG, StepRegistry, type RegisteredStep } from "../packages/core/src/registry.ts";
 import { withDataIn } from "./exampleData.ts";
@@ -25,7 +33,8 @@ export async function packageModules(): Promise<ModuleDefinition[]> {
     const file = join(root, "packages", dir, "module.ts");
     if (!existsSync(file)) continue;
     const namespace: unknown = await import(pathToFileURL(file).href);
-    const loaded: unknown = typeof namespace === "object" && namespace !== null && "default" in namespace ? namespace.default : undefined;
+    const loaded: unknown =
+      typeof namespace === "object" && namespace !== null && "default" in namespace ? namespace.default : undefined;
     if (isModule(loaded)) modules.push(loaded);
   }
   return modules;
@@ -55,11 +64,18 @@ export async function shippedSteps(): Promise<ShippedSteps> {
   const data = tempDir("kestrel-shipped-steps-");
   try {
     const config = await loadConfig(join(example, "kestrel.config.ts"));
-    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules: await loadModules(example, config), pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"), logger: silentLogger, root: example });
+    const kestrel = await boot({
+      config: { ...withDataIn(config, data), http: null },
+      modules: await loadModules(example, config),
+      pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"),
+      logger: silentLogger,
+      root: example,
+    });
     const steps = new Map(kestrel.steps.list().map((step): [string, RegisteredStep] => [stepKey(step), step]));
     await kestrel.stop();
     const modules = (await packageModules()).filter((mod) => mod.steps !== undefined);
-    for (const mod of modules) for (const step of standaloneSteps(mod)) if (!steps.has(stepKey(step))) steps.set(stepKey(step), step);
+    for (const mod of modules)
+      for (const step of standaloneSteps(mod)) if (!steps.has(stepKey(step))) steps.set(stepKey(step), step);
     return { modules, steps: [...steps.values()] };
   } finally {
     rmSync(data, { recursive: true, force: true });

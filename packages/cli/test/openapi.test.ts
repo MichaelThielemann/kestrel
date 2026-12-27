@@ -21,7 +21,9 @@ describe("kestrel openapi", { timeout: 60_000 }, () => {
   it("reproduces the committed document of the minimal example and opens none of its storage", async () => {
     const dir = copyProject(MINIMAL, "openapi");
     dirs.push(dir);
-    const result = await runCli(["openapi", "--out", "generated.json", "--server", "http://127.0.0.1:4000"], { cwd: dir });
+    const result = await runCli(["openapi", "--out", "generated.json", "--server", "http://127.0.0.1:4000"], {
+      cwd: dir,
+    });
     expect(result.code).toBe(0);
     expect(result.stderr).toMatch(/^wrote generated\.json \(\d+ paths\)\n$/);
     expect(readFileSync(join(dir, "generated.json"), "utf8")).toBe(readFileSync(join(MINIMAL, "openapi.json"), "utf8"));
@@ -40,7 +42,9 @@ describe("kestrel openapi", { timeout: 60_000 }, () => {
     expect(refused.stderr).toContain("  ./modules/marker.ts");
     expect(existsSync(log)).toBe(false);
 
-    const allowed = await runCli(["openapi", "--root", dir, "--run-setup", "./modules/marker.ts"], { env: { KESTREL_MARKER_LOG: log } });
+    const allowed = await runCli(["openapi", "--root", dir, "--run-setup", "./modules/marker.ts"], {
+      env: { KESTREL_MARKER_LOG: log },
+    });
     expect(allowed.code).toBe(0);
     expect(JSON.parse(allowed.stdout)).toMatchObject({ openapi: "3.1.0" });
     expect(readFileSync(log, "utf8")).toContain("kestrel-upgrade-");

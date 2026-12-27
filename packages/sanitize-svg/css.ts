@@ -24,19 +24,26 @@ const SYNTAX = /[{}@:;]|\/\*|\*\//g;
 
 function partsOf(css: string): number {
   const found = new Map<string, number>();
-  for (let match = SYNTAX.exec(css); match !== null; match = SYNTAX.exec(css)) found.set(match[0], (found.get(match[0]) ?? 0) + 1);
+  for (let match = SYNTAX.exec(css); match !== null; match = SYNTAX.exec(css))
+    found.set(match[0], (found.get(match[0]) ?? 0) + 1);
   const count = (syntax: string): number => found.get(syntax) ?? 0;
-  return count("{") + count("@") + Math.min(count(":"), count(";") + count("}") + 1) + Math.min(count("/*"), count("*/"));
+  return (
+    count("{") + count("@") + Math.min(count(":"), count(";") + count("}") + 1) + Math.min(count("/*"), count("*/"))
+  );
 }
 
 function parseOrNull(css: string): Root | null {
   const parts = partsOf(css);
   if (parts > STYLE_PARTS_LIMIT) {
     throw new SvgRefused(
-      failure("VALIDATION", `sanitize/svg: the file is refused, because one of its styles holds ${parts} rules, declarations and comments, and at most ${STYLE_PARTS_LIMIT} are read`, {
-        details: { reason: "style-too-complex" satisfies SvgReason, parts, limit: STYLE_PARTS_LIMIT },
-        hint: "simplify the drawing, or export it with presentation attributes instead of styles",
-      }),
+      failure(
+        "VALIDATION",
+        `sanitize/svg: the file is refused, because one of its styles holds ${parts} rules, declarations and comments, and at most ${STYLE_PARTS_LIMIT} are read`,
+        {
+          details: { reason: "style-too-complex" satisfies SvgReason, parts, limit: STYLE_PARTS_LIMIT },
+          hint: "simplify the drawing, or export it with presentation attributes instead of styles",
+        },
+      ),
     );
   }
   try {
@@ -59,7 +66,8 @@ const isComment = (node: ChildNode): boolean => node.type === "comment";
 function declarationsOf(nodes: readonly ChildNode[]): ReadCss<CssDeclaration> {
   const read: CssDeclaration[] = [];
   for (const node of nodes) {
-    if (node.type === "decl") read.push({ property: node.prop.toLowerCase(), value: node.value.trim(), important: node.important === true });
+    if (node.type === "decl")
+      read.push({ property: node.prop.toLowerCase(), value: node.value.trim(), important: node.important === true });
   }
   return { read, isComplete: nodes.every((node) => node.type === "decl" || isComment(node)) };
 }

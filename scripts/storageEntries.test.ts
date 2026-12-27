@@ -32,7 +32,8 @@ function storageEntries(): { name: string; entry: string }[] {
     .flatMap((dir) => {
       const pkg: unknown = JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8"));
       const exports: unknown = typeof pkg === "object" && pkg !== null ? Reflect.get(pkg, "exports") : undefined;
-      const entry: unknown = typeof exports === "object" && exports !== null ? Reflect.get(exports, "./storage") : undefined;
+      const entry: unknown =
+        typeof exports === "object" && exports !== null ? Reflect.get(exports, "./storage") : undefined;
       return typeof entry === "string" ? [{ name: dir, entry: join(root, "packages", dir, entry) }] : [];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -51,10 +52,24 @@ describe("module ./storage entries", () => {
     expect([...STORAGE_MODULE_PACKAGES].sort()).toEqual(packages);
   });
 
-  it.each(entries)("$name/storage loads with no third-party package resolvable but zod, so a storage migration runs without native image libraries", ({ entry }) => {
-    const probe = `const mod = await import(${JSON.stringify(pathToFileURL(entry).href)}); if (typeof mod.storage !== "function") { process.stderr.write("no storage() export\\n"); process.exit(3); }`;
-    const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", `data:text/javascript,${encodeURIComponent(BLOCKING_HOOKS)}`, "--input-type=module", "--eval", probe], { cwd: root, encoding: "utf8", timeout: 60_000 });
-    expect(run.stderr.match(/^blocked: .*$/gm) ?? []).toEqual([]);
-    expect(run.status, run.stderr).toBe(0);
-  });
+  it.each(entries)(
+    "$name/storage loads with no third-party package resolvable but zod, so a storage migration runs without native image libraries",
+    ({ entry }) => {
+      const probe = `const mod = await import(${JSON.stringify(pathToFileURL(entry).href)}); if (typeof mod.storage !== "function") { process.stderr.write("no storage() export\\n"); process.exit(3); }`;
+      const run = spawnSync(
+        process.execPath,
+        [
+          "--disable-warning=ExperimentalWarning",
+          "--import",
+          `data:text/javascript,${encodeURIComponent(BLOCKING_HOOKS)}`,
+          "--input-type=module",
+          "--eval",
+          probe,
+        ],
+        { cwd: root, encoding: "utf8", timeout: 60_000 },
+      );
+      expect(run.stderr.match(/^blocked: .*$/gm) ?? []).toEqual([]);
+      expect(run.status, run.stderr).toBe(0);
+    },
+  );
 });

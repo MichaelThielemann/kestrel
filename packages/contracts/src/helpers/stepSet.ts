@@ -5,12 +5,14 @@ const PREFIX = /^[a-z][a-z0-9-]*$/;
 
 /** Validates and freezes a {@link StepSet}: `id` and `prefix` shape, non-empty unique `steps` all under `prefix`. */
 export function defineStepSet(input: StepSet): StepSet {
-  if (!ID.test(input.id)) throw new Error(`defineStepSet: id "${input.id}" must look like "authn" or "events.delivery"`);
+  if (!ID.test(input.id))
+    throw new Error(`defineStepSet: id "${input.id}" must look like "authn" or "events.delivery"`);
   if (!PREFIX.test(input.prefix)) throw new Error(`defineStepSet: prefix "${input.prefix}" must look like "authn"`);
   if (input.steps.length === 0) throw new Error(`defineStepSet: "${input.id}" declares no steps`);
   const seen = new Set<string>();
   for (const step of input.steps) {
-    if (!step.startsWith(`${input.prefix}.`)) throw new Error(`defineStepSet: "${input.id}" step "${step}" does not start with "${input.prefix}."`);
+    if (!step.startsWith(`${input.prefix}.`))
+      throw new Error(`defineStepSet: "${input.id}" step "${step}" does not start with "${input.prefix}."`);
     if (seen.has(step)) throw new Error(`defineStepSet: "${input.id}" declares "${step}" twice`);
     seen.add(step);
   }

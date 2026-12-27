@@ -5,7 +5,11 @@ import { isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/er
 function rootOf(error: object): object {
   const seen = new Set<object>([error]);
   let root = error;
-  for (let next: unknown = Reflect.get(root, "cause"); typeof next === "object" && next !== null && !seen.has(next); next = Reflect.get(root, "cause")) {
+  for (
+    let next: unknown = Reflect.get(root, "cause");
+    typeof next === "object" && next !== null && !seen.has(next);
+    next = Reflect.get(root, "cause")
+  ) {
     seen.add(next);
     root = next;
   }
@@ -16,7 +20,13 @@ function rootOf(error: object): object {
 export function causeKey(error: KestrelError): string {
   const root = rootOf(error);
   const name: unknown = Reflect.get(root, "name");
-  return JSON.stringify([error.message, Reflect.get(root, "errcode") ?? Reflect.get(root, "code") ?? (name === "Error" ? undefined : name) ?? Reflect.get(root, "message")]);
+  return JSON.stringify([
+    error.message,
+    Reflect.get(root, "errcode") ??
+      Reflect.get(root, "code") ??
+      (name === "Error" ? undefined : name) ??
+      Reflect.get(root, "message"),
+  ]);
 }
 
 /** `cause` as a failure an answer can name: itself when it is one, else `what` with the storage reason, and `cause` for the log only. */

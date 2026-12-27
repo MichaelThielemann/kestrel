@@ -27,7 +27,10 @@ export interface OwnedFileRows {
   all(): Promise<Result<ReadonlyMap<string, OwnedFileRecord>, KestrelError>>;
   read(name: string): Promise<Result<OwnedFileRecord, KestrelError>>;
   /** Replaces a record by what `change` makes of it and answers the result. `change` runs again whenever another process wrote the record in between, so nothing of either is lost. */
-  update(name: string, change: (record: OwnedFileRecord) => OwnedFileRecord): Promise<Result<OwnedFileRecord, KestrelError>>;
+  update(
+    name: string,
+    change: (record: OwnedFileRecord) => OwnedFileRecord,
+  ): Promise<Result<OwnedFileRecord, KestrelError>>;
 }
 
 /** What was stored per file name. */
@@ -81,7 +84,12 @@ export interface OwnedFiles {
   release(name: string): void;
   record(name: string): Promise<Result<OwnedFileRecord, KestrelError>>;
   /** Writes the file and its gzip copy unless both are known to hold this content; the copy is never older than the file. With `basis`, the record as it was before the content was read, it stores nothing and answers `again` once another process has written the file since. */
-  put(name: string, pieces: Iterable<string>, owners: string, basis?: OwnedFileRecord): Promise<Result<OwnedFilePut, KestrelError>>;
+  put(
+    name: string,
+    pieces: Iterable<string>,
+    owners: string,
+    basis?: OwnedFileRecord,
+  ): Promise<Result<OwnedFilePut, KestrelError>>;
   /** Whether the gzip copy is there; always `true` without `precompress`. */
   hasCopy(name: string): Promise<Result<boolean, KestrelError>>;
   /** Removes the gzip copy while its content is one of `record`. */
@@ -106,13 +114,20 @@ export function isCertain(record: OwnedFileRecord): boolean {
 
 /** One value for the names and hashes of a set of files, to compare what an export wrote with what `records` say is stored. */
 export function filesDigest(hashes: Iterable<readonly [name: string, hash: string]>): string {
-  return sha256([...hashes].map(([name, hash]) => `${name}:${hash}`).sort().join("\n"));
+  return sha256(
+    [...hashes]
+      .map(([name, hash]) => `${name}:${hash}`)
+      .sort()
+      .join("\n"),
+  );
 }
 
 /** {@link filesDigest} of what `records` say is stored; `null` while one of them does not tell what its file holds. */
 export function recordedDigest(records: Iterable<readonly [name: string, record: OwnedFileRecord]>): string | null {
   const known = [...records];
-  return known.every(([, record]) => isCertain(record)) ? filesDigest(known.map(([name, record]) => [name, record[0]?.hash ?? ""])) : null;
+  return known.every(([, record]) => isCertain(record))
+    ? filesDigest(known.map(([name, record]) => [name, record[0]?.hash ?? ""]))
+    : null;
 }
 
 /** What the outcome of an export that wrote nothing says about the files it left, so that it holds until one of them changes. */
@@ -126,14 +141,18 @@ export function isUnderWay({ since }: OwnedFileVersion, now: number, claimTtlMs:
   return since !== undefined && Math.abs(now - since) < claimTtlMs;
 }
 
-const isSame = (one: OwnedFileVersion, other: OwnedFileVersion): boolean => one.write === other.write && one.hash === other.hash && one.owners === other.owners;
+const isSame = (one: OwnedFileVersion, other: OwnedFileVersion): boolean =>
+  one.write === other.write && one.hash === other.hash && one.owners === other.owners;
 
 /** Whether no process has written the record since it was read as `before`. */
 export function isUnchanged(before: OwnedFileRecord, now: OwnedFileRecord): boolean {
-  return before.length === now.length && before.every((version, index) => {
-    const other = now[index];
-    return other !== undefined && isSame(version, other) && version.since === other.since;
-  });
+  return (
+    before.length === now.length &&
+    before.every((version, index) => {
+      const other = now[index];
+      return other !== undefined && isSame(version, other) && version.since === other.since;
+    })
+  );
 }
 
 export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps): OwnedFiles {
@@ -174,7 +193,11 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return isErr(left) ? left : ok(left.value ? [copyKeyOf(keyOf(name))] : []);
   };
 
-  const store = async (name: string, body: Uint8Array, packed: Uint8Array | null): Promise<Result<void, KestrelError>> => {
+  const store = async (
+    name: string,
+    body: Uint8Array,
+    packed: Uint8Array | null,
+  ): Promise<Result<void, KestrelError>> => {
     const key = keyOf(name);
     const copies = await copyKeysLeft(name);
     if (isErr(copies)) return copies;
@@ -182,7 +205,9 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       const copyGone = await blobs.remove(copy);
       if (isErr(copyGone)) return copyGone;
     }
-    const stored = await blobs.put(key, body, { contentType: typeof config.contentType === "string" ? config.contentType : config.contentType(name) });
+    const stored = await blobs.put(key, body, {
+      contentType: typeof config.contentType === "string" ? config.contentType : config.contentType(name),
+    });
     if (isErr(stored) || packed === null) return stored;
     const copied = await blobs.put(copyKeyOf(key), packed, { contentType: "application/gzip" });
     if (isErr(copied)) await blobs.remove(copyKeyOf(key));
@@ -191,14 +216,20 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
 
   const keepLapsed = async (name: string, hashes: readonly string[]): Promise<Result<void, KestrelError>> => {
     if (hashes.length === 0) return ok();
-    const noted = await records.lapsed.update(name, (lapsed) => [...new Set([...hashes, ...lapsed.map(({ hash }) => hash)])].slice(0, KEPT_LAPSED).map((hash) => ({ hash, owners: "" })));
+    const noted = await records.lapsed.update(name, (lapsed) =>
+      [...new Set([...hashes, ...lapsed.map(({ hash }) => hash)])]
+        .slice(0, KEPT_LAPSED)
+        .map((hash) => ({ hash, owners: "" })),
+    );
     return isErr(noted) ? noted : ok();
   };
 
   const noteLapsed = (name: string, record: OwnedFileRecord): Promise<Result<void, KestrelError>> =>
     keepLapsed(
       name,
-      record.filter((version) => version.since !== undefined && version.hash !== "" && !underWay(version)).map(({ hash }) => hash),
+      record
+        .filter((version) => version.since !== undefined && version.hash !== "" && !underWay(version))
+        .map(({ hash }) => hash),
     );
 
   const put: OwnedFiles["put"] = async (name, pieces, owners, basis) => {
@@ -215,7 +246,10 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     gone.delete(name);
     const version: OwnedFileVersion = { hash, owners, write: randomUUID() };
     if (current?.hash === hash && isCertain(before) && before[0]?.hash === hash) {
-      const renamed = before[0].owners === owners ? ok(before) : await records.update(name, (record) => (isUnchanged(before, record) ? [version] : record));
+      const renamed =
+        before[0].owners === owners
+          ? ok(before)
+          : await records.update(name, (record) => (isUnchanged(before, record) ? [version] : record));
       if (isErr(renamed)) return renamed;
       if (isCertain(renamed.value) && renamed.value[0]?.hash === hash) {
         known.set(name, { version: renamed.value[0], record: renamed.value });
@@ -243,20 +277,29 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       overtaken = basis !== undefined && !isUnchanged(basis, record);
       if (overtaken) return record;
       replaced = record.filter((other) => !underWay(other));
-      return [{ ...version, since: deps.now() }, ...record.filter((other) => !outdated.some((left) => isSame(left, other)))];
+      return [
+        { ...version, since: deps.now() },
+        ...record.filter((other) => !outdated.some((left) => isSame(left, other))),
+      ];
     });
     if (isErr(noted)) return noted;
     if (overtaken) return ok({ hash, bytes, stored: false, again: true });
     const stored = await store(name, body, packed);
     if (isErr(stored)) {
       const kept = await keepLapsed(name, [hash]);
-      if (!isErr(kept)) await records.update(name, (record) => record.map((other) => (other.write === version.write ? version : other)));
+      if (!isErr(kept))
+        await records.update(name, (record) =>
+          record.map((other) => (other.write === version.write ? version : other)),
+        );
       return stored;
     }
     let mine = false;
     const settled = await records.update(name, (record) => {
       mine = record.some((other) => other.write === version.write);
-      return [version, ...record.filter((other) => other.write !== version.write && !replaced.some((left) => isSame(left, other)))];
+      return [
+        version,
+        ...record.filter((other) => other.write !== version.write && !replaced.some((left) => isSame(left, other))),
+      ];
     });
     if (isErr(settled)) return settled;
     if (mine && isCertain(settled.value)) known.set(name, { version, record: settled.value });
@@ -279,7 +322,12 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     return isErr(removed) ? removed : ok();
   };
 
-  const removeKeys = async (name: string, keys: readonly string[], seen: OwnedFileRecord, { basis, forgets }: { basis?: OwnedFileRecord | undefined; forgets: boolean }): Promise<Result<boolean, KestrelError>> => {
+  const removeKeys = async (
+    name: string,
+    keys: readonly string[],
+    seen: OwnedFileRecord,
+    { basis, forgets }: { basis?: OwnedFileRecord | undefined; forgets: boolean },
+  ): Promise<Result<boolean, KestrelError>> => {
     known.delete(name);
     const lapsed = await noteLapsed(name, seen);
     if (isErr(lapsed)) return lapsed;
@@ -287,7 +335,9 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     let overtaken = false;
     const noted = await records.update(name, (record) => {
       overtaken = basis !== undefined && !isUnchanged(basis, record);
-      return overtaken ? record : [{ ...ended, since: deps.now() }, ...record.filter((other) => other.hash !== "" || underWay(other))];
+      return overtaken
+        ? record
+        : [{ ...ended, since: deps.now() }, ...record.filter((other) => other.hash !== "" || underWay(other))];
     });
     if (isErr(noted)) return noted;
     if (overtaken) return ok(true);
@@ -296,7 +346,10 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
     const settled = await records.update(name, (record) => {
       if (isErr(removed)) return record.map((other) => (other.write === ended.write ? ended : other));
       const wasSeen = (other: OwnedFileVersion): boolean => seen.some((version) => isSame(version, other));
-      const left = record.filter((other) => other.write !== ended.write && (underWay(other) || (other.hash !== "" && !(forgets && wasSeen(other)))));
+      const left = record.filter(
+        (other) =>
+          other.write !== ended.write && (underWay(other) || (other.hash !== "" && !(forgets && wasSeen(other)))),
+      );
       return left.some((other) => underWay(other) || !wasSeen(other)) ? [ended, ...left] : left;
     });
     if (isErr(removed)) return removed;
@@ -332,7 +385,12 @@ export function createOwnedFiles(config: OwnedFilesConfig, deps: OwnedFilesDeps)
       if (isErr(removed)) return removed;
     }
     if (foreign === null) return ok();
-    if (!told.has(foreign)) logWarn(deps.logger, `delivery/static: ${foreign} is no longer written, but it holds something no export recorded, so it stays; delete it unless it belongs to the site`, { key: foreign });
+    if (!told.has(foreign))
+      logWarn(
+        deps.logger,
+        `delivery/static: ${foreign} is no longer written, but it holds something no export recorded, so it stays; delete it unless it belongs to the site`,
+        { key: foreign },
+      );
     told.add(foreign);
     return ok();
   };

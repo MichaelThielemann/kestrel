@@ -23,18 +23,27 @@ export const SEARCH_CONTENT_TYPE = "application/json; charset=utf-8";
 
 const DROPPED = new Set([...REMOVED, "nav", "title", "head"]);
 const SEPARATING = new Set(
-  "address article aside audio blockquote br caption center dd details dialog dir div dl dt fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu ol option output p pre search section summary table tbody td tfoot th thead tr ul video".split(" "),
+  "address article aside audio blockquote br caption center dd details dialog dir div dl dt fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu ol option output p pre search section summary table tbody td tfoot th thead tr ul video".split(
+    " ",
+  ),
 );
 const HEADING = /^h[1-6]$/;
 const HEAD_CONTENT = new Set("html head title base link meta style script noscript template".split(" "));
 const AROUND_HEAD = new Set(["", "html", "head"]);
 
 function plain(value: string): string {
-  return value.replace(/\u00AD/g, "").replace(/\s+/g, " ").trim();
+  return value
+    .replace(/\u00AD/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function isDropped({ name, attributes }: HtmlElement): boolean {
-  return DROPPED.has(name) || attributes.has("hidden") || attributes.get("data-kestrel-search")?.trim().toLowerCase() === "off";
+  return (
+    DROPPED.has(name) ||
+    attributes.has("hidden") ||
+    attributes.get("data-kestrel-search")?.trim().toLowerCase() === "off"
+  );
 }
 
 function* metasOfHead(page: HtmlElement): Generator<HtmlElement> {
@@ -61,7 +70,9 @@ function textIn(page: HtmlElement, elements: readonly HtmlElement[]): SearchText
   const hasMain = elements.some(({ name }) => name === "main");
   const text: string[] = [];
   const headings: string[][] = [];
-  const pending: Array<{ node: HtmlNode; inMain: boolean; into: string[] }> = [{ node: page, inMain: !hasMain, into: text }];
+  const pending: Array<{ node: HtmlNode; inMain: boolean; into: string[] }> = [
+    { node: page, inMain: !hasMain, into: text },
+  ];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node, into } = next;
     if (typeof node === "string") {
@@ -76,9 +87,13 @@ function textIn(page: HtmlElement, elements: readonly HtmlElement[]): SearchText
     const inMain = next.inMain || node.name === "main";
     const heading: string[] | undefined = HEADING.test(node.name) ? [] : undefined;
     if (heading !== undefined) headings.push(heading);
-    for (let at = node.children.length - 1; at >= 0; at -= 1) pending.push({ node: node.children[at] ?? "", inMain, into: heading ?? into });
+    for (let at = node.children.length - 1; at >= 0; at -= 1)
+      pending.push({ node: node.children[at] ?? "", inMain, into: heading ?? into });
   }
-  return { headings: headings.map((parts) => plain(parts.join(""))).filter((heading) => heading !== ""), text: plain(text.join("")) };
+  return {
+    headings: headings.map((parts) => plain(parts.join(""))).filter((heading) => heading !== ""),
+    text: plain(text.join("")),
+  };
 }
 
 function anchoredIn(elements: readonly HtmlElement[], anchors: readonly string[]): SearchPage["anchored"] {
@@ -87,7 +102,9 @@ function anchoredIn(elements: readonly HtmlElement[], anchors: readonly string[]
   return new Map(
     [...new Set(anchors)].map((anchor) => {
       const [before = "", after = ""] = anchor.split("{id}");
-      const matching = ids.filter((id) => id.length > before.length + after.length && id.startsWith(before) && id.endsWith(after));
+      const matching = ids.filter(
+        (id) => id.length > before.length + after.length && id.startsWith(before) && id.endsWith(after),
+      );
       return [anchor, [...new Set(matching.map((id) => id.slice(before.length, id.length - after.length)))].sort()];
     }),
   );
@@ -116,24 +133,42 @@ export function cutAtWord(text: string, max: number | null): string {
 }
 
 /** The entry of a page: an empty description is left out, and so is a heading that repeats the title. */
-export function searchEntryOf(page: { url: string; title: string; description?: string | undefined; collection?: string | undefined }, content: SearchText): SearchIndexEntry {
+export function searchEntryOf(
+  page: { url: string; title: string; description?: string | undefined; collection?: string | undefined },
+  content: SearchText,
+): SearchIndexEntry {
   const title = plain(page.title);
   const description = plain(page.description ?? "");
-  return { url: page.url, title, ...(description === "" ? {} : { description }), ...(page.collection === undefined ? {} : { collection: page.collection }), headings: content.headings.filter((heading) => heading !== title), text: content.text };
+  return {
+    url: page.url,
+    title,
+    ...(description === "" ? {} : { description }),
+    ...(page.collection === undefined ? {} : { collection: page.collection }),
+    headings: content.headings.filter((heading) => heading !== title),
+    text: content.text,
+  };
 }
 
 const ENTRIES = '"entries":[';
-const headOf = (locale: string, collections: readonly SearchCollection[] = []): string => `{"version":${SEARCH_INDEX_VERSION},"locale":${JSON.stringify(locale === "" ? "und" : locale)},${collections.length === 0 ? "" : `"collections":${JSON.stringify(collections)},`}${ENTRIES}`;
+const headOf = (locale: string, collections: readonly SearchCollection[] = []): string =>
+  `{"version":${SEARCH_INDEX_VERSION},"locale":${JSON.stringify(locale === "" ? "und" : locale)},${collections.length === 0 ? "" : `"collections":${JSON.stringify(collections)},`}${ENTRIES}`;
 const FILE_END = "]}";
 const LINE_URL = /^\{"url":("(?:[^"\\]|\\.)*")/;
 
 /** A search index file in consecutive pieces, one line per entry in the order given; their concatenation is the file. */
 export function* searchIndexPieces(locale: string, entries: readonly SearchIndexEntry[]): Generator<string> {
-  yield* searchLinePieces(locale, entries.map((entry) => JSON.stringify(entry)));
+  yield* searchLinePieces(
+    locale,
+    entries.map((entry) => JSON.stringify(entry)),
+  );
 }
 
 /** The same file from the lines of its entries, as `searchContentOf` reads them back. */
-export function* searchLinePieces(locale: string, lines: readonly string[], collections: readonly SearchCollection[] = []): Generator<string> {
+export function* searchLinePieces(
+  locale: string,
+  lines: readonly string[],
+  collections: readonly SearchCollection[] = [],
+): Generator<string> {
   yield headOf(locale, collections);
   for (const [index, line] of lines.entries()) yield `${index === 0 ? "\n" : ",\n"}${line}`;
   yield `${lines.length === 0 ? "" : "\n"}${FILE_END}\n`;
@@ -146,7 +181,12 @@ export interface SearchContent {
 }
 
 function isCollection(value: unknown): value is SearchCollection {
-  return isRecord(value) && typeof value.name === "string" && typeof value.label === "string" && (value.source === undefined || isRecord(value.source));
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.label === "string" &&
+    (value.source === undefined || isRecord(value.source))
+  );
 }
 
 function collectionsIn(head: string, locale: string): SearchCollection[] | null {

@@ -30,7 +30,11 @@ function harness(): UpdateHarness {
   return h;
 }
 
-const RELEASE = { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0", "some-other-package": "1.0.0" };
+const RELEASE = {
+  "@michaelthielemann/kestrel": "6.0.0",
+  "@michaelthielemann/kestrel-ops": "6.0.0",
+  "some-other-package": "1.0.0",
+};
 
 async function run(h: UpdateHarness, args: string[], extra: Partial<RunOptions> = {}): Promise<Ran> {
   let stdout = "";
@@ -57,7 +61,13 @@ async function run(h: UpdateHarness, args: string[], extra: Partial<RunOptions> 
   return { code, stdout, stderr, json };
 }
 
-const outcome = (ctx: UpdateContext, exitCode: UpdateExitCode, message = "finished"): UpdateOutcome => ({ exitCode, runId: ctx.run.id, state: "verified", message, report: { runId: ctx.run.id, steps: [], downtimeMs: 372_000 } });
+const outcome = (ctx: UpdateContext, exitCode: UpdateExitCode, message = "finished"): UpdateOutcome => ({
+  exitCode,
+  runId: ctx.run.id,
+  state: "verified",
+  message,
+  report: { runId: ctx.run.id, steps: [], downtimeMs: 372_000 },
+});
 
 async function deployRun(h: UpdateHarness, stopped = false): Promise<string> {
   const ctx = await h.context({ command: "update deploy" });
@@ -81,9 +91,19 @@ describe("kestrel update on the command line", () => {
     const help = await run(h, ["--help"]);
     expect(help.code).toBe(0);
     expect(help.stdout).toBe(`${UPDATE_USAGE}\n`);
-    expect([...UPDATE_USAGE.matchAll(/^ {2}update (\S+)/gm)].map((m) => m[1])).toEqual(["prepare", "accept", "rollback", "status", "resume", "abort", "cleanup"]);
+    expect([...UPDATE_USAGE.matchAll(/^ {2}update (\S+)/gm)].map((m) => m[1])).toEqual([
+      "prepare",
+      "accept",
+      "rollback",
+      "status",
+      "resume",
+      "abort",
+      "cleanup",
+    ]);
     expect(UPDATE_USAGE).not.toMatch(/\b(deploy|verify|bundle)\b/);
-    expect(UPDATE_USAGE.replace(/\s+/g, " ")).toContain("3 a hard failure after the stop was rolled back automatically");
+    expect(UPDATE_USAGE.replace(/\s+/g, " ")).toContain(
+      "3 a hard failure after the stop was rolled back automatically",
+    );
   });
 
   it("answers a usage error with exit 2, the usage on stderr and an error document", async () => {
@@ -109,7 +129,14 @@ describe("kestrel update on the command line", () => {
 
   it("refuses with exit 2 a target that cannot run an update, before it writes anything", async () => {
     const h = harness();
-    const plain: Target = { transport: "promote", describe: async () => ({ kind: "plain", packages: {} }), status: async () => ({ state: "started", instances: 1 }), stop: async () => ({ stoppedAt: Date.now() }), start: async () => undefined, waitReady: async () => true };
+    const plain: Target = {
+      transport: "promote",
+      describe: async () => ({ kind: "plain", packages: {} }),
+      status: async () => ({ state: "started", instances: 1 }),
+      stop: async () => ({ stoppedAt: Date.now() }),
+      start: async () => undefined,
+      waitReady: async () => true,
+    };
     for (const sub of ["prepare", "status", "accept"]) {
       const result = await run(h, [sub, "--json"], { targets: { "fake-update": () => plain } });
       expect(result.code, sub).toBe(2);
@@ -126,7 +153,13 @@ describe("kestrel update on the command line", () => {
       prepare: async (ctx, options) => {
         seen.push(ctx);
         expect(options).toEqual({ fullMedia: true });
-        return { receipt: boundaryCast<Awaited<ReturnType<UpdateCommands["prepare"]>>["receipt"]>({ schema: "kestrel-ops/update-receipt@1", runId: ctx.run.id }, "host"), outcome: outcome(ctx, 0, "receipt written") };
+        return {
+          receipt: boundaryCast<Awaited<ReturnType<UpdateCommands["prepare"]>>["receipt"]>(
+            { schema: "kestrel-ops/update-receipt@1", runId: ctx.run.id },
+            "host",
+          ),
+          outcome: outcome(ctx, 0, "receipt written"),
+        };
       },
       deploy: async (ctx) => {
         seen.push(ctx);
@@ -136,19 +169,37 @@ describe("kestrel update on the command line", () => {
     const host = { secretEnvNames: ["SESSION_SECRET"], localBootEnv: { MODE: "local" } };
     const prepared = await run(h, ["prepare", "--full-media", "--json"], { updateCommands: commands, host });
     expect(prepared.code).toBe(0);
-    expect(prepared.json).toMatchObject({ schema: "kestrel-ops/update-prepare@1", ok: true, exitCode: 0, message: "receipt written", receipt: { schema: "kestrel-ops/update-receipt@1" } });
-    const deployed = await run(h, ["deploy"], { updateCommands: commands, host, releaseRoot: join(h.root, "artifact") });
+    expect(prepared.json).toMatchObject({
+      schema: "kestrel-ops/update-prepare@1",
+      ok: true,
+      exitCode: 0,
+      message: "receipt written",
+      receipt: { schema: "kestrel-ops/update-receipt@1" },
+    });
+    const deployed = await run(h, ["deploy"], {
+      updateCommands: commands,
+      host,
+      releaseRoot: join(h.root, "artifact"),
+    });
     expect(deployed.code).toBe(3);
     expect(deployed.stdout).toContain("rolled back\ndowntime 6 min 12 s\n");
     const [prepareCtx, deployCtx] = seen;
     expect(prepareCtx?.run.id).toBe(prepareCtx?.runId);
-    expect(prepareCtx?.release).toEqual({ dir: h.releaseDir, projectDir: h.root, versions: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0" }, lockfileSha256: "ab".repeat(32) });
+    expect(prepareCtx?.release).toEqual({
+      dir: h.releaseDir,
+      projectDir: h.root,
+      versions: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-ops": "6.0.0" },
+      lockfileSha256: "ab".repeat(32),
+    });
     expect(prepareCtx?.host).toEqual(host);
     expect(prepareCtx?.update.sealTimeoutSeconds).toBe(1);
     expect(deployCtx?.release.dir).toBe(join(h.root, "artifact", "release"));
     expect(deployCtx?.release.projectDir).toBe(join(h.root, "artifact"));
     const journal = await readUpdateRun(reader(h), deployCtx?.run.id ?? "");
-    expect(journal.records[0]).toMatchObject({ step: RUN_STEP, data: { command: "update deploy", env: "prod", phase: "deploy", process: deployCtx?.runId } });
+    expect(journal.records[0]).toMatchObject({
+      step: RUN_STEP,
+      data: { command: "update deploy", env: "prod", phase: "deploy", process: deployCtx?.runId },
+    });
     expect(journal.records.at(-1)).toMatchObject({ step: "run-done", data: { exitCode: 3 } });
   });
 
@@ -162,21 +213,46 @@ describe("kestrel update on the command line", () => {
       received.push({ command, run: r, ctx });
       return outcome(ctx, code);
     };
-    const commands: Partial<UpdateCommands> = { verify: record("verify", 1), accept: record("accept", 0), rollback: record("rollback", 0), resume: record("resume", 3), abort: record("abort", 0), cleanup: async (ctx, r, options) => ({ ...(await record("cleanup", 0)(ctx, r)), message: `dry ${String(options.dryRun)}` }) };
+    const commands: Partial<UpdateCommands> = {
+      verify: record("verify", 1),
+      accept: record("accept", 0),
+      rollback: record("rollback", 0),
+      resume: record("resume", 3),
+      abort: record("abort", 0),
+      cleanup: async (ctx, r, options) => ({
+        ...(await record("cleanup", 0)(ctx, r)),
+        message: `dry ${String(options.dryRun)}`,
+      }),
+    };
     const expected = { verify: 1, accept: 0, rollback: 0, resume: 3, abort: 0, cleanup: 0 };
     for (const sub of CONTINUING) {
-      const result = await run(h, [sub, "--json", ...(sub === "cleanup" ? ["--dry-run"] : [])], { updateCommands: commands });
+      const result = await run(h, [sub, "--json", ...(sub === "cleanup" ? ["--dry-run"] : [])], {
+        updateCommands: commands,
+      });
       expect(result.code, sub).toBe(expected[sub]);
-      expect(result.json, sub).toMatchObject({ schema: `kestrel-ops/update-${sub}@1`, ok: expected[sub] === 0, exitCode: expected[sub], runId: newest });
+      expect(result.json, sub).toMatchObject({
+        schema: `kestrel-ops/update-${sub}@1`,
+        ok: expected[sub] === 0,
+        exitCode: expected[sub],
+        runId: newest,
+      });
     }
-    expect(received.map((r) => [r.command, r.run.runId, r.ctx.run.id])).toEqual(CONTINUING.map((sub) => [sub, newest, newest]));
+    expect(received.map((r) => [r.command, r.run.runId, r.ctx.run.id])).toEqual(
+      CONTINUING.map((sub) => [sub, newest, newest]),
+    );
     const named = await run(h, ["accept", "--run", older], { updateCommands: commands });
     expect(named.code).toBe(0);
     expect(received.at(-1)?.run.runId).toBe(older);
     const journal = await readUpdateRun(reader(h), newest);
-    expect(journal.records.filter((r) => r.step === RUN_STEP).map((r) => r.data.command)).toEqual(["update deploy", ...CONTINUING.map((sub) => `update ${sub}`)]);
+    expect(journal.records.filter((r) => r.step === RUN_STEP).map((r) => r.data.command)).toEqual([
+      "update deploy",
+      ...CONTINUING.map((sub) => `update ${sub}`),
+    ]);
     const opening = journal.records.find((r) => r.data.command === "update accept");
-    expect(opening).toMatchObject({ phase: "accept", data: { env: "prod", phase: "accept", process: received[1]?.ctx.runId } });
+    expect(opening).toMatchObject({
+      phase: "accept",
+      data: { env: "prod", phase: "accept", process: received[1]?.ctx.runId },
+    });
     const locks = [...(h.bucket?.objects.keys() ?? [])].filter((key) => key.startsWith(`${LOCATION}locks/`));
     expect(locks.filter((key) => key.includes("-start-"))).toHaveLength(CONTINUING.length + 1);
     expect(locks.filter((key) => key.includes("-released-"))).toHaveLength(CONTINUING.length + 1);
@@ -188,7 +264,12 @@ describe("kestrel update on the command line", () => {
     const before = [...(h.bucket?.objects.keys() ?? [])];
     const result = await run(h, ["status", "--json"]);
     expect(result.code).toBe(0);
-    expect(result.json).toMatchObject({ schema: "kestrel-ops/update-status@1", ok: true, env: "prod", run: { runId: id, state: "deploying", next: `kestrel update abort --env prod --run ${id}` } });
+    expect(result.json).toMatchObject({
+      schema: "kestrel-ops/update-status@1",
+      ok: true,
+      env: "prod",
+      run: { runId: id, state: "deploying", next: `kestrel update abort --env prod --run ${id}` },
+    });
     expect([...(h.bucket?.objects.keys() ?? [])]).toEqual(before);
     const text = await run(h, ["status"]);
     expect(text.stdout).toContain(`run ${id}  update deploy  deploying`);
@@ -202,13 +283,23 @@ describe("kestrel update on the command line", () => {
         throw error;
       },
     });
-    const refused = await run(h, ["accept", "--json"], { updateCommands: failing(new OpsError("the run is not verified", 1, "accept")) });
+    const refused = await run(h, ["accept", "--json"], {
+      updateCommands: failing(new OpsError("the run is not verified", 1, "accept")),
+    });
     expect(refused.code).toBe(1);
-    expect(refused.json).toMatchObject({ schema: "kestrel-ops/update-accept@1", ok: false, exitCode: 1, element: "accept", report: { steps: [{ step: "gate" }] } });
+    expect(refused.json).toMatchObject({
+      schema: "kestrel-ops/update-accept@1",
+      ok: false,
+      exitCode: 1,
+      element: "accept",
+      report: { steps: [{ step: "gate" }] },
+    });
     const crashed = await run(h, ["accept"], { updateCommands: failing(new Error("disk full")) });
     expect(crashed.code).toBe(1);
     expect(crashed.stderr).toContain("error: update accept failed: cause unknown (disk full)\n");
-    const missing = await run(h, ["accept"], { updateCommands: failing(new OpsError("kestrel-ops update: accept(x) is not implemented", 2, "accept(x)")) });
+    const missing = await run(h, ["accept"], {
+      updateCommands: failing(new OpsError("kestrel-ops update: accept(x) is not implemented", 2, "accept(x)")),
+    });
     expect(missing.code).toBe(2);
   });
 
@@ -216,7 +307,10 @@ describe("kestrel update on the command line", () => {
     const h = harness();
     const runId = await deployRun(h);
     const commands: Partial<UpdateCommands> = {
-      verify: async (ctx) => ({ ...outcome(ctx, 1, "the new release is not verified"), notes: { hint: "look at the log of the app", output: "app crashed" } }),
+      verify: async (ctx) => ({
+        ...outcome(ctx, 1, "the new release is not verified"),
+        notes: { hint: "look at the log of the app", output: "app crashed" },
+      }),
     };
     const shown = await run(h, ["verify"], { updateCommands: commands });
     expect(shown.stdout).toContain("the new release is not verified\n");
@@ -225,7 +319,15 @@ describe("kestrel update on the command line", () => {
     const document = await run(h, ["verify", "--json"], { updateCommands: commands });
     expect(document.stderr).toBe("output: app crashed\nhint: look at the log of the app\n");
     expect(document.json).toMatchObject({ ok: false, exitCode: 1, message: "the new release is not verified" });
-    expect(Object.keys(document.json).sort()).toEqual(["exitCode", "message", "ok", "report", "runId", "schema", "state"]);
+    expect(Object.keys(document.json).sort()).toEqual([
+      "exitCode",
+      "message",
+      "ok",
+      "report",
+      "runId",
+      "schema",
+      "state",
+    ]);
     expect(JSON.stringify((await readUpdateRun(reader(h), runId)).records)).not.toMatch(/look at the log|app crashed/);
   });
 
@@ -239,12 +341,20 @@ describe("kestrel update on the command line", () => {
   it("names the environment of a run that belongs to another one as written when a credential equals it", async () => {
     const h = harness();
     const file = join(h.root, "kestrel.environments.json");
-    const environments = boundaryCast<{ environments: { prod: { storage: Record<string, unknown> } } }>(JSON.parse(readFileSync(file, "utf8")), "json");
-    environments.environments.prod.storage.credentials = { accessKeyId: { env: "TOOL_ACCESS_KEY" }, secretAccessKey: { env: "TOOL_SECRET_KEY" } };
+    const environments = boundaryCast<{ environments: { prod: { storage: Record<string, unknown> } } }>(
+      JSON.parse(readFileSync(file, "utf8")),
+      "json",
+    );
+    environments.environments.prod.storage.credentials = {
+      accessKeyId: { env: "TOOL_ACCESS_KEY" },
+      secretAccessKey: { env: "TOOL_SECRET_KEY" },
+    };
     writeFileSync(file, JSON.stringify(environments));
     const ctx = await h.context({ run: { runId: "elsewhere", lastSeq: 0 } });
     await ctx.journal.record(RUN_STEP, "started", { command: "update deploy", env: "staging", phase: "deploy" });
-    const result = await run(h, ["accept", "--run", "elsewhere"], { env: { TOOL_ACCESS_KEY: "update", TOOL_SECRET_KEY: "prod" } });
+    const result = await run(h, ["accept", "--run", "elsewhere"], {
+      env: { TOOL_ACCESS_KEY: "update", TOOL_SECRET_KEY: "prod" },
+    });
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("error: --run: update run elsewhere belongs to environment staging, not prod");
     expect(result.stderr).not.toContain("[redacted]");
@@ -261,7 +371,12 @@ describe("kestrel update on the command line", () => {
       updateSteps: { migrateCopy },
       updateCommands: {
         deploy: async (ctx) => {
-          await ctx.steps.migrateCopy(ctx, { cutoverBackup: "x", plan: { versions: { from: null, to: {} }, storage: [], content: [], questions: [] }, outFile: "x", checkStorageCopy: async () => undefined });
+          await ctx.steps.migrateCopy(ctx, {
+            cutoverBackup: "x",
+            plan: { versions: { from: null, to: {} }, storage: [], content: [], questions: [] },
+            outFile: "x",
+            checkStorageCopy: async () => undefined,
+          });
           expect(typeof ctx.steps.verify).toBe("function");
           return outcome(ctx, 0);
         },

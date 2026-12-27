@@ -43,7 +43,14 @@ function readJsonFile(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch (cause) {
-    throw new OpsError(cause instanceof SyntaxError ? `${file} is not valid JSON: ${messageOf(cause)}` : `${file} cannot be read: ${describeFailure(cause)}`, 2, file, { cause });
+    throw new OpsError(
+      cause instanceof SyntaxError
+        ? `${file} is not valid JSON: ${messageOf(cause)}`
+        : `${file} cannot be read: ${describeFailure(cause)}`,
+      2,
+      file,
+      { cause },
+    );
   }
 }
 
@@ -65,29 +72,41 @@ export function projectFacts(root: string): { versions: Record<string, string>; 
   const versions: Record<string, string> = {};
   const manifest = join(root, "package.json");
   if (existsSync(manifest)) {
-    const pkg = boundaryCast<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>(readJsonFile(manifest), "json");
+    const pkg = boundaryCast<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>(
+      readJsonFile(manifest),
+      "json",
+    );
     for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
       const version = installedVersion(join(root, "node_modules", name, "package.json"));
       if (version !== null) versions[name] = version;
     }
     for (const [name, dir] of packagesBroughtBy(root, RELEASE_PREFIX)) {
-      const version = versions[name] === undefined && exportsStorage(dir) ? installedVersion(join(dir, "package.json")) : null;
+      const version =
+        versions[name] === undefined && exportsStorage(dir) ? installedVersion(join(dir, "package.json")) : null;
       if (version !== null) versions[name] = version;
     }
   }
-  const lock = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock"].map((f) => join(root, f)).find((f) => existsSync(f));
+  const lock = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock"]
+    .map((f) => join(root, f))
+    .find((f) => existsSync(f));
   return { versions, lockfileSha256: lock === undefined ? null : sha256File(lock) };
 }
 
 /** The versions of the kestrel packages in `versions`, sorted by name. */
 export function releaseVersions(versions: Readonly<Record<string, string>>): VersionSet {
-  return Object.fromEntries(Object.entries(versions).filter(([name]) => name.startsWith(RELEASE_PREFIX)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return Object.fromEntries(
+    Object.entries(versions)
+      .filter(([name]) => name.startsWith(RELEASE_PREFIX))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
 }
 
 /** True when the package in `dir` exports `./storage`. */
 export function exportsStorage(dir: string): boolean {
   const exports: unknown = Reflect.get(Object(readJsonFile(join(dir, "package.json"))), "exports");
-  return typeof exports === "object" && exports !== null && !Array.isArray(exports) && Object.hasOwn(exports, "./storage");
+  return (
+    typeof exports === "object" && exports !== null && !Array.isArray(exports) && Object.hasOwn(exports, "./storage")
+  );
 }
 
 function manifestFiles(projectRoot: string): string[] {
@@ -97,8 +116,18 @@ function manifestFiles(projectRoot: string): string[] {
     if (typeof manifest !== "string") continue;
     const path = resolve(projectRoot, manifest);
     const inside = relative(projectRoot, path);
-    if (isAbsolute(manifest) || inside.startsWith("..") || isAbsolute(inside)) throw new OpsError(`${ENVIRONMENTS_FILE}: the manifest ${manifest} of ${name} lies outside the project, so a bundle cannot carry it`, 2, `${name}.target.manifest`);
-    if (!existsSync(path)) throw new OpsError(`${ENVIRONMENTS_FILE}: the manifest ${manifest} of ${name} does not exist`, 2, `${name}.target.manifest`);
+    if (isAbsolute(manifest) || inside.startsWith("..") || isAbsolute(inside))
+      throw new OpsError(
+        `${ENVIRONMENTS_FILE}: the manifest ${manifest} of ${name} lies outside the project, so a bundle cannot carry it`,
+        2,
+        `${name}.target.manifest`,
+      );
+    if (!existsSync(path))
+      throw new OpsError(
+        `${ENVIRONMENTS_FILE}: the manifest ${manifest} of ${name} does not exist`,
+        2,
+        `${name}.target.manifest`,
+      );
     files.add(inside.split(sep).join("/"));
   }
   return [...files].sort();
@@ -144,11 +173,25 @@ process.exitCode = update === null ? await runOps(argv, options) : await (await 
  * `node .kestrel-ops/run.mjs update status --env <name>`; `run.mjs` hands `deploy`, `verify` and `update …` to
  * `runUpdate` and every other command to `runOps`.
  */
-export function writeBundle(projectRoot: string, outDir: string, hostFacts: HostFacts = {}, clock: () => number = Date.now): { dir: string; packages: Record<string, string> } {
+export function writeBundle(
+  projectRoot: string,
+  outDir: string,
+  hostFacts: HostFacts = {},
+  clock: () => number = Date.now,
+): { dir: string; packages: Record<string, string> } {
   const ops = packageDir(OPS_PACKAGE, projectRoot);
-  if (ops === null) throw new OpsError(`${OPS_PACKAGE} is not installed in ${projectRoot}, so a bundle cannot carry it`, 2, OPS_PACKAGE, { hint: fixedText`install it as a development dependency: pnpm add -D ${literal(OPS_PACKAGE)}` });
+  if (ops === null)
+    throw new OpsError(
+      `${OPS_PACKAGE} is not installed in ${projectRoot}, so a bundle cannot carry it`,
+      2,
+      OPS_PACKAGE,
+      { hint: fixedText`install it as a development dependency: pnpm add -D ${literal(OPS_PACKAGE)}` },
+    );
   const environments = join(projectRoot, ENVIRONMENTS_FILE);
-  if (!existsSync(environments)) throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${projectRoot}`, 2, ENVIRONMENTS_FILE, { hint: fixedText`run the command in the project, or create the file; the README of kestrel-ops describes it` });
+  if (!existsSync(environments))
+    throw new OpsError(`${ENVIRONMENTS_FILE} not found in ${projectRoot}`, 2, ENVIRONMENTS_FILE, {
+      hint: fixedText`run the command in the project, or create the file; the README of kestrel-ops describes it`,
+    });
   const manifests = manifestFiles(projectRoot);
   const facts = projectFacts(projectRoot);
   const release = releaseVersions(facts.versions);
@@ -162,25 +205,46 @@ export function writeBundle(projectRoot: string, outDir: string, hostFacts: Host
     const found = installedPackageDir(name, projectRoot);
     return found !== null && exportsStorage(found);
   });
-  const installed = (name: string, optional: boolean) => ({ name, from: projectRoot, optional, dir: installedPackageDir(name, projectRoot) });
+  const installed = (name: string, optional: boolean) => ({
+    name,
+    from: projectRoot,
+    optional,
+    dir: installedPackageDir(name, projectRoot),
+  });
   const queue: Array<{ name: string; from: string; optional: boolean; dir?: string | null }> = [
     { name: OPS_PACKAGE, from: projectRoot, optional: false },
     ...[...adapters].map((name) => ({ name, from: projectRoot, optional: false })),
     ...storagePackages.map((name) => installed(name, false)),
-    ...(storagePackages.length > 0 ? [installed(PERSISTENCE_PACKAGE, true), installed(SANITIZE_SVG_PACKAGE, true)] : []),
+    ...(storagePackages.length > 0
+      ? [installed(PERSISTENCE_PACKAGE, true), installed(SANITIZE_SVG_PACKAGE, true)]
+      : []),
   ];
   while (queue.length > 0) {
     const next = queue.shift();
     if (next === undefined || packages[next.name] !== undefined) continue;
     const source = next.name === OPS_PACKAGE ? ops : (next.dir ?? packageDir(next.name, next.from));
     if (source === null && next.optional) continue;
-    if (source === null) throw new OpsError(`package ${next.name} is not installed for ${next.from}, so a bundle cannot carry it`, 2, next.name, { hint: fixedText`install the dependencies of the project again` });
+    if (source === null)
+      throw new OpsError(
+        `package ${next.name} is not installed for ${next.from}, so a bundle cannot carry it`,
+        2,
+        next.name,
+        { hint: fixedText`install the dependencies of the project again` },
+      );
     const manifest = boundaryCast<Manifest>(JSON.parse(readFileSync(join(source, "package.json"), "utf8")), "json");
     packages[next.name] = manifest.version;
-    cpSync(source, join(dir, "node_modules", next.name), { recursive: true, dereference: true, filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path.slice(source.length)) });
-    for (const dep of Object.keys(manifest.dependencies ?? {})) queue.push({ name: dep, from: source, optional: false });
-    for (const dep of Object.keys(manifest.optionalDependencies ?? {})) queue.push({ name: dep, from: source, optional: true });
-    for (const dep of Object.keys(manifest.peerDependencies ?? {})) if (manifest.peerDependenciesMeta?.[dep]?.optional !== true) queue.push({ name: dep, from: source, optional: false });
+    cpSync(source, join(dir, "node_modules", next.name), {
+      recursive: true,
+      dereference: true,
+      filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path.slice(source.length)),
+    });
+    for (const dep of Object.keys(manifest.dependencies ?? {}))
+      queue.push({ name: dep, from: source, optional: false });
+    for (const dep of Object.keys(manifest.optionalDependencies ?? {}))
+      queue.push({ name: dep, from: source, optional: true });
+    for (const dep of Object.keys(manifest.peerDependencies ?? {}))
+      if (manifest.peerDependenciesMeta?.[dep]?.optional !== true)
+        queue.push({ name: dep, from: source, optional: false });
   }
   cpSync(environments, join(dir, ENVIRONMENTS_FILE));
   for (const file of manifests) {

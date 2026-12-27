@@ -24,7 +24,11 @@ const LINK = /kestrel:([a-z][a-z0-9_]*):/g;
 const MASKED = "kestrel\u0000:";
 const NO_DOCUMENT: Filter = { createdAt: { lt: 0 } };
 
-type PathsOf = (type: string, locale: string, ids?: readonly string[]) => Promise<Result<Map<string, string>, KestrelError>>;
+type PathsOf = (
+  type: string,
+  locale: string,
+  ids?: readonly string[],
+) => Promise<Result<Map<string, string>, KestrelError>>;
 
 export interface DataItemsDeps {
   content: Content;
@@ -79,7 +83,9 @@ function namesOf(fields: readonly FieldPlan[]): string[] {
 
 function mediaIdsOf(fields: readonly FieldPlan[], entries: readonly Entry[]): string[] {
   const names = fields.flatMap((field) => (field.kind === "media" ? [field.name] : []));
-  return entries.flatMap(({ values }) => names.map((name) => values[name]).filter((id): id is string => typeof id === "string"));
+  return entries.flatMap(({ values }) =>
+    names.map((name) => values[name]).filter((id): id is string => typeof id === "string"),
+  );
 }
 
 function isEmpty(value: unknown): boolean {
@@ -91,10 +97,22 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
 
   const at = (locale: string): { locale?: string } => (locale === "" ? {} : { locale });
 
-  const list = (plan: CollectionPlan, locale: string, id: Filter): ReturnType<Content["list"]> => unobserved(() => content.list(plan.type, { ...plan.filter, ...id }, { ...at(locale), sort: { id: "asc" }, limit: READ_PAGE }));
+  const list = (plan: CollectionPlan, locale: string, id: Filter): ReturnType<Content["list"]> =>
+    unobserved(() =>
+      content.list(plan.type, { ...plan.filter, ...id }, { ...at(locale), sort: { id: "asc" }, limit: READ_PAGE }),
+    );
 
-  const entriesOf = async (plan: CollectionPlan, locale: string, docs: readonly ContentDocument[], wanted: readonly string[], paths: ReadonlyMap<string, string>): Promise<Result<Entry[], KestrelError>> => {
-    const source = plan.fallback && locale !== "" && deps.defaultLocale !== undefined && deps.defaultLocale !== locale ? deps.defaultLocale : undefined;
+  const entriesOf = async (
+    plan: CollectionPlan,
+    locale: string,
+    docs: readonly ContentDocument[],
+    wanted: readonly string[],
+    paths: ReadonlyMap<string, string>,
+  ): Promise<Result<Entry[], KestrelError>> => {
+    const source =
+      plan.fallback && locale !== "" && deps.defaultLocale !== undefined && deps.defaultLocale !== locale
+        ? deps.defaultLocale
+        : undefined;
     const inherited = new Map<string, ContentDocument>();
     if (source !== undefined && docs.length > 0) {
       const theirs = await list(plan, source, { id: { in: docs.map((doc) => doc.id) } });
@@ -112,13 +130,17 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
       if (plan.page && path === undefined) continue;
       const filled: Record<string, string> = {};
       const theirs = inherited.get(doc.id);
-      const inherits = (name: string): boolean => theirs !== undefined && isEmpty(doc[name]) && plan.localized.has(name);
+      const inherits = (name: string): boolean =>
+        theirs !== undefined && isEmpty(doc[name]) && plan.localized.has(name);
       const read = (name: string): unknown => {
         if (theirs === undefined || source === undefined || !inherits(name)) return doc[name];
         if (!isEmpty(theirs[name])) filled[name] = source;
         return theirs[name];
       };
-      const lost = theirs === undefined ? undefined : [...plan.required, ...wanted].flatMap((name) => (inherits(name) ? (unreadOf(theirs, name) ?? []) : []))[0];
+      const lost =
+        theirs === undefined
+          ? undefined
+          : [...plan.required, ...wanted].flatMap((name) => (inherits(name) ? (unreadOf(theirs, name) ?? []) : []))[0];
       if (theirs !== undefined && lost !== undefined) {
         deps.leftOut({ type: plan.type, id: doc.id, ...at(source ?? "") }, lost, theirs.updatedAt);
         continue;
@@ -129,12 +151,16 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     return ok(entries);
   };
 
-  const everyEntry = async (plan: CollectionPlan, locale: string, pathsOf: PathsOf): Promise<Result<Entry[], KestrelError>> => {
+  const everyEntry = async (
+    plan: CollectionPlan,
+    locale: string,
+    pathsOf: PathsOf,
+  ): Promise<Result<Entry[], KestrelError>> => {
     const paths = plan.page ? await pathsOf(plan.type, locale) : ok(new Map<string, string>());
     if (isErr(paths)) return paths;
     const wanted = [...new Set([...namesOf(plan.fields), ...plan.sort.map(({ name }) => name)])];
     const entries: Entry[] = [];
-    for (let last: string | undefined; ; ) {
+    for (let last: string | undefined; ;) {
       if (deps.stopping()) return err(stoppedFailure());
       const page = await list(plan, locale, last === undefined ? {} : { id: { gt: last } });
       if (isErr(page)) return page;
@@ -147,7 +173,13 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     }
   };
 
-  const someEntries = async (plan: CollectionPlan, locale: string, ids: readonly string[], wanted: readonly string[], pathsOf: PathsOf): Promise<Result<Map<string, Entry>, KestrelError>> => {
+  const someEntries = async (
+    plan: CollectionPlan,
+    locale: string,
+    ids: readonly string[],
+    wanted: readonly string[],
+    pathsOf: PathsOf,
+  ): Promise<Result<Map<string, Entry>, KestrelError>> => {
     const found = new Map<string, Entry>();
     for (const chunk of chunks(ids, READ_PAGE)) {
       if (deps.stopping()) return err(stoppedFailure());
@@ -181,14 +213,24 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     });
   };
 
-  const itemOf = (type: string, entry: Entry, fields: readonly FieldPlan[], related: ReadonlyMap<string, ReadonlyMap<string, Entry>>, media: ReadonlyMap<string, DataMedia>, links: PendingLinks[]): DataItem => {
+  const itemOf = (
+    type: string,
+    entry: Entry,
+    fields: readonly FieldPlan[],
+    related: ReadonlyMap<string, ReadonlyMap<string, Entry>>,
+    media: ReadonlyMap<string, DataMedia>,
+    links: PendingLinks[],
+  ): DataItem => {
     const members: Array<[string, DataValue]> = [];
     const item: DataItem = { id: entry.id, ...(entry.path === undefined ? {} : { _path: entry.path }) };
     for (const field of fields) {
       const value = entry.values[field.name];
       if (field.kind === "relation") {
         const target = typeof value === "string" ? related.get(field.name)?.get(value) : undefined;
-        members.push([field.name, target === undefined ? null : itemOf(field.target.type, target, field.fields, new Map(), media, links)]);
+        members.push([
+          field.name,
+          target === undefined ? null : itemOf(field.target.type, target, field.fields, new Map(), media, links),
+        ]);
         continue;
       }
       if (field.kind === "media") {
@@ -200,15 +242,24 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
         continue;
       }
       members.push([field.name, plainCopy(value)]);
-      if (field.kind === "richtext" && typeof value === "string" && value.includes("kestrel:")) links.push({ html: value, set: (html) => void (item[field.name] = html) });
+      if (field.kind === "richtext" && typeof value === "string" && value.includes("kestrel:"))
+        links.push({ html: value, set: (html) => void (item[field.name] = html) });
     }
     Object.assign(item, Object.fromEntries(members));
-    const filled = fields.flatMap((field) => (entry.filled[field.name] === undefined || isEmpty(item[field.name]) ? [] : [[field.name, entry.filled[field.name] ?? ""] as const]));
+    const filled = fields.flatMap((field) =>
+      entry.filled[field.name] === undefined || isEmpty(item[field.name])
+        ? []
+        : [[field.name, entry.filled[field.name] ?? ""] as const],
+    );
     if (filled.length > 0) item._lang = Object.fromEntries(filled);
     return item;
   };
 
-  const resolveLinks = async (type: string, locale: string, links: readonly PendingLinks[]): Promise<Result<ObservedRead[], KestrelError>> => {
+  const resolveLinks = async (
+    type: string,
+    locale: string,
+    links: readonly PendingLinks[],
+  ): Promise<Result<ObservedRead[], KestrelError>> => {
     const reads: ObservedRead[] = [];
     for (const chunk of chunks(links, LINK_CHUNK)) {
       if (deps.stopping()) return err(stoppedFailure());
@@ -222,7 +273,9 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
       }
       for (const { rules, types } of groups.values()) {
         const stub: ContentDocument = { id: "", createdAt: 0, updatedAt: 0 };
-        for (const [index, html] of texts.entries()) stub[`text${index}`] = html?.replace(LINK, (link, target: string) => (types.has(target) ? link : `${MASKED}${target}:`)) ?? null;
+        for (const [index, html] of texts.entries())
+          stub[`text${index}`] =
+            html?.replace(LINK, (link, target: string) => (types.has(target) ? link : `${MASKED}${target}:`)) ?? null;
         const resolved = await observeReads(() => site.resolveLinks(type, stub, { ...at(locale), rules }));
         if (resolved.result.status === "rejected") throw resolved.result.reason;
         const answer = resolved.result.value;
@@ -264,12 +317,21 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     const related = new Map<string, Map<string, Entry>>();
     for (const field of plan.fields) {
       if (field.kind !== "relation") continue;
-      const ids = [...new Set(entries.map((entry) => entry.values[field.name]).filter((id): id is string => typeof id === "string"))];
+      const ids = [
+        ...new Set(
+          entries.map((entry) => entry.values[field.name]).filter((id): id is string => typeof id === "string"),
+        ),
+      ];
       const targets = await someEntries(field.target, locale, ids, namesOf(field.fields), pathsOf);
       if (isErr(targets)) return targets;
       related.set(field.name, targets.value);
     }
-    const shown = [mediaIdsOf(plan.fields, entries), ...plan.fields.map((field) => (field.kind === "relation" ? mediaIdsOf(field.fields, [...(related.get(field.name)?.values() ?? [])]) : []))].flat();
+    const shown = [
+      mediaIdsOf(plan.fields, entries),
+      ...plan.fields.map((field) =>
+        field.kind === "relation" ? mediaIdsOf(field.fields, [...(related.get(field.name)?.values() ?? [])]) : [],
+      ),
+    ].flat();
     const media = await deps.media(shown, locale);
     if (isErr(media)) return media;
     const links: PendingLinks[] = [];
@@ -296,7 +358,10 @@ export function partsOf(itemsPerFile: number | null, lines: readonly string[]): 
 }
 
 /** One data file in consecutive pieces, one line per entry; their concatenation is the file. */
-export function* dataFilePieces(head: { collection: string; locale: string; total: number; files: number; revision: string }, lines: readonly string[]): Generator<string> {
+export function* dataFilePieces(
+  head: { collection: string; locale: string; total: number; files: number; revision: string },
+  lines: readonly string[],
+): Generator<string> {
   const { collection, locale, total, files, revision } = head;
   yield `${JSON.stringify({ version: DATA_FORMAT_VERSION, collection, locale: locale === "" ? "und" : locale, total, files, revision }).slice(0, -1)},"items":[`;
   for (const [index, line] of lines.entries()) yield `${index === 0 ? "\n" : ",\n"}${line}`;
@@ -306,6 +371,12 @@ export function* dataFilePieces(head: { collection: string; locale: string; tota
 /** Whether `body` is a content `dataFilePieces` writes at `<collection>/<file>`. */
 export function isDataFile(name: string, body: Uint8Array): boolean {
   const [collection, file, ...rest] = name.split("/");
-  const head = JSON.stringify({ version: DATA_FORMAT_VERSION, collection, locale: file?.replace(/(\.\d+)?\.json$/, "") });
-  return rest.length === 0 && new TextDecoder().decode(body.subarray(0, Buffer.byteLength(head))) === `${head.slice(0, -1)},`;
+  const head = JSON.stringify({
+    version: DATA_FORMAT_VERSION,
+    collection,
+    locale: file?.replace(/(\.\d+)?\.json$/, ""),
+  });
+  return (
+    rest.length === 0 && new TextDecoder().decode(body.subarray(0, Buffer.byteLength(head))) === `${head.slice(0, -1)},`
+  );
 }

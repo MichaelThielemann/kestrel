@@ -24,17 +24,31 @@ interface SegmentRead {
 export type Checks = { acceptMissing: boolean; signing: Signing | undefined; unverified: string[]; unsigned: string[] };
 
 /** Reads `key` and compares it with its checksum under `checks`; `null` when the object is missing. */
-export async function readVerified(blobs: Blobstore, key: string, checks: Checks): Promise<Result<Uint8Array | null, ChecksumError>> {
+export async function readVerified(
+  blobs: Blobstore,
+  key: string,
+  checks: Checks,
+): Promise<Result<Uint8Array | null, ChecksumError>> {
   const blob = await blobs.get(key);
   if (isErr(blob) || blob.value === null) return blob;
-  const verified = await verifyChecksum(blobs, key, blob.value, { acceptMissing: checks.acceptMissing, signing: checks.signing, onUnsigned: (unsigned) => checks.unsigned.push(unsigned) });
+  const verified = await verifyChecksum(blobs, key, blob.value, {
+    acceptMissing: checks.acceptMissing,
+    signing: checks.signing,
+    onUnsigned: (unsigned) => checks.unsigned.push(unsigned),
+  });
   if (isErr(verified)) return verified;
   if (!verified.value) checks.unverified.push(key);
   return blob;
 }
 
 /** Reads `segments` with at most 8 reads at once and hands them to `apply` in key order, see `restoreFromBlobs`. */
-export async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes: ReadonlyMap<string, number> | undefined, apply: (point: Point, data: Uint8Array) => void, checks: Checks): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> {
+export async function applySegments(
+  blobs: Blobstore,
+  segments: readonly Point[],
+  sizes: ReadonlyMap<string, number> | undefined,
+  apply: (point: Point, data: Uint8Array) => void,
+  checks: Checks,
+): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> {
   const reads: SegmentRead[] = [];
   let applied = 0;
   let running = 0;
@@ -59,7 +73,8 @@ export async function applySegments(blobs: Blobstore, segments: readonly Point[]
       read.settled = readVerified(blobs, point.key, checks).then(
         (segment) => {
           if (isErr(segment)) read.fault = { error: segment.error };
-          else if (segment.value === null) read.fault = { error: failure("NOT_FOUND", `replication/sqlite: segment ${point.key} is missing`) };
+          else if (segment.value === null)
+            read.fault = { error: failure("NOT_FOUND", `replication/sqlite: segment ${point.key} is missing`) };
           else {
             read.data = segment.value;
             reserved += segment.value.byteLength - read.reserved;
@@ -99,10 +114,15 @@ export async function applySegments(blobs: Blobstore, segments: readonly Point[]
 
 /** The failure of a database rebuilt from `generation` up to `upTo` that SQLite finds damaged; `verdict` is what `quick_check` answered. */
 export function damagedImage(generation: string, upTo: string, verdict: string): KestrelError<"TRANSIENT"> {
-  return customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `replication/sqlite: the database rebuilt from generation ${generation} up to ${upTo} fails SQLite's quick_check, so nothing was restored: the replica holds a change the database rolled back, as 6.x shipped it after a full disk, or damaged pages`, {
-    retryable: false,
-    details: { reason: "restored-image-damaged" },
-    cause: new Error(`quick_check: ${verdict}`),
-    hint: "go back to a time before the damage, which loses what was saved after it: kestrel restore --at <time>, restoreFromBlobs with at, or a backup",
-  });
+  return customFailure(
+    "TRANSIENT",
+    STATUS_OF.TRANSIENT,
+    `replication/sqlite: the database rebuilt from generation ${generation} up to ${upTo} fails SQLite's quick_check, so nothing was restored: the replica holds a change the database rolled back, as 6.x shipped it after a full disk, or damaged pages`,
+    {
+      retryable: false,
+      details: { reason: "restored-image-damaged" },
+      cause: new Error(`quick_check: ${verdict}`),
+      hint: "go back to a time before the damage, which loses what was saved after it: kestrel restore --at <time>, restoreFromBlobs with at, or a backup",
+    },
+  );
 }

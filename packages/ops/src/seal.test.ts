@@ -20,11 +20,17 @@ describe("seal of a stopped replica", () => {
   it("reads sealed.json first, and a generation without one as unsealed, whatever the target reports about the runtime", async () => {
     const store = memoryStore(new MemoryBucket("seal"));
     await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
-    await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1 }));
+    await store.put(
+      "database/gen/20261114T120000Z/sealed.json",
+      jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1 }),
+    );
     await store.put("database/gen/20261114T130000Z/snapshot.db", new Uint8Array([1]));
     const [withSeal, withoutSeal] = await listGenerations(store, "database/");
     if (!withSeal || !withoutSeal) throw new Error("two generations expected");
-    const states = async (runtime: string | null) => [(await sealOf(store, "database/", withSeal, runtime)).state, (await sealOf(store, "database/", withoutSeal, runtime)).state];
+    const states = async (runtime: string | null) => [
+      (await sealOf(store, "database/", withSeal, runtime)).state,
+      (await sealOf(store, "database/", withoutSeal, runtime)).state,
+    ];
     expect(await states(null)).toEqual(["sealed", "unsealed"]);
     expect(await states("5.8.1")).toEqual(["sealed", "unsealed"]);
     expect(await states("6.0.0")).toEqual(["sealed", "unsealed"]);
@@ -33,20 +39,33 @@ describe("seal of a stopped replica", () => {
   it("reads the Kestrel version a seal names and keeps the runtime version the caller gives", async () => {
     const store = memoryStore(new MemoryBucket("seal-version"));
     await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
-    await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" }));
+    await store.put(
+      "database/gen/20261114T120000Z/sealed.json",
+      jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" }),
+    );
     const [generation] = await listGenerations(store, "database/");
     if (!generation) throw new Error("a generation expected");
     const unknown = await sealOf(store, "database/", generation, null);
-    expect(unknown).toMatchObject({ state: "sealed", runtime: null, seal: { lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" } });
+    expect(unknown).toMatchObject({
+      state: "sealed",
+      runtime: null,
+      seal: { lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" },
+    });
     expect((await sealOf(store, "database/", generation, "6.0.0")).runtime).toBe("6.0.0");
   });
 
   it("reads a seal without a Kestrel version as before, and leaves out keys it does not know and a version that is no string", async () => {
     const store = memoryStore(new MemoryBucket("seal-old-format"));
     await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
-    await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1 }));
+    await store.put(
+      "database/gen/20261114T120000Z/sealed.json",
+      jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1 }),
+    );
     await store.put("database/gen/20261114T130000Z/snapshot.db", new Uint8Array([1]));
-    await store.put("database/gen/20261114T130000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: 6, writer: "other" }));
+    await store.put(
+      "database/gen/20261114T130000Z/sealed.json",
+      jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: 6, writer: "other" }),
+    );
     const generations = await listGenerations(store, "database/");
     for (const generation of generations) {
       const report = await sealOf(store, "database/", generation, null);
@@ -61,7 +80,8 @@ describe("seal of a stopped replica", () => {
 describe("seal with a segment count", () => {
   const fast = { delayMs: 1, attempts: 20, sleep: async () => {} };
   const gen = "20261114T120000Z";
-  const segment = (seq: number) => `database/gen/${gen}/wal/000001-${String(seq).padStart(6, "0")}-20261114T12000${seq}Z.wal`;
+  const segment = (seq: number) =>
+    `database/gen/${gen}/wal/000001-${String(seq).padStart(6, "0")}-20261114T12000${seq}Z.wal`;
 
   it("reads sealed.json from the store although the listing does not show it, and lists again until every sealed segment shows", async () => {
     const bucket = new MemoryBucket("seal-lag");
@@ -87,7 +107,9 @@ describe("seal with a segment count", () => {
     await store.put(`database/gen/${gen}/sealed.json`, jsonBytes({ lineage: 1, lastFrame: 9, segments: 2, at: 1 }));
     const [listed] = await listGenerations(store, "database/");
     if (!listed) throw new Error("a generation expected");
-    await expect(sealOf(store, "database/", listed, "6.0.0", fast)).rejects.toThrow(`generation ${gen} is sealed with 2 segment(s), the listing shows 1`);
+    await expect(sealOf(store, "database/", listed, "6.0.0", fast)).rejects.toThrow(
+      `generation ${gen} is sealed with 2 segment(s), the listing shows 1`,
+    );
   });
 
   it("does not take a sealed.json without a segment count for a seal", async () => {
@@ -148,7 +170,10 @@ describe("seal with a segment count", () => {
 });
 
 describe("checksums of a rebuild", () => {
-  async function stoppedReplica(name: string, change: (store: ReturnType<typeof memoryStore>, generation: string) => Promise<void>): Promise<{ build: () => Promise<{ unverified: number }>; dispose: () => Promise<void> }> {
+  async function stoppedReplica(
+    name: string,
+    change: (store: ReturnType<typeof memoryStore>, generation: string) => Promise<void>,
+  ): Promise<{ build: () => Promise<{ unverified: number }>; dispose: () => Promise<void> }> {
     const store = memoryStore(new MemoryBucket(name));
     const h = createHarness({ store });
     await h.app.start();
@@ -160,7 +185,10 @@ describe("checksums of a rebuild", () => {
     await store.delete(`${first.key}.sha256`);
     await change(store, newest.name);
     const listed = (await listGenerations(store, PREFIXES.replica)).at(-1) ?? newest;
-    return { build: () => buildDatabase(store, PREFIXES.replica, listed, join(h.root, "built.db")), dispose: () => h.dispose() };
+    return {
+      build: () => buildDatabase(store, PREFIXES.replica, listed, join(h.root, "built.db")),
+      dispose: () => h.dispose(),
+    };
   }
 
   it("refuses a generation whose seal names a Kestrel version when one of its objects has no checksum", async () => {
@@ -191,7 +219,7 @@ describe("checksums of a rebuild", () => {
   });
 
   for (const [label, content] of [
-    ["not JSON", new TextEncoder().encode("{\"lineage\": 1, ")],
+    ["not JSON", new TextEncoder().encode('{"lineage": 1, ')],
     ["JSON that is no seal", jsonBytes({ kestrelVersion: "6.3.1" })],
   ] as const) {
     it(`refuses a generation whose seal is ${label} instead of rebuilding it unchecked`, async () => {
@@ -209,7 +237,10 @@ describe("checksums of a rebuild", () => {
   it("still refuses an object that does not match its checksum in a generation without a seal", async () => {
     const r = await stoppedReplica("unsealed-mismatch", async (store, generation) => {
       await store.delete(`${PREFIXES.replica}gen/${generation}/sealed.json`);
-      await store.put(`${PREFIXES.replica}gen/${generation}/snapshot.db.sha256`, jsonBytes({ sha256: "0".repeat(64), size: 1 }));
+      await store.put(
+        `${PREFIXES.replica}gen/${generation}/snapshot.db.sha256`,
+        jsonBytes({ sha256: "0".repeat(64), size: 1 }),
+      );
     });
     try {
       await expect(r.build()).rejects.toThrow("does not match its checksum");
@@ -222,7 +253,8 @@ describe("checksums of a rebuild", () => {
 describe("segment numbers", () => {
   const fast = { delayMs: 1, attempts: 20, sleep: async () => {} };
   const gen = "20261114T120000Z";
-  const segment = (seq: number, prefix = "database/") => `${prefix}gen/${gen}/wal/000001-${String(seq).padStart(6, "0")}-20261114T12000${seq}Z.wal`;
+  const segment = (seq: number, prefix = "database/") =>
+    `${prefix}gen/${gen}/wal/000001-${String(seq).padStart(6, "0")}-20261114T12000${seq}Z.wal`;
 
   it("counts the segments of a sealed generation under a replica prefix that itself holds /wal/", async () => {
     const store = memoryStore(new MemoryBucket("seal-nested-prefix"));
@@ -244,7 +276,9 @@ describe("segment numbers", () => {
       await store.put(segment(2), new Uint8Array([4]));
       const [listed] = await listGenerations(store, "database/");
       if (!listed) throw new Error("a generation expected");
-      await expect(sealOf(store, "database/", listed, runtime, fast)).rejects.toThrow(`generation ${gen} lacks segment 1 of the 3 its listing numbers`);
+      await expect(sealOf(store, "database/", listed, runtime, fast)).rejects.toThrow(
+        `generation ${gen} lacks segment 1 of the 3 its listing numbers`,
+      );
     });
   }
 
@@ -290,8 +324,14 @@ describe("segment numbers", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     };
-    expect(String(await run({ 0: { after: 30, throws: true }, 3: { after: 2, throws: true } }))).toContain("read of segment 0 interrupted");
-    expect(String(await run({ 0: { after: 30, throws: false }, 3: { after: 2, throws: true }, 1: { after: 10, throws: true } }))).toContain("read of segment 1 interrupted");
+    expect(String(await run({ 0: { after: 30, throws: true }, 3: { after: 2, throws: true } }))).toContain(
+      "read of segment 0 interrupted",
+    );
+    expect(
+      String(
+        await run({ 0: { after: 30, throws: false }, 3: { after: 2, throws: true }, 1: { after: 10, throws: true } }),
+      ),
+    ).toContain("read of segment 1 interrupted");
   });
 
   it("does not rebuild a generation from a listing that lacks a segment between others", async () => {
@@ -303,7 +343,9 @@ describe("segment numbers", () => {
     if (!listed) throw new Error("a generation expected");
     const dir = tempDir("kestrel-ops-gap-");
     try {
-      await expect(buildDatabase(store, "database/", listed, join(dir, "built.db"))).rejects.toThrow(`generation ${gen} lacks segment 1 of the 3 its listing numbers`);
+      await expect(buildDatabase(store, "database/", listed, join(dir, "built.db"))).rejects.toThrow(
+        `generation ${gen} lacks segment 1 of the 3 its listing numbers`,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -327,9 +369,20 @@ describe("segment numbers", () => {
         const middle = segments.at(-2);
         if (segments.length < 2 || !middle) throw new Error("a generation with two segments expected");
         bucket.objects.delete(middle.key);
-        const backup = await h.run(["backup", "create", ...mode, "--yes", "--answers", h.answers({ "unsealed-stop": "accept" })]);
+        const backup = await h.run([
+          "backup",
+          "create",
+          ...mode,
+          "--yes",
+          "--answers",
+          h.answers({ "unsealed-stop": "accept" }),
+        ]);
         expect(backup.code).toBe(1);
-        expect(backup.stderr).toContain(mode.length > 0 ? `is sealed with ${segments.length} segment(s), the listing shows ${segments.length - 1}` : `lacks segment ${segments.length - 2} of the ${segments.length} its listing numbers`);
+        expect(backup.stderr).toContain(
+          mode.length > 0
+            ? `is sealed with ${segments.length} segment(s), the listing shows ${segments.length - 1}`
+            : `lacks segment ${segments.length - 2} of the ${segments.length} its listing numbers`,
+        );
         expect([...bucket.objects.keys()].some((key) => key.endsWith("/manifest.json"))).toBe(false);
       } finally {
         await h.dispose();
@@ -346,10 +399,19 @@ describe("local target", () => {
       const layer = join(app, "node_modules", "@example", "layer");
       const nested = join(layer, "node_modules", ...REPLICATION_PACKAGE.split("/"));
       mkdirSync(nested, { recursive: true });
-      writeFileSync(join(app, "package.json"), JSON.stringify({ name: "site", dependencies: { "@example/layer": "2.0.0" } }));
-      writeFileSync(join(layer, "package.json"), JSON.stringify({ name: "@example/layer", version: "2.0.0", dependencies: { [REPLICATION_PACKAGE]: "6.0.0" } }));
+      writeFileSync(
+        join(app, "package.json"),
+        JSON.stringify({ name: "site", dependencies: { "@example/layer": "2.0.0" } }),
+      );
+      writeFileSync(
+        join(layer, "package.json"),
+        JSON.stringify({ name: "@example/layer", version: "2.0.0", dependencies: { [REPLICATION_PACKAGE]: "6.0.0" } }),
+      );
       writeFileSync(join(nested, "package.json"), JSON.stringify({ name: REPLICATION_PACKAGE, version: "6.0.0" }));
-      const target = await localTarget({ dir: "app", database: "kestrel.db", command: ["node", "server.mjs"], disk: "ephemeral" }, { root, clock: Date.now });
+      const target = await localTarget(
+        { dir: "app", database: "kestrel.db", command: ["node", "server.mjs"], disk: "ephemeral" },
+        { root, clock: Date.now },
+      );
       expect((await target.describe()).packages).toEqual({ "@example/layer": "2.0.0", [REPLICATION_PACKAGE]: "6.0.0" });
     } finally {
       rmSync(root, { recursive: true, force: true });

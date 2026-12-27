@@ -40,12 +40,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function names(schema: unknown, keyword: string): boolean {
-  return isObject(schema) && (Object.hasOwn(schema, keyword) || Object.values(schema).some((part) => names(part, keyword)));
+  return (
+    isObject(schema) && (Object.hasOwn(schema, keyword) || Object.values(schema).some((part) => names(part, keyword)))
+  );
 }
 
 function isExempt(path: string, exempt: ReadonlySet<string>): boolean {
   if (exempt.size === 0) return false;
-  for (let end = path.length; end > 0; end = path.lastIndexOf("/", end - 1)) if (exempt.has(path.slice(0, end))) return true;
+  for (let end = path.length; end > 0; end = path.lastIndexOf("/", end - 1))
+    if (exempt.has(path.slice(0, end))) return true;
   return exempt.has("");
 }
 
@@ -62,7 +65,10 @@ function keysIn(value: unknown): Map<string, number> {
 
 function* inOrder({ names, below }: Holder, value: unknown, keys: readonly string[] = []): Generator<string> {
   const places = keysIn(value);
-  const placed = [...new Set([...names, ...below.keys()])].map((name) => ({ name, place: places.get(name) ?? Number.POSITIVE_INFINITY }));
+  const placed = [...new Set([...names, ...below.keys()])].map((name) => ({
+    name,
+    place: places.get(name) ?? Number.POSITIVE_INFINITY,
+  }));
   placed.sort((a, b) => (a.place === b.place ? (a.name < b.name ? -1 : 1) : a.place - b.place));
   const own = new Set(names);
   for (const { name } of placed) {
@@ -102,10 +108,14 @@ export function compileWithGaps(ajv: Ajv2020, schema: object, reading: HtmlReadi
   const validateFilled: KeywordValidate = (required, data, _parent, ctx) => {
     if (round?.judges !== true || !isRecord(data) || !Array.isArray(required)) return true;
     const names = boundaryCast<readonly string[]>(required, "json");
-    const empty = names.every((name) => isEmptyMember(data, name)) ? names : names.filter((name) => isEmptyMember(data, name));
+    const empty = names.every((name) => isEmptyMember(data, name))
+      ? names
+      : names.filter((name) => isEmptyMember(data, name));
     const instancePath = ctx?.instancePath ?? "";
     if (empty.length === 0 || isExempt(instancePath, round.exempt)) return true;
-    validateFilled.errors = [{ keyword: FILLED_KEYWORD, instancePath, params: { names: empty }, message: "holds nothing" }];
+    validateFilled.errors = [
+      { keyword: FILLED_KEYWORD, instancePath, params: { names: empty }, message: "holds nothing" },
+    ];
     return false;
   };
   const validateExempt: KeywordValidate = (_schema, _data, _parent, ctx) => {
@@ -123,7 +133,9 @@ export function compileWithGaps(ajv: Ajv2020, schema: object, reading: HtmlReadi
   ajv.addKeyword({
     keyword: FILLED_UNLESS_KEYWORD,
     schemaType: ["object", "boolean"],
-    macro: (condition: unknown) => ({ not: { if: { type: "object", allOf: [condition] }, then: { [EXEMPT_KEYWORD]: true }, else: false } }),
+    macro: (condition: unknown) => ({
+      not: { if: { type: "object", allOf: [condition] }, then: { [EXEMPT_KEYWORD]: true }, else: false },
+    }),
   });
   const fn = ajv.compile(schema);
   const errorsOf = (value: unknown): ErrorList | undefined => {

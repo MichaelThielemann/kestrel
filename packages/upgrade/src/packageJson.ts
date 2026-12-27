@@ -60,7 +60,13 @@ function entries(block: string): Array<{ name: string; valueStart: number; value
 }
 
 /** Sets (or adds) `name`'s range in the named dependency map; the map is created if the map key itself is absent. */
-export function setDependencyRange(file: string, source: string, mapKey: "dependencies" | "devDependencies" | "peerDependencies", name: string, range: string): Edit {
+export function setDependencyRange(
+  file: string,
+  source: string,
+  mapKey: "dependencies" | "devDependencies" | "peerDependencies",
+  name: string,
+  range: string,
+): Edit {
   const block = findObjectBlock(source, mapKey);
   if (block === undefined) {
     const rootOpen = source.indexOf("{");
@@ -68,19 +74,34 @@ export function setDependencyRange(file: string, source: string, mapKey: "depend
     const indent = childIndent(source, rootOpen, insertAt);
     const before = source.slice(0, insertAt).replace(/\s*$/, "");
     const needsComma = !before.endsWith("{") && !before.endsWith(",");
-    return { file, start: insertAt, end: insertAt, text: `${needsComma ? "," : ""}\n${indent}"${mapKey}": {\n${indent}  "${name}": "${range}"\n${indent}}\n${containerIndent(source, rootOpen)}` };
+    return {
+      file,
+      start: insertAt,
+      end: insertAt,
+      text: `${needsComma ? "," : ""}\n${indent}"${mapKey}": {\n${indent}  "${name}": "${range}"\n${indent}}\n${containerIndent(source, rootOpen)}`,
+    };
   }
   const inner = source.slice(block.openBrace + 1, block.closeBrace);
   const existing = entries(inner).find((e) => e.name === name);
   if (existing) {
-    return { file, start: block.openBrace + 1 + existing.valueStart, end: block.openBrace + 1 + existing.valueEnd, text: range };
+    return {
+      file,
+      start: block.openBrace + 1 + existing.valueStart,
+      end: block.openBrace + 1 + existing.valueEnd,
+      text: range,
+    };
   }
   const list = entries(inner);
   const indent = childIndent(source, block.openBrace, block.closeBrace);
   const sorted = list.every((e, i) => i === 0 || list[i - 1]!.name.localeCompare(e.name) <= 0);
   const newLine = `${indent}"${name}": "${range}"`;
   if (list.length === 0) {
-    return { file, start: block.openBrace + 1, end: block.closeBrace, text: `\n${newLine}\n${containerIndent(source, block.openBrace)}` };
+    return {
+      file,
+      start: block.openBrace + 1,
+      end: block.closeBrace,
+      text: `\n${newLine}\n${containerIndent(source, block.openBrace)}`,
+    };
   }
   if (sorted) {
     const insertBefore = list.find((e) => name.localeCompare(e.name) < 0);
@@ -99,7 +120,12 @@ export function setDependencyRange(file: string, source: string, mapKey: "depend
 }
 
 /** Removes a dependency from the named map when present; `undefined` when it is not listed there. */
-export function removeDependency(file: string, source: string, mapKey: "dependencies" | "devDependencies" | "peerDependencies", name: string): Edit | undefined {
+export function removeDependency(
+  file: string,
+  source: string,
+  mapKey: "dependencies" | "devDependencies" | "peerDependencies",
+  name: string,
+): Edit | undefined {
   const block = findObjectBlock(source, mapKey);
   if (block === undefined) return undefined;
   const inner = source.slice(block.openBrace + 1, block.closeBrace);
@@ -111,7 +137,12 @@ export function removeDependency(file: string, source: string, mapKey: "dependen
     const before = inner.slice(0, start).replace(/\s*$/, "");
     if (before.endsWith(",")) start = before.length - 1;
   }
-  return { file, start: block.openBrace + 1 + start, end: block.openBrace + 1 + match.index + match[0].length, text: "" };
+  return {
+    file,
+    start: block.openBrace + 1 + start,
+    end: block.openBrace + 1 + match.index + match[0].length,
+    text: "",
+  };
 }
 
 function escapeRegExp(value: string): string {
@@ -126,7 +157,14 @@ function escapeRegExp(value: string): string {
  * when `to` already has its own entry elsewhere in the map, since an in-place swap would then
  * create a duplicate key.
  */
-export function replaceDependency(file: string, source: string, mapKey: "dependencies" | "devDependencies" | "peerDependencies", from: string, to: string, range: string): Edit[] {
+export function replaceDependency(
+  file: string,
+  source: string,
+  mapKey: "dependencies" | "devDependencies" | "peerDependencies",
+  from: string,
+  to: string,
+  range: string,
+): Edit[] {
   const block = findObjectBlock(source, mapKey);
   if (block === undefined) return [setDependencyRange(file, source, mapKey, to, range)];
   const inner = source.slice(block.openBrace + 1, block.closeBrace);

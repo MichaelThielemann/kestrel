@@ -1,12 +1,28 @@
 import type { Edit } from "./report.ts";
-import { findAll, findCalls, firstArgument, isAstNode, objectProperty, objectPropertyNodes, parseTs, propertyKeyName, propertyKeyNode, span, stringValue, walk, type AstNode } from "./ast.ts";
+import {
+  findAll,
+  findCalls,
+  firstArgument,
+  isAstNode,
+  objectProperty,
+  objectPropertyNodes,
+  parseTs,
+  propertyKeyName,
+  propertyKeyNode,
+  span,
+  stringValue,
+  walk,
+  type AstNode,
+} from "./ast.ts";
 
 function isArray(node: AstNode | undefined): node is AstNode {
   return node?.type === "ArrayExpression";
 }
 
 function elements(array: AstNode): AstNode[] {
-  return Array.isArray(array.elements) ? array.elements.filter((e): e is AstNode => typeof e === "object" && e !== null) : [];
+  return Array.isArray(array.elements)
+    ? array.elements.filter((e): e is AstNode => typeof e === "object" && e !== null)
+    : [];
 }
 
 function lineOf(source: string, pos: number): { lineStart: number; indent: string } {
@@ -78,7 +94,9 @@ export function moduleListArray(source: string): AstNode | undefined {
 }
 
 function entryLiteral(quote: '"' | "'", use: string, config?: string): string {
-  return config === undefined ? `{ use: ${quote}${use}${quote} }` : `{ use: ${quote}${use}${quote}, config: ${config} }`;
+  return config === undefined
+    ? `{ use: ${quote}${use}${quote} }`
+    : `{ use: ${quote}${use}${quote}, config: ${config} }`;
 }
 
 export interface ReplaceModuleEntryOptions {
@@ -88,7 +106,11 @@ export interface ReplaceModuleEntryOptions {
 }
 
 /** Replaces a module-list entry named `use` with a new `{ use: newUse, config }` literal; `undefined` when the array or the entry cannot be found. */
-export function replaceModuleListEntry(file: string, source: string, options: ReplaceModuleEntryOptions): Edit | undefined {
+export function replaceModuleListEntry(
+  file: string,
+  source: string,
+  options: ReplaceModuleEntryOptions,
+): Edit | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).find((e) => entryUse(e) === options.use);
@@ -106,7 +128,11 @@ export interface InsertModuleEntryOptions {
 }
 
 /** Inserts a module-list entry next to the entry named `anchorUse`; `undefined` when the array or the anchor cannot be found (the finding falls back to manual). */
-export function insertModuleListEntry(file: string, source: string, options: InsertModuleEntryOptions): Edit | undefined {
+export function insertModuleListEntry(
+  file: string,
+  source: string,
+  options: InsertModuleEntryOptions,
+): Edit | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entryNodes = elements(array);
@@ -114,7 +140,10 @@ export function insertModuleListEntry(file: string, source: string, options: Ins
   const anchorIndex = entryNodes.findIndex((e) => entryUse(e) === options.anchorUse);
   if (anchorIndex === -1) return undefined;
   const anchor = entryNodes[anchorIndex]!;
-  const quote = quoteOf(source, entryNodes.map(entryUseNode).find((n) => n !== undefined));
+  const quote = quoteOf(
+    source,
+    entryNodes.map(entryUseNode).find((n) => n !== undefined),
+  );
   const literal = entryLiteral(quote, options.use, options.config);
   return insertRelativeToAnchor(file, source, array, anchor, options.position, literal);
 }
@@ -133,7 +162,11 @@ export interface SetModuleConfigOptions {
  * config literal has a spread or a method — rebuilding it as plain properties would silently drop
  * either, so the caller's finding falls back to manual instead.
  */
-export function setModuleConfigProperties(file: string, source: string, options: SetModuleConfigOptions): Edit[] | undefined {
+export function setModuleConfigProperties(
+  file: string,
+  source: string,
+  options: SetModuleConfigOptions,
+): Edit[] | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).filter((e) => entryUse(e) === options.use)[options.occurrence ?? 0];
@@ -160,7 +193,14 @@ export function setModuleConfigProperties(file: string, source: string, options:
     const eol = eolOf(source);
     const useNode = entryUseNode(entry);
     const { indent } = lineOf(source, useNode ? span(useNode).start : trimEnd);
-    return [{ file, start: trimEnd, end: closeBrace, text: `${needsComma ? "," : ""}${eol}${indent}config: { ${props} },${eol}${closingIndent}` }];
+    return [
+      {
+        file,
+        start: trimEnd,
+        end: closeBrace,
+        text: `${needsComma ? "," : ""}${eol}${indent}config: { ${props} },${eol}${closingIndent}`,
+      },
+    ];
   }
   const members = Array.isArray(config.properties) ? config.properties : [];
   if (members.some((m) => isAstNode(m) && m.type !== "ObjectProperty")) return undefined;
@@ -193,7 +233,11 @@ export interface RemoveModuleConfigOptions {
  * untouched. `undefined` when the entry, its `config` object, or the key cannot be found — the
  * caller's finding falls back to manual instead of guessing at the surrounding punctuation.
  */
-export function removeModuleConfigProperty(file: string, source: string, options: RemoveModuleConfigOptions): Edit | undefined {
+export function removeModuleConfigProperty(
+  file: string,
+  source: string,
+  options: RemoveModuleConfigOptions,
+): Edit | undefined {
   return removeNestedModuleConfigProperty(file, source, { use: options.use, path: [], key: options.key });
 }
 
@@ -209,7 +253,11 @@ export interface RemoveNestedModuleConfigOptions {
  * `path`, along with the comma that separated it from a neighbor. `undefined` when the entry, any object on the
  * path, or the key cannot be found as an object literal.
  */
-export function removeNestedModuleConfigProperty(file: string, source: string, options: RemoveNestedModuleConfigOptions): Edit | undefined {
+export function removeNestedModuleConfigProperty(
+  file: string,
+  source: string,
+  options: RemoveNestedModuleConfigOptions,
+): Edit | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).find((e) => entryUse(e) === options.use);
@@ -253,7 +301,11 @@ export interface ReplaceModuleConfigValueOptions {
  * property of the object the previous one named — with the literal `toText`, keeping the key as
  * written. `undefined` when the entry, its `config` object, or any segment cannot be found.
  */
-export function replaceModuleConfigValue(file: string, source: string, options: ReplaceModuleConfigValueOptions): Edit | undefined {
+export function replaceModuleConfigValue(
+  file: string,
+  source: string,
+  options: ReplaceModuleConfigValueOptions,
+): Edit | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).find((e) => entryUse(e) === options.use);
@@ -280,7 +332,11 @@ export interface AppendModuleConfigArrayOptions {
  * quote style of the array's last element. `undefined` when the entry or the array cannot be found as a
  * literal.
  */
-export function appendModuleConfigArrayString(file: string, source: string, options: AppendModuleConfigArrayOptions): Edit | undefined {
+export function appendModuleConfigArrayString(
+  file: string,
+  source: string,
+  options: AppendModuleConfigArrayOptions,
+): Edit | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).find((e) => entryUse(e) === options.use);
@@ -315,7 +371,11 @@ export interface ReplaceModuleConfigKeyOptions {
  * property can anchor the append on the very property being removed. `undefined` when the entry,
  * its `config` object, or the key cannot be found.
  */
-export function replaceModuleConfigProperty(file: string, source: string, options: ReplaceModuleConfigKeyOptions): Edit | undefined {
+export function replaceModuleConfigProperty(
+  file: string,
+  source: string,
+  options: ReplaceModuleConfigKeyOptions,
+): Edit | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).find((e) => entryUse(e) === options.use);
@@ -340,7 +400,11 @@ export interface HoistModuleConfigPropertyOptions {
  * itself, keeping its value's source text as written. `undefined` when the entry, an object on the path or the key
  * cannot be found as a literal, when `config` has a spread or a method, or when `config` already has `key`.
  */
-export function hoistModuleConfigProperty(file: string, source: string, options: HoistModuleConfigPropertyOptions): Edit[] | undefined {
+export function hoistModuleConfigProperty(
+  file: string,
+  source: string,
+  options: HoistModuleConfigPropertyOptions,
+): Edit[] | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
   const entry = elements(array).find((e) => entryUse(e) === options.use);
@@ -402,11 +466,20 @@ function stepArraysOf(top: AstNode): AstNode[] {
   return arrays;
 }
 
-function insertRelativeToAnchor(file: string, source: string, array: AstNode, anchor: AstNode, position: "before" | "after", literal: string): Edit {
+function insertRelativeToAnchor(
+  file: string,
+  source: string,
+  array: AstNode,
+  anchor: AstNode,
+  position: "before" | "after",
+  literal: string,
+): Edit {
   const eol = eolOf(source);
   if (!isMultiline(source, array)) {
     const { start, end } = span(anchor);
-    return position === "after" ? { file, start: end, end, text: `, ${literal}` } : { file, start, end: start, text: `${literal}, ` };
+    return position === "after"
+      ? { file, start: end, end, text: `, ${literal}` }
+      : { file, start, end: start, text: `${literal}, ` };
   }
   const { indent } = lineOf(source, span(anchor).start);
   if (position === "after") {
@@ -419,7 +492,12 @@ function insertRelativeToAnchor(file: string, source: string, array: AstNode, an
     const insertAt = nlIndex + 1;
     const restOfLine = source.slice(end, lineEnd);
     const needsComma = !restOfLine.includes(",");
-    return { file, start: end, end: insertAt, text: `${needsComma ? "," : ""}${restOfLine}${eol}${indent}${literal},${eol}` };
+    return {
+      file,
+      start: end,
+      end: insertAt,
+      text: `${needsComma ? "," : ""}${restOfLine}${eol}${indent}${literal},${eol}`,
+    };
   }
   const { lineStart } = lineOf(source, span(anchor).start);
   const anchorStart = span(anchor).start;
@@ -452,7 +530,10 @@ export function insertPipelineStep(file: string, source: string, options: Insert
     const anchorIndex = stepElements.findIndex((e) => stringValue(e) === options.anchorStep);
     if (anchorIndex === -1) continue;
     const anchor = stepElements[anchorIndex]!;
-    const quote = quoteOf(source, stepElements.find((e) => stringValue(e) !== undefined));
+    const quote = quoteOf(
+      source,
+      stepElements.find((e) => stringValue(e) !== undefined),
+    );
     const literal = `${quote}${options.newStep}${quote}`;
     return insertRelativeToAnchor(file, source, array, anchor, options.position, literal);
   }
@@ -534,11 +615,18 @@ function locateEmitAnchor(root: AstNode, options: InsertAfterEmitOptions): EmitA
  * must declare `atomicSafe` and a relay is not. `undefined` when the pipeline, the step or the
  * array cannot be found, or `newStep` is already in place.
  */
-export function insertStepAfterEmitOutsideGroup(file: string, source: string, options: InsertAfterEmitOptions): Edit | undefined {
+export function insertStepAfterEmitOutsideGroup(
+  file: string,
+  source: string,
+  options: InsertAfterEmitOptions,
+): Edit | undefined {
   const anchor = locateEmitAnchor(parseTs(source), options);
   if (anchor === undefined || anchor.alreadyPresent) return undefined;
   const topElements = elements(anchor.top);
-  const quote = quoteOf(source, topElements.find((e) => stringValue(e) !== undefined));
+  const quote = quoteOf(
+    source,
+    topElements.find((e) => stringValue(e) !== undefined),
+  );
   return insertRelativeToAnchor(file, source, anchor.top, anchor.el, "after", `${quote}${options.newStep}${quote}`);
 }
 
@@ -604,7 +692,15 @@ export interface NewPipelineFileOptions {
 /** The content of a brand-new pipeline file, importing `definePipeline` straight from the package — the safe default for a project without its own wrapper around it. */
 export function newPipelineFileContent(options: NewPipelineFileOptions): string {
   const steps = options.steps.map((s) => JSON.stringify(s)).join(", ");
-  const lines = ['import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";', "", "export default definePipeline({", "  name: NAME,", "  steps: [STEPS],", "});", ""];
+  const lines = [
+    'import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";',
+    "",
+    "export default definePipeline({",
+    "  name: NAME,",
+    "  steps: [STEPS],",
+    "});",
+    "",
+  ];
   return lines.join("\n").replace("NAME", JSON.stringify(options.name)).replace("STEPS", steps);
 }
 
@@ -614,7 +710,12 @@ export function createPipelineFile(file: string, options: NewPipelineFileOptions
 }
 
 /** Adds `events` to a local module's `emits: [...]`, creating the property when it has none; already-listed events and the names in `computed` (those the module's `emitsFromConfig` returns) are skipped. `undefined` when there is nothing left to add, or no `defineModule({...})` call is found. */
-export function addModuleEmits(file: string, source: string, requested: readonly string[], computed: ReadonlySet<string> = new Set()): Edit | undefined {
+export function addModuleEmits(
+  file: string,
+  source: string,
+  requested: readonly string[],
+  computed: ReadonlySet<string> = new Set(),
+): Edit | undefined {
   const events = requested.filter((e) => !computed.has(e));
   const call = findCalls(parseTs(source), "defineModule")[0];
   const arg = call && firstArgument(call);
@@ -651,7 +752,12 @@ export function addModuleEmits(file: string, source: string, requested: readonly
   const insertAt = nlIndex + 1;
   const restOfLine = source.slice(end, lineEnd);
   const needsComma = !restOfLine.includes(",");
-  return { file, start: end, end: insertAt, text: `${needsComma ? "," : ""}${restOfLine}${eol}${indent}emits: ${literal},${eol}` };
+  return {
+    file,
+    start: end,
+    end: insertAt,
+    text: `${needsComma ? "," : ""}${restOfLine}${eol}${indent}emits: ${literal},${eol}`,
+  };
 }
 
 function describeObjectsOf(root: AstNode): AstNode[] {
@@ -680,7 +786,8 @@ export function allDescribedSteps(source: string): Array<{ key: string; node: As
   for (const body of describeObjectsOf(parseTs(source))) {
     for (const prop of objectPropertyNodes(body)) {
       const key = propertyKeyName(prop);
-      if (key !== undefined && isAstNode(prop.value) && prop.value.type === "ObjectExpression") out.push({ key, node: prop.value });
+      if (key !== undefined && isAstNode(prop.value) && prop.value.type === "ObjectExpression")
+        out.push({ key, node: prop.value });
     }
   }
   return out;
@@ -704,7 +811,12 @@ export function markStepBinary(file: string, source: string, stepName: string): 
 }
 
 /** Sets (or adds) `required` on a non-factory step's `output` schema; `undefined` when the step or its `output` object cannot be located this way — a nested schema path stays manual. */
-export function setStepRequired(file: string, source: string, stepName: string, properties: readonly string[]): Edit | undefined {
+export function setStepRequired(
+  file: string,
+  source: string,
+  stepName: string,
+  properties: readonly string[],
+): Edit | undefined {
   const obj = describeStepObject(parseTs(source), stepName);
   const output = obj && objectProperty(obj, "output");
   if (output === undefined || output.type !== "ObjectExpression") return undefined;
@@ -761,9 +873,15 @@ export interface RemoveContentFieldPropertyOptions {
 }
 
 /** Removes `key` from the definition of `config.types.<typeName>.fields.<field>` (or wherever `locateModelFields` finds the type's fields), with its separating comma; `undefined` when the definition is not an object literal holding `key`. */
-export function removeContentFieldProperty(file: string, source: string, options: RemoveContentFieldPropertyOptions): Edit | undefined {
+export function removeContentFieldProperty(
+  file: string,
+  source: string,
+  options: RemoveContentFieldPropertyOptions,
+): Edit | undefined {
   const root = parseTs(source);
-  const fields = options.locateModelFields?.(root, { use: options.use, typeName: options.typeName }) ?? builtInModelFields(root, options.use, options.typeName);
+  const fields =
+    options.locateModelFields?.(root, { use: options.use, typeName: options.typeName }) ??
+    builtInModelFields(root, options.use, options.typeName);
   if (fields === undefined || fields.type !== "ObjectExpression") return undefined;
   const definition = objectProperty(fields, options.field);
   if (definition === undefined || definition.type !== "ObjectExpression") return undefined;
@@ -834,7 +952,12 @@ export function insertModulesTsEntry(file: string, source: string, packageName: 
   const firstImportSource = imports[0]?.source;
   const quote = quoteOf(source, isAstNode(firstImportSource) ? firstImportSource : undefined);
   const identifier = packageIdentifier(packageName);
-  const importEdit = insertLineAfter(file, source, lastImport, `import ${identifier} from ${quote}${packageName}${quote};`);
+  const importEdit = insertLineAfter(
+    file,
+    source,
+    lastImport,
+    `import ${identifier} from ${quote}${packageName}${quote};`,
+  );
   const els = elements(array);
   const arrayEdit = insertRelativeToAnchor(file, source, array, els[els.length - 1]!, "after", identifier);
   return [importEdit, arrayEdit];
@@ -876,15 +999,27 @@ function namedSpecifiers(node: AstNode, kind: "import" | "export"): NamedSpecifi
       const imported = spec.imported;
       const local = spec.local;
       if (!isAstNode(local) || local.type !== "Identifier" || typeof local.name !== "string") return undefined;
-      const sourceName = isAstNode(imported) ? (imported.type === "Identifier" ? (typeof imported.name === "string" ? imported.name : undefined) : stringValue(imported)) : undefined;
+      const sourceName = isAstNode(imported)
+        ? imported.type === "Identifier"
+          ? typeof imported.name === "string"
+            ? imported.name
+            : undefined
+          : stringValue(imported)
+        : undefined;
       if (sourceName === undefined) return undefined;
       out.push({ sourceName, localName: local.name, typeOnly: spec.importKind === "type" });
     } else {
       if (spec.type !== "ExportSpecifier") return undefined;
       const local = spec.local;
       const exported = spec.exported;
-      if (!isAstNode(local) || local.type !== "Identifier" || typeof local.name !== "string" || !isAstNode(exported)) return undefined;
-      const exportedName = exported.type === "Identifier" ? (typeof exported.name === "string" ? exported.name : undefined) : stringValue(exported);
+      if (!isAstNode(local) || local.type !== "Identifier" || typeof local.name !== "string" || !isAstNode(exported))
+        return undefined;
+      const exportedName =
+        exported.type === "Identifier"
+          ? typeof exported.name === "string"
+            ? exported.name
+            : undefined
+          : stringValue(exported);
       if (exportedName === undefined) return undefined;
       out.push({ sourceName: local.name, localName: exportedName, typeOnly: spec.exportKind === "type" });
     }
@@ -892,7 +1027,13 @@ function namedSpecifiers(node: AstNode, kind: "import" | "export"): NamedSpecifi
   return out;
 }
 
-function namedDeclarationText(kind: "import" | "export", declTypeOnly: boolean, quote: '"' | "'", subpath: string, specs: readonly NamedSpecifier[]): string {
+function namedDeclarationText(
+  kind: "import" | "export",
+  declTypeOnly: boolean,
+  quote: '"' | "'",
+  subpath: string,
+  specs: readonly NamedSpecifier[],
+): string {
   const keyword = kind === "import" ? "import" : "export";
   const names = specs.map((s) => {
     const base = s.sourceName === s.localName ? s.sourceName : `${s.sourceName} as ${s.localName}`;
@@ -940,7 +1081,9 @@ export function rewriteMovedNamedImports(file: string, source: string, move: Mov
       continue;
     }
     const { start, end } = span(node);
-    const text = subpaths.map((subpath) => namedDeclarationText(kind, declTypeOnly, quote, subpath, groups.get(subpath)!)).join(eolOf(source));
+    const text = subpaths
+      .map((subpath) => namedDeclarationText(kind, declTypeOnly, quote, subpath, groups.get(subpath)!))
+      .join(eolOf(source));
     edits.push({ file, start, end, text });
   }
   return edits;
@@ -953,7 +1096,10 @@ export function rewriteMovedNamedImports(file: string, source: string, move: Mov
  * alone), `export * from`/`export * as x from`, and a dynamic `import(…)`/`require(…)`. Each span is
  * the whole statement or call, for a rule to report as a manual finding.
  */
-export function unsplittableMovedImportSpans(source: string, move: MovedSpecifier): Array<{ start: number; end: number }> {
+export function unsplittableMovedImportSpans(
+  source: string,
+  move: MovedSpecifier,
+): Array<{ start: number; end: number }> {
   let root: AstNode;
   try {
     root = parseTs(source);
@@ -966,7 +1112,9 @@ export function unsplittableMovedImportSpans(source: string, move: MovedSpecifie
     const sourceNode = node.source;
     if (!isAstNode(sourceNode) || stringValue(sourceNode) !== from) continue;
     const specifiers = Array.isArray(node.specifiers) ? node.specifiers : [];
-    const hasUnsplittableSpecifier = specifiers.some((s) => isAstNode(s) && (s.type === "ImportNamespaceSpecifier" || s.type === "ImportDefaultSpecifier"));
+    const hasUnsplittableSpecifier = specifiers.some(
+      (s) => isAstNode(s) && (s.type === "ImportNamespaceSpecifier" || s.type === "ImportDefaultSpecifier"),
+    );
     if (hasUnsplittableSpecifier || specifiers.length === 0) spans.push(span(node));
   }
   for (const node of findAll(root, "ExportAllDeclaration")) {
@@ -991,7 +1139,12 @@ export function unsplittableMovedImportSpans(source: string, move: MovedSpecifie
  * `undefined` when `fromPackage` is not imported there, or the file is not shaped like this
  * array-of-identifiers pattern at all.
  */
-export function replaceModulesTsEntry(file: string, source: string, fromPackage: string, toPackage: string): Edit[] | undefined {
+export function replaceModulesTsEntry(
+  file: string,
+  source: string,
+  fromPackage: string,
+  toPackage: string,
+): Edit[] | undefined {
   const root = parseTs(source);
   const array = findModulesIdentifierArray(root);
   if (array === undefined) return undefined;

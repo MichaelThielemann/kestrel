@@ -10,7 +10,15 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { backupTime, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
+import {
+  backupTime,
+  checksumKey,
+  createBackupBlobstore,
+  exists,
+  pendingRestoreFile,
+  restoreMarker,
+  versionKey,
+} from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -41,7 +49,9 @@ function store(): Blobstore & { blobs: Map<string, Uint8Array>; failPut(key: str
       return err(failure("TRANSIENT", "not needed"));
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
 }
@@ -57,8 +67,12 @@ async function workDir(): Promise<string> {
   return dir;
 }
 
-const checksumOf = (data: Uint8Array): unknown => ({ sha256: createHash("sha256").update(data).digest("hex"), size: data.byteLength });
-const readJson = (data: Uint8Array | undefined): unknown => (data === undefined ? undefined : JSON.parse(new TextDecoder().decode(data)));
+const checksumOf = (data: Uint8Array): unknown => ({
+  sha256: createHash("sha256").update(data).digest("hex"),
+  size: data.byteLength,
+});
+const readJson = (data: Uint8Array | undefined): unknown =>
+  data === undefined ? undefined : JSON.parse(new TextDecoder().decode(data));
 
 describe("backup/blobstore checksums", () => {
   it("writes a checksum next to the backup and each version, outside the keys versions() lists", async () => {
@@ -66,7 +80,11 @@ describe("backup/blobstore checksums", () => {
     await writeFile(join(dir, "src.db"), "hello");
     const blobs = store();
     let clock = Date.UTC(2026, 0, 1);
-    const backup = createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 3 }, blobs, () => clock++);
+    const backup = createBackupBlobstore(
+      { file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 3 },
+      blobs,
+      () => clock++,
+    );
     const result = expectOk(await backup.backup());
     const version = versionKey(KEY, Date.UTC(2026, 0, 1));
     expect(result.versions).toEqual([version]);
@@ -82,11 +100,17 @@ describe("backup/blobstore checksums", () => {
     await writeFile(join(dir, "src.db"), "hello");
     const blobs = store();
     let clock = Date.UTC(2026, 0, 1);
-    const backup = createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 2 }, blobs, () => (clock += 1000));
+    const backup = createBackupBlobstore(
+      { file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 2 },
+      blobs,
+      () => (clock += 1000),
+    );
     for (let i = 0; i < 4; i++) expectOk(await backup.backup());
     const kept = expectOk(await backup.versions());
     expect(kept).toHaveLength(2);
-    expect([...blobs.blobs.keys()].sort()).toEqual([KEY, checksumKey(KEY, KEY), ...kept.map((version) => checksumKey(KEY, version)), ...kept].sort());
+    expect([...blobs.blobs.keys()].sort()).toEqual(
+      [KEY, checksumKey(KEY, KEY), ...kept.map((version) => checksumKey(KEY, version)), ...kept].sort(),
+    );
   });
 
   it("neither lists nor removes a file of somebody else whose name begins with the key, and keeps as many versions", async () => {
@@ -97,7 +121,11 @@ describe("backup/blobstore checksums", () => {
     for (const key of foreign) blobs.blobs.set(key, encode("theirs"));
     const start = Date.UTC(2026, 0, 1);
     let clock = start;
-    const backup = createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 2 }, blobs, () => (clock += 1000));
+    const backup = createBackupBlobstore(
+      { file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 2 },
+      blobs,
+      () => (clock += 1000),
+    );
     for (let i = 0; i < 4; i++) expectOk(await backup.backup());
     expect(expectOk(await backup.versions())).toEqual([versionKey(KEY, start + 4000), versionKey(KEY, start + 3000)]);
     expect(await backupTime(blobs, KEY)).toBe("2026-01-01T00:00:04.000Z");
@@ -108,7 +136,12 @@ describe("backup/blobstore checksums", () => {
     const dir = await workDir();
     await writeFile(join(dir, "src.db"), "hello");
     const blobs = store();
-    expectOk(await createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs).backup());
+    expectOk(
+      await createBackupBlobstore(
+        { file: join(dir, "src.db"), key: KEY, restoreOnStart: true, versions: 0 },
+        blobs,
+      ).backup(),
+    );
     blobs.blobs.set(KEY, encode("hellx"));
     const file = join(dir, "data", "kestrel.db");
     const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, blobs);
@@ -122,7 +155,9 @@ describe("backup/blobstore checksums", () => {
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
     const blobs = store();
-    const backup = createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 2 }, blobs, () => Date.UTC(2026, 0, 1));
+    const backup = createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 2 }, blobs, () =>
+      Date.UTC(2026, 0, 1),
+    );
     expectOk(await backup.backup());
     const version = versionKey(KEY, Date.UTC(2026, 0, 1));
     blobs.blobs.set(version, encode("liv"));
@@ -145,8 +180,14 @@ describe("backup/blobstore checksums", () => {
     expectOk(await backup.backup());
     await writeFile(file, "live");
     let reads = 0;
-    const racing: Blobstore = { ...blobs, get: async (key) => (key === KEY && reads++ === 0 ? ok(encode("older")) : blobs.get(key)) };
-    const error = expectErr(await createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 0 }, racing).prepareRestore(), "TRANSIENT");
+    const racing: Blobstore = {
+      ...blobs,
+      get: async (key) => (key === KEY && reads++ === 0 ? ok(encode("older")) : blobs.get(key)),
+    };
+    const error = expectErr(
+      await createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 0 }, racing).prepareRestore(),
+      "TRANSIENT",
+    );
     expect(error.message).toContain("changed while it was read");
     expect(reads).toBe(2);
     expect(await exists(pendingRestoreFile(file))).toBe(false);
@@ -157,7 +198,10 @@ describe("backup/blobstore checksums", () => {
     const blobs = store();
     blobs.blobs.set(KEY, encode("hello"));
     blobs.blobs.set(checksumKey(KEY, KEY), encode("{"));
-    const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs);
+    const restore = createBackupBlobstore(
+      { file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 },
+      blobs,
+    );
     await expect(restore.restoreWhenMissing()).rejects.toThrow(`${KEY}-sha256, the checksum of ${KEY}, cannot be read`);
     expect(await exists(join(dir, "kestrel.db"))).toBe(false);
   });
@@ -168,7 +212,9 @@ describe("backup/blobstore checksums", () => {
     blobs.blobs.set(KEY, encode("legacy"));
     const file = join(dir, "kestrel.db");
     const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, blobs);
-    await expect(restore.restoreWhenMissing()).rejects.toThrow(`${KEY} has no checksum ${KEY}-sha256, so it is not restored`);
+    await expect(restore.restoreWhenMissing()).rejects.toThrow(
+      `${KEY} has no checksum ${KEY}-sha256, so it is not restored`,
+    );
     expect(await exists(file)).toBe(false);
   });
 
@@ -178,7 +224,12 @@ describe("backup/blobstore checksums", () => {
     const version = versionKey(KEY, Date.UTC(2026, 0, 1));
     blobs.blobs.set(version, encode("legacy"));
     const file = join(dir, "kestrel.db");
-    const error = expectErr(await createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 1 }, blobs).prepareRestore(version), "CONFLICT");
+    const error = expectErr(
+      await createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 1 }, blobs).prepareRestore(
+        version,
+      ),
+      "CONFLICT",
+    );
     expect(error.retryable).toBe(false);
     expect(error.details).toEqual({ key: version, checksumKey: checksumKey(KEY, version), missing: true });
     expect(await exists(pendingRestoreFile(file))).toBe(false);
@@ -193,12 +244,15 @@ describe("backup/blobstore checksums", () => {
     const late: Blobstore = {
       ...blobs,
       get: async (key) => {
-        if (key === checksumKey(KEY, KEY) && sums.push(key) === 2) blobs.blobs.set(key, encode(JSON.stringify(checksumOf(encode("hello")))));
+        if (key === checksumKey(KEY, KEY) && sums.push(key) === 2)
+          blobs.blobs.set(key, encode(JSON.stringify(checksumOf(encode("hello")))));
         return blobs.get(key);
       },
     };
     const file = join(dir, "kestrel.db");
-    expect(await createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, late).restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 5 });
+    expect(
+      await createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, late).restoreWhenMissing(),
+    ).toEqual({ restored: true, key: KEY, size: 5 });
     expect(sums).toHaveLength(2);
   });
 
@@ -209,7 +263,11 @@ describe("backup/blobstore checksums", () => {
       await writeFile(source, "first");
       const blobs = store();
       let clock = Date.UTC(2026, 0, 1);
-      const backup = createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, blobs, () => (clock += 1000));
+      const backup = createBackupBlobstore(
+        { file: source, key: KEY, restoreOnStart: false, versions },
+        blobs,
+        () => (clock += 1000),
+      );
       expectOk(await backup.backup());
       await writeFile(source, "second");
       blobs.failPut(checksumKey(KEY, KEY));
@@ -232,12 +290,17 @@ describe("backup/blobstore checksums", () => {
     const dir = await workDir();
     const blobs = store();
     blobs.blobs.set(KEY, encode("legacy"));
-    const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 2 }, blobs);
+    const restore = createBackupBlobstore(
+      { file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 2 },
+      blobs,
+    );
     const error = await restore.restoreWhenMissing().then(
       () => null,
       (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
     );
-    expect(error).toContain(`copy the newest version ${KEY}.<time> that matches its checksum over ${KEY}, and its checksum ${KEY}-sha256.<time> over ${KEY}-sha256`);
+    expect(error).toContain(
+      `copy the newest version ${KEY}.<time> that matches its checksum over ${KEY}, and its checksum ${KEY}-sha256.<time> over ${KEY}-sha256`,
+    );
     expect(error).not.toContain("run backup.run again");
     const staged = expectErr(await restore.prepareRestore(), "CONFLICT");
     expect(staged.message).toContain("run backup.run again");
@@ -248,7 +311,10 @@ describe("backup/blobstore checksums", () => {
     const blobs = store();
     blobs.blobs.set(KEY, encode("second"));
     blobs.blobs.set(checksumKey(KEY, KEY), encode(JSON.stringify(checksumOf(encode("first")))));
-    const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs);
+    const restore = createBackupBlobstore(
+      { file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 },
+      blobs,
+    );
     const error = await restore.restoreWhenMissing().then(
       () => null,
       (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
@@ -265,8 +331,16 @@ describe("backup/blobstore checksums", () => {
     const dir = await workDir();
     await writeFile(join(dir, "src.db"), "hello");
     const blobs = store();
-    expectOk(await createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs).backup());
-    const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs);
+    expectOk(
+      await createBackupBlobstore(
+        { file: join(dir, "src.db"), key: KEY, restoreOnStart: true, versions: 0 },
+        blobs,
+      ).backup(),
+    );
+    const restore = createBackupBlobstore(
+      { file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 },
+      blobs,
+    );
     expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 5 });
   });
 
@@ -286,7 +360,12 @@ describe("backup/blobstore checksums", () => {
       root: dir,
       eventTriggers: [],
     };
-    await expect(module.setup(configSchema.parse({ file: join(dir, "kestrel.db"), key: KEY, source: join(dir, "snapshot.db") }), deps)).rejects.toThrow(`${KEY} has no checksum`);
+    await expect(
+      module.setup(
+        configSchema.parse({ file: join(dir, "kestrel.db"), key: KEY, source: join(dir, "snapshot.db") }),
+        deps,
+      ),
+    ).rejects.toThrow(`${KEY} has no checksum`);
     expect(await exists(join(dir, "kestrel.db"))).toBe(false);
     expect(warnings.filter((message) => message.includes("no checksum"))).toEqual([]);
   });
@@ -319,19 +398,35 @@ describe("backup/blobstore checksums", () => {
           const blobs = store();
           for (const text of ["zero", "first"]) {
             await writeFile(source, text);
-            expectOk(await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, blobs, () => (clock += 1000)).backup());
+            expectOk(
+              await createBackupBlobstore(
+                { file: source, key: KEY, restoreOnStart: false, versions },
+                blobs,
+                () => (clock += 1000),
+              ).backup(),
+            );
           }
           await writeFile(source, "second");
           return blobs;
         };
         const full = stopping(await seeded(), Number.POSITIVE_INFINITY);
-        expectOk(await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, full, () => (clock += 1000)).backup());
+        expectOk(
+          await createBackupBlobstore(
+            { file: source, key: KEY, restoreOnStart: false, versions },
+            full,
+            () => (clock += 1000),
+          ).backup(),
+        );
         const operations = full.operations();
         expect(operations).toBeGreaterThan(versions === 0 ? 2 : 4);
         const outcomes = new Set<string>();
         for (let after = 0; after <= operations; after++) {
           const blobs = await seeded();
-          const run = await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, stopping(blobs, after), () => (clock += 1000)).backup();
+          const run = await createBackupBlobstore(
+            { file: source, key: KEY, restoreOnStart: false, versions },
+            stopping(blobs, after),
+            () => (clock += 1000),
+          ).backup();
           if (after < operations) expectErr(run, "TRANSIENT");
           const file = join(dir, `restored-${versions}-${after}.db`);
           const restored = await createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions }, blobs)
@@ -339,7 +434,9 @@ describe("backup/blobstore checksums", () => {
             .then(
               async () => readFile(file, "utf8"),
               (cause: unknown) => {
-                expect(cause instanceof Error ? cause.message : "").toContain(versions === 0 ? "With versions: 0 no version" : "To start, copy the newest version");
+                expect(cause instanceof Error ? cause.message : "").toContain(
+                  versions === 0 ? "With versions: 0 no version" : "To start, copy the newest version",
+                );
                 return "refused";
               },
             );
@@ -360,14 +457,27 @@ describe("backup/blobstore checksums", () => {
           for (let pauseRestore = 0; pauseRestore <= 8; pauseRestore++) {
             const blobs = store();
             await writeFile(source, "first");
-            expectOk(await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, blobs, () => (clock += 1000)).backup());
+            expectOk(
+              await createBackupBlobstore(
+                { file: source, key: KEY, restoreOnStart: false, versions },
+                blobs,
+                () => (clock += 1000),
+              ).backup(),
+            );
             await writeFile(source, "second");
             const backupGate = paused(blobs, pauseBackup);
             const restoreGate = paused(blobs, pauseRestore);
-            const backup = createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, backupGate.store, () => (clock += 1000)).backup();
+            const backup = createBackupBlobstore(
+              { file: source, key: KEY, restoreOnStart: false, versions },
+              backupGate.store,
+              () => (clock += 1000),
+            ).backup();
             await Promise.race([backupGate.reached, backup]);
             const file = join(dir, `live-${versions}-${pauseBackup}-${pauseRestore}.db`);
-            const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions }, restoreGate.store).prepareRestore();
+            const restore = createBackupBlobstore(
+              { file, key: KEY, restoreOnStart: false, versions },
+              restoreGate.store,
+            ).prepareRestore();
             await Promise.race([restoreGate.reached, restore]);
             backupGate.resume();
             expectOk(await backup);

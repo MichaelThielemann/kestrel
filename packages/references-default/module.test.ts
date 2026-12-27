@@ -25,7 +25,12 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { INDEX, type IndexEntry } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
-const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", hero: { type: "ref", to: "media" } } }, blog: { kind: "multi", fields: { title: "text" } } } };
+const model: ContentModel = {
+  types: {
+    pages: { kind: "multi", fields: { title: "text", hero: { type: "ref", to: "media" } } },
+    blog: { kind: "multi", fields: { title: "text" } },
+  },
+};
 
 function fakeContent(): Content {
   const docs = new Map<string, Record<string, unknown>>();
@@ -38,7 +43,10 @@ function fakeContent(): Content {
       return ok(row && row.type === type ? boundaryCast<ContentDocument>(row, "host") : null);
     },
     async list(type) {
-      const all = boundaryCast<ContentDocument[]>([...docs.values()].filter((r) => r.type === type), "host");
+      const all = boundaryCast<ContentDocument[]>(
+        [...docs.values()].filter((r) => r.type === type),
+        "host",
+      );
       return ok({ items: all, total: all.length });
     },
     async create(type, data) {
@@ -60,7 +68,8 @@ function depsWith(providers: Map<string, unknown>): Deps {
       if (!providers.has(contract.name)) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      boundaryCast<T | undefined>(providers.get(contract.name), "host"),
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -72,18 +81,35 @@ async function boot(options: { config?: Record<string, unknown>; authz?: Authz }
   const media = createFakeMedia();
   media.add({ id: "m1", contentType: "image/png", data: new Uint8Array([1]), filename: "a.png" });
   const content = fakeContent();
-  const providers = new Map<string, unknown>([[CONTENT.name, content], [PERSISTENCE.name, db], [MEDIA.name, media]]);
+  const providers = new Map<string, unknown>([
+    [CONTENT.name, content],
+    [PERSISTENCE.name, db],
+    [MEDIA.name, media],
+  ]);
   if (options.authz !== undefined) providers.set(AUTHZ.name, options.authz);
   const deps = depsWith(providers);
-  const config = configSchema.parse({ targets: { media: { media: true }, pages: { content: "pages" } }, ...options.config });
+  const config = configSchema.parse({
+    targets: { media: { media: true }, pages: { content: "pages" } },
+    ...options.config,
+  });
   const instance = await module.setup(config, deps);
   return { instance, content, db, media };
 }
 
-const seed = (result: unknown): Record<string, Step | StepFactory> => ({ "test.seed": async (ctx: Context) => ok({ ...ctx, result }) });
+const seed = (result: unknown): Record<string, Step | StepFactory> => ({
+  "test.seed": async (ctx: Context) => ok({ ...ctx, result }),
+});
 
-function run(steps: string[], input: Record<string, unknown>, instance: unknown, extraSteps: Record<string, Step | StepFactory> = {}): Promise<RunResult> {
-  return runPipeline(definePipeline({ name: "test", steps }), input, { modules: [{ module, instance }], steps: extraSteps });
+function run(
+  steps: string[],
+  input: Record<string, unknown>,
+  instance: unknown,
+  extraSteps: Record<string, Step | StepFactory> = {},
+): Promise<RunResult> {
+  return runPipeline(definePipeline({ name: "test", steps }), input, {
+    modules: [{ module, instance }],
+    steps: extraSteps,
+  });
 }
 
 describe("references/default module steps", () => {
@@ -99,8 +125,15 @@ describe("references/default module steps", () => {
   it("check names a field the run must leave as it is only where the request sent it", async () => {
     const { instance } = await boot();
     const refused = async (whole: boolean) => {
-      const keep = { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title"], ...(whole ? { whole: true as const } : {}) } }) };
-      return runPipeline(definePipeline({ name: "test", steps: ["test.keep", "references.check:pages"] }), { body: { hero: "nope" } }, { modules: [{ module, instance }], steps: keep, writes: { "test.keep": ["keptFields"] } });
+      const keep = {
+        "test.keep": async (ctx: Context) =>
+          ok({ ...ctx, keptFields: { except: ["title"], ...(whole ? { whole: true as const } : {}) } }),
+      };
+      return runPipeline(
+        definePipeline({ name: "test", steps: ["test.keep", "references.check:pages"] }),
+        { body: { hero: "nope" } },
+        { modules: [{ module, instance }], steps: keep, writes: { "test.keep": ["keptFields"] } },
+      );
     };
     expect((await refused(false)).details).toMatchObject({ reason: "kept-field", fields: [{ field: "hero" }] });
     const stored = await refused(true);
@@ -115,7 +148,11 @@ describe("references/default module steps", () => {
     expect(indexed.status).toBe(200);
     const referrers = await run(["references.referrers:media"], { params: { id: "m1" } }, instance);
     expect(referrers.status).toBe(200);
-    expect(referrers.result).toEqual({ referrers: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }], total: 1, hidden: 0 });
+    expect(referrers.result).toEqual({
+      referrers: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }],
+      total: 1,
+      hidden: 0,
+    });
   });
 
   it("referrersMany reports referrers per id from the query", async () => {
@@ -124,7 +161,11 @@ describe("references/default module steps", () => {
     await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }));
     const res = await run(["references.referrersMany:media"], { query: { ids: "m1" } }, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ referrers: { m1: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] }, total: { m1: 1 }, hidden: { m1: 0 } });
+    expect(res.result).toEqual({
+      referrers: { m1: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] },
+      total: { m1: 1 },
+      hidden: { m1: 0 },
+    });
   });
 
   it("guard refuses while referenced; unindex then allows removal", async () => {
@@ -155,10 +196,22 @@ describe("references/default module steps", () => {
     const page = expectOk(await content.create("pages", { title: "A", hero: "m1" }));
     await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }));
 
-    const res = await run(["test.seed", "references.dropReferenced:media"], {}, instance, seed({ ids: ["m1", "m2", "gone"], skipped: [{ id: "x", reason: "not_trashed" }], total: 3 }));
+    const res = await run(
+      ["test.seed", "references.dropReferenced:media"],
+      {},
+      instance,
+      seed({ ids: ["m1", "m2", "gone"], skipped: [{ id: "x", reason: "not_trashed" }], total: 3 }),
+    );
 
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ ids: ["m2", "gone"], skipped: [{ id: "x", reason: "not_trashed" }, { id: "m1", reason: "referenced", total: 1 }], total: 3 });
+    expect(res.result).toEqual({
+      ids: ["m2", "gone"],
+      skipped: [
+        { id: "x", reason: "not_trashed" },
+        { id: "m1", reason: "referenced", total: 1 },
+      ],
+      total: 3,
+    });
   });
 
   it("dropReferenced starts result.skipped when an earlier step left none and passes an empty selection on", async () => {
@@ -224,15 +277,31 @@ describe("references/default module steps", () => {
 
 describe("references/default: a media target", () => {
   it("accepts { media: true } next to content and collection targets, and nothing else", () => {
-    expect(configSchema.safeParse({ targets: { media: { media: true }, pages: { content: "pages" }, files: { collection: "file_rows" } } }).success).toBe(true);
+    expect(
+      configSchema.safeParse({
+        targets: { media: { media: true }, pages: { content: "pages" }, files: { collection: "file_rows" } },
+      }).success,
+    ).toBe(true);
     expect(configSchema.safeParse({ targets: { media: { media: false } } }).success).toBe(false);
-    expect(configSchema.safeParse({ targets: { media: { media: true, collection: "file_rows" } } }).success).toBe(false);
+    expect(configSchema.safeParse({ targets: { media: { media: true, collection: "file_rows" } } }).success).toBe(
+      false,
+    );
   });
 
   it("names the key of the target a value sets in a boot error, not the literal of the media target", async () => {
     const reasons = async (target: unknown): Promise<string[]> => {
-      const input = { config: { modules: [{ use: "@michaelthielemann/kestrel-references-default", config: { targets: { page: target } } }], triggers: [] }, modules: { "@michaelthielemann/kestrel-references-default": { ...module, requires: [] } }, pipelines: [], logger: silentLogger };
-      return (await checkBoot(input, { setup: "all" })).errors.filter((error) => error.code === "invalid-module-config").map((error) => error.reason);
+      const input = {
+        config: {
+          modules: [{ use: "@michaelthielemann/kestrel-references-default", config: { targets: { page: target } } }],
+          triggers: [],
+        },
+        modules: { "@michaelthielemann/kestrel-references-default": { ...module, requires: [] } },
+        pipelines: [],
+        logger: silentLogger,
+      };
+      return (await checkBoot(input, { setup: "all" })).errors
+        .filter((error) => error.code === "invalid-module-config")
+        .map((error) => error.reason);
     };
     expect(await reasons({ content: 5 })).toEqual(["invalid config: targets.page.content: invalid_type"]);
     expect(await reasons({ collection: 5 })).toEqual(["invalid config: targets.page.collection: invalid_type"]);
@@ -241,9 +310,16 @@ describe("references/default: a media target", () => {
 
   it("declares media@1, media-view@1, authz@1 and migrations@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
     expect(module.optional).toEqual([MEDIA, MEDIA_VIEW, AUTHZ, MIGRATIONS]);
-    const deps = depsWith(new Map<string, unknown>([[CONTENT.name, fakeContent()], [PERSISTENCE.name, createFakePersistence()]]));
+    const deps = depsWith(
+      new Map<string, unknown>([
+        [CONTENT.name, fakeContent()],
+        [PERSISTENCE.name, createFakePersistence()],
+      ]),
+    );
     const config = configSchema.parse({ targets: { media: { media: true } } });
-    await expect(module.setup(config, deps)).rejects.toThrow('references/default: target "media" reads media@1, but no module provides it');
+    await expect(module.setup(config, deps)).rejects.toThrow(
+      'references/default: target "media" reads media@1, but no module provides it',
+    );
   });
 });
 
@@ -256,10 +332,26 @@ function grantingAuthz(grants: Record<string, readonly string[]>, asked: string[
   };
 }
 
-const brokenRow = (fromType: string, fromId: string): Omit<IndexEntry, "id"> => ({ fromType, fromId, field: "hero", locale: "", toTarget: "media", toId: "gone", via: "field", broken: true, checkedAt: 1 });
+const brokenRow = (fromType: string, fromId: string): Omit<IndexEntry, "id"> => ({
+  fromType,
+  fromId,
+  field: "hero",
+  locale: "",
+  toTarget: "media",
+  toId: "gone",
+  via: "field",
+  broken: true,
+  checkedAt: 1,
+});
 
 async function seedBroken(db: ReturnType<typeof createFakePersistence>) {
-  expectOk(await db.createMany<IndexEntry>(INDEX, [brokenRow("blog", "b1"), brokenRow("pages", "p1"), brokenRow("pages", "p2")]));
+  expectOk(
+    await db.createMany<IndexEntry>(INDEX, [
+      brokenRow("blog", "b1"),
+      brokenRow("pages", "p1"),
+      brokenRow("pages", "p2"),
+    ]),
+  );
 }
 
 const editor: Identity = { id: "editor", claims: {} };
@@ -267,22 +359,35 @@ const admin: Identity = { id: "admin", claims: {} };
 
 function reportAs(identity: Identity | undefined, instance: unknown): Promise<RunResult> {
   const signIn: Step = async (ctx: Context) => ok(identity === undefined ? ctx : { ...ctx, identity });
-  return runPipeline(definePipeline({ name: "test", steps: ["test.signIn", "references.report"] }), {}, { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } });
+  return runPipeline(
+    definePipeline({ name: "test", steps: ["test.signIn", "references.report"] }),
+    {},
+    { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } },
+  );
 }
 
 describe("references/default: reportVerb", () => {
   it("keeps only the rows of collections the caller may <type>.<reportVerb>, asking once per collection", async () => {
     const asked: string[] = [];
-    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ editor: ["pages.manage"] }, asked) });
+    const { instance, db } = await boot({
+      config: { reportVerb: "manage" },
+      authz: grantingAuthz({ editor: ["pages.manage"] }, asked),
+    });
     await seedBroken(db);
     const res = await reportAs(editor, instance);
     expect(res.status).toBe(200);
-    expect(boundaryCast<IndexEntry[]>(res.result, "host").map((row) => `${row.fromType}/${row.fromId}`)).toEqual(["pages/p1", "pages/p2"]);
+    expect(boundaryCast<IndexEntry[]>(res.result, "host").map((row) => `${row.fromType}/${row.fromId}`)).toEqual([
+      "pages/p1",
+      "pages/p2",
+    ]);
     expect([...asked].sort()).toEqual(["blog.manage", "pages.manage"]);
   });
 
   it("keeps every row for a caller who may manage every collection", async () => {
-    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }) });
+    const { instance, db } = await boot({
+      config: { reportVerb: "manage" },
+      authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }),
+    });
     await seedBroken(db);
     const res = await reportAs(admin, instance);
     expect(res.status).toBe(200);
@@ -323,7 +428,8 @@ describe("references/default: reportVerb", () => {
   it("accepts a plain verb and refuses one that is empty, holds a dot or a wildcard", () => {
     const targets = { media: { media: true } };
     expect(configSchema.safeParse({ targets, reportVerb: "manage" }).success).toBe(true);
-    for (const reportVerb of ["", "pages.manage", "*"]) expect(configSchema.safeParse({ targets, reportVerb }).success, reportVerb).toBe(false);
+    for (const reportVerb of ["", "pages.manage", "*"])
+      expect(configSchema.safeParse({ targets, reportVerb }).success, reportVerb).toBe(false);
   });
 
   it("describes the report as reading the identity only with reportVerb", async () => {
@@ -339,7 +445,11 @@ describe("references/default: reportVerb", () => {
 
 function scopeAs(identity: Identity | undefined, instance: unknown): Promise<RunResult> {
   const signIn: Step = async (ctx: Context) => ok(identity === undefined ? ctx : { ...ctx, identity });
-  return runPipeline(definePipeline({ name: "test", steps: ["test.signIn", "references.reportScope"] }), {}, { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } });
+  return runPipeline(
+    definePipeline({ name: "test", steps: ["test.signIn", "references.reportScope"] }),
+    {},
+    { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } },
+  );
 }
 
 describe("references/default: reportScope", () => {
@@ -391,7 +501,12 @@ describe("references/default: reportScope", () => {
       const { instance } = await boot(options);
       return boundaryCast<Record<string, StepDescription>>(module.describe!(instance), "host").reportScope;
     };
-    expect(await scope({ config: verb, authz: grantingAuthz({}) })).toMatchObject({ effect: "read", reads: ["identity?"], writes: ["result"], atomicSafe: true });
+    expect(await scope({ config: verb, authz: grantingAuthz({}) })).toMatchObject({
+      effect: "read",
+      reads: ["identity?"],
+      writes: ["result"],
+      atomicSafe: true,
+    });
     expect((await scope({}))?.reads).toEqual([]);
   });
 });
@@ -399,7 +514,10 @@ describe("references/default: reportScope", () => {
 describe("references/default: atomicSafe is pinned", () => {
   it("matches the shipped table", async () => {
     const { instance } = await boot();
-    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(module.describe!(instance), "host");
+    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(
+      module.describe!(instance),
+      "host",
+    );
     const expected: Record<string, boolean> = {
       check: true,
       index: true,
@@ -434,7 +552,13 @@ function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Man
   const stepOf = ([spec, atomic]: [string, number?]) => {
     const name = spec.split(":")[0] ?? spec;
     const description = { effect: "write", summary: name, reads: [], writes: [], ...descriptions[name] };
-    return { spec, name, module: name.startsWith("content.") ? "content/default" : `${name.split(".")[0] ?? ""}/default`, description, ...(atomic === undefined ? {} : { atomic }) };
+    return {
+      spec,
+      name,
+      module: name.startsWith("content.") ? "content/default" : `${name.split(".")[0] ?? ""}/default`,
+      description,
+      ...(atomic === undefined ? {} : { atomic }),
+    };
   };
   return boundaryCast<Manifest>(
     {
@@ -450,34 +574,95 @@ function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Man
   );
 }
 
-function attachWarnings(manifest: Manifest, refTypes: readonly string[] = [], { mediaTargets = [], seesTrash = true }: { mediaTargets?: readonly string[]; seesTrash?: boolean } = {}): ModuleWarningInput[] {
+function attachWarnings(
+  manifest: Manifest,
+  refTypes: readonly string[] = [],
+  { mediaTargets = [], seesTrash = true }: { mediaTargets?: readonly string[]; seesTrash?: boolean } = {},
+): ModuleWarningInput[] {
   const warnings: ModuleWarningInput[] = [];
-  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({ refTypes, mediaTargets, seesTrash }, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
+  module.attach?.(
+    boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({ refTypes, mediaTargets, seesTrash }, "host"),
+    {
+      describe: () => manifest,
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+      warn: (warning) => warnings.push(warning),
+    },
+  );
   return warnings;
 }
 
 describe("references/default: content writes without an index step", () => {
   it("warns for a save of an indexed type that runs no references.index after it", () => {
-    const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages", 1], ["references.index:pages", 1]], updatePage: [["references.index:pages"], ["content.update:pages"]], deletePage: [["content.remove:pages"]] }));
+    const warnings = attachWarnings(
+      writeManifest({
+        createPage: [
+          ["content.create:pages", 1],
+          ["references.index:pages", 1],
+        ],
+        updatePage: [["references.index:pages"], ["content.update:pages"]],
+        deletePage: [["content.remove:pages"]],
+      }),
+    );
     expect(warnings).toEqual([
-      { check: "write-without-reference-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without references.index:pages after it; the reference index keeps the references from before the save until it is rebuilt', hint: "add references.index:pages after content.update:pages" },
-      { check: "write-without-reference-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without references.unindex:pages; the reference index keeps the references of a deleted document until it is rebuilt', hint: "add references.unindex:pages" },
+      {
+        check: "write-without-reference-index",
+        pipeline: "updatePage",
+        message:
+          'pipeline "updatePage" runs content.update:pages without references.index:pages after it; the reference index keeps the references from before the save until it is rebuilt',
+        hint: "add references.index:pages after content.update:pages",
+      },
+      {
+        check: "write-without-reference-index",
+        pipeline: "deletePage",
+        message:
+          'pipeline "deletePage" runs content.remove:pages without references.unindex:pages; the reference index keeps the references of a deleted document until it is rebuilt',
+        hint: "add references.unindex:pages",
+      },
     ]);
   });
 
   it("warns for a save of a type with ref fields that runs no references.check before it, also where no pipeline checks the type", () => {
-    const steps: Record<string, Array<[string, number?]>> = { createPage: [["references.check:pages", 1], ["content.create:pages", 1]], setSettings: [["content.set:settings"], ["references.index:settings"]], createNote: [["content.create:notes"]] };
-    expect(attachWarnings(writeManifest(steps), ["pages", "settings"]).filter((warning) => warning.check !== "write-without-reference-index")).toEqual([
-      { check: "write-without-reference-check", pipeline: "setSettings", message: 'pipeline "setSettings" runs content.set:settings without references.check:settings before it; a ref field stores any text, also one that is the id of no document', hint: "add references.check:settings before content.set:settings" },
+    const steps: Record<string, Array<[string, number?]>> = {
+      createPage: [
+        ["references.check:pages", 1],
+        ["content.create:pages", 1],
+      ],
+      setSettings: [["content.set:settings"], ["references.index:settings"]],
+      createNote: [["content.create:notes"]],
+    };
+    expect(
+      attachWarnings(writeManifest(steps), ["pages", "settings"]).filter(
+        (warning) => warning.check !== "write-without-reference-index",
+      ),
+    ).toEqual([
+      {
+        check: "write-without-reference-check",
+        pipeline: "setSettings",
+        message:
+          'pipeline "setSettings" runs content.set:settings without references.check:settings before it; a ref field stores any text, also one that is the id of no document',
+        hint: "add references.check:settings before content.set:settings",
+      },
     ]);
   });
 
   it("warns for a change of files that runs no references.recheck of the media target after it, and for a site without media-view@1", () => {
-    const manifest = writeManifest({ trashMedia: [["references.recheck:media"], ["media.trash"]], purgeMedia: [["media.purge"], ["references.recheck:media"]] });
+    const manifest = writeManifest({
+      trashMedia: [["references.recheck:media"], ["media.trash"]],
+      purgeMedia: [["media.purge"], ["references.recheck:media"]],
+    });
     expect(attachWarnings(manifest, [], { mediaTargets: ["media"] })).toEqual([
-      { check: "media-change-without-reference-recheck", pipeline: "trashMedia", message: 'pipeline "trashMedia" runs media.trash without references.recheck:media after it; references to the files keep their old state in the report of missing targets until references.scan runs', hint: "add references.recheck:media after media.trash" },
+      {
+        check: "media-change-without-reference-recheck",
+        pipeline: "trashMedia",
+        message:
+          'pipeline "trashMedia" runs media.trash without references.recheck:media after it; references to the files keep their old state in the report of missing targets until references.scan runs',
+        hint: "add references.recheck:media after media.trash",
+      },
     ]);
-    expect(attachWarnings(writeManifest({}), [], { mediaTargets: ["media"], seesTrash: false })).toMatchObject([{ check: "references-without-media-view" }]);
+    expect(attachWarnings(writeManifest({}), [], { mediaTargets: ["media"], seesTrash: false })).toMatchObject([
+      { check: "references-without-media-view" },
+    ]);
     expect(attachWarnings(writeManifest({}), [], { seesTrash: false })).toEqual([]);
   });
 
@@ -486,26 +671,62 @@ describe("references/default: content writes without an index step", () => {
   });
 
   it("warns for a change and its index step outside one atomic group, and says what a stop between them leaves", () => {
-    const manifest = writeManifest({ setSettings: [["content.set:settings", 1], ["references.index:settings"]], updatePage: [["content.update:pages", 1], ["references.index:pages", 1]], deletePage: [["references.unindex:pages"], ["content.remove:pages", 1]] });
-    const scoped = boundaryCast<Manifest>({ ...manifest, modules: [...manifest.modules, { name: "persistence/sqlite", provides: ["persistence@1"], atomicScope: true }] }, "json");
+    const manifest = writeManifest({
+      setSettings: [["content.set:settings", 1], ["references.index:settings"]],
+      updatePage: [
+        ["content.update:pages", 1],
+        ["references.index:pages", 1],
+      ],
+      deletePage: [["references.unindex:pages"], ["content.remove:pages", 1]],
+    });
+    const scoped = boundaryCast<Manifest>(
+      {
+        ...manifest,
+        modules: [...manifest.modules, { name: "persistence/sqlite", provides: ["persistence@1"], atomicScope: true }],
+      },
+      "json",
+    );
     expect(attachWarnings(scoped)).toEqual([
       {
         check: "reference-index-outside-atomic-group",
         pipeline: "setSettings",
-        message: 'pipeline "setSettings" does not run content.set:settings and references.index:settings in one atomic group; when the process ends between the two, the reference index lacks the references of the entry until it is rebuilt, and what only they use can be deleted as not used',
+        message:
+          'pipeline "setSettings" does not run content.set:settings and references.index:settings in one atomic group; when the process ends between the two, the reference index lacks the references of the entry until it is rebuilt, and what only they use can be deleted as not used',
         hint: "put content.set:settings and references.index:settings into one { atomic: [...] } group",
       },
-      expect.objectContaining({ check: "reference-index-outside-atomic-group", pipeline: "deletePage", message: expect.stringContaining("keeps the references of a deleted document, or lacks those of one that is still there") as unknown }) as unknown,
+      expect.objectContaining({
+        check: "reference-index-outside-atomic-group",
+        pipeline: "deletePage",
+        message: expect.stringContaining(
+          "keeps the references of a deleted document, or lacks those of one that is still there",
+        ) as unknown,
+      }) as unknown,
     ]);
   });
 
   it("stays silent for settings indexed after the atomic group that stores them where no module provides an atomic scope", () => {
     const warnings = attachWarnings(
       writeManifest({
-        setSettings: [["authn.requireUser"], ["authz.require:settings.write"], ["content.set:settings", 1], ["site.indexMounts", 1], ["references.index:settings"], ["events.emit:settings.updated"]],
-        createPage: [["content.create:pages", 1], ["references.index:pages", 1]],
-        deletePage: [["references.unindex:pages", 1], ["content.remove:pages", 1]],
-        deletePageTranslation: [["content.removeTranslation:pages", 1], ["references.index:pages", 1]],
+        setSettings: [
+          ["authn.requireUser"],
+          ["authz.require:settings.write"],
+          ["content.set:settings", 1],
+          ["site.indexMounts", 1],
+          ["references.index:settings"],
+          ["events.emit:settings.updated"],
+        ],
+        createPage: [
+          ["content.create:pages", 1],
+          ["references.index:pages", 1],
+        ],
+        deletePage: [
+          ["references.unindex:pages", 1],
+          ["content.remove:pages", 1],
+        ],
+        deletePageTranslation: [
+          ["content.removeTranslation:pages", 1],
+          ["references.index:pages", 1],
+        ],
       }),
     );
     expect(warnings).toEqual([]);
@@ -513,7 +734,11 @@ describe("references/default: content writes without an index step", () => {
 });
 
 function attach(instance: unknown, manifest: Manifest): void {
-  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>(instance, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) });
+  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>(instance, "host"), {
+    describe: () => manifest,
+    observe: () => () => {},
+    health: () => ({ ok: true, restartRequired: false, modules: [] }),
+  });
 }
 
 describe("references/default: what a referrer answer refuses", () => {
@@ -527,10 +752,16 @@ describe("references/default: what a referrer answer refuses", () => {
   it("lists one refusal per referring document when the named delete pipeline runs the guard", async () => {
     const { instance, page } = await referenced();
     attach(instance, writeManifest({ deleteMedia: [["references.guard:media"]] }));
-    const refusals = [{ reason: "reference", step: "references.guard:media", type: "pages", id: page.id, consent: "breakReferences" }];
+    const refusals = [
+      { reason: "reference", step: "references.guard:media", type: "pages", id: page.id, consent: "breakReferences" },
+    ];
     const single = await run(["references.referrers:media?deletedBy=deleteMedia"], { params: { id: "m1" } }, instance);
     expect(single.result).toMatchObject({ refusals });
-    const many = await run(["references.referrersMany:media?deletedBy=deleteMedia"], { query: { ids: "m1,unused" } }, instance);
+    const many = await run(
+      ["references.referrersMany:media?deletedBy=deleteMedia"],
+      { query: { ids: "m1,unused" } },
+      instance,
+    );
     expect(many.result).toMatchObject({ refusals: { m1: refusals, unused: [] } });
   });
 
@@ -544,6 +775,8 @@ describe("references/default: what a referrer answer refuses", () => {
   it("stops the boot when deletedBy names a pipeline that does not exist", async () => {
     const { instance } = await boot();
     const manifest = writeManifest({ asks: [["references.referrersMany:media?deletedBy=gone"]] });
-    expect(() => attach(instance, manifest)).toThrow('references/default: pipeline "asks": references.referrersMany:media?deletedBy=gone names the delete pipeline "gone", which does not exist');
+    expect(() => attach(instance, manifest)).toThrow(
+      'references/default: pipeline "asks": references.referrersMany:media?deletedBy=gone names the delete pipeline "gone", which does not exist',
+    );
   });
 });

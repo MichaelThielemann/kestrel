@@ -19,7 +19,8 @@ export function prepareRecord(ajv: Ajv2020, schema: object): void {
     return;
   }
   const definition = ajv.getKeyword(PATTERNS);
-  if (typeof definition !== "object" || !("code" in definition)) throw new Error(`ajv defines ${PATTERNS} in another way than ajv 8 does`);
+  if (typeof definition !== "object" || !("code" in definition))
+    throw new Error(`ajv defines ${PATTERNS} in another way than ajv 8 does`);
   const rules = ajv.RULES.rules.find((group) => group.rules.some(({ keyword }) => keyword === PATTERNS))?.rules ?? [];
   const next = rules[rules.findIndex(({ keyword }) => keyword === PATTERNS) + 1];
   ajv.removeKeyword(PATTERNS);
@@ -33,7 +34,8 @@ export function prepareRecord(ajv: Ajv2020, schema: object): void {
       delete it.props;
       definition.code(cxt, type);
       const own = it.props;
-      if (own !== undefined) gen.if(_`${before} !== true`, () => gen.assign(before, _`Object.assign(${before} || {}, ${own})`));
+      if (own !== undefined)
+        gen.if(_`${before} !== true`, () => gen.assign(before, _`Object.assign(${before} || {}, ${own})`));
       it.props = before;
     },
   });

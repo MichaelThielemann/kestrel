@@ -11,10 +11,22 @@ import type { Deps, ModuleHealth } from "../packages/core/src/defineModule.ts";
 import { silentLogger } from "../packages/core/src/logger.ts";
 import { ok } from "../packages/core/src/result.ts";
 import backupBlobstore, { configSchema as backupConfigSchema } from "../packages/backup-blobstore/module.ts";
-import { checksumKey as backupChecksumKey, createBackupBlobstore, type Backup } from "../packages/backup-blobstore/impl.ts";
-import persistenceSqlite, { configSchema as persistenceConfigSchema, type PersistenceSqliteInstance } from "../packages/persistence-sqlite/module.ts";
+import {
+  checksumKey as backupChecksumKey,
+  createBackupBlobstore,
+  type Backup,
+} from "../packages/backup-blobstore/impl.ts";
+import persistenceSqlite, {
+  configSchema as persistenceConfigSchema,
+  type PersistenceSqliteInstance,
+} from "../packages/persistence-sqlite/module.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
-import { checksumDocument, checksumKey as replicaChecksumKey, createReplicationSqlite, type Replication } from "../packages/replication-sqlite/impl.ts";
+import {
+  checksumDocument,
+  checksumKey as replicaChecksumKey,
+  createReplicationSqlite,
+  type Replication,
+} from "../packages/replication-sqlite/impl.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 
 type Order = "replication-first" | "backup-first";
@@ -33,11 +45,25 @@ function memory(): Blobstore & { held: Map<string, Uint8Array> } {
   const held = new Map<string, Uint8Array>();
   return {
     held,
-    async put(key, data) { held.set(key, new Uint8Array(data)); return ok(); },
-    async get(key) { return ok(held.get(key) ?? null); },
-    async remove(key) { held.delete(key); return ok(); },
-    async move() { return ok(); },
-    async list(prefix) { return ok([...held].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))); },
+    async put(key, data) {
+      held.set(key, new Uint8Array(data));
+      return ok();
+    },
+    async get(key) {
+      return ok(held.get(key) ?? null);
+    },
+    async remove(key) {
+      held.delete(key);
+      return ok();
+    },
+    async move() {
+      return ok();
+    },
+    async list(prefix) {
+      return ok(
+        [...held].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
+    },
   };
 }
 
@@ -71,7 +97,8 @@ function prepare(file: string, module: Module, good = true): void {
   else writeFileSync(`${file}.restore-staged`, file);
 }
 
-const aside = (dir: string, infix: string): string[] => readdirSync(dir).filter((name) => name.includes(infix) && !/-(wal|shm)$/.test(name));
+const aside = (dir: string, infix: string): string[] =>
+  readdirSync(dir).filter((name) => name.includes(infix) && !/-(wal|shm)$/.test(name));
 
 async function boot(dir: string, file: string, order: Order, blobs = memory()) {
   const logged: string[] = [];
@@ -87,8 +114,22 @@ async function boot(dir: string, file: string, order: Order, blobs = memory()) {
     bootStartedAt: Date.now() + 60_000,
     eventTriggers: [],
   };
-  const startReplication = async () => boundaryCast<Replication>(await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), deps), "host");
-  const startBackup = async () => boundaryCast<Backup>(await backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), deps), "host");
+  const startReplication = async () =>
+    boundaryCast<Replication>(
+      await replicationSqlite.setup(
+        replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }),
+        deps,
+      ),
+      "host",
+    );
+  const startBackup = async () =>
+    boundaryCast<Backup>(
+      await backupBlobstore.setup(
+        backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }),
+        deps,
+      ),
+      "host",
+    );
   let replication: Replication;
   let backup: Backup;
   if (order === "replication-first") {
@@ -98,9 +139,14 @@ async function boot(dir: string, file: string, order: Order, blobs = memory()) {
     backup = await startBackup();
     replication = await startReplication();
   }
-  const persistence = boundaryCast<PersistenceSqliteInstance>(await persistenceSqlite.setup(persistenceConfigSchema.parse({ file }), deps), "host");
+  const persistence = boundaryCast<PersistenceSqliteInstance>(
+    await persistenceSqlite.setup(persistenceConfigSchema.parse({ file }), deps),
+    "host",
+  );
   const health = (module: Module): ModuleHealth | undefined =>
-    module === "backup" ? backupBlobstore.health?.(boundaryCast<never>(backup, "host")) : replicationSqlite.health?.(boundaryCast<never>(replication, "host"));
+    module === "backup"
+      ? backupBlobstore.health?.(boundaryCast<never>(backup, "host"))
+      : replicationSqlite.health?.(boundaryCast<never>(replication, "host"));
   return {
     logged,
     bootStartedAt: deps.bootStartedAt ?? 0,
@@ -120,7 +166,13 @@ async function boot(dir: string, file: string, order: Order, blobs = memory()) {
   };
 }
 
-async function started(dir: string, file: string, order: Order, check: (app: Awaited<ReturnType<typeof boot>>) => Promise<void> = async () => {}, blobs = memory()): Promise<void> {
+async function started(
+  dir: string,
+  file: string,
+  order: Order,
+  check: (app: Awaited<ReturnType<typeof boot>>) => Promise<void> = async () => {},
+  blobs = memory(),
+): Promise<void> {
   const app = await boot(dir, file, order, blobs);
   try {
     await check(app);
@@ -142,12 +194,22 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     await started(dir, file, order, async (app) => {
       expect(await app.health(module)).not.toHaveProperty("note", expect.stringContaining("waiting"));
       expect(reportedRestoreAt(file)).toBe(app.bootStartedAt);
-      expect(app.logged.join("\n")).toContain(module === "backup" ? "applied pending restore" : "applied the prepared restore");
+      expect(app.logged.join("\n")).toContain(
+        module === "backup" ? "applied pending restore" : "applied the prepared restore",
+      );
     });
     expect(rows(file)).toBe(PREPARED[module]);
     const [previous = "missing"] = aside(dir, ".previous-");
     expect(rows(join(dir, previous))).toBe(PRESENT);
-    expect(readdirSync(dir).filter((name) => name.endsWith(".restore") || name.includes("restore-pending") || name.includes("restore-marker") || name.includes("restore-staged"))).toEqual([]);
+    expect(
+      readdirSync(dir).filter(
+        (name) =>
+          name.endsWith(".restore") ||
+          name.includes("restore-pending") ||
+          name.includes("restore-marker") ||
+          name.includes("restore-staged"),
+      ),
+    ).toEqual([]);
   });
 
   it.each(MODULES)("sets the damaged one %s prepared aside and keeps the database", async (module) => {
@@ -179,18 +241,21 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     expect(aside(dir, ".previous-")).toHaveLength(1);
   });
 
-  it.each([true, false])("applies the one of backup-blobstore when the one of replication-sqlite is damaged, database there: %s", async (present) => {
-    const { dir, file } = folder();
-    if (present) database(file, PRESENT);
-    prepare(file, "replication", false);
-    prepare(file, "backup");
-    await started(dir, file, order, async (app) => {
-      expect(await app.health(first(order))).toMatchObject(note("failed its check"));
-    });
-    expect(rows(file)).toBe(PREPARED.backup);
-    expect(aside(dir, ".restore-superseded-")).toEqual([]);
-    expect(aside(dir, ".restore-rejected-")).toHaveLength(1);
-  });
+  it.each([true, false])(
+    "applies the one of backup-blobstore when the one of replication-sqlite is damaged, database there: %s",
+    async (present) => {
+      const { dir, file } = folder();
+      if (present) database(file, PRESENT);
+      prepare(file, "replication", false);
+      prepare(file, "backup");
+      await started(dir, file, order, async (app) => {
+        expect(await app.health(first(order))).toMatchObject(note("failed its check"));
+      });
+      expect(rows(file)).toBe(PREPARED.backup);
+      expect(aside(dir, ".restore-superseded-")).toEqual([]);
+      expect(aside(dir, ".restore-rejected-")).toHaveLength(1);
+    },
+  );
 
   it.each(MODULES)("applies the one %s prepared onto a missing database", async (module) => {
     const { dir, file } = folder();
@@ -224,9 +289,15 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     await started(dir, file, order, undefined, blobs);
     const after = aside(dir, ".previous-");
     for (let start = 0; start < 2; start++) {
-      await started(dir, file, order, async (app) => {
-        expect(await app.health("backup")).toEqual({ ok: true });
-      }, blobs);
+      await started(
+        dir,
+        file,
+        order,
+        async (app) => {
+          expect(await app.health("backup")).toEqual({ ok: true });
+        },
+        blobs,
+      );
     }
     expect(rows(file)).toBe(PREPARED.replication);
     expect(aside(dir, ".previous-")).toEqual(after);
@@ -243,7 +314,13 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
       try {
         await started(dir, file, order, async (app) => {
           const health = await app.health(module);
-          for (const part of ["is waiting", "Everything written until it is applied will be replaced", ".previous-", "To discard the restore, delete"]) expect(health).toMatchObject(note(part));
+          for (const part of [
+            "is waiting",
+            "Everything written until it is applied will be replaced",
+            ".previous-",
+            "To discard the restore, delete",
+          ])
+            expect(health).toMatchObject(note(part));
         });
       } finally {
         databaseLossState(file).savers.delete(other);
@@ -273,14 +350,24 @@ describe.each(ORDERS)("replication-sqlite and backup-blobstore on one file with 
     const blobs = memory();
     const config = backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" });
     database(`${file}.snapshot`, 2);
-    const deps: Deps = { get: <T>(): T => boundaryCast<T>(blobs, "host"), find: <T>(): T | undefined => undefined, logger: silentLogger, root: dir, bootStartedAt: Date.now() + 60_000, eventTriggers: [] };
+    const deps: Deps = {
+      get: <T>(): T => boundaryCast<T>(blobs, "host"),
+      find: <T>(): T | undefined => undefined,
+      logger: silentLogger,
+      root: dir,
+      bootStartedAt: Date.now() + 60_000,
+      eventTriggers: [],
+    };
     const instance = await backupBlobstore.setup(config, deps);
     try {
       expect((await boundaryCast<Backup>(instance, "host").backup()).ok).toBe(true);
       const restore = async (): Promise<unknown> => {
         const restoreStep = backupBlobstore.steps?.(instance)["restore"];
         if (typeof restoreStep !== "function") throw new Error("no restore step");
-        const answer = await boundaryCast<(ctx: never) => Promise<unknown>>(restoreStep, "host")(boundaryCast<never>({ payload: {}, params: {}, fail: () => null }, "host"));
+        const answer = await boundaryCast<(ctx: never) => Promise<unknown>>(
+          restoreStep,
+          "host",
+        )(boundaryCast<never>({ payload: {}, params: {}, fail: () => null }, "host"));
         return boundaryCast<{ value: { result: unknown } }>(answer, "host").value.result;
       };
       expect(await restore()).toMatchObject({ appliedOnRestart: true });
@@ -317,16 +404,57 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     replicationFile?: (file: string) => string;
   }
 
-  async function start(dir: string, file: string, blobs: Blobstore, { order, backupRestores = true, replicationRestores = true, replicationFile = (same) => same }: Setup) {
+  async function start(
+    dir: string,
+    file: string,
+    blobs: Blobstore,
+    { order, backupRestores = true, replicationRestores = true, replicationFile = (same) => same }: Setup,
+  ) {
     const errors: string[] = [];
-    const deps: Deps = { get: <T>(): T => boundaryCast<T>(blobs, "host"), find: <T>(): T | undefined => undefined, logger: { ...silentLogger, error: (message) => void errors.push(message) }, root: dir, bootStartedAt: Date.now() + 60_000 + Math.random(), eventTriggers: [] };
-    const startBackup = () => backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: backupRestores }), deps);
-    const startReplication = () => replicationSqlite.setup(replicationConfigSchema.parse({ file: replicationFile(file), prefix: "replica/", siteId: "test-site", restoreOnStart: replicationRestores }), deps);
+    const deps: Deps = {
+      get: <T>(): T => boundaryCast<T>(blobs, "host"),
+      find: <T>(): T | undefined => undefined,
+      logger: { ...silentLogger, error: (message) => void errors.push(message) },
+      root: dir,
+      bootStartedAt: Date.now() + 60_000 + Math.random(),
+      eventTriggers: [],
+    };
+    const startBackup = () =>
+      backupBlobstore.setup(
+        backupConfigSchema.parse({
+          file,
+          source: `${file}.snapshot`,
+          key: "backups/db",
+          restoreOnStart: backupRestores,
+        }),
+        deps,
+      );
+    const startReplication = () =>
+      replicationSqlite.setup(
+        replicationConfigSchema.parse({
+          file: replicationFile(file),
+          prefix: "replica/",
+          siteId: "test-site",
+          restoreOnStart: replicationRestores,
+        }),
+        deps,
+      );
     const first = order === "backup-first" ? await startBackup() : await startReplication();
     const second = order === "backup-first" ? await startReplication() : await startBackup();
     const [backup, replication] = order === "backup-first" ? [first, second] : [second, first];
     const warnings: string[] = [];
-    const detach = replicationSqlite.attach?.(replication, boundaryCast<never>({ describe: () => ({ core: { version: "0.0.0" }, pipelines: [] }), observe: () => () => {}, warn: (warning: { check: string; message: string; hint?: string }) => void warnings.push(`${warning.check}: ${warning.message} hint: ${warning.hint}`) }, "host"));
+    const detach = replicationSqlite.attach?.(
+      replication,
+      boundaryCast<never>(
+        {
+          describe: () => ({ core: { version: "0.0.0" }, pipelines: [] }),
+          observe: () => () => {},
+          warn: (warning: { check: string; message: string; hint?: string }) =>
+            void warnings.push(`${warning.check}: ${warning.message} hint: ${warning.hint}`),
+        },
+        "host",
+      ),
+    );
     return {
       errors,
       warnings,
@@ -346,7 +474,13 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     const blobs = memory();
     const source = join(dir, "source.db");
     database(source, PREPARED.backup);
-    expect((await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: false, versions }, blobs, () => Date.parse("2026-01-02T03:04:05.006Z")).backup()).ok).toBe(true);
+    expect(
+      (
+        await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: false, versions }, blobs, () =>
+          Date.parse("2026-01-02T03:04:05.006Z"),
+        ).backup()
+      ).ok,
+    ).toBe(true);
     if (replica) {
       const snapshot = "replica/gen/20260101T000000Z/snapshot.db";
       const data = new Uint8Array(readFileSync(source));
@@ -363,7 +497,11 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
     for (let boots = 0; boots < 2; boots++) {
       const app = await start(dir, file, blobs, { order: "backup-first" });
       await app.stop();
-      expect(app.warnings).toEqual([expect.stringMatching(/^restore-order: .*usually newer hint: once a sync has filled the replica, list replication-sqlite before backup-blobstore/) as unknown]);
+      expect(app.warnings).toEqual([
+        expect.stringMatching(
+          /^restore-order: .*usually newer hint: once a sync has filled the replica, list replication-sqlite before backup-blobstore/,
+        ) as unknown,
+      ]);
     }
   });
 
@@ -384,20 +522,31 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
   it.each([
     [1, "2026-01-02T03:04:05.006Z"],
     [0, "a time the store does not record"],
-  ])("says that the replica was not used when the backup fills a missing file, with versions: %s", async (versions, time) => {
-    const { dir, file } = folder();
-    const blobs = await stored(dir, versions, true);
-    const app = await start(dir, file, blobs, { order: "backup-first" });
-    const note = app.note();
-    await app.stop();
-    expect(rows(file)).toBe(PREPARED.backup);
-    for (const part of ["restored from the backup", time, "the replica was not used", "kestrel restore --generation 20260101T000000Z", "replication.prepareRestore", "retention keeps it at least until"]) expect(note).toContain(part);
-    expect(app.errors.join("\n")).toContain("the replica was not used");
-    const next = await start(dir, file, blobs, { order: "backup-first" });
-    await next.stop();
-    expect(next.note()).not.toContain("the replica was not used");
-    expect(next.errors).toEqual([]);
-  });
+  ])(
+    "says that the replica was not used when the backup fills a missing file, with versions: %s",
+    async (versions, time) => {
+      const { dir, file } = folder();
+      const blobs = await stored(dir, versions, true);
+      const app = await start(dir, file, blobs, { order: "backup-first" });
+      const note = app.note();
+      await app.stop();
+      expect(rows(file)).toBe(PREPARED.backup);
+      for (const part of [
+        "restored from the backup",
+        time,
+        "the replica was not used",
+        "kestrel restore --generation 20260101T000000Z",
+        "replication.prepareRestore",
+        "retention keeps it at least until",
+      ])
+        expect(note).toContain(part);
+      expect(app.errors.join("\n")).toContain("the replica was not used");
+      const next = await start(dir, file, blobs, { order: "backup-first" });
+      await next.stop();
+      expect(next.note()).not.toContain("the replica was not used");
+      expect(next.errors).toEqual([]);
+    },
+  );
 
   it("says nothing of the sort when the replica holds no data", async () => {
     const { dir, file } = folder();
@@ -413,45 +562,64 @@ describe("replication-sqlite and backup-blobstore on one file and a lost disk", 
 describe("a prepared file next to a database that only one module is configured for", () => {
   function deps(dir: string, logged: string[], blobs = memory(), bootStartedAt = Date.now() + 60_000): Deps {
     const log = (message: string): void => void logged.push(message);
-    return { get: <T>(): T => boundaryCast<T>(blobs, "host"), find: <T>(): T | undefined => undefined, logger: { ...silentLogger, info: log, warn: log, error: log }, root: dir, bootStartedAt, eventTriggers: [] };
+    return {
+      get: <T>(): T => boundaryCast<T>(blobs, "host"),
+      find: <T>(): T | undefined => undefined,
+      logger: { ...silentLogger, info: log, warn: log, error: log },
+      root: dir,
+      bootStartedAt,
+      eventTriggers: [],
+    };
   }
 
-  const startBackup = async (file: string, on: Deps) => backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), on);
+  const startBackup = async (file: string, on: Deps) =>
+    backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), on);
 
   it.each([
     ["a database", (path: string) => database(path, PREPARED.replication)],
     ["a text file", (path: string) => writeFileSync(path, "my own notes")],
-  ])("is left alone by backup-blobstore when a person put %s there, replication-sqlite on another file or nowhere", async (_name, put) => {
-    for (const elsewhere of [false, true]) {
+  ])(
+    "is left alone by backup-blobstore when a person put %s there, replication-sqlite on another file or nowhere",
+    async (_name, put) => {
+      for (const elsewhere of [false, true]) {
+        const { dir, file } = folder();
+        database(file, PRESENT);
+        put(`${file}.restore`);
+        const before = readFileSync(`${file}.restore`);
+        const logged: string[] = [];
+        const on = deps(dir, logged);
+        const backup = await startBackup(file, on);
+        if (elsewhere) {
+          database(`${file}.other`, PRESENT);
+          const replication = await replicationSqlite.setup(
+            replicationConfigSchema.parse({ file: `${file}.other`, siteId: "test-site" }),
+            on,
+          );
+          await replicationSqlite.teardown?.(replication);
+        }
+        await backupBlobstore.teardown?.(backup);
+        expect(rows(file)).toBe(PRESENT);
+        expect(readFileSync(`${file}.restore`).equals(before)).toBe(true);
+        expect(
+          readdirSync(dir).filter((name) => name.startsWith("kestrel.db.restore-") || name.includes(".previous-")),
+        ).toEqual([]);
+      }
+    },
+  );
+
+  it.each(ORDERS)(
+    "applies a file without a marker, as 6.x staged it, by replication-sqlite only, %s",
+    async (order) => {
       const { dir, file } = folder();
       database(file, PRESENT);
-      put(`${file}.restore`);
-      const before = readFileSync(`${file}.restore`);
-      const logged: string[] = [];
-      const on = deps(dir, logged);
-      const backup = await startBackup(file, on);
-      if (elsewhere) {
-        database(`${file}.other`, PRESENT);
-        const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file: `${file}.other`, siteId: "test-site" }), on);
-        await replicationSqlite.teardown?.(replication);
-      }
-      await backupBlobstore.teardown?.(backup);
-      expect(rows(file)).toBe(PRESENT);
-      expect(readFileSync(`${file}.restore`).equals(before)).toBe(true);
-      expect(readdirSync(dir).filter((name) => name.startsWith("kestrel.db.restore-") || name.includes(".previous-"))).toEqual([]);
-    }
-  });
-
-  it.each(ORDERS)("applies a file without a marker, as 6.x staged it, by replication-sqlite only, %s", async (order) => {
-    const { dir, file } = folder();
-    database(file, PRESENT);
-    database(`${file}.restore`, PREPARED.replication);
-    await started(dir, file, order, async (app) => {
-      expect(app.logged.join("\n")).toContain("replication/sqlite: applied the prepared restore");
-      expect(app.logged.join("\n")).not.toContain("backup/blobstore: applied");
-    });
-    expect(rows(file)).toBe(PREPARED.replication);
-  });
+      database(`${file}.restore`, PREPARED.replication);
+      await started(dir, file, order, async (app) => {
+        expect(app.logged.join("\n")).toContain("replication/sqlite: applied the prepared restore");
+        expect(app.logged.join("\n")).not.toContain("backup/blobstore: applied");
+      });
+      expect(rows(file)).toBe(PREPARED.replication);
+    },
+  );
 
   it("is logged and noted by the module that applies it", async () => {
     const { dir, file } = folder();
@@ -460,7 +628,10 @@ describe("a prepared file next to a database that only one module is configured 
     const logged: string[] = [];
     const warned: string[] = [];
     const on = deps(dir, logged);
-    const backup = await startBackup(file, { ...on, logger: { ...on.logger, warn: (message) => void warned.push(message) } });
+    const backup = await startBackup(file, {
+      ...on,
+      logger: { ...on.logger, warn: (message) => void warned.push(message) },
+    });
     try {
       expect(warned.join("\n")).toContain("backup/blobstore: applied the prepared restore of replication-sqlite");
       const [previous = "missing"] = aside(dir, ".previous-");
@@ -478,7 +649,10 @@ describe("a prepared file next to a database that only one module is configured 
     prepare(file, "backup");
     const warned: string[] = [];
     const on = deps(dir, []);
-    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), { ...on, logger: { ...on.logger, warn: (message) => void warned.push(message) } });
+    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), {
+      ...on,
+      logger: { ...on.logger, warn: (message) => void warned.push(message) },
+    });
     try {
       const [previous = "missing"] = aside(dir, ".previous-");
       expect(replicationSqlite.health?.(replication)).toMatchObject(note(join(dir, previous)));
@@ -489,24 +663,37 @@ describe("a prepared file next to a database that only one module is configured 
     expect(rows(file)).toBe(PREPARED.backup);
   });
 
-  it.each<Module>(["replication", "backup"])("removes a marker without its prepared file at a start of %s, so that it vouches for no later file", async (module) => {
-    const { dir, file } = folder();
-    database(file, PRESENT);
-    writeFileSync(`${file}.restore-staged`, file);
-    writeFileSync(`${file}.restore-marker`, "backups/db\nsqlite");
-    const on = deps(dir, []);
-    if (module === "backup") await backupBlobstore.teardown?.(await startBackup(file, on));
-    else await replicationSqlite.teardown?.(await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), on));
-    expect(existsSync(`${file}.restore-staged`)).toBe(false);
-    expect(existsSync(`${file}.restore-marker`)).toBe(false);
-  });
+  it.each<Module>(["replication", "backup"])(
+    "removes a marker without its prepared file at a start of %s, so that it vouches for no later file",
+    async (module) => {
+      const { dir, file } = folder();
+      database(file, PRESENT);
+      writeFileSync(`${file}.restore-staged`, file);
+      writeFileSync(`${file}.restore-marker`, "backups/db\nsqlite");
+      const on = deps(dir, []);
+      if (module === "backup") await backupBlobstore.teardown?.(await startBackup(file, on));
+      else
+        await replicationSqlite.teardown?.(
+          await replicationSqlite.setup(replicationConfigSchema.parse({ file, siteId: "test-site" }), on),
+        );
+      expect(existsSync(`${file}.restore-staged`)).toBe(false);
+      expect(existsSync(`${file}.restore-marker`)).toBe(false);
+    },
+  );
 
   it("does not say the replica was unused when replication-sqlite applied its own restore over the backup", async () => {
     const { dir, file } = folder();
     const blobs = memory();
     const source = join(dir, "source.db");
     database(source, PREPARED.backup);
-    expect((await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: false, versions: 1 }, blobs).backup()).ok).toBe(true);
+    expect(
+      (
+        await createBackupBlobstore(
+          { file: source, key: "backups/db", restoreOnStart: false, versions: 1 },
+          blobs,
+        ).backup()
+      ).ok,
+    ).toBe(true);
     const snapshot = "replica/gen/20260101T000000Z/snapshot.db";
     const data = new Uint8Array(readFileSync(source));
     blobs.held.set(snapshot, data);
@@ -515,7 +702,10 @@ describe("a prepared file next to a database that only one module is configured 
     const logged: string[] = [];
     const on = deps(dir, logged, blobs);
     const backup = await startBackup(file, on);
-    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), on);
+    const replication = await replicationSqlite.setup(
+      replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }),
+      on,
+    );
     const health = replicationSqlite.health?.(replication);
     await replicationSqlite.teardown?.(replication);
     await backupBlobstore.teardown?.(backup);
@@ -546,17 +736,28 @@ describe("a prepared file next to a database that only one module is configured 
   it("starts an empty replica with replication-sqlite first once backup-blobstore was first for one start", async (context) => {
     const { dir, file } = folder();
     database(`${file}.probe`, 0);
-    context.skip(freshnessOf(fileBirthMs(`${file}.probe`), Date.now() - 1000) !== "fresh", "this file system reports no birth times");
+    context.skip(
+      freshnessOf(fileBirthMs(`${file}.probe`), Date.now() - 1000) !== "fresh",
+      "this file system reports no birth times",
+    );
     const blobs = memory();
     const source = join(dir, "source.db");
     database(source, PREPARED.backup);
-    expect((await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: false, versions: 1 }, blobs).backup()).ok).toBe(true);
+    expect(
+      (
+        await createBackupBlobstore(
+          { file: source, key: "backups/db", restoreOnStart: false, versions: 1 },
+          blobs,
+        ).backup()
+      ).ok,
+    ).toBe(true);
     const lose = (): void => {
       for (const suffix of ["", "-wal", "-shm", ".restored-at"]) rmSync(file + suffix, { force: true });
     };
     const boots = async (order: Order): Promise<string | null> => {
       const on = deps(dir, [], blobs, Date.now() - 1000);
-      const replicate = () => replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), on);
+      const replicate = () =>
+        replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), on);
       let replication = order === "replication-first" ? await replicate() : undefined;
       let backup: unknown;
       try {
@@ -589,7 +790,18 @@ async function preparedByReplication(file: string): Promise<void> {
   const snapshot = "replica/gen/20260101T000000Z/snapshot.db";
   blobs.held.set(snapshot, data);
   blobs.held.set(replicaChecksumKey(snapshot), checksumDocument(data));
-  const writer = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 1 << 20, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: false }, blobs);
+  const writer = createReplicationSqlite(
+    {
+      file,
+      prefix: "replica/",
+      checkpointBytes: 1 << 20,
+      checkpointSeconds: 300,
+      snapshotSeconds: 86400,
+      retentionSeconds: 172800,
+      restoreOnStart: false,
+    },
+    blobs,
+  );
   expect((await writer.prepareRestore({ generation: "20260101T000000Z" })).ok).toBe(true);
   writer.close();
   rmSync(source);

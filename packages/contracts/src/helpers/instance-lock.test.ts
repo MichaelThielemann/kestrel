@@ -1,6 +1,17 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -35,7 +46,9 @@ function infoFile(): string {
 }
 
 function entries(): string[] {
-  return readdirSync(dir).filter((name) => !name.endsWith(".mjs")).sort();
+  return readdirSync(dir)
+    .filter((name) => !name.endsWith(".mjs"))
+    .sort();
 }
 
 function thrownBy(fn: () => unknown): unknown {
@@ -98,7 +111,11 @@ interface Racer {
 }
 
 function start(script: string, startAt = 0, ending = "wait"): Racer {
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, file, String(startAt), ending], { stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", script, file, String(startAt), ending],
+    { stdio: ["pipe", "pipe", "ignore"] },
+  );
   children.push(child);
   let out = "";
   const line = new Promise<string>((resolve, reject) => {
@@ -107,7 +124,9 @@ function start(script: string, startAt = 0, ending = "wait"): Racer {
       const found = /^(won|lost:.*)$/m.exec(out);
       if (found !== null) resolve(found[1] ?? "");
     });
-    child.on("exit", (code, signal) => reject(new Error(`child exited with ${String(code ?? signal)} before reporting`)));
+    child.on("exit", (code, signal) =>
+      reject(new Error(`child exited with ${String(code ?? signal)} before reporting`)),
+    );
   });
   line.catch(() => undefined);
   return { child, line };
@@ -127,7 +146,13 @@ describe("acquireInstanceLock", () => {
     expect(lockFile()).toBe(`${file}.instance-lock`);
     const record: unknown = JSON.parse(readFileSync(infoFile(), "utf8"));
     expect(record).toMatchObject({ pid: process.pid, host: hostname() });
-    expect(Number.isNaN(Date.parse(record !== null && typeof record === "object" && "startedAt" in record ? String(record.startedAt) : ""))).toBe(false);
+    expect(
+      Number.isNaN(
+        Date.parse(
+          record !== null && typeof record === "object" && "startedAt" in record ? String(record.startedAt) : "",
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("creates the database's directory when it does not exist yet", () => {
@@ -136,7 +161,13 @@ describe("acquireInstanceLock", () => {
   });
 
   it("takes no lock and creates no file for an in-memory or temporary database", () => {
-    for (const name of [":memory:", "", "file::memory:?cache=shared", "file:app.db?mode=memory", "file:app.db?vfs=memdb"]) {
+    for (const name of [
+      ":memory:",
+      "",
+      "file::memory:?cache=shared",
+      "file:app.db?mode=memory",
+      "file:app.db?vfs=memdb",
+    ]) {
       const lock = take(name);
       expect(lock.health()).toEqual({ ok: true });
       lock.release();
@@ -177,7 +208,10 @@ describe("acquireInstanceLock", () => {
   });
 
   it("is shared by two copies of the module loaded into one process", async () => {
-    const copy = boundaryCast<{ acquireInstanceLock: typeof acquireInstanceLock }>(await import(`${LOCK_MODULE}?second-copy`), "host");
+    const copy = boundaryCast<{ acquireInstanceLock: typeof acquireInstanceLock }>(
+      await import(`${LOCK_MODULE}?second-copy`),
+      "host",
+    );
     const first = take();
     const second = copy.acquireInstanceLock(file, { module: "store/sqlite" });
     first.release();
@@ -271,7 +305,10 @@ describe("acquireInstanceLock", () => {
   }, 20_000);
 
   it("refuses a lock file that is no SQLite database, naming the file and saying to delete it", () => {
-    writeFileSync(lockFile(), "this is not a database file, and it is longer than a SQLite header needs to be to look like one");
+    writeFileSync(
+      lockFile(),
+      "this is not a database file, and it is longer than a SQLite header needs to be to look like one",
+    );
     const err = thrownBy(() => take());
     expect(err).toMatchObject({ code: "instance-locked", module: "store/sqlite" });
     const reason = reasonOf(err);
@@ -286,7 +323,10 @@ describe("acquireInstanceLock", () => {
   });
 
   it("overwrites the holder record that a killed process left behind", () => {
-    writeFileSync(infoFile(), JSON.stringify({ instanceId: randomUUID(), pid: 4242, host: "other-host", startedAt: new Date().toISOString() }));
+    writeFileSync(
+      infoFile(),
+      JSON.stringify({ instanceId: randomUUID(), pid: 4242, host: "other-host", startedAt: new Date().toISOString() }),
+    );
     take();
     expect(JSON.parse(readFileSync(infoFile(), "utf8"))).toMatchObject({ pid: process.pid, host: hostname() });
   });
@@ -337,7 +377,7 @@ describe("the health of an instance lock", () => {
     expect(health).toMatchObject({ ok: false, restartRequired: true });
     expect(health.ok ? "" : health.reason).toContain("was deleted");
     expect(vi.getTimerCount()).toBe(0);
-    expect((await start(holderScript()).line)).toBe("won");
+    expect(await start(holderScript()).line).toBe("won");
   }, 20_000);
 
   it("reports a replaced lock file as lost and restart required", () => {
@@ -354,7 +394,15 @@ describe("the health of an instance lock", () => {
 
   it("reports a holder record of another instance as lost, naming that holder", () => {
     const lock = take();
-    writeFileSync(infoFile(), JSON.stringify({ instanceId: randomUUID(), pid: 4242, host: "other-host", startedAt: "2026-01-01T00:00:00.000Z" }));
+    writeFileSync(
+      infoFile(),
+      JSON.stringify({
+        instanceId: randomUUID(),
+        pid: 4242,
+        host: "other-host",
+        startedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
     check();
 
     const health = lock.health();
@@ -419,7 +467,18 @@ describe("a heartbeat lock file of Kestrel 6", () => {
   function heartbeat(ageMs: number, extra: Record<string, unknown> = {}): string {
     const at = new Date(Date.now() - ageMs).toISOString();
     const path = `${file}.instance`;
-    writeFileSync(path, JSON.stringify({ instanceId: randomUUID(), pid: 4242, host: "other-host", startedAt: at, heartbeatAt: at, ttlMs: 60_000, ...extra }));
+    writeFileSync(
+      path,
+      JSON.stringify({
+        instanceId: randomUUID(),
+        pid: 4242,
+        host: "other-host",
+        startedAt: at,
+        heartbeatAt: at,
+        ttlMs: 60_000,
+        ...extra,
+      }),
+    );
     return path;
   }
 

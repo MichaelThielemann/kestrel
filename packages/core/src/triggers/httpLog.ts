@@ -38,7 +38,9 @@ export function httpLogLine(entry: HttpLogEntry): Record<string, unknown> {
     status,
     ms: Math.round((performance.now() - begin) * 100) / 100,
     ...(ip === undefined ? {} : { ip }),
-    ...(reason === undefined ? {} : { reason: reason.length > REASON_LIMIT ? `${reason.slice(0, REASON_LIMIT)}…` : reason }),
+    ...(reason === undefined
+      ? {}
+      : { reason: reason.length > REASON_LIMIT ? `${reason.slice(0, REASON_LIMIT)}…` : reason }),
     ...(declaredBytes === undefined ? {} : { declaredBytes }),
     ...budgetUse,
   };
@@ -53,7 +55,11 @@ export function logHttpLine(logger: Logger, entry: HttpLogEntry): void {
  * Writes the `http handler failed` line of a request whose handler threw, beside its `http` line: the error with its
  * causes and stack, under the ids of the answer.
  */
-export function logHttpCrash(logger: Logger, entry: Pick<HttpLogEntry, "runId" | "requestId" | "method" | "path" | "pipeline">, thrown: unknown): void {
+export function logHttpCrash(
+  logger: Logger,
+  entry: Pick<HttpLogEntry, "runId" | "requestId" | "method" | "path" | "pipeline">,
+  thrown: unknown,
+): void {
   const { runId, requestId, method, path, pipeline } = entry;
   const { error, stack, ...known } = errorData(thrown);
   logger.error("http handler failed", {

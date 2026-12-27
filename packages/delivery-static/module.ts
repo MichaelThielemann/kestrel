@@ -21,10 +21,32 @@ import { createAddressWait, type AddressWait } from "./addresses.ts";
 import { mediaFieldsOf } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
 import { transient, unlistedPathProblem } from "./helpers.ts";
-import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, PATHS_CHANGED, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
+import {
+  createDeliveryStatic,
+  DATA_STALE,
+  INDEX_FILE_NAMES,
+  INDEXES_STALE,
+  isIndexFileName,
+  LLMS_STALE,
+  normalizeSiteUrl,
+  OUTPUT_STALE,
+  PATHS_CHANGED,
+  SEARCH_STALE,
+  type Delivery,
+  type MovedPath,
+  type SearchIndexFile,
+  type WithheldReason,
+} from "./impl.ts";
 import { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, TYPE_STATUS_SCHEMA, UNDELIVERED_COUNTS } from "./schemas.ts";
+import {
+  ENTRIES,
+  MARKED,
+  STALE_STATUS_SCHEMA,
+  STATUS_SCHEMA,
+  TYPE_STATUS_SCHEMA,
+  UNDELIVERED_COUNTS,
+} from "./schemas.ts";
 import { searchCollectionsSchema } from "./searchplan.ts";
 import { checkDataWiring, checkEventsWiring, checkPathsWiring, type Wired } from "./wiring.ts";
 export { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
@@ -60,30 +82,51 @@ const unlistedPathSchema = z.string().superRefine((value, ctx) => {
 
 export const configSchema = z
   .object({
-    types: z.record(
-      z.string(),
-      z
-        .object({
-          slugField: z.string().default("slug"),
-          statusField: z.string().default("status"),
-          publishedValue: z.string().default("published"),
-          home: z.string().optional(),
-          omitHiddenBlocks: z.array(z.string().min(1)).min(1).optional(),
-        })
-        .strict(),
-    ).meta({ keys: "names" }),
+    types: z
+      .record(
+        z.string(),
+        z
+          .object({
+            slugField: z.string().default("slug"),
+            statusField: z.string().default("status"),
+            publishedValue: z.string().default("published"),
+            home: z.string().optional(),
+            omitHiddenBlocks: z.array(z.string().min(1)).min(1).optional(),
+          })
+          .strict(),
+      )
+      .meta({ keys: "names" }),
     formats: z.array(z.string().min(1)).min(1).default(["html"]),
     prefix: z.string().default(""),
     prefixPrimary: z.boolean().default(false),
-    fallback: z.boolean().default(false).describe("Fills an empty field of a page, and of its entry in the index files, from the default language, while the page is public there too"),
+    fallback: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Fills an empty field of a page, and of its entry in the index files, from the default language, while the page is public there too",
+      ),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
     unlistedPaths: z
       .array(unlistedPathSchema)
       .default([])
-      .describe("Paths whose pages, each with everything below it, sitemap.xml, llms.txt, llms-full.txt and the search index leave out; the pages themselves are delivered as before. Those files name or contain every other delivered page, so list each folder here that only the web server protects"),
+      .describe(
+        "Paths whose pages, each with everything below it, sitemap.xml, llms.txt, llms-full.txt and the search index leave out; the pages themselves are delivered as before. Those files name or contain every other delivered page, so list each folder here that only the web server protects",
+      ),
     precompress: z.boolean().default(false),
-    redirectedFiles: z.enum(["keep", "remove"]).default("keep").describe("What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed"),
-    movedFilesSeconds: z.number().int().nonnegative().default(120).describe("Seconds the files of a page stay at its old address after it moved and is delivered at the new one, so that the old address answers until the host has the redirect; keep it above the interval at which the front server fetches `redirects.json`. A withdrawal and a deletion remove the files at once. 0 removes them with the move"),
+    redirectedFiles: z
+      .enum(["keep", "remove"])
+      .default("keep")
+      .describe(
+        "What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed",
+      ),
+    movedFilesSeconds: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(120)
+      .describe(
+        "Seconds the files of a page stay at its old address after it moved and is delivered at the new one, so that the old address answers until the host has the redirect; keep it above the interval at which the front server fetches `redirects.json`. A withdrawal and a deletion remove the files at once. 0 removes them with the move",
+      ),
     orphanScanSeconds: z.number().int().positive().nullable().default(86400),
     siteUrl: siteUrlSchema.optional(),
     sitemap: z.boolean().default(true),
@@ -93,7 +136,9 @@ export const configSchema = z
         z
           .object({
             policy: z.enum(["allow", "disallow"]).optional(),
-            extra: z.array(z.string().regex(/^[^\r\n]*$/, "a robots.txt line must not contain a line break")).default([]),
+            extra: z
+              .array(z.string().regex(/^[^\r\n]*$/, "a robots.txt line must not contain a line break"))
+              .default([]),
           })
           .strict(),
       ])
@@ -101,7 +146,14 @@ export const configSchema = z
     llms: z
       .object({
         full: z.boolean().default(false),
-        settings: z.object({ type: z.string().default("settings"), titleField: z.string().default("title"), descriptionField: z.string().default("description") }).strict().prefault({}),
+        settings: z
+          .object({
+            type: z.string().default("settings"),
+            titleField: z.string().default("title"),
+            descriptionField: z.string().default("description"),
+          })
+          .strict()
+          .prefault({}),
         titleField: z.string().default("title"),
         seoField: z.string().default("seo"),
         headings: z.record(z.string(), z.string()).meta({ keys: "names" }).default({}),
@@ -110,32 +162,79 @@ export const configSchema = z
       .prefault({}),
     search: z
       .object({
-        enabled: z.boolean().default(false).describe("Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included unless unlistedPaths names it"),
-        maxTextChars: z.number().int().nonnegative().nullable().default(null).describe("The most characters of text a page puts into the search index, cut at a word end; null keeps all of it"),
-        warnBytes: z.number().int().positive().default(4_194_304).describe("The uncompressed size of a search index file above which an export logs a warning"),
+        enabled: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Writes one search index file per locale, <prefix>_search/<locale>.json, from every delivered page that is not noindex, one that only the web server protects included unless unlistedPaths names it",
+          ),
+        maxTextChars: z
+          .number()
+          .int()
+          .nonnegative()
+          .nullable()
+          .default(null)
+          .describe(
+            "The most characters of text a page puts into the search index, cut at a word end; null keeps all of it",
+          ),
+        warnBytes: z
+          .number()
+          .int()
+          .positive()
+          .default(4_194_304)
+          .describe("The uncompressed size of a search index file above which an export logs a warning"),
         collections: searchCollectionsSchema,
       })
       .strict()
       .prefault({}),
     data: z
       .object({
-        warnBytes: z.number().int().positive().default(4_194_304).describe("The uncompressed size of a data file above which an export logs a warning"),
+        warnBytes: z
+          .number()
+          .int()
+          .positive()
+          .default(4_194_304)
+          .describe("The uncompressed size of a data file above which an export logs a warning"),
         collections: z
           .record(
             z.string(),
             z
               .object({
-                liveWhen: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).meta({ keys: "names" }).describe("The field values an entry has while it is public, such as { status: \"published\" }; {} makes every stored entry public"),
-                fields: z.array(z.union([z.string().min(1), z.object({ whole: z.string().min(1) }).strict()])).min(1).describe("The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, the public data of a file in the media library by the field that names it, everything in a json field, also what is added to it later, as { whole: \"openingHours\" }"),
-                sort: z.array(z.string().min(1)).default([]).describe("The fields the entries are ordered by, -date for descending"),
-                itemsPerFile: z.number().int().positive().nullable().default(null).describe("Splits the entries into files of this many"),
-                fallback: z.boolean().default(false).describe("Fills an empty field from the default language, while the entry is public there too"),
+                liveWhen: z
+                  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+                  .meta({ keys: "names" })
+                  .describe(
+                    'The field values an entry has while it is public, such as { status: "published" }; {} makes every stored entry public',
+                  ),
+                fields: z
+                  .array(z.union([z.string().min(1), z.object({ whole: z.string().min(1) }).strict()]))
+                  .min(1)
+                  .describe(
+                    'The fields to publish, each by name; a member of a json field as openingHours[].day, a field of a referenced entry as department.name, the public data of a file in the media library by the field that names it, everything in a json field, also what is added to it later, as { whole: "openingHours" }',
+                  ),
+                sort: z
+                  .array(z.string().min(1))
+                  .default([])
+                  .describe("The fields the entries are ordered by, -date for descending"),
+                itemsPerFile: z
+                  .number()
+                  .int()
+                  .positive()
+                  .nullable()
+                  .default(null)
+                  .describe("Splits the entries into files of this many"),
+                fallback: z
+                  .boolean()
+                  .default(false)
+                  .describe("Fills an empty field from the default language, while the entry is public there too"),
               })
               .strict(),
           )
           .meta({ keys: "names" })
           .default({})
-          .describe("The collections whose public entries are written to <prefix>_data/<collection>/<locale>.json, readable by anyone"),
+          .describe(
+            "The collections whose public entries are written to <prefix>_data/<collection>/<locale>.json, readable by anyone",
+          ),
       })
       .strict()
       .prefault({}),
@@ -146,7 +245,11 @@ export const configSchema = z
     const { renderTimeoutSeconds, claimTtlSeconds } = value.dependencies;
     const formats = value.formats.length;
     if (renderTimeoutSeconds * formats >= claimTtlSeconds) {
-      ctx.addIssue({ code: "custom", path: ["dependencies", "renderTimeoutSeconds"], message: `dependencies.renderTimeoutSeconds (${renderTimeoutSeconds}) times the ${formats} format(s) must be below dependencies.claimTtlSeconds (${claimTtlSeconds})` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["dependencies", "renderTimeoutSeconds"],
+        message: `dependencies.renderTimeoutSeconds (${renderTimeoutSeconds}) times the ${formats} format(s) must be below dependencies.claimTtlSeconds (${claimTtlSeconds})`,
+      });
     }
   });
 
@@ -184,7 +287,14 @@ function changedIds(payload: Record<string, unknown>): string[] {
 }
 
 function isMovedPath(value: unknown): value is MovedPath {
-  return isRecord(value) && typeof value.type === "string" && typeof value.id === "string" && typeof value.locale === "string" && (value.from === null || typeof value.from === "string") && (value.to === null || typeof value.to === "string");
+  return (
+    isRecord(value) &&
+    typeof value.type === "string" &&
+    typeof value.id === "string" &&
+    typeof value.locale === "string" &&
+    (value.from === null || typeof value.from === "string") &&
+    (value.to === null || typeof value.to === "string")
+  );
 }
 
 function previousResult(ctx: Context): Record<string, unknown> {
@@ -211,8 +321,30 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const db = maskedPersistence(deps.get(PERSISTENCE));
-    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), completeness: deps.find(COMPLETENESS), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db, sharedStore: db.exclusive === false, logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
-    return { ...delivery, logger: deps.logger, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
+    const delivery = await createDeliveryStatic(config, {
+      content: deps.get(CONTENT),
+      completeness: deps.find(COMPLETENESS),
+      site: deps.get(SITE),
+      renderer: deps.get(RENDERER),
+      blobs: deps.get(BLOBSTORE),
+      db,
+      sharedStore: db.exclusive === false,
+      logger: deps.logger,
+      events: deps.find(EVENTS),
+      media: deps.find(MEDIA),
+      mediaView: deps.find(MEDIA_VIEW),
+      images: deps.find(IMAGES),
+      localStart: deps.localStart === true,
+    });
+    return {
+      ...delivery,
+      logger: deps.logger,
+      render: config.dependencies.render,
+      llmsFull: config.llms.full,
+      search: config.search.enabled,
+      dataCollections: Object.keys(config.data.collections),
+      dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())),
+    };
   },
 
   attach: (instance, kestrel) => {
@@ -232,13 +364,19 @@ export default defineModule({
   steps: (delivery) => ({
     markPaths: async (ctx: Context) => {
       const paths: unknown = isRecord(ctx.result) ? ctx.result.paths : undefined;
-      if (!Array.isArray(paths) || !paths.every((path): path is string => typeof path === "string")) return ctx.fail("VALIDATION", "delivery.markPaths: result.paths must be a list of strings");
+      if (!Array.isArray(paths) || !paths.every((path): path is string => typeof path === "string"))
+        return ctx.fail("VALIDATION", "delivery.markPaths: result.paths must be a list of strings");
       const marked = await delivery.markPaths(paths);
       if (isErr(marked)) return ctx.fail(marked.error);
       return ok({ ...ctx, result: { ...previousResult(ctx), _markedPaths: marked.value } });
     },
     markWithheld: stepFactory((reason: string) => {
-      if (!isWithheldReason(reason)) throw new KestrelBootError("delivery/static", `delivery.markWithheld takes one of ${WITHHELD_REASONS.join(", ")}, not "${reason}"`, "step-argument");
+      if (!isWithheldReason(reason))
+        throw new KestrelBootError(
+          "delivery/static",
+          `delivery.markWithheld takes one of ${WITHHELD_REASONS.join(", ")}, not "${reason}"`,
+          "step-argument",
+        );
       return async (ctx: Context) => {
         const marked = await delivery.markWithheld(reason);
         if (isErr(marked)) return ctx.fail(marked.error);
@@ -250,10 +388,12 @@ export default defineModule({
       if (isErr(served)) return ctx.fail(served.error);
       return ok({ ...ctx, result: served.value });
     },
-    deliveredPaths: async (ctx: Context) => ok({ ...ctx, deliveredPaths: (documents: readonly DocumentLocale[]) => delivery.deliveredPaths(documents) }),
+    deliveredPaths: async (ctx: Context) =>
+      ok({ ...ctx, deliveredPaths: (documents: readonly DocumentLocale[]) => delivery.deliveredPaths(documents) }),
     publish: stepFactory((type: string) => async (ctx: Context) => {
       const id = documentId(ctx);
-      if (id === null) return ctx.fail("VALIDATION", "delivery.publish: no document id in the result or the event payload");
+      if (id === null)
+        return ctx.fail("VALIDATION", "delivery.publish: no document id in the result or the event payload");
       const published = await delivery.publish(type, id);
       if (isErr(published)) return ctx.fail(published.error);
       return ok({ ...ctx, result: { ...previousResult(ctx), _delivery: published.value } });
@@ -280,24 +420,49 @@ export default defineModule({
     }),
     exportIndexes: async (ctx: Context) => {
       const exported = await delivery.exportIndexes();
-      if (isErr(exported)) return ctx.fail(transient(`delivery.exportIndexes: sitemap.xml, robots.txt and llms.txt were not written: ${exported.error.message}`, exported.error));
+      if (isErr(exported))
+        return ctx.fail(
+          transient(
+            `delivery.exportIndexes: sitemap.xml, robots.txt and llms.txt were not written: ${exported.error.message}`,
+            exported.error,
+          ),
+        );
       return ok({ ...ctx, result: { ...previousResult(ctx), _indexes: exported.value } });
     },
     exportLlmsFull: async (ctx: Context) => {
       const exported = await delivery.exportLlmsFull();
-      if (isErr(exported)) return ctx.fail(transient(`delivery.exportLlmsFull: llms-full.txt was not written: ${exported.error.message}`, exported.error));
+      if (isErr(exported))
+        return ctx.fail(
+          transient(
+            `delivery.exportLlmsFull: llms-full.txt was not written: ${exported.error.message}`,
+            exported.error,
+          ),
+        );
       return ok({ ...ctx, result: { ...previousResult(ctx), _llmsFull: exported.value } });
     },
     exportSearchIndex: async (ctx: Context) => {
       const exported = await delivery.exportSearchIndex();
-      if (isErr(exported)) return ctx.fail(transient(`delivery.exportSearchIndex: the search index was not written completely: ${exported.error.message}`, exported.error));
+      if (isErr(exported))
+        return ctx.fail(
+          transient(
+            `delivery.exportSearchIndex: the search index was not written completely: ${exported.error.message}`,
+            exported.error,
+          ),
+        );
       return ok({ ...ctx, result: { ...previousResult(ctx), _searchIndex: exported.value } });
     },
     exportData: async (ctx: Context) => {
       const { type } = ctx.payload;
-      if (type !== undefined && typeof type !== "string") return ctx.fail("VALIDATION", "delivery.exportData: payload.type must be the name of a collection");
+      if (type !== undefined && typeof type !== "string")
+        return ctx.fail("VALIDATION", "delivery.exportData: payload.type must be the name of a collection");
       const exported = await delivery.exportData(type);
-      if (isErr(exported)) return ctx.fail(transient(`delivery.exportData: the data files were not written completely: ${exported.error.message}`, exported.error));
+      if (isErr(exported))
+        return ctx.fail(
+          transient(
+            `delivery.exportData: the data files were not written completely: ${exported.error.message}`,
+            exported.error,
+          ),
+        );
       return ok({ ...ctx, result: { ...previousResult(ctx), _data: exported.value } });
     },
     markDependents: stepFactory((type: string) => async (ctx: Context) => {
@@ -307,7 +472,11 @@ export default defineModule({
     }),
     markMoved: async (ctx: Context) => {
       const moves: unknown = ctx.payload.moves;
-      if (!Array.isArray(moves) || !moves.every(isMovedPath)) return ctx.fail("VALIDATION", "delivery.markMoved: payload.moves must be a list of { type, id, locale, from, to }");
+      if (!Array.isArray(moves) || !moves.every(isMovedPath))
+        return ctx.fail(
+          "VALIDATION",
+          "delivery.markMoved: payload.moves must be a list of { type, id, locale, from, to }",
+        );
       const marked = await delivery.markMoved(moves);
       if (isErr(marked)) return ctx.fail(marked.error);
       return ok({ ...ctx, result: { ...previousResult(ctx), _moved: marked.value } });
@@ -319,7 +488,8 @@ export default defineModule({
     }),
     checkBuild: async (ctx: Context) => {
       const build = ctx.payload.build;
-      if (typeof build !== "string" || build === "") return ctx.fail("VALIDATION", "delivery.checkBuild: payload.build must be a non-empty string");
+      if (typeof build !== "string" || build === "")
+        return ctx.fail("VALIDATION", "delivery.checkBuild: payload.build must be a non-empty string");
       const restoredAt = isRecord(ctx.result) ? ctx.result._databaseRestoredAt : undefined;
       const checked = await delivery.checkBuild(build, typeof restoredAt === "number" ? restoredAt : null);
       if (isErr(checked)) return ctx.fail(checked.error);
@@ -327,7 +497,8 @@ export default defineModule({
     },
     republishOutput: async (ctx: Context) => {
       const { type, docId, locale } = ctx.payload;
-      if (typeof type !== "string" || typeof docId !== "string" || typeof locale !== "string") return ctx.fail("VALIDATION", "delivery.republishOutput: payload needs type, docId and locale");
+      if (typeof type !== "string" || typeof docId !== "string" || typeof locale !== "string")
+        return ctx.fail("VALIDATION", "delivery.republishOutput: payload needs type, docId and locale");
       const rendered = await delivery.republishOutput({ type, docId, locale });
       if (isErr(rendered)) return ctx.fail(rendered.error);
       return ok({ ...ctx, result: { ...previousResult(ctx), ...rendered.value } });
@@ -353,7 +524,12 @@ export default defineModule({
       return ok({ ...ctx, result: status.value });
     },
     readTypeStatus: stepFactory((type: string) => {
-      if (!delivery.hasType(type)) throw new KestrelBootError("delivery/static", `delivery.readTypeStatus:${type}: the content model has no type "${type}"`, "step-argument");
+      if (!delivery.hasType(type))
+        throw new KestrelBootError(
+          "delivery/static",
+          `delivery.readTypeStatus:${type}: the content model has no type "${type}"`,
+          "step-argument",
+        );
       return async (ctx: Context) => {
         const status = await delivery.readTypeStatus(type);
         if (isErr(status)) return ctx.fail(status.error);
@@ -361,7 +537,12 @@ export default defineModule({
       };
     }),
     readIndexFile: stepFactory((name: string) => {
-      if (!isIndexFileName(name)) throw new KestrelBootError("delivery/static", `delivery.readIndexFile reads one of ${INDEX_FILE_NAMES.join(", ")}, not "${name}"`, "step-argument");
+      if (!isIndexFileName(name))
+        throw new KestrelBootError(
+          "delivery/static",
+          `delivery.readIndexFile reads one of ${INDEX_FILE_NAMES.join(", ")}, not "${name}"`,
+          "step-argument",
+        );
       return async (ctx: Context) => {
         const file = await delivery.readIndexFile(name);
         if (isErr(file)) return ctx.fail(file.error);
@@ -372,7 +553,8 @@ export default defineModule({
     readSearchIndex: async (ctx: Context) => {
       const file = await delivery.readSearchIndex(ctx.params.file ?? "");
       if (isErr(file)) return ctx.fail(file.error);
-      if (file.value === null) return ctx.fail("NOT_FOUND", "delivery.readSearchIndex: no search index of this name has been exported");
+      if (file.value === null)
+        return ctx.fail("NOT_FOUND", "delivery.readSearchIndex: no search index of this name has been exported");
       return ok({ ...ctx, result: exportedFile(file.value) });
     },
     readData: async (ctx: Context) => {
@@ -386,11 +568,15 @@ export default defineModule({
   describe: () => ({
     markPaths: {
       effect: "write",
-      summary: "Mark the live, failed and gone outputs at the paths in result.paths for a re-render (redirected ones are the job of delivery.markWithheld:redirected), and start it outside the request (adds `_markedPaths: { marked }` to the result)",
+      summary:
+        "Mark the live, failed and gone outputs at the paths in result.paths for a re-render (redirected ones are the job of delivery.markWithheld:redirected), and start it outside the request (adds `_markedPaths: { marked }` to the result)",
       reads: ["result.paths"],
       writes: ["result._markedPaths"],
       extendsOutput: { type: "object", properties: { _markedPaths: MARKED }, required: ["_markedPaths"] },
-      errors: { 400: "result.paths is missing or not a list of strings", 503: "the marks or their jobs could not be written" },
+      errors: {
+        400: "result.paths is missing or not a list of strings",
+        503: "the marks or their jobs could not be written",
+      },
     },
     markWithheld: (reason: string) => ({
       effect: "write" as const,
@@ -404,7 +590,11 @@ export default defineModule({
       summary: "The paths of every live, failed and withheld output of a delivered type and locale, as result.paths",
       reads: [],
       writes: ["result"],
-      output: { type: "object", properties: { paths: { type: "array", items: { type: "string" } } }, required: ["paths"] },
+      output: {
+        type: "object",
+        properties: { paths: { type: "array", items: { type: "string" } } },
+        required: ["paths"],
+      },
     },
     deliveredPaths: {
       effect: "read",
@@ -418,7 +608,11 @@ export default defineModule({
       reads: ["result.id?", "payload"],
       writes: ["result._delivery"],
       input: ENVELOPE_INPUT,
-      extendsOutput: { type: "object", properties: { _delivery: { type: "array", items: STATUS_SCHEMA } }, required: ["_delivery"] },
+      extendsOutput: {
+        type: "object",
+        properties: { _delivery: { type: "array", items: STATUS_SCHEMA } },
+        required: ["_delivery"],
+      },
       errors: { 400: "no document id in the result or the event payload" },
     }),
     unpublish: (type: string) => ({
@@ -429,18 +623,38 @@ export default defineModule({
       input: ENVELOPE_INPUT,
       errors: { 400: "no document id in params or the event payload" },
     }),
-    readStatus: (type: string) => ({ effect: "read" as const, summary: `Publish status per locale of a ${type}`, reads: ["params.id"], writes: ["result"], output: { type: "array", items: STATUS_SCHEMA }, errors: { 400: "missing id" }, atomicSafe: true }),
+    readStatus: (type: string) => ({
+      effect: "read" as const,
+      summary: `Publish status per locale of a ${type}`,
+      reads: ["params.id"],
+      writes: ["result"],
+      output: { type: "array", items: STATUS_SCHEMA },
+      errors: { 400: "missing id" },
+      atomicSafe: true,
+    }),
     publishAll: (type: string) => ({
       effect: "write" as const,
       summary: `Re-render every ${type}, once the module behind site@1 has brought the addresses of the pages up to date`,
       reads: [],
       writes: ["result"],
-      output: { type: "object", properties: { documents: { type: "number" }, live: { type: "number" }, errors: { type: "number" }, withheld: { type: "number" } }, required: ["documents", "live", "errors", "withheld"] },
-      errors: { 503: "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`)" },
+      output: {
+        type: "object",
+        properties: {
+          documents: { type: "number" },
+          live: { type: "number" },
+          errors: { type: "number" },
+          withheld: { type: "number" },
+        },
+        required: ["documents", "live", "errors", "withheld"],
+      },
+      errors: {
+        503: "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`)",
+      },
     }),
     exportIndexes: {
       effect: "write",
-      summary: "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result)",
+      summary:
+        "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result)",
       reads: [],
       writes: ["result._indexes"],
       extendsOutput: { type: "object", properties: { _indexes: ENTRIES }, required: ["_indexes"] },
@@ -448,7 +662,8 @@ export default defineModule({
     },
     exportLlmsFull: {
       effect: "write",
-      summary: "Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result)",
+      summary:
+        "Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result)",
       reads: [],
       writes: ["result._llmsFull"],
       extendsOutput: { type: "object", properties: { _llmsFull: ENTRIES }, required: ["_llmsFull"] },
@@ -456,7 +671,8 @@ export default defineModule({
     },
     exportSearchIndex: {
       effect: "write",
-      summary: "Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result)",
+      summary:
+        "Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result)",
       reads: [],
       writes: ["result._searchIndex"],
       extendsOutput: { type: "object", properties: { _searchIndex: ENTRIES }, required: ["_searchIndex"] },
@@ -464,7 +680,8 @@ export default defineModule({
     },
     exportData: {
       effect: "write",
-      summary: "Write the data files of the collection payload.type, or of every collection in `data.collections` without it, `_data/<collection>/<locale>.json` under the prefix, from the stored documents that are public now (adds `_data: { entries }` to the result)",
+      summary:
+        "Write the data files of the collection payload.type, or of every collection in `data.collections` without it, `_data/<collection>/<locale>.json` under the prefix, from the stored documents that are public now (adds `_data: { entries }` to the result)",
       reads: ["payload"],
       writes: ["result._data"],
       input: { type: "object", properties: { type: { type: "string" } }, required: [], additionalProperties: true },
@@ -482,10 +699,31 @@ export default defineModule({
     }),
     markMoved: {
       effect: "write",
-      summary: "Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) for a re-render at its new path, and every output linking to one of them once it is delivered there, and start it outside the request (adds `_moved: { marked }` to the result)",
+      summary:
+        "Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) for a re-render at its new path, and every output linking to one of them once it is delivered there, and start it outside the request (adds `_moved: { marked }` to the result)",
       reads: ["payload"],
       writes: ["result._moved"],
-      input: { type: "object", properties: { moves: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] } }, required: ["type", "id", "locale", "from", "to"] } } }, required: ["moves"], additionalProperties: true },
+      input: {
+        type: "object",
+        properties: {
+          moves: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                type: { type: "string" },
+                id: { type: "string" },
+                locale: { type: "string" },
+                from: { type: ["string", "null"] },
+                to: { type: ["string", "null"] },
+              },
+              required: ["type", "id", "locale", "from", "to"],
+            },
+          },
+        },
+        required: ["moves"],
+        additionalProperties: true,
+      },
       extendsOutput: { type: "object", properties: { _moved: MARKED }, required: ["_moved"] },
       errors: { 400: "payload.moves is missing or malformed", 503: "the marks or their jobs could not be written" },
     },
@@ -499,46 +737,87 @@ export default defineModule({
     }),
     checkBuild: {
       effect: "write",
-      summary: "Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both",
+      summary:
+        "Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both",
       reads: ["payload", "result._databaseRestoredAt?"],
       writes: ["result"],
-      input: { type: "object", properties: { build: { type: "string", minLength: 1 } }, required: ["build"], additionalProperties: true },
-      output: { type: "object", properties: { changed: { type: "boolean" }, restored: { type: "boolean" }, marked: { type: "integer" } }, required: ["changed", "restored", "marked"] },
+      input: {
+        type: "object",
+        properties: { build: { type: "string", minLength: 1 } },
+        required: ["build"],
+        additionalProperties: true,
+      },
+      output: {
+        type: "object",
+        properties: { changed: { type: "boolean" }, restored: { type: "boolean" }, marked: { type: "integer" } },
+        required: ["changed", "restored", "marked"],
+      },
       errors: { 400: "payload.build is missing", 503: "the marks could not be written; the build is not stored" },
     },
     republishOutput: {
       effect: "write",
-      summary: "Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it",
+      summary:
+        "Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it",
       reads: ["payload"],
       writes: ["result"],
-      input: { type: "object", properties: { type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" } }, required: ["type", "docId", "locale"], additionalProperties: true },
-      extendsOutput: { type: "object", properties: { rendered: { type: "boolean" }, state: { type: ["string", "null"], enum: ["live", "error", "draft", "withheld", null] } }, required: ["rendered", "state"] },
-      errors: { 400: "payload needs type, docId and locale", 503: "the render failed or another render holds the output" },
+      input: {
+        type: "object",
+        properties: { type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" } },
+        required: ["type", "docId", "locale"],
+        additionalProperties: true,
+      },
+      extendsOutput: {
+        type: "object",
+        properties: {
+          rendered: { type: "boolean" },
+          state: { type: ["string", "null"], enum: ["live", "error", "draft", "withheld", null] },
+        },
+        required: ["rendered", "state"],
+      },
+      errors: {
+        400: "payload needs type, docId and locale",
+        503: "the render failed or another render holds the output",
+      },
     },
     requestIndexes: {
       effect: "write",
-      summary: "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
+      summary:
+        "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
       reads: [],
       writes: [],
       errors: { 503: 'with dependencies.render "events": the export request could not be queued' },
     },
     resumeStale: {
       effect: "write",
-      summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote",
+      summary:
+        "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote",
       reads: [],
       writes: ["result"],
-      output: { type: "object", properties: { released: { type: "integer" }, swept: { type: "integer" }, dispatched: { type: "integer" }, aged: { type: "integer" }, orphans: { type: "integer" }, undelivered: UNDELIVERED_COUNTS }, required: ["released", "swept", "dispatched", "aged", "orphans", "undelivered"] },
+      output: {
+        type: "object",
+        properties: {
+          released: { type: "integer" },
+          swept: { type: "integer" },
+          dispatched: { type: "integer" },
+          aged: { type: "integer" },
+          orphans: { type: "integer" },
+          undelivered: UNDELIVERED_COUNTS,
+        },
+        required: ["released", "swept", "dispatched", "aged", "orphans", "undelivered"],
+      },
     },
     retryStale: {
       effect: "write",
-      summary: "Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result)",
+      summary:
+        "Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result)",
       reads: [],
       writes: ["result"],
       extendsOutput: { type: "object", properties: { retried: { type: "integer" } }, required: ["retried"] },
     },
     readStaleStatus: {
       effect: "read",
-      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, how many paths the last scan found that no status row owns, how many files still have to go, and how many renders and file deletions failed. Counts over every type; it names no entry and no address",
+      summary:
+        "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, how many paths the last scan found that no status row owns, how many files still have to go, and how many renders and file deletions failed. Counts over every type; it names no entry and no address",
       reads: [],
       writes: ["result"],
       output: STALE_STATUS_SCHEMA,
@@ -562,19 +841,27 @@ export default defineModule({
     }),
     readSearchIndex: {
       effect: "read",
-      summary: "Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export",
+      summary:
+        "Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export",
       reads: ["params.file"],
       writes: ["result"],
       binary: true,
-      errors: { 404: "the name is not the file of a delivered locale, the search is off or no export has written the file", 503: "the blob store could not be read" },
+      errors: {
+        404: "the name is not the file of a delivered locale, the search is off or no export has written the file",
+        503: "the blob store could not be read",
+      },
     },
     readData: {
       effect: "read",
-      summary: "Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public)",
+      summary:
+        "Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public)",
       reads: ["params.collection", "params.file"],
       writes: ["result"],
       binary: true,
-      errors: { 404: "the collection is not in `data.collections`, or it has no part of this name", 503: "the documents could not be read" },
+      errors: {
+        404: "the collection is not in `data.collections`, or it has no part of this name",
+        503: "the documents could not be read",
+      },
     },
   }),
 });

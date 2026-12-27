@@ -6,7 +6,11 @@ import { bootRedirectSite } from "./__fixtures__/redirectSite.ts";
  */
 export type RefreshDeath = "recorded" | "requested" | "checked" | "announced";
 
-const BEFORE: Partial<Record<string, string>> = { recorded: "redirects.requestRefresh", checked: "events.emit:redirects.autoRecorded", announced: "redirects.export" };
+const BEFORE: Partial<Record<string, string>> = {
+  recorded: "redirects.requestRefresh",
+  checked: "events.emit:redirects.autoRecorded",
+  announced: "redirects.export",
+};
 
 const [dir = "", mode = "", death = "", page = ""] = process.argv.slice(2);
 const die = () => process.kill(process.pid, "SIGKILL");

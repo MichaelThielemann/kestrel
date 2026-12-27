@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { Content, ContentDocument, ContentModel, FieldDefinition } from "@michaelthielemann/kestrel-contracts/content";
+import type {
+  Content,
+  ContentDocument,
+  ContentModel,
+  FieldDefinition,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { collectInternalRefs } from "@michaelthielemann/kestrel-contracts/helpers/links";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -35,9 +40,24 @@ const bodySchema: Record<string, unknown> = {
   items: { $ref: "#/$defs/node" },
   $defs: {
     node: { oneOf: [{ $ref: "#/$defs/image" }, { $ref: "#/$defs/gallery" }, { $ref: "#/$defs/text" }] },
-    image: { type: "object", properties: { type: { const: "image" }, props: { type: "object", properties: { media: mediaId, page: { type: "string", "x-kestrel-ref": "pages" } } } } },
-    gallery: { type: "object", properties: { type: { const: "gallery" }, props: { type: "object", properties: { items: { type: "array", items: mediaId } } } } },
-    text: { type: "object", properties: { type: { const: "text" }, props: { type: "object", properties: { html: { type: "string" } } } } },
+    image: {
+      type: "object",
+      properties: {
+        type: { const: "image" },
+        props: { type: "object", properties: { media: mediaId, page: { type: "string", "x-kestrel-ref": "pages" } } },
+      },
+    },
+    gallery: {
+      type: "object",
+      properties: {
+        type: { const: "gallery" },
+        props: { type: "object", properties: { items: { type: "array", items: mediaId } } },
+      },
+    },
+    text: {
+      type: "object",
+      properties: { type: { const: "text" }, props: { type: "object", properties: { html: { type: "string" } } } },
+    },
   },
 };
 
@@ -67,7 +87,12 @@ function fakeContent(): Content & { docs: Map<string, Record<string, Record<stri
 function setup() {
   const content = fakeContent();
   const db = createFakePersistence();
-  const refs = createReferencesDefault({ targets: TARGETS, schemas: { "pages.body": { schema: bodySchema } } }, content, db, () => 1);
+  const refs = createReferencesDefault(
+    { targets: TARGETS, schemas: { "pages.body": { schema: bodySchema } } },
+    content,
+    db,
+    () => 1,
+  );
   return { content, db, refs };
 }
 
@@ -79,15 +104,32 @@ const NEW_OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NEW_MEDIUM = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const IDS = { [`pages:${PAGE}`]: NEW_PAGE, [`pages:${OTHER}`]: NEW_OTHER, [`media:${MEDIUM}`]: NEW_MEDIUM };
 
-function legacyEntries(type: string, id: string, doc: (locale: string | undefined) => Record<string, unknown> | undefined): Array<Omit<IndexEntry, "id">> {
+function legacyEntries(
+  type: string,
+  id: string,
+  doc: (locale: string | undefined) => Record<string, unknown> | undefined,
+): Array<Omit<IndexEntry, "id">> {
   const out: Array<Omit<IndexEntry, "id">> = [];
-  const fields = Object.entries(model.types[type]?.fields ?? {}).map(([name, raw]): [string, FieldDefinition] => [name, typeof raw === "string" ? { type: raw } : raw]);
+  const fields = Object.entries(model.types[type]?.fields ?? {}).map(([name, raw]): [string, FieldDefinition] => [
+    name,
+    typeof raw === "string" ? { type: raw } : raw,
+  ]);
   const localesOf = (def: FieldDefinition) => (def.localized ? (model.locales ?? []) : [undefined]);
   for (const [field, def] of fields.filter(([, d]) => d.type === "ref")) {
     for (const locale of localesOf(def)) {
       const value = doc(locale)?.[field];
       if (typeof value !== "string" || value === "") continue;
-      out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: def.to ?? "", toId: value, via: "field", broken: false, checkedAt: null });
+      out.push({
+        fromType: type,
+        fromId: id,
+        field,
+        locale: locale ?? "",
+        toTarget: def.to ?? "",
+        toId: value,
+        via: "field",
+        broken: false,
+        checkedAt: null,
+      });
     }
   }
   for (const [field, def] of fields.filter(([, d]) => d.type === "json")) {
@@ -101,7 +143,17 @@ function legacyEntries(type: string, id: string, doc: (locale: string | undefine
         const key = `${ref.target}\u0000${ref.id}`;
         if (!(ref.target in TARGETS) || seen.has(key)) continue;
         seen.add(key);
-        out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via: "body", broken: false, checkedAt: null });
+        out.push({
+          fromType: type,
+          fromId: id,
+          field,
+          locale: locale ?? "",
+          toTarget: ref.target,
+          toId: ref.id,
+          via: "body",
+          broken: false,
+          checkedAt: null,
+        });
       }
     }
   }
@@ -126,18 +178,45 @@ const CORPUS: Array<Record<string, Record<string, unknown>>> = [
       body: [
         { type: "image", props: { media: MEDIUM, page: OTHER } },
         { type: "gallery", props: { items: [MEDIUM, "m-2", "", MEDIUM] } },
-        { type: "text", props: { html: `<a href="kestrel:pages:${PAGE}">a</a> <a href="kestrel:pages:${OTHER}">b</a> kestrel:tags:x1 kestrel:media:${MEDIUM}` } },
+        {
+          type: "text",
+          props: {
+            html: `<a href="kestrel:pages:${PAGE}">a</a> <a href="kestrel:pages:${OTHER}">b</a> kestrel:tags:x1 kestrel:media:${MEDIUM}`,
+          },
+        },
       ],
-      meta: { nav: [{ type: "internal", collection: "pages", id: OTHER }, { type: "internal", collection: "unknown", id: "u1" }, { label: "kestrel:pages:p-9" }] },
+      meta: {
+        nav: [
+          { type: "internal", collection: "pages", id: OTHER },
+          { type: "internal", collection: "unknown", id: "u1" },
+          { label: "kestrel:pages:p-9" },
+        ],
+      },
     },
     en: {
       parent: PAGE,
       hero: MEDIUM,
-      body: [{ type: "image", props: { media: "m-en" } }, { type: "text", props: { html: "kestrel:pages:p-en" } }],
-      meta: { nav: [{ type: "internal", collection: "pages", id: OTHER }, { type: "internal", collection: "unknown", id: "u1" }, { label: "kestrel:pages:p-9" }] },
+      body: [
+        { type: "image", props: { media: "m-en" } },
+        { type: "text", props: { html: "kestrel:pages:p-en" } },
+      ],
+      meta: {
+        nav: [
+          { type: "internal", collection: "pages", id: OTHER },
+          { type: "internal", collection: "unknown", id: "u1" },
+          { label: "kestrel:pages:p-9" },
+        ],
+      },
     },
   },
-  { de: { parent: "", hero: 7, body: "kestrel:pages:p-str", meta: [[{ type: "internal", collection: "media", id: MEDIUM }]] } },
+  {
+    de: {
+      parent: "",
+      hero: 7,
+      body: "kestrel:pages:p-str",
+      meta: [[{ type: "internal", collection: "media", id: MEDIUM }]],
+    },
+  },
 ];
 
 describe("references/default: one walk for index and remap", () => {
@@ -148,8 +227,14 @@ describe("references/default: one walk for index and remap", () => {
       const id = `doc-${n}`;
       content.docs.set(id, doc);
       expectOk(await refs.index("pages", id));
-      const rows = expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: id }, { limit: 1000 })).items.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "id")));
-      expect(rows, id).toEqual(legacyEntries("pages", id, (locale) => doc[locale ?? "de"]).map((row) => (row.toTarget === "pages" ? { ...row, broken: true, checkedAt: 1 } : row)));
+      const rows = expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: id }, { limit: 1000 })).items.map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([key]) => key !== "id")),
+      );
+      expect(rows, id).toEqual(
+        legacyEntries("pages", id, (locale) => doc[locale ?? "de"]).map((row) =>
+          row.toTarget === "pages" ? { ...row, broken: true, checkedAt: 1 } : row,
+        ),
+      );
       compared += rows.length;
     }
     expect(compared).toBeGreaterThan(10);
@@ -162,9 +247,13 @@ describe("references/default: one walk for index and remap", () => {
       content.docs.set(id, doc);
       expectOk(await refs.index("pages", id));
       for (const [locale, entry] of Object.entries(doc)) {
-        const indexed = expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: id }, { limit: 1000 })).items.filter((row) => row.locale === locale || row.locale === "");
+        const indexed = expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: id }, { limit: 1000 })).items.filter(
+          (row) => row.locale === locale || row.locale === "",
+        );
         const { data, found } = expectOk(await refs.remap("pages", entry, Object.fromEntries(found0(indexed))));
-        expect(found.map((ref) => [ref.field, ref.target, ref.id, ref.via])).toEqual(indexed.map((row) => [row.field, row.toTarget, row.toId, row.via]));
+        expect(found.map((ref) => [ref.field, ref.target, ref.id, ref.via])).toEqual(
+          indexed.map((row) => [row.field, row.toTarget, row.toId, row.via]),
+        );
         const again = expectOk(await refs.remap("pages", data, {}));
         const fresh = new Set(renamed.values());
         expect(again.found.filter((ref) => !fresh.has(ref.id))).toEqual([]);
@@ -194,16 +283,30 @@ describe("references.remap", () => {
     const body = [
       { type: "image", props: { media: MEDIUM, page: OTHER } },
       { type: "gallery", props: { items: [MEDIUM, "m-2"] } },
-      { type: "text", props: { html: `<a href="kestrel:pages:${PAGE}">a</a> and kestrel:pages:${PAGE}, kestrel:media:${MEDIUM}` } },
+      {
+        type: "text",
+        props: { html: `<a href="kestrel:pages:${PAGE}">a</a> and kestrel:pages:${PAGE}, kestrel:media:${MEDIUM}` },
+      },
     ];
-    const meta = { nav: [{ type: "internal", collection: "pages", id: OTHER, label: "x" }], note: `kestrel:pages:${OTHER}` };
+    const meta = {
+      nav: [{ type: "internal", collection: "pages", id: OTHER, label: "x" }],
+      note: `kestrel:pages:${OTHER}`,
+    };
     const out = expectOk(await remapStep({ title: `kestrel:pages:${PAGE}`, body, meta }, { ids: IDS }));
     expect(out.body.body).toEqual([
       { type: "image", props: { media: NEW_MEDIUM, page: NEW_OTHER } },
       { type: "gallery", props: { items: [NEW_MEDIUM, "m-2"] } },
-      { type: "text", props: { html: `<a href="kestrel:pages:${NEW_PAGE}">a</a> and kestrel:pages:${NEW_PAGE}, kestrel:media:${NEW_MEDIUM}` } },
+      {
+        type: "text",
+        props: {
+          html: `<a href="kestrel:pages:${NEW_PAGE}">a</a> and kestrel:pages:${NEW_PAGE}, kestrel:media:${NEW_MEDIUM}`,
+        },
+      },
     ]);
-    expect(out.body.meta).toEqual({ nav: [{ type: "internal", collection: "pages", id: NEW_OTHER, label: "x" }], note: `kestrel:pages:${NEW_OTHER}` });
+    expect(out.body.meta).toEqual({
+      nav: [{ type: "internal", collection: "pages", id: NEW_OTHER, label: "x" }],
+      note: `kestrel:pages:${NEW_OTHER}`,
+    });
     expect(out.body.title).toBe(`kestrel:pages:${PAGE}`);
     expect(body[0]?.props.media).toBe(MEDIUM);
     expect(out.foundRefs).toEqual<FoundRef[]>([
@@ -217,7 +320,14 @@ describe("references.remap", () => {
 
   it("leaves an id the table does not list, and one of a type that is not a target, as it is", async () => {
     const unknown = randomUUID();
-    const data = { parent: unknown, meta: { a: `kestrel:tags:${PAGE}`, b: { type: "internal", collection: "tags", id: PAGE }, c: `kestrel:pages:${unknown}` } };
+    const data = {
+      parent: unknown,
+      meta: {
+        a: `kestrel:tags:${PAGE}`,
+        b: { type: "internal", collection: "tags", id: PAGE },
+        c: `kestrel:pages:${unknown}`,
+      },
+    };
     const out = expectOk(await remapStep(data, { ids: { ...IDS, [`tags:${PAGE}`]: NEW_PAGE } }));
     expect(out.body).toEqual(data);
     expect(out.foundRefs?.map((ref) => `${ref.target}:${ref.id}`)).toEqual([`pages:${unknown}`, `pages:${unknown}`]);
@@ -236,15 +346,37 @@ describe("references.remap", () => {
     expect(Object.hasOwn(out.payload, "parent")).toBe(false);
   });
 
-  it.each([`x" onclick="alert(1)`, "../evil", NEW_PAGE.toUpperCase(), ""])("refuses a new id that is not a lower-case UUID: %j", async (bad) => {
-    const error = expectErr(await remapStep({ parent: PAGE, meta: { a: `kestrel:pages:${PAGE}` } }, { ids: { ...IDS, [`pages:${PAGE}`]: bad } }), "VALIDATION");
-    expect(error.status).toBe(400);
-    expect(error.message).toContain(`pages:${PAGE}`);
-  });
+  it.each([`x" onclick="alert(1)`, "../evil", NEW_PAGE.toUpperCase(), ""])(
+    "refuses a new id that is not a lower-case UUID: %j",
+    async (bad) => {
+      const error = expectErr(
+        await remapStep(
+          { parent: PAGE, meta: { a: `kestrel:pages:${PAGE}` } },
+          { ids: { ...IDS, [`pages:${PAGE}`]: bad } },
+        ),
+        "VALIDATION",
+      );
+      expect(error.status).toBe(400);
+      expect(error.message).toContain(`pages:${PAGE}`);
+    },
+  );
 
   it("reads every id from the entry as given, so a chain in the table is not followed", async () => {
-    const out = expectOk(await remapStep({ meta: { html: `kestrel:pages:${PAGE} kestrel:pages:${OTHER}`, link: { type: "internal", collection: "pages", id: PAGE } } }, { ids: { [`pages:${PAGE}`]: OTHER, [`pages:${OTHER}`]: NEW_OTHER } }));
-    expect(out.body.meta).toEqual({ html: `kestrel:pages:${OTHER} kestrel:pages:${NEW_OTHER}`, link: { type: "internal", collection: "pages", id: OTHER } });
+    const out = expectOk(
+      await remapStep(
+        {
+          meta: {
+            html: `kestrel:pages:${PAGE} kestrel:pages:${OTHER}`,
+            link: { type: "internal", collection: "pages", id: PAGE },
+          },
+        },
+        { ids: { [`pages:${PAGE}`]: OTHER, [`pages:${OTHER}`]: NEW_OTHER } },
+      ),
+    );
+    expect(out.body.meta).toEqual({
+      html: `kestrel:pages:${OTHER} kestrel:pages:${NEW_OTHER}`,
+      link: { type: "internal", collection: "pages", id: OTHER },
+    });
   });
 
   it("refuses to defer a required ref field or a field that is no ref field", async () => {

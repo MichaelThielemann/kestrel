@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { createBesideWork, createPacer, eachEntryPage, progressText, RETRY_AFTER_SECONDS, runPaced, type Building, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import {
+  createBesideWork,
+  createPacer,
+  eachEntryPage,
+  progressText,
+  RETRY_AFTER_SECONDS,
+  runPaced,
+  type Building,
+  type Pace,
+} from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -12,7 +21,28 @@ import { diffParts, mergedMoves, runParts, type Diff } from "./runs.ts";
 import type { PathSources } from "./sources.ts";
 import type { PathStock } from "./stock.ts";
 import { Abort, byIds, chunks, CHUNK, createQueue, guarded, need, type PathsError } from "./store.ts";
-import { claimOf, deriveParts, docKey, DOCS, eachInParts, META, PATHS, PathTable, reachablePath, rowId, RUNS, splitKey, type Base, type ClaimRow, type Derived, type DocRow, type Formatter, type MetaRow, type RebuildConflict, type RunRow } from "./table.ts";
+import {
+  claimOf,
+  deriveParts,
+  docKey,
+  DOCS,
+  eachInParts,
+  META,
+  PATHS,
+  PathTable,
+  reachablePath,
+  rowId,
+  RUNS,
+  splitKey,
+  type Base,
+  type ClaimRow,
+  type Derived,
+  type DocRow,
+  type Formatter,
+  type MetaRow,
+  type RebuildConflict,
+  type RunRow,
+} from "./table.ts";
 import type { PathWriter } from "./writer.ts";
 
 const REPLANNED_ONE_BY_ONE = 500;
@@ -85,7 +115,19 @@ export interface PathRebuild {
  * run first and empties the stored configuration, stores its runs, which count only from the end on, and then the rows,
  * so a process that stops halfway leaves a state the next one recognises, with the paths that had moved.
  */
-export function createPathRebuild({ db, content, format, locales, sources, stock, table, writer, lock, logger, now }: PathRebuildDeps): PathRebuild {
+export function createPathRebuild({
+  db,
+  content,
+  format,
+  locales,
+  sources,
+  stock,
+  table,
+  writer,
+  lock,
+  logger,
+  now,
+}: PathRebuildDeps): PathRebuild {
   const { config } = format;
   const model = content.model();
   const wanted = routesHash(config, model);
@@ -98,7 +140,13 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
   let isEnding = false;
 
   const pause = (): void => {
-    if (isEnding) throw new Abort(failure("TRANSIENT", "site/default: the process ends before the paths are computed; the next start computes them"));
+    if (isEnding)
+      throw new Abort(
+        failure(
+          "TRANSIENT",
+          "site/default: the process ends before the paths are computed; the next start computes them",
+        ),
+      );
   };
   const walkPace = (): Pace => {
     const turn = createPacer();
@@ -119,19 +167,29 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
     return out;
   }
 
-  const readRoutes = async (): Promise<MetaRow | null> => need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
+  const readRoutes = async (): Promise<MetaRow | null> =>
+    need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
 
   async function writeRoutes(hash: string | null): Promise<void> {
     const ref = hash === null ? null : serving;
     if (await readRoutes()) need(await db.updateOne<MetaRow>(META, "routes", { hash, ref }), "persistence@2");
-    else if (hash !== null) need(await db.createOne<MetaRow>(META, { id: "routes", hash, value: null, ref }), "persistence@2");
+    else if (hash !== null)
+      need(await db.createOne<MetaRow>(META, { id: "routes", hash, value: null, ref }), "persistence@2");
   }
 
   async function derived(input: Omit<RebuildPlan, "derived" | "indexed" | "change">, pace: Pace): Promise<RebuildPlan> {
     const rows = await runPaced(deriveParts(format, input.bases, input.docs, input.mounts), pace);
     const documents = new Set<string>();
-    await runPaced(eachInParts(rows.rows, (row) => void documents.add(docKey(row.type, row.docId))), pace);
-    return { ...input, derived: rows, indexed: documents.size, change: await runPaced(diffParts(input.docs, input.claims, rows.rows), pace) };
+    await runPaced(
+      eachInParts(rows.rows, (row) => void documents.add(docKey(row.type, row.docId))),
+      pace,
+    );
+    return {
+      ...input,
+      derived: rows,
+      indexed: documents.size,
+      change: await runPaced(diffParts(input.docs, input.claims, rows.rows), pace),
+    };
   }
 
   async function settledSeq(): Promise<number> {
@@ -153,10 +211,17 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
   }
 
   async function touchedSince(seq: number): Promise<Set<string>> {
-    return new Set(need(await db.findMany<RunRow>(RUNS, { seq: { gt: seq } }), "persistence@2").items.flatMap((run) => run.touched));
+    return new Set(
+      need(await db.findMany<RunRow>(RUNS, { seq: { gt: seq } }), "persistence@2").items.flatMap((run) => run.touched),
+    );
   }
 
-  async function replan(stale: RebuildPlan, baseSeq: number, keys: ReadonlySet<string>, pace: Pace): Promise<RebuildPlan> {
+  async function replan(
+    stale: RebuildPlan,
+    baseSeq: number,
+    keys: ReadonlySet<string>,
+    pace: Pace,
+  ): Promise<RebuildPlan> {
     const isKept = (type: string, docId: string): boolean => !keys.has(docKey(type, docId));
     const bases = stale.bases.filter((base) => isKept(base.type, base.docId));
     for (const key of keys) {
@@ -164,12 +229,33 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
       const { type, id } = splitKey(key);
       if (config.routes[type]) bases.push(...((await sources.readBases(type, id)) ?? []));
     }
-    const docs = [...stale.docs.filter((row) => isKept(row.type, row.docId)), ...(await byIds<DocRow>(db, DOCS, [...keys].flatMap((key) => locales.map((locale) => `${key}/${locale}`))))];
+    const docs = [
+      ...stale.docs.filter((row) => isKept(row.type, row.docId)),
+      ...(await byIds<DocRow>(
+        db,
+        DOCS,
+        [...keys].flatMap((key) => locales.map((locale) => `${key}/${locale}`)),
+      )),
+    ];
     const claims = stale.claims.filter((claim) => isKept(claim.type, claim.docId));
     for (const part of chunks([...new Set([...keys].map((key) => splitKey(key).id))])) {
-      claims.push(...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@2").items.filter((claim) => !isKept(claim.type, claim.docId)));
+      claims.push(
+        ...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@2").items.filter(
+          (claim) => !isKept(claim.type, claim.docId),
+        ),
+      );
     }
-    return derived({ baseSeq, previous: stale.previous, bases, docs, claims, mounts: sources.contentMounts(await sources.storedMounts()) }, pace);
+    return derived(
+      {
+        baseSeq,
+        previous: stale.previous,
+        bases,
+        docs,
+        claims,
+        mounts: sources.contentMounts(await sources.storedMounts()),
+      },
+      pace,
+    );
   }
 
   async function upToDate(stale: RebuildPlan, pace: Pace): Promise<RebuildPlan> {
@@ -196,7 +282,9 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
     const run = await runPaced(runParts(format, current.change, seq), pace);
     if (interrupted.length > 0) {
       const byId = new Map(current.derived.rows.map((row) => [row.id, row]));
-      const earlier = interrupted.flatMap(({ moves }) => moves).map((move) => ({ ...move, to: reachablePath(format, byId.get(rowId(move.type, move.id, move.locale))) }));
+      const earlier = interrupted
+        .flatMap(({ moves }) => moves)
+        .map((move) => ({ ...move, to: reachablePath(format, byId.get(rowId(move.type, move.id, move.locale))) }));
       run.moves = mergedMoves(earlier, run.moves, seq);
       for (const { touched } of interrupted) for (const key of touched) run.touched.add(key);
     }
@@ -216,10 +304,22 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
       await pace();
       const touched = keys.slice(from, from + RUN_DOCUMENTS);
       const id = randomUUID();
-      need(await db.createOne<RunRow>(RUNS, { id, runId: null, seq: 0, touched, moves: touched.flatMap((key) => moves.get(key) ?? []), announced: true, at: now() }), "persistence@2");
+      need(
+        await db.createOne<RunRow>(RUNS, {
+          id,
+          runId: null,
+          seq: 0,
+          touched,
+          moves: touched.flatMap((key) => moves.get(key) ?? []),
+          announced: true,
+          at: now(),
+        }),
+        "persistence@2",
+      );
       ids.push(id);
     }
-    if (interrupted.length > 0) need(await db.deleteMany(RUNS, { id: { in: interrupted.map(({ id }) => id) } }), "persistence@2");
+    if (interrupted.length > 0)
+      need(await db.deleteMany(RUNS, { id: { in: interrupted.map(({ id }) => id) } }), "persistence@2");
     return ids;
   }
 
@@ -242,11 +342,21 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
     await release();
     await stock.adopt(rows, seq);
     const claims: ClaimRow[] = [];
-    await runPaced(eachInParts(current.derived.rows, (row) => {
-      const claim = claimOf(row);
-      if (claim !== null) claims.push(claim);
-    }), createPacer());
-    return { ...current, baseSeq: seq, previous: true, docs: current.derived.rows, claims, change: { changed: [], removedClaims: [], createdClaims: [] } };
+    await runPaced(
+      eachInParts(current.derived.rows, (row) => {
+        const claim = claimOf(row);
+        if (claim !== null) claims.push(claim);
+      }),
+      createPacer(),
+    );
+    return {
+      ...current,
+      baseSeq: seq,
+      previous: true,
+      docs: current.derived.rows,
+      claims,
+      change: { changed: [], removedClaims: [], createdClaims: [] },
+    };
   }
 
   async function release(): Promise<void> {
@@ -256,7 +366,11 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
 
   async function rebuild(planned?: RebuildPlan): Promise<RebuildPlan | null> {
     const pace = walkPace();
-    const progress: Building = { done: 0, total: planned === undefined ? await sources.countDocuments() : 0, failed: false };
+    const progress: Building = {
+      done: 0,
+      total: planned === undefined ? await sources.countDocuments() : 0,
+      failed: false,
+    };
     building = progress;
     let current =
       planned ??
@@ -314,7 +428,11 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
 
   async function hasDrifted(type: string, id: string): Promise<boolean> {
     const stamps = async (): Promise<string> => {
-      const rows = await byIds<DocRow>(db, DOCS, locales.map((locale) => rowId(type, id, locale)));
+      const rows = await byIds<DocRow>(
+        db,
+        DOCS,
+        locales.map((locale) => rowId(type, id, locale)),
+      );
       return JSON.stringify([...new Set(rows.map((row) => row.updatedAt))]);
     };
     for (;;) {
@@ -339,7 +457,10 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
       if (found) return true;
     }
     const unseen: string[] = [];
-    await runPaced(eachInParts(table.documentTimes(), ([key]) => void (seen.has(key) || unseen.push(key))), pace);
+    await runPaced(
+      eachInParts(table.documentTimes(), ([key]) => void (seen.has(key) || unseen.push(key))),
+      pace,
+    );
     for (const key of new Set(unseen)) {
       await pace();
       const { type, id } = splitKey(key);
@@ -371,17 +492,23 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
     }
   }
 
-  const work = (planned?: RebuildPlan): Promise<Result<RebuildPlan | null, PathsError>> => inTurn(() => guarded(() => bringUpToDate(planned)));
+  const work = (planned?: RebuildPlan): Promise<Result<RebuildPlan | null, PathsError>> =>
+    inTurn(() => guarded(() => bringUpToDate(planned)));
 
   const beside = createBesideWork<RebuildPlan | null>({
     again: () => work(),
     done: (rebuilt) => {
       if (rebuilt === null) return;
       const report = reportOf(rebuilt);
-      if (report.conflicts.length > 0) logger.error("site/default: paths rebuilt with conflicts; each losing document keeps no path until its slug changes", { conflicts: report.conflicts });
+      if (report.conflicts.length > 0)
+        logger.error(
+          "site/default: paths rebuilt with conflicts; each losing document keeps no path until its slug changes",
+          { conflicts: report.conflicts },
+        );
       else logger.info("site/default: paths rebuilt", { indexed: report.indexed });
     },
-    failed: "site/default: the paths could not be computed again, so the ones before stay in use until an attempt succeeds",
+    failed:
+      "site/default: the paths could not be computed again, so the ones before stay in use until an attempt succeeds",
     logger,
   });
 
@@ -400,19 +527,34 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
     if (!isIncomplete && !isHolder) return;
     const { failed, ...progress } = building ?? { done: 0, total: 0, failed: false };
     throw new Abort(
-      failure("TRANSIENT", `site/default: the path of the entry cannot be stored: ${progressText("the path index", { failed, ...progress })}`, {
-        details: { reason: BUILDING, ...progress, ...(failed ? { failed } : {}), retryAfterSeconds: RETRY_AFTER_SECONDS },
-        hint: failed ? "remove the cause the log line \"site/default: the paths could not be computed again\" names; the next attempt starts by itself" : "wait until the path index is built and save again; `kestrel status` shows how far it is",
-      }),
+      failure(
+        "TRANSIENT",
+        `site/default: the path of the entry cannot be stored: ${progressText("the path index", { failed, ...progress })}`,
+        {
+          details: {
+            reason: BUILDING,
+            ...progress,
+            ...(failed ? { failed } : {}),
+            retryAfterSeconds: RETRY_AFTER_SECONDS,
+          },
+          hint: failed
+            ? 'remove the cause the log line "site/default: the paths could not be computed again" names; the next attempt starts by itself'
+            : "wait until the path index is built and save again; `kestrel status` shows how far it is",
+        },
+      ),
     );
   }
 
   const heldElsewhere = (): Abort =>
     new Abort(
-      failure("TRANSIENT", "site/default: the path of the entry cannot be stored: another process of this database is replacing the stored paths", {
-        details: { reason: BUILDING, retryAfterSeconds: RETRY_AFTER_SECONDS },
-        hint: "save again in a few seconds; when the other process has stopped before it was done, start it again, or restart this one",
-      }),
+      failure(
+        "TRANSIENT",
+        "site/default: the path of the entry cannot be stored: another process of this database is replacing the stored paths",
+        {
+          details: { reason: BUILDING, retryAfterSeconds: RETRY_AFTER_SECONDS },
+          hint: "save again in a few seconds; when the other process has stopped before it was done, start it again, or restart this one",
+        },
+      ),
     );
 
   return {
@@ -431,11 +573,17 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
       await beside.start(() => work(), {
         ...(isServed ? {} : { waitMs: Number.POSITIVE_INFINITY }),
         late: () => {
-          if (isIncomplete) logWarn(logger, "site/default: the paths are being computed for the changed configuration, so the ones before stay in use and every save of a routed entry is refused with 503 until they are complete", { hint: "wait for the line \"site/default: paths rebuilt\"; `kestrel status` shows how far it is" });
+          if (isIncomplete)
+            logWarn(
+              logger,
+              "site/default: the paths are being computed for the changed configuration, so the ones before stay in use and every save of a routed entry is refused with 503 until they are complete",
+              { hint: 'wait for the line "site/default: paths rebuilt"; `kestrel status` shows how far it is' },
+            );
         },
         refused: (error) => new Error(`site/default: the path index could not be loaded: ${error.message}`),
       });
-      if (isCurrent) need(await db.updateMany<MetaRow>(META, { id: "routes", hash: wanted }, { ref: serving }), "persistence@2");
+      if (isCurrent)
+        need(await db.updateMany<MetaRow>(META, { id: "routes", hash: wanted }, { ref: serving }), "persistence@2");
     },
 
     async plan() {
@@ -455,7 +603,16 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
       refuseSave();
       if (await lock.isHeld()) throw heldElsewhere();
       if ((await touchedSince(stale.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
-        throw new Abort(failure("TRANSIENT", `site/default: no path was stored: more than ${REPLANNED_ONE_BY_ONE} entries were saved since site.planRebuild computed the paths`, { details: { reason: OUTDATED, retryAfterSeconds: RETRY_AFTER_SECONDS }, hint: "run the pipeline again once the entries are saved" }));
+        throw new Abort(
+          failure(
+            "TRANSIENT",
+            `site/default: no path was stored: more than ${REPLANNED_ONE_BY_ONE} entries were saved since site.planRebuild computed the paths`,
+            {
+              details: { reason: OUTDATED, retryAfterSeconds: RETRY_AFTER_SECONDS },
+              hint: "run the pipeline again once the entries are saved",
+            },
+          ),
+        );
       }
       const current = await upToDate(stale, withoutTurns);
       await sources.writeMounts(current.mounts);
@@ -473,8 +630,18 @@ export function createPathRebuild({ db, content, format, locales, sources, stock
       await beside.end(() => {
         isEnding = true;
       });
-      if (building !== null) logWarn(logger, "site/default: the process ended before the paths were computed again, so the pages keep the addresses from before", { hint: "start it again and let it run until the line \"site/default: paths rebuilt\"; a script waits for that before it ends" });
-      else if (comparing !== null) logger.info("site/default: the process ended before the stored paths were compared with the entries; the next start compares them again");
+      if (building !== null)
+        logWarn(
+          logger,
+          "site/default: the process ended before the paths were computed again, so the pages keep the addresses from before",
+          {
+            hint: 'start it again and let it run until the line "site/default: paths rebuilt"; a script waits for that before it ends',
+          },
+        );
+      else if (comparing !== null)
+        logger.info(
+          "site/default: the process ended before the stored paths were compared with the entries; the next start compares them again",
+        );
     },
   };
 }

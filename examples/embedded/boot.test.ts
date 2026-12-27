@@ -10,14 +10,20 @@ import resolvePage from "./pipelines/resolvePage.ts";
 
 describe("examples/embedded boots", () => {
   it("boots the config with its hand-wired modules, resolves a page and stops", async () => {
-    const kestrel = await boot({ config, modules, pipelines: [login, createPage, resolvePage, countPages, listMigrations] });
+    const kestrel = await boot({
+      config,
+      modules,
+      pipelines: [login, createPage, resolvePage, countPages, listMigrations],
+    });
     expect(kestrel.warnings).toEqual([]);
     await kestrel.start();
     try {
       const migrations = await kestrel.run("listMigrations", { trigger: { kind: "event", name: "test" } });
       expect(migrations.status).toBe(200);
       expect(migrations.result).toMatchObject({ pending: [] });
-      expect((migrations.result as { applied: { id: string }[] }).applied.map((entry) => entry.id)).toContain("2026-09-03-trim-title");
+      expect((migrations.result as { applied: { id: string }[] }).applied.map((entry) => entry.id)).toContain(
+        "2026-09-03-trim-title",
+      );
 
       const anonymous = await kestrel.run("createPage", {
         trigger: { kind: "http", name: "test" },

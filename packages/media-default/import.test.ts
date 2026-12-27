@@ -13,32 +13,83 @@ import module from "./module.ts";
 import { createMediaDefault, type Config } from "./impl.ts";
 
 const enc = new TextEncoder();
-const bytes = (...parts: Array<number[] | string>): Uint8Array => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...enc.encode(p)] : p)));
-const segment = (marker: number, payload: Uint8Array): number[] => [0xff, marker, (payload.length + 2) >> 8, (payload.length + 2) & 0xff, ...payload];
+const bytes = (...parts: Array<number[] | string>): Uint8Array =>
+  Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...enc.encode(p)] : p)));
+const segment = (marker: number, payload: Uint8Array): number[] => [
+  0xff,
+  marker,
+  (payload.length + 2) >> 8,
+  (payload.length + 2) & 0xff,
+  ...payload,
+];
 
 function jpegWithGps(): Uint8Array {
-  const exif = bytes("Exif\0\0MM\0*", [0, 0, 0, 8, 0, 1, 0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0x1a, 0, 0, 0, 0], "GPSLatitude-52.5200N");
-  return bytes([0xff, 0xd8], segment(0xe1, exif), segment(0xc0, bytes([8, 0, 48, 0, 64, 1, 1, 0x11, 0])), segment(0xda, bytes([1, 1, 0, 0, 63, 0])), [0x12, 0x34], [0xff, 0xd9]);
+  const exif = bytes(
+    "Exif\0\0MM\0*",
+    [0, 0, 0, 8, 0, 1, 0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0x1a, 0, 0, 0, 0],
+    "GPSLatitude-52.5200N",
+  );
+  return bytes(
+    [0xff, 0xd8],
+    segment(0xe1, exif),
+    segment(0xc0, bytes([8, 0, 48, 0, 64, 1, 1, 0x11, 0])),
+    segment(0xda, bytes([1, 1, 0, 0, 63, 0])),
+    [0x12, 0x34],
+    [0xff, 0xd9],
+  );
 }
 
 const PNG = bytes([0x89], "PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", [0, 0, 0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
-const OTHER_PNG = bytes([0x89], "PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", [0, 0, 0, 4, 0, 0, 0, 5, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+const OTHER_PNG = bytes(
+  [0x89],
+  "PNG\r\n\x1a\n",
+  [0, 0, 0, 13],
+  "IHDR",
+  [0, 0, 0, 4, 0, 0, 0, 5, 8, 6, 0, 0, 0, 0, 0, 0, 0],
+);
 
 function fakeBlobstore(): Blobstore & { puts: number; blobs: Map<string, Uint8Array> } {
   const blobs = new Map<string, Uint8Array>();
   const store = {
     blobs,
     puts: 0,
-    async put(key: string, data: Uint8Array) { store.puts++; blobs.set(key, data); return ok(); },
-    async get(key: string) { return ok(blobs.get(key) ?? null); },
-    async remove(key: string) { blobs.delete(key); return ok(); },
-    async move(from: string, to: string) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", from)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix: string) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength }))); },
+    async put(key: string, data: Uint8Array) {
+      store.puts++;
+      blobs.set(key, data);
+      return ok();
+    },
+    async get(key: string) {
+      return ok(blobs.get(key) ?? null);
+    },
+    async remove(key: string) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from: string, to: string) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", from));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix: string) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength })));
+    },
   };
   return store;
 }
 
-const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
+const CONFIG: Config = {
+  allowedTypes: ["image/*"],
+  deniedTypes: [],
+  maxBytes: 4096,
+  locales: [],
+  prefix: "media/",
+  publicPath: "/media",
+  uploadStaleAfterMs: 900000,
+  unstrippableImages: "store",
+  anonymousList: "ids",
+};
 const noLogger: Logger = { step() {}, info() {}, error() {}, warn() {} };
 
 async function setup(overrides: Partial<Config> = {}) {
@@ -48,17 +99,31 @@ async function setup(overrides: Partial<Config> = {}) {
   return { media, blobs, db, steps: module.steps!(media) };
 }
 
-const png = (filename = "a.png", data: Uint8Array = PNG) => ({ field: "file", filename, contentType: "image/png", data });
-const ctxFor = (id: string, files: Context["files"], payload: Record<string, unknown> = {}): Context => createContext({ trigger: { kind: "event", name: "t" }, payload, params: { id }, files });
+const png = (filename = "a.png", data: Uint8Array = PNG) => ({
+  field: "file",
+  filename,
+  contentType: "image/png",
+  data,
+});
+const ctxFor = (id: string, files: Context["files"], payload: Record<string, unknown> = {}): Context =>
+  createContext({ trigger: { kind: "event", name: "t" }, payload, params: { id }, files });
 
 describe("media.uploadWithId", () => {
   it("stores the item under params.id with the same projection as media.upload", async () => {
     const { steps } = await setup();
     const id = randomUUID();
-    const item = boundaryCast<{ id: string; path: string }>(expectOk(await steps.uploadWithId(ctxFor(id, [png()], { folder: "docs" }))).result, "host");
+    const item = boundaryCast<{ id: string; path: string }>(
+      expectOk(await steps.uploadWithId(ctxFor(id, [png()], { folder: "docs" }))).result,
+      "host",
+    );
     expect(item.id).toBe(id);
     expect(item.path).toBe(`/media/${id}/a.png`);
-    const plain = boundaryCast<Record<string, unknown>>(expectOk(await steps.upload(createContext({ trigger: { kind: "http", name: "t" }, payload: {}, files: [png("b.png")] }))).result, "host");
+    const plain = boundaryCast<Record<string, unknown>>(
+      expectOk(
+        await steps.upload(createContext({ trigger: { kind: "http", name: "t" }, payload: {}, files: [png("b.png")] })),
+      ).result,
+      "host",
+    );
     expect(Object.keys(item).sort()).toEqual(Object.keys(plain).sort());
   });
 
@@ -76,8 +141,12 @@ describe("media.uploadWithId", () => {
     const { steps } = await setup();
     const id = randomUUID();
     expectOk(await steps.uploadWithId(ctxFor(id, [png()])));
-    expect(expectErr(await steps.uploadWithId(ctxFor(id, [png("a.png", OTHER_PNG)])), "CONFLICT").details).toMatchObject({ reason: "exists" });
-    expect(expectErr(await steps.uploadWithId(ctxFor(id, [png("b.png")])), "CONFLICT").details).toMatchObject({ reason: "exists" });
+    expect(
+      expectErr(await steps.uploadWithId(ctxFor(id, [png("a.png", OTHER_PNG)])), "CONFLICT").details,
+    ).toMatchObject({ reason: "exists" });
+    expect(expectErr(await steps.uploadWithId(ctxFor(id, [png("b.png")])), "CONFLICT").details).toMatchObject({
+      reason: "exists",
+    });
   });
 
   it("keeps a folder and name taken under another id a CONFLICT on location, even for the same bytes", async () => {
@@ -89,10 +158,26 @@ describe("media.uploadWithId", () => {
 
   it("sniffs the type, enforces the size limit and strips image metadata like media.upload", async () => {
     const { steps, blobs } = await setup({ maxBytes: 200 });
-    const html = { field: "file", filename: "x.png", contentType: "image/png", data: enc.encode("<html><script>alert(1)</script></html>") };
+    const html = {
+      field: "file",
+      filename: "x.png",
+      contentType: "image/png",
+      data: enc.encode("<html><script>alert(1)</script></html>"),
+    };
     expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [html])), "UNSUPPORTED").status).toBe(415);
-    expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [png("big.png", new Uint8Array(201).fill(0x89))])), "PAYLOAD_TOO_LARGE").status).toBe(413);
-    expectOk(await steps.uploadWithId(ctxFor(randomUUID(), [{ field: "file", filename: "photo.jpg", contentType: "image/jpeg", data: jpegWithGps() }])));
+    expect(
+      expectErr(
+        await steps.uploadWithId(ctxFor(randomUUID(), [png("big.png", new Uint8Array(201).fill(0x89))])),
+        "PAYLOAD_TOO_LARGE",
+      ).status,
+    ).toBe(413);
+    expectOk(
+      await steps.uploadWithId(
+        ctxFor(randomUUID(), [
+          { field: "file", filename: "photo.jpg", contentType: "image/jpeg", data: jpegWithGps() },
+        ]),
+      ),
+    );
     expect([...blobs.blobs.values()].some((data) => Buffer.from(data).includes("GPSLatitude"))).toBe(false);
   });
 
@@ -103,18 +188,37 @@ describe("media.uploadWithId", () => {
     const media = await createMediaDefault(CONFIG, blobs, db, noLogger, () => at);
     const steps = module.steps!(media);
     const id = randomUUID();
-    expectOk(await db.createOne("media_items", { id, filename: "other.png", folder: "", location: "other.png", contentType: "image/png", size: 1, key: `media/${id}/other.png`, checksum: "x", sourceChecksum: null, status: "uploading", createdAt: at, updatedAt: at }));
+    expectOk(
+      await db.createOne("media_items", {
+        id,
+        filename: "other.png",
+        folder: "",
+        location: "other.png",
+        contentType: "image/png",
+        size: 1,
+        key: `media/${id}/other.png`,
+        checksum: "x",
+        sourceChecksum: null,
+        status: "uploading",
+        createdAt: at,
+        updatedAt: at,
+      }),
+    );
     const busy = expectErr(await steps.uploadWithId(ctxFor(id, [png()])), "TRANSIENT");
     expect(busy.status).toBe(503);
     expect(expectErr(await steps.planImport(ctxFor(id, [png()])), "TRANSIENT").status).toBe(503);
     at += CONFIG.uploadStaleAfterMs;
-    expect(expectErr(await steps.uploadWithId(ctxFor(id, [png()])), "CONFLICT").details).toMatchObject({ reason: "exists" });
+    expect(expectErr(await steps.uploadWithId(ctxFor(id, [png()])), "CONFLICT").details).toMatchObject({
+      reason: "exists",
+    });
   });
 
   it("takes exactly one file", async () => {
     const { steps } = await setup();
     expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [])), "VALIDATION").status).toBe(400);
-    expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [png(), png("b.png")])), "VALIDATION").status).toBe(400);
+    expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [png(), png("b.png")])), "VALIDATION").status).toBe(
+      400,
+    );
   });
 
   it.each([
@@ -134,7 +238,12 @@ describe("media.uploadWithId", () => {
 });
 
 describe("media.planImport", () => {
-  const plan = async (steps: Awaited<ReturnType<typeof setup>>["steps"], id: string, file = png(), folder = ""): Promise<ImportCheck | undefined> => expectOk(await steps.planImport(ctxFor(id, [file], { folder }))).importCheck;
+  const plan = async (
+    steps: Awaited<ReturnType<typeof setup>>["steps"],
+    id: string,
+    file = png(),
+    folder = "",
+  ): Promise<ImportCheck | undefined> => expectOk(await steps.planImport(ctxFor(id, [file], { folder }))).importCheck;
 
   it("answers new, unchanged by id, same-file by location and conflicts, and writes nothing", async () => {
     const { steps, blobs, db } = await setup();
@@ -145,10 +254,18 @@ describe("media.planImport", () => {
     const rows = expectOk(await db.findMany("media_items", {})).items;
 
     expect(await plan(steps, id)).toEqual({ status: "unchanged", existingId: id });
-    expect(await plan(steps, id, png("a.png", OTHER_PNG))).toEqual({ status: "conflict", existingId: id, reason: "exists" });
+    expect(await plan(steps, id, png("a.png", OTHER_PNG))).toEqual({
+      status: "conflict",
+      existingId: id,
+      reason: "exists",
+    });
     const other = randomUUID();
     expect(await plan(steps, other)).toEqual({ status: "unchanged", existingId: id, reason: "same-file" });
-    expect(await plan(steps, other, png("a.png", OTHER_PNG))).toEqual({ status: "conflict", existingId: id, reason: "location" });
+    expect(await plan(steps, other, png("a.png", OTHER_PNG))).toEqual({
+      status: "conflict",
+      existingId: id,
+      reason: "location",
+    });
     expect(await plan(steps, other, png("a.png"), "elsewhere")).toEqual({ status: "new" });
 
     expect(blobs.puts).toBe(puts);
@@ -163,8 +280,12 @@ describe("media.planImport", () => {
 
   it("refuses a provenance media.uploadWithId would refuse", async () => {
     const { steps } = await setup();
-    expect(expectErr(await steps.planImport(ctxFor(randomUUID(), [png()], { provenance: "robot" })), "VALIDATION").status).toBe(400);
-    expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [png()], { provenance: "robot" })), "VALIDATION").status).toBe(400);
+    expect(
+      expectErr(await steps.planImport(ctxFor(randomUUID(), [png()], { provenance: "robot" })), "VALIDATION").status,
+    ).toBe(400);
+    expect(
+      expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [png()], { provenance: "robot" })), "VALIDATION").status,
+    ).toBe(400);
     expect(await plan(steps, randomUUID())).toEqual({ status: "new" });
   });
 });

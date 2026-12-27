@@ -21,7 +21,17 @@ describe("defineContract", () => {
     expect(missingMethods(C, { a() {}, b: 1 })).toEqual(["b"]);
     expect(missingMethods(C, null)).toEqual(["a", "b"]);
     expect(missingMethods(C, 42)).toEqual(["a", "b"]);
-    expect(missingMethods(C, Object.assign(function () {}, { a() {}, b() {} }))).toEqual([]);
-    expect(missingMethods(C, Object.assign(function () {}, { a() {} }))).toEqual(["b"]);
+    expect(
+      missingMethods(
+        C,
+        Object.assign(function () {}, { a() {}, b() {} }),
+      ),
+    ).toEqual([]);
+    expect(
+      missingMethods(
+        C,
+        Object.assign(function () {}, { a() {} }),
+      ),
+    ).toEqual(["b"]);
   });
 });

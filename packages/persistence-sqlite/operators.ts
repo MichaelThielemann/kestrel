@@ -1,7 +1,16 @@
 type Op = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "like";
 
 /** The SQL of each operator a filter can name. */
-export const OPERATORS: Readonly<Record<Op, string>> = { eq: "=", ne: "!=", gt: ">", gte: ">=", lt: "<", lte: "<=", in: "IN", like: "LIKE" };
+export const OPERATORS: Readonly<Record<Op, string>> = {
+  eq: "=",
+  ne: "!=",
+  gt: ">",
+  gte: ">=",
+  lt: "<",
+  lte: "<=",
+  in: "IN",
+  like: "LIKE",
+};
 
 /** Whether a filter can name `key` as an operator. */
 export function isOperator(key: string): key is Op {

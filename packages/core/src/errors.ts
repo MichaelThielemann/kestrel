@@ -97,7 +97,11 @@ export class KestrelBootError extends Error {
 export function isKestrelBootError(value: unknown): value is KestrelBootError {
   if (value instanceof KestrelBootError) return true;
   if (!(value instanceof Error) || Reflect.get(value, BOOT_ERROR) !== true) return false;
-  return typeof Reflect.get(value, "module") === "string" && typeof Reflect.get(value, "reason") === "string" && typeof Reflect.get(value, "code") === "string";
+  return (
+    typeof Reflect.get(value, "module") === "string" &&
+    typeof Reflect.get(value, "reason") === "string" &&
+    typeof Reflect.get(value, "code") === "string"
+  );
 }
 
 export type CoreCode =
@@ -167,9 +171,15 @@ function transientCause(code: CoreCode, cause: unknown): KestrelError | undefine
  */
 export function failure<C extends CoreCode>(code: C, message: string, options: FailureOptions = {}): KestrelError<C> {
   const inner = transientCause(code, options.cause);
-  const error: Mutable<C> = { code, status: STATUS_OF[code], message, retryable: inner?.retryable ?? RETRYABLE.has(code) };
+  const error: Mutable<C> = {
+    code,
+    status: STATUS_OF[code],
+    message,
+    retryable: inner?.retryable ?? RETRYABLE.has(code),
+  };
   const reason = inner?.details?.reason;
-  if (typeof reason === "string" && options.details?.reason === undefined) error.details = { ...options.details, reason };
+  if (typeof reason === "string" && options.details?.reason === undefined)
+    error.details = { ...options.details, reason };
   else if (options.details !== undefined) error.details = options.details;
   if (options.cause !== undefined) error.cause = options.cause;
   if (options.hint !== undefined) error.hint = options.hint;
@@ -177,7 +187,12 @@ export function failure<C extends CoreCode>(code: C, message: string, options: F
 }
 
 /** For codes a contract declares itself; `status` is fixed by the contract file, never at a call site. */
-export function customFailure<C extends string>(code: C, status: number, message: string, options: FailureOptions & { retryable?: boolean } = {}): KestrelError<C> {
+export function customFailure<C extends string>(
+  code: C,
+  status: number,
+  message: string,
+  options: FailureOptions & { retryable?: boolean } = {},
+): KestrelError<C> {
   const error: Mutable<C> = { code, status, message, retryable: options.retryable ?? false };
   if (options.details !== undefined) error.details = options.details;
   if (options.cause !== undefined) error.cause = options.cause;
@@ -186,5 +201,10 @@ export function customFailure<C extends string>(code: C, status: number, message
 }
 
 export function isKestrelError(value: unknown): value is KestrelError {
-  return stringMember(value, "code") !== undefined && typeof memberOf(value, "status") === "number" && stringMember(value, "message") !== undefined && typeof memberOf(value, "retryable") === "boolean";
+  return (
+    stringMember(value, "code") !== undefined &&
+    typeof memberOf(value, "status") === "number" &&
+    stringMember(value, "message") !== undefined &&
+    typeof memberOf(value, "retryable") === "boolean"
+  );
 }

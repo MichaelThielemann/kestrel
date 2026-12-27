@@ -12,11 +12,18 @@ const element = (node: unknown): Attributed => boundaryCast<Attributed>(node, "d
 
 /** `html` as `turndown` converts it with the settings `markdownOf` follows. */
 export function turndownOf(html: string, { siteUrl, headingOffset = 0 }: MarkdownOptions = {}): string {
-  const service = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-", hr: "---", emDelimiter: "*" });
+  const service = new TurndownService({
+    headingStyle: "atx",
+    codeBlockStyle: "fenced",
+    bulletListMarker: "-",
+    hr: "---",
+    emDelimiter: "*",
+  });
   service.remove((node) => REMOVED.has(element(node).nodeName.toLowerCase()));
   service.addRule("heading", {
     filter: ["h1", "h2", "h3", "h4", "h5", "h6"],
-    replacement: (content, node) => `\n\n${"#".repeat(Math.min(6, Number(element(node).nodeName.charAt(1)) + headingOffset))} ${content.trim()}\n\n`,
+    replacement: (content, node) =>
+      `\n\n${"#".repeat(Math.min(6, Number(element(node).nodeName.charAt(1)) + headingOffset))} ${content.trim()}\n\n`,
   });
   service.addRule("link", {
     filter: (node) => element(node).nodeName === "A",
@@ -32,5 +39,8 @@ export function turndownOf(html: string, { siteUrl, headingOffset = 0 }: Markdow
       return src === null ? "" : `![${element(node).getAttribute("alt") ?? ""}](${src})`;
     },
   });
-  return service.turndown(html).replace(/\n{3,}/g, "\n\n").trim();
+  return service
+    .turndown(html)
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

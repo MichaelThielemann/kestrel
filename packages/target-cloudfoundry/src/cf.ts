@@ -30,14 +30,35 @@ export function cfRunner(env: NodeJS.ProcessEnv, redact?: (text: string) => stri
   return (args, options = {}) => {
     const timeoutMs = options.timeoutMs ?? 120_000;
     return new Promise((resolve, reject) => {
-      execFile("cf", [...args], { env: { ...env, CF_COLOR: "false", CF_TRACE: "false" }, timeout: timeoutMs, maxBuffer: MAX_OUTPUT, encoding: "utf8" }, (error, stdout, stderr) => {
-        if (error === null) resolve({ code: 0, stdout });
-        else if (error.code === "ENOENT") reject(new OpsError("the cf CLI is not on PATH, so the platform cannot be asked", 2, "target", { hint: "install it and log in with cf login" }));
-        else if (error.killed === true) reject(new CfUnfinished(`cf ${args[0] ?? ""} did not finish within ${Math.round(timeoutMs / 1000)} s`));
-        else if (typeof error.code === "number") resolve({ code: error.code, stdout, complaint: mayShowComplaint(args) ? shownComplaint(stderr, redact) : undefined });
-        else if (error.signal) reject(new CfUnfinished(`cf ${args[0] ?? ""} ended by ${error.signal}`));
-        else reject(new OpsError(`cf ${args[0] ?? ""} could not run: ${error.code ?? "cause unknown"}`, 1, "target"));
-      });
+      execFile(
+        "cf",
+        [...args],
+        {
+          env: { ...env, CF_COLOR: "false", CF_TRACE: "false" },
+          timeout: timeoutMs,
+          maxBuffer: MAX_OUTPUT,
+          encoding: "utf8",
+        },
+        (error, stdout, stderr) => {
+          if (error === null) resolve({ code: 0, stdout });
+          else if (error.code === "ENOENT")
+            reject(
+              new OpsError("the cf CLI is not on PATH, so the platform cannot be asked", 2, "target", {
+                hint: "install it and log in with cf login",
+              }),
+            );
+          else if (error.killed === true)
+            reject(new CfUnfinished(`cf ${args[0] ?? ""} did not finish within ${Math.round(timeoutMs / 1000)} s`));
+          else if (typeof error.code === "number")
+            resolve({
+              code: error.code,
+              stdout,
+              complaint: mayShowComplaint(args) ? shownComplaint(stderr, redact) : undefined,
+            });
+          else if (error.signal) reject(new CfUnfinished(`cf ${args[0] ?? ""} ended by ${error.signal}`));
+          else reject(new OpsError(`cf ${args[0] ?? ""} could not run: ${error.code ?? "cause unknown"}`, 1, "target"));
+        },
+      );
     });
   };
 }

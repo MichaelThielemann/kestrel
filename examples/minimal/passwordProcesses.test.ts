@@ -19,7 +19,13 @@ async function twoServers() {
   const open = async () => {
     const db = createPersistenceSqlite({ file });
     stores.push(db);
-    return { db, authn: await createAuthnMulti({ identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 100, adminPermission: "manage" }, db) };
+    return {
+      db,
+      authn: await createAuthnMulti(
+        { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 100, adminPermission: "manage" },
+        db,
+      ),
+    };
   };
   const [first, second] = [await open(), await open()];
   const { id } = expectOk(await first.authn.createUser({ username: "one", password: OLD }));
@@ -31,7 +37,10 @@ describe("two servers on one database", () => {
   it("keep the password an administrator sets on one while its user changes it on the other", async () => {
     const { first, second, id, signIn } = await twoServers();
     const own = await signIn(OLD);
-    const [, set] = await Promise.all([first.authn.changePassword(id, OLD, NEXT, own?.token), second.authn.setPassword(id, ADMINS)]);
+    const [, set] = await Promise.all([
+      first.authn.changePassword(id, OLD, NEXT, own?.token),
+      second.authn.setPassword(id, ADMINS),
+    ]);
     expectOk(set);
     expect([await signIn(OLD), await signIn(NEXT)]).toEqual([null, null]);
     expect(await signIn(ADMINS)).not.toBeNull();
@@ -40,7 +49,10 @@ describe("two servers on one database", () => {
 
   it("keep no session of a sign-in with a password that is replaced on the other one meanwhile", async () => {
     const { first, second, id } = await twoServers();
-    const [, set] = await Promise.all([first.authn.login({ username: "one", password: OLD }), second.authn.setPassword(id, ADMINS)]);
+    const [, set] = await Promise.all([
+      first.authn.login({ username: "one", password: OLD }),
+      second.authn.setPassword(id, ADMINS),
+    ]);
     expectOk(set);
     expect(expectOk(await first.db.findMany(SESSIONS, {})).items).toEqual([]);
   });

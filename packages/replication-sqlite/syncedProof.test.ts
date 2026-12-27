@@ -13,12 +13,18 @@ const PREFIX = "replica/";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const START = Date.UTC(2026, 0, 1);
-const PLACED: PlacedRestore = { applied: { generation: "20251231T235900Z", nonce: "n1", restoredAt: START }, origin: JSON.stringify({ kind: "upgrade", source: "b1", requestedAt: "2025-12-31T23:59:00.000Z", nonce: "n1" }) };
+const PLACED: PlacedRestore = {
+  applied: { generation: "20251231T235900Z", nonce: "n1", restoredAt: START },
+  origin: JSON.stringify({ kind: "upgrade", source: "b1", requestedAt: "2025-12-31T23:59:00.000Z", nonce: "n1" }),
+};
 
 function memoryBlobs() {
   const stored = new Map<string, Uint8Array>();
   const written: string[] = [];
-  const hooks: { refuses: (key: string) => boolean; onPut: (key: string) => void } = { refuses: () => false, onPut: () => undefined };
+  const hooks: { refuses: (key: string) => boolean; onPut: (key: string) => void } = {
+    refuses: () => false,
+    onPut: () => undefined,
+  };
   const blobs: Blobstore = {
     async put(key, data) {
       hooks.onPut(key);
@@ -33,7 +39,8 @@ function memoryBlobs() {
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return { blobs, stored, written, hooks };
 }
@@ -46,15 +53,37 @@ afterEach(() => {
 
 const isProof = (key: string): boolean => key.endsWith("/synced.json");
 
-function process(placedRestore: PlacedRestore | null = PLACED, memory = memoryBlobs(), startedAt = START, timing: { checkpointSeconds?: number; snapshotSeconds?: number } = {}) {
+function process(
+  placedRestore: PlacedRestore | null = PLACED,
+  memory = memoryBlobs(),
+  startedAt = START,
+  timing: { checkpointSeconds?: number; snapshotSeconds?: number } = {},
+) {
   const file = join(tempDir("kestrel-replication-synced-"), "live.db");
   const app = new DatabaseSync(file);
   cleanups.push(() => app.close());
   app.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   const clock = { at: startedAt };
   const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
-  const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => void warnings.push({ message, data }) };
-  const repl: Replication = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 60, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, ...timing }, memory.blobs, () => clock.at, { checkIntervalMs: 60_000, logger, ...(placedRestore === null ? {} : { placedRestore }) });
+  const logger = {
+    ...silentLogger,
+    warn: (message: string, data?: Record<string, unknown>) => void warnings.push({ message, data }),
+  };
+  const repl: Replication = createReplicationSqlite(
+    {
+      file,
+      prefix: PREFIX,
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 60,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: true,
+      ...timing,
+    },
+    memory.blobs,
+    () => clock.at,
+    { checkIntervalMs: 60_000, logger, ...(placedRestore === null ? {} : { placedRestore }) },
+  );
   let closed = false;
   const close = (): void => {
     if (!closed) repl.close();
@@ -72,7 +101,8 @@ function process(placedRestore: PlacedRestore | null = PLACED, memory = memoryBl
   return { ...memory, repl, clock, insert, proof, proofs, warnings, close };
 }
 
-const tookOf = async (run: ReturnType<typeof process>): Promise<number> => Number(Reflect.get(Object(await run.proof()), "durationMs"));
+const tookOf = async (run: ReturnType<typeof process>): Promise<number> =>
+  Number(Reflect.get(Object(await run.proof()), "durationMs"));
 
 describe("synced.json of a process that restored a placed generation", () => {
   it("is written at the end of every sync, also of one that ships nothing, and counts what the replica holds", async () => {
@@ -88,8 +118,16 @@ describe("synced.json of a process that restored a placed generation", () => {
       expect(run.written.length).toBeGreaterThan(writtenBefore);
       expect(run.written.at(-1)).toSatisfy(isProof);
       const status = await run.repl.status();
-      const listed = expectOk(await listReplica(run.blobs, PREFIX)).points.filter((point) => point.generation === status.generation && point.kind === "wal");
-      expect(await run.proof()).toEqual({ lineage: status.lineage, lastFrame: status.shippedFrames, segments: listed.length, at: run.clock.at, durationMs: await tookOf(run) });
+      const listed = expectOk(await listReplica(run.blobs, PREFIX)).points.filter(
+        (point) => point.generation === status.generation && point.kind === "wal",
+      );
+      expect(await run.proof()).toEqual({
+        lineage: status.lineage,
+        lastFrame: status.shippedFrames,
+        segments: listed.length,
+        at: run.clock.at,
+        durationMs: await tookOf(run),
+      });
     }
     expect(run.proofs()).toBe(5);
     expect([...run.stored.keys()].filter(isProof)).toHaveLength(1);
@@ -219,8 +257,12 @@ describe("synced.json of a process that restored a placed generation", () => {
     const fault = { after: Number.POSITIVE_INFINITY };
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the statement as this
     const original = StatementSync.prototype.get;
-    vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
-      if (this.sourceSQL.includes("wal_checkpoint") && fault.after-- <= 0) throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+    vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (
+      this: StatementSync,
+      ...args: Parameters<typeof original>
+    ) {
+      if (this.sourceSQL.includes("wal_checkpoint") && fault.after-- <= 0)
+        throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
       return original.apply(this, args);
     });
     return fault;
@@ -269,7 +311,9 @@ describe("synced.json of a process that restored a placed generation", () => {
     }
     expect(run.repl.health()).toEqual({ ok: true });
     expect(run.warnings).toHaveLength(1);
-    expect(run.warnings[0]?.message).toBe("replication/sqlite: could not write synced.json, which shows that the replica is current; the sync itself succeeded, and an automatic rollback will be held when nothing else reached the replica lately");
+    expect(run.warnings[0]?.message).toBe(
+      "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync itself succeeded, and an automatic rollback will be held when nothing else reached the replica lately",
+    );
     expect(JSON.stringify(run.warnings[0]?.data)).toContain("the store answered 503");
     run.hooks.refuses = () => false;
     expectOk(await run.repl.sync());

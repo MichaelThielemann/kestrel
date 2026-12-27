@@ -1,6 +1,15 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -42,7 +51,8 @@ function parseArgs(argv) {
     } else fail(`unknown argument ${arg}\n\n${USAGE}`);
   }
   if (!Number.isInteger(args.minutes) || args.minutes < 1) fail("--minutes needs a whole number of at least 1");
-  if (args.port !== null && (!Number.isInteger(args.port) || args.port < PORT_RANGE[0] || args.port > PORT_RANGE[1])) fail(`--port must be a whole number from ${PORT_RANGE[0]} to ${PORT_RANGE[1]}`);
+  if (args.port !== null && (!Number.isInteger(args.port) || args.port < PORT_RANGE[0] || args.port > PORT_RANGE[1]))
+    fail(`--port must be a whole number from ${PORT_RANGE[0]} to ${PORT_RANGE[1]}`);
   return args;
 }
 
@@ -62,7 +72,8 @@ function sh(cmd, args, options = {}) {
 function pickRuntime(wanted) {
   const candidates = wanted === null ? ["podman", "docker"] : [wanted];
   const found = candidates.find((name) => sh(name, ["--version"]).status === 0);
-  if (found === undefined) fail(`no container runtime found (tried ${candidates.join(", ")}); install podman or docker`);
+  if (found === undefined)
+    fail(`no container runtime found (tried ${candidates.join(", ")}); install podman or docker`);
   return found;
 }
 
@@ -132,13 +143,41 @@ function planYaml({ name, target, token, active, minutes, requests }) {
       `        replacementString: ${quote(`__Host-kestrel_token=${token}`)}`,
     );
   }
-  lines.push("  - type: openapi", "    parameters:", "      apiFile: /zap/plan/openapi.json", `      targetUrl: ${quote(target)}`, "      context: site");
+  lines.push(
+    "  - type: openapi",
+    "    parameters:",
+    "      apiFile: /zap/plan/openapi.json",
+    `      targetUrl: ${quote(target)}`,
+    "      context: site",
+  );
   lines.push("  - type: requestor", "    requests:");
-  for (const { url, code } of requests) lines.push(`      - url: ${quote(url)}`, "        method: GET", ...(code === undefined ? [] : [`        responseCode: ${code}`]));
+  for (const { url, code } of requests)
+    lines.push(
+      `      - url: ${quote(url)}`,
+      "        method: GET",
+      ...(code === undefined ? [] : [`        responseCode: ${code}`]),
+    );
   lines.push("  - type: spider", "    parameters:", "      context: site", `      maxDuration: ${minutes}`);
   lines.push("  - type: passiveScan-wait", "    parameters:", "      maxDuration: 5");
-  if (active) lines.push("  - type: activeScan", "    parameters:", "      context: site", `      maxScanDurationInMins: ${minutes}`, `      maxRuleDurationInMins: ${minutes}`);
-  if (token !== null) lines.push("  - type: requestor", "    requests:", `      - url: ${quote(`${target}/me`)}`, "        method: GET", "        responseCode: 200", `      - url: ${quote(`${target}/users`)}`, "        method: GET", "        responseCode: 200");
+  if (active)
+    lines.push(
+      "  - type: activeScan",
+      "    parameters:",
+      "      context: site",
+      `      maxScanDurationInMins: ${minutes}`,
+      `      maxRuleDurationInMins: ${minutes}`,
+    );
+  if (token !== null)
+    lines.push(
+      "  - type: requestor",
+      "    requests:",
+      `      - url: ${quote(`${target}/me`)}`,
+      "        method: GET",
+      "        responseCode: 200",
+      `      - url: ${quote(`${target}/users`)}`,
+      "        method: GET",
+      "        responseCode: 200",
+    );
   for (const template of ["traditional-json", "traditional-html"]) {
     lines.push(
       "  - type: report",
@@ -159,23 +198,46 @@ function runZap({ runtime, name, plan, token, outDir, planDir, proxyPort }) {
   const uid = process.getuid?.() ?? 1000;
   const gid = process.getgid?.() ?? 1000;
   const args = [
-    "run", "--rm", "--network", "host", "--user", `${uid}:${gid}`,
+    "run",
+    "--rm",
+    "--network",
+    "host",
+    "--user",
+    `${uid}:${gid}`,
     ...(runtime === "podman" ? ["--userns", "keep-id"] : []),
-    "--tmpfs", "/zap/home:rw,mode=1777",
-    "-v", `${outDir}:/zap/wrk:rw,Z`,
-    "-v", `${planDir}:/zap/plan:ro,Z`,
+    "--tmpfs",
+    "/zap/home:rw,mode=1777",
+    "-v",
+    `${outDir}:/zap/wrk:rw,Z`,
+    "-v",
+    `${planDir}:/zap/plan:ro,Z`,
     ZAP_IMAGE,
-    "zap.sh", "-cmd", "-silent", "-port", String(proxyPort), "-dir", "/zap/home", "-autorun", `/zap/plan/${name}.yaml`,
+    "zap.sh",
+    "-cmd",
+    "-silent",
+    "-port",
+    String(proxyPort),
+    "-dir",
+    "/zap/home",
+    "-autorun",
+    `/zap/plan/${name}.yaml`,
   ];
   log(`${name}: scanning`);
   const started = Date.now();
-  const result = spawnSync(runtime, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const result = spawnSync(runtime, args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   const raw = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   const output = token === null ? raw : raw.split(token).join("<token>");
   writeFileSync(join(outDir, `${name}.log`), output);
   const mismatch = output.split("\n").find((line) => line.startsWith("Difference in response code values"));
   if (mismatch !== undefined) log(`${name}: ${mismatch}`);
-  return { status: (result.status === 0 || result.status === 2) && mismatch === undefined ? 0 : result.status || 1, seconds: Math.round((Date.now() - started) / 1000) };
+  return {
+    status: (result.status === 0 || result.status === 2) && mismatch === undefined ? 0 : result.status || 1,
+    seconds: Math.round((Date.now() - started) / 1000),
+  };
 }
 
 function summarize(file) {
@@ -191,7 +253,10 @@ function summarize(file) {
         riskCode: Number(alert.riskcode),
         confidence: alert.confidence,
         count: Number(alert.count ?? (alert.instances ?? []).length),
-        uris: [...new Set((alert.instances ?? []).map((instance) => `${instance.method} ${instance.uri}`))].slice(0, 10),
+        uris: [...new Set((alert.instances ?? []).map((instance) => `${instance.method} ${instance.uri}`))].slice(
+          0,
+          10,
+        ),
       });
     }
   }
@@ -203,38 +268,89 @@ function gitInfo() {
   const head = sh("git", ["rev-parse", "HEAD"], { cwd: ROOT });
   const status = sh("git", ["status", "--porcelain"], { cwd: ROOT });
   const version = JSON.parse(readFileSync(join(ROOT, "packages", "core", "package.json"), "utf8")).version;
-  return { commit: head.status === 0 ? head.stdout.trim() : null, dirty: status.status !== 0 || status.stdout.trim() !== "", version };
+  return {
+    commit: head.status === 0 ? head.stdout.trim() : null,
+    dirty: status.status !== 0 || status.stdout.trim() !== "",
+    version,
+  };
 }
 
 async function seedSite(target, token) {
   const call = async (method, path, body) => {
-    const response = await fetch(`${target}${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const response = await fetch(`${target}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
     const text = await response.text();
     if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}: ${text.slice(0, 300)}`);
     return JSON.parse(text);
   };
   const draft = await call("POST", "/pages", { slug: "entwurf", title: "Draft page", status: "draft", locale: "de" });
-  const about = await call("POST", "/pages", { slug: "programm", title: "Programme", status: "published", locale: "de" });
+  const about = await call("POST", "/pages", {
+    slug: "programm",
+    title: "Programme",
+    status: "published",
+    locale: "de",
+  });
   const body = [{ type: "prose", props: { body: `<p><a href="kestrel:pages:${about.id}">Programme</a></p>` } }];
   const home = await call("POST", "/pages", { slug: "home", title: "Start", status: "published", body, locale: "de" });
   await call("PATCH", `/pages/${home.id}`, { locale: "en", slug: "home", title: "Home", status: "published" });
-  await call("PUT", "/settings", { locale: "de", title: "Site", description: "Reference instance", navigation: [{ label: "Start", path: "/" }] });
+  await call("PUT", "/settings", {
+    locale: "de",
+    title: "Site",
+    description: "Reference instance",
+    navigation: [{ label: "Start", path: "/" }],
+  });
   await call("PUT", "/redirects", { rules: [{ from: "/alt", to: "/programm" }] });
   return { home: home.id, about: about.id, draft: draft.id };
 }
 
 function apiRequests(target, seed) {
   const paths = [
-    "/health", "/me", "/pages", "/admin/pages", "/media", "/settings", "/roles", "/users", "/redirects", "/redirects.json", "/admin/audit",
-    "/admin/pages/tree", "/admin/references/broken", "/admin/links/broken", "/admin/insights/stats", "/admin/events/delivery",
-    `/pages/${seed.home}`, `/pages/${seed.home}?locale=en`, `/pages/${seed.about}`, `/pages/${seed.draft}`, `/admin/pages/${seed.draft}`,
-    `/admin/publish-status/pages/${seed.home}`, `/admin/references/to/pages/${seed.about}`,
+    "/health",
+    "/me",
+    "/pages",
+    "/admin/pages",
+    "/media",
+    "/settings",
+    "/roles",
+    "/users",
+    "/redirects",
+    "/redirects.json",
+    "/admin/audit",
+    "/admin/pages/tree",
+    "/admin/references/broken",
+    "/admin/links/broken",
+    "/admin/insights/stats",
+    "/admin/events/delivery",
+    `/pages/${seed.home}`,
+    `/pages/${seed.home}?locale=en`,
+    `/pages/${seed.about}`,
+    `/pages/${seed.draft}`,
+    `/admin/pages/${seed.draft}`,
+    `/admin/publish-status/pages/${seed.home}`,
+    `/admin/references/to/pages/${seed.about}`,
   ];
-  return paths.map((path) => ({ url: `${target}${path}`, code: path === "/me" || path === "/users" ? 200 : undefined }));
+  return paths.map((path) => ({
+    url: `${target}${path}`,
+    code: path === "/me" || path === "/users" ? 200 : undefined,
+  }));
 }
 
 function publicRequests(target) {
-  const paths = ["/health", "/pages", "/settings", "/redirects.json", "/site/", "/site/en", "/site/programm", "/site/alt", "/site/entwurf", "/does-not-exist"];
+  const paths = [
+    "/health",
+    "/pages",
+    "/settings",
+    "/redirects.json",
+    "/site/",
+    "/site/en",
+    "/site/programm",
+    "/site/alt",
+    "/site/entwurf",
+    "/does-not-exist",
+  ];
   return paths.map((path) => ({ url: `${target}${path}`, code: path === "/health" ? 200 : undefined }));
 }
 
@@ -242,7 +358,16 @@ function startServer({ port, dataDir, openapiFile, logFile }) {
   const logFd = openSync(logFile, "w");
   const env = { ...process.env, NODE_ENV: "production" };
   delete env.TEST;
-  const args = ["--disable-warning=ExperimentalWarning", join(ROOT, "scripts", "zap-serve.ts"), "--port", String(port), "--data", dataDir, "--openapi", openapiFile];
+  const args = [
+    "--disable-warning=ExperimentalWarning",
+    join(ROOT, "scripts", "zap-serve.ts"),
+    "--port",
+    String(port),
+    "--data",
+    dataDir,
+    "--openapi",
+    openapiFile,
+  ];
   return spawn(process.execPath, args, { cwd: ROOT, stdio: ["ignore", logFd, logFd], env, detached: true });
 }
 
@@ -282,9 +407,14 @@ async function main() {
   let exitCode = 0;
   try {
     await waitFor("the server to answer /health", async () => (await fetch(`${target}/health`)).ok, 120_000);
-    const login = await fetch(`${target}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ADMIN) });
+    const login = await fetch(`${target}/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(ADMIN),
+    });
     const token = (await login.json()).token;
-    if (typeof token !== "string") throw new Error(`login as ${ADMIN.username} answered ${login.status} without a token`);
+    if (typeof token !== "string")
+      throw new Error(`login as ${ADMIN.username} answered ${login.status} without a token`);
     log("seeding the site");
     const seed = await seedSite(target, token);
 
@@ -294,7 +424,14 @@ async function main() {
     ];
     const outcomes = [];
     for (const scan of scans) {
-      const plan = planYaml({ name: scan.name, target, token: scan.token, active: args.active, minutes: args.minutes, requests: scan.requests });
+      const plan = planYaml({
+        name: scan.name,
+        target,
+        token: scan.token,
+        active: args.active,
+        minutes: args.minutes,
+        requests: scan.requests,
+      });
       const ran = runZap({ runtime, name: scan.name, plan, token: scan.token, outDir: args.out, planDir, proxyPort });
       const reportFile = join(args.out, `${scan.name}.json`);
       const complete = ran.status === 0 && existsSync(reportFile);
@@ -302,12 +439,21 @@ async function main() {
         log(`${scan.name}: the scan failed (exit ${ran.status}); see ${join(args.out, `${scan.name}.log`)}`);
         exitCode = 1;
       }
-      outcomes.push({ name: scan.name, complete, seconds: ran.seconds, ...(complete ? summarize(reportFile) : { zapVersion: null, alerts: [] }) });
+      outcomes.push({
+        name: scan.name,
+        complete,
+        seconds: ran.seconds,
+        ...(complete ? summarize(reportFile) : { zapVersion: null, alerts: [] }),
+      });
     }
 
     const summary = {
       schema: 1,
-      tool: { name: "zaproxy", image: ZAP_IMAGE, version: outcomes.find((outcome) => outcome.zapVersion !== null)?.zapVersion ?? null },
+      tool: {
+        name: "zaproxy",
+        image: ZAP_IMAGE,
+        version: outcomes.find((outcome) => outcome.zapVersion !== null)?.zapVersion ?? null,
+      },
       target: { repo: "kestrel", ...gitInfo(), build: "examples/minimal, NODE_ENV=production, 127.0.0.1" },
       mode: args.active ? "active" : "baseline",
       finishedAt: new Date().toISOString(),
@@ -316,8 +462,11 @@ async function main() {
     writeFileSync(join(args.out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
     copyFileSync(join(work, "server.log"), join(args.out, "server.log"));
     for (const scan of summary.scans) {
-      log(`${scan.name}: ${scan.complete ? "complete" : "INCOMPLETE"} in ${scan.seconds}s, ${scan.alerts.length} alert type(s)`);
-      for (const alert of scan.alerts) log(`  ${alert.risk.padEnd(13)} ${alert.pluginId.padEnd(6)} ${alert.name} (${alert.count})`);
+      log(
+        `${scan.name}: ${scan.complete ? "complete" : "INCOMPLETE"} in ${scan.seconds}s, ${scan.alerts.length} alert type(s)`,
+      );
+      for (const alert of scan.alerts)
+        log(`  ${alert.risk.padEnd(13)} ${alert.pluginId.padEnd(6)} ${alert.name} (${alert.count})`);
     }
     log(`report: ${args.out}`);
   } catch (error) {

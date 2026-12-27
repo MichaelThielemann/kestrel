@@ -13,11 +13,15 @@ function quoted(path: string): string {
 
 /** The file the sandboxed `persistence-sqlite` entry of `input` opens, or why the project has none. */
 export function sandboxedDatabaseFile(input: BootInput): { ok: true; file: string } | { ok: false; message: string } {
-  const entry = input.config.modules.find((candidate) => (candidate.use.split(/[?#]/)[0] ?? candidate.use) === PERSISTENCE_SQLITE);
-  if (entry === undefined) return { ok: false, message: `--db needs the project's persistence to be ${PERSISTENCE_SQLITE}` };
+  const entry = input.config.modules.find(
+    (candidate) => (candidate.use.split(/[?#]/)[0] ?? candidate.use) === PERSISTENCE_SQLITE,
+  );
+  if (entry === undefined)
+    return { ok: false, message: `--db needs the project's persistence to be ${PERSISTENCE_SQLITE}` };
   const config: unknown = entry.config;
   const file = typeof config === "object" && config !== null && "file" in config ? config.file : undefined;
-  if (typeof file !== "string" || file === "" || file === ":memory:" || file.startsWith("file:")) return { ok: false, message: `--db needs ${PERSISTENCE_SQLITE} to be configured with a database file` };
+  if (typeof file !== "string" || file === "" || file === ":memory:" || file.startsWith("file:"))
+    return { ok: false, message: `--db needs ${PERSISTENCE_SQLITE} to be configured with a database file` };
   return { ok: true, file };
 }
 
@@ -40,7 +44,10 @@ export function copyDatabase(source: string, target: string): void {
     copyCompacted(resolve(source), target);
   } catch (cause) {
     const { message, hint } = describeThrown(`copying the database ${resolve(source)} to ${dirname(target)}`, cause);
-    throw new Error(`${message}; nothing was checked, and the database is unchanged${hint === undefined ? "" : `\nhint: ${hint}`}`, { cause });
+    throw new Error(
+      `${message}; nothing was checked, and the database is unchanged${hint === undefined ? "" : `\nhint: ${hint}`}`,
+      { cause },
+    );
   }
 }
 

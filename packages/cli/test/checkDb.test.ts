@@ -21,13 +21,25 @@ const FIXTURE = join(FIXTURES, "model-check");
 async function storedDatabase(dir: string, fields: Record<string, string>): Promise<string> {
   const file = join(dir, "stored.db");
   const db = createPersistenceSqlite({ file });
-  await createContentDefault({ types: { article: { kind: "multi", fields: boundaryCast<Record<string, "text">>(fields, "host") } } }, db);
+  await createContentDefault(
+    { types: { article: { kind: "multi", fields: boundaryCast<Record<string, "text">>(fields, "host") } } },
+    db,
+  );
   db.close();
   return file;
 }
 
 function listing(dir: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(dir).filter((name) => statSync(join(dir, name)).isFile()).map((name) => [name, createHash("sha256").update(readFileSync(join(dir, name))).digest("hex")]));
+  return Object.fromEntries(
+    readdirSync(dir)
+      .filter((name) => statSync(join(dir, name)).isFile())
+      .map((name) => [
+        name,
+        createHash("sha256")
+          .update(readFileSync(join(dir, name)))
+          .digest("hex"),
+      ]),
+  );
 }
 
 const report = (stdout: string): CheckReport => boundaryCast<CheckReport>(JSON.parse(stdout), "json");
@@ -42,7 +54,14 @@ describe("kestrel check --db", { timeout: 60_000 }, () => {
     expect(result.code).toBe(1);
     const parsed = report(result.stdout);
     expect(parsed.db?.file).toBe(file);
-    expect(parsed.db?.problems).toEqual([expect.objectContaining({ check: "model-field-removed", module: "content/default", severity: "error", stopsDeploy: true })]);
+    expect(parsed.db?.problems).toEqual([
+      expect.objectContaining({
+        check: "model-field-removed",
+        module: "content/default",
+        severity: "error",
+        stopsDeploy: true,
+      }),
+    ]);
     expect(parsed.warnings.filter((w) => w.code === "module-warning")).toEqual([]);
     expect(listing(dir)).toEqual(before);
     const human = await runCli(["check", "--root", dir, "--db", file]);
@@ -72,13 +91,25 @@ describe("kestrel check --db", { timeout: 60_000 }, () => {
     const dir = copyProject(MINIMAL, "check-db-migration");
     dirs.push(dir);
     const { modules } = await loadConfig(join(MINIMAL, "kestrel.config.ts"));
-    const model = boundaryCast<ContentModel>(modules.find(({ use }) => use === "@michaelthielemann/kestrel-content-default")?.config, "host");
+    const model = boundaryCast<ContentModel>(
+      modules.find(({ use }) => use === "@michaelthielemann/kestrel-content-default")?.config,
+      "host",
+    );
     const file = join(dir, "stored.db");
     const db = createPersistenceSqlite({ file });
     expectOk(await (await createContentDefault(model, db)).create("news", { title: "Opening", status: "draft" }));
     db.close();
-    const notApplied = (stdout: string) => report(stdout).warnings.filter((warning) => warning.code === "module-warning" && warning.check === "migration-not-applied");
-    expect(notApplied((await runCli(["check", "--json", "--root", dir, "--db", file])).stdout)).toEqual([expect.objectContaining({ module: "migrations/default", message: expect.stringContaining("(pages)") as unknown, hint: expect.stringContaining("migrations.apply") as unknown })]);
+    const notApplied = (stdout: string) =>
+      report(stdout).warnings.filter(
+        (warning) => warning.code === "module-warning" && warning.check === "migration-not-applied",
+      );
+    expect(notApplied((await runCli(["check", "--json", "--root", dir, "--db", file])).stdout)).toEqual([
+      expect.objectContaining({
+        module: "migrations/default",
+        message: expect.stringContaining("(pages)") as unknown,
+        hint: expect.stringContaining("migrations.apply") as unknown,
+      }),
+    ]);
     expect(notApplied((await runCli(["check", "--json", "--root", dir])).stdout)).toEqual([]);
   });
 

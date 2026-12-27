@@ -7,12 +7,21 @@ import config from "../vitest.config.ts";
 import { removeTempDirs, tempDir } from "../test-fixtures/tempDir.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const TEST_SOURCES = ["{packages,examples,scripts}/**/*.{test,fixture}.ts", "packages/**/{test,testing,__fixtures__}/**/*.ts"];
-const OWN_DIRECTORY = [/(?<!actual\.)\bmkdtemp\w*\b(?!:)/, /\bmkdir(?:Sync)?\s*\(\s*(?:join|resolve)\(\s*(?:tmpdir\(\)|process\.env\.TMPDIR)/];
+const TEST_SOURCES = [
+  "{packages,examples,scripts}/**/*.{test,fixture}.ts",
+  "packages/**/{test,testing,__fixtures__}/**/*.ts",
+];
+const OWN_DIRECTORY = [
+  /(?<!actual\.)\bmkdtemp\w*\b(?!:)/,
+  /\bmkdir(?:Sync)?\s*\(\s*(?:join|resolve)\(\s*(?:tmpdir\(\)|process\.env\.TMPDIR)/,
+];
 const makesOwnDirectory = (source: string): boolean => OWN_DIRECTORY.some((pattern) => pattern.test(source));
 
 function testSources(): string[] {
-  const found = globSync(TEST_SOURCES, { cwd: root, exclude: (path) => path.endsWith("node_modules") || path.endsWith("dist") });
+  const found = globSync(TEST_SOURCES, {
+    cwd: root,
+    exclude: (path) => path.endsWith("node_modules") || path.endsWith("dist"),
+  });
   return found.map((path) => path.replaceAll("\\", "/")).filter((path) => path !== "scripts/tempDirs.test.ts");
 }
 
@@ -34,9 +43,12 @@ describe("temporary directories of the tests", () => {
     expect(makesOwnDirectory(source)).toBe(true);
   });
 
-  it.each(['mkdtemp: async (prefix: string) => actual.mkdtemp(prefix),', 'mkdirSync(join(tempDir("a-"), "b"));'])("are not seen in %s", (source) => {
-    expect(makesOwnDirectory(source)).toBe(false);
-  });
+  it.each(["mkdtemp: async (prefix: string) => actual.mkdtemp(prefix),", 'mkdirSync(join(tempDir("a-"), "b"));'])(
+    "are not seen in %s",
+    (source) => {
+      expect(makesOwnDirectory(source)).toBe(false);
+    },
+  );
 
   it("are all tried when one cannot be removed, and the first failure is reported", () => {
     const outer = mkdtempSync(join(tmpdir(), "kestrel-temp-dirs-"));

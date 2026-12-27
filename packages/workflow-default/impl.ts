@@ -11,7 +11,18 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isKept, keptFailure, partedGaps } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
+import type {
+  HistoryEntry,
+  TransitionBlock,
+  TransitionOption,
+  Workflow,
+  WorkflowActor,
+  WorkflowDefinition,
+  WorkflowError,
+  WorkflowSchedule,
+  WorkflowStatus,
+  WorkflowTarget,
+} from "@michaelthielemann/kestrel-contracts/workflow";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
@@ -143,8 +154,13 @@ export function storageFailure(error: KestrelError): Err<WorkflowError> {
 }
 
 function contentError(error: KestrelError, hint?: string): WorkflowError {
-  const code = error.code === "NOT_FOUND" || error.code === "CONFLICT" || error.code === "VALIDATION" ? error.code : "TRANSIENT";
-  return failure(code, error.message, { ...(error.details === undefined ? {} : { details: error.details }), ...(hint === undefined || code === "TRANSIENT" ? {} : { hint }), cause: error });
+  const code =
+    error.code === "NOT_FOUND" || error.code === "CONFLICT" || error.code === "VALIDATION" ? error.code : "TRANSIENT";
+  return failure(code, error.message, {
+    ...(error.details === undefined ? {} : { details: error.details }),
+    ...(hint === undefined || code === "TRANSIENT" ? {} : { hint }),
+    cause: error,
+  });
 }
 
 interface Refusal {
@@ -157,14 +173,24 @@ type Reader = (locale?: string) => Promise<Result<ContentDocument | null, Workfl
 
 function unreadable(refused: MarkupRefused): Refusal {
   const { reason: code, path, locale, message } = refused;
-  const details = Object.entries(unjudgedFailure("workflow/default", refused, "keeps the document from standing live").details ?? {});
-  return { block: { code, details: Object.fromEntries(details.filter(([name]) => name !== "reason")) }, cause: `the HTML at ${path}${locale === undefined ? "" : ` (${locale})`} ${message}`, hint: MARKUP_FIXES[code] };
+  const details = Object.entries(
+    unjudgedFailure("workflow/default", refused, "keeps the document from standing live").details ?? {},
+  );
+  return {
+    block: { code, details: Object.fromEntries(details.filter(([name]) => name !== "reason")) },
+    cause: `the HTML at ${path}${locale === undefined ? "" : ` (${locale})`} ${message}`,
+    hint: MARKUP_FIXES[code],
+  };
 }
 
 const blocked = ({ block, cause, hint }: Refusal): WorkflowError =>
-  failure("CONFLICT", `workflow/default: transition blocked: ${cause}`, { details: { reason: "blocked" satisfies WorkflowReason, ...block }, ...(hint === undefined ? {} : { hint }) });
+  failure("CONFLICT", `workflow/default: transition blocked: ${cause}`, {
+    details: { reason: "blocked" satisfies WorkflowReason, ...block },
+    ...(hint === undefined ? {} : { hint }),
+  });
 
-const isLive = ({ definition }: ExpandedWorkflow, state: string | undefined): boolean => state !== undefined && definition.states[state]?.live === true;
+const isLive = ({ definition }: ExpandedWorkflow, state: string | undefined): boolean =>
+  state !== undefined && definition.states[state]?.live === true;
 
 function entryOf(row: HistoryRow): HistoryEntry {
   return {
@@ -176,7 +202,10 @@ function entryOf(row: HistoryRow): HistoryEntry {
     from: row.from,
     to: row.to,
     actor: { id: row.actorId, name: row.actorName },
-    scheduledBy: row.scheduledById === null && row.scheduledByName === null ? null : { id: row.scheduledById, name: row.scheduledByName },
+    scheduledBy:
+      row.scheduledById === null && row.scheduledByName === null
+        ? null
+        : { id: row.scheduledById, name: row.scheduledByName },
     comment: row.comment,
     at: row.at,
   };
@@ -197,44 +226,60 @@ function scheduleOf(row: ScheduleRow): WorkflowSchedule {
   };
 }
 
-const targetFilter = (target: WorkflowTarget): Record<string, string> => ({ collection: target.collection, documentId: target.documentId, locale: target.locale });
+const targetFilter = (target: WorkflowTarget): Record<string, string> => ({
+  collection: target.collection,
+  documentId: target.documentId,
+  locale: target.locale,
+});
 
-export async function createWorkflowDefault(config: WorkflowConfig, workflows: Readonly<Record<string, ExpandedWorkflow>>, deps: WorkflowDeps): Promise<WorkflowDefault> {
+export async function createWorkflowDefault(
+  config: WorkflowConfig,
+  workflows: Readonly<Record<string, ExpandedWorkflow>>,
+  deps: WorkflowDeps,
+): Promise<WorkflowDefault> {
   const { db, content, completeness, logger = silentLogger } = deps;
   const clock = deps.now ?? (() => Date.now());
   const model = content.model();
   const locales = model.locales !== undefined && model.locales.length > 0 ? model.locales : null;
   const defaultLocale = model.defaultLocale ?? locales?.[0] ?? NO_LOCALE;
 
-  const history = await db.ensureCollection(HISTORY, {
-    collection: "string",
-    documentId: "string",
-    locale: "string",
-    transition: "string",
-    from: "string",
-    to: "string",
-    actorId: "string",
-    actorName: "string",
-    scheduledById: "string",
-    scheduledByName: "string",
-    comment: "string",
-    at: "number",
-  }, { indexes: [["collection", "documentId", "locale", "at"]] });
+  const history = await db.ensureCollection(
+    HISTORY,
+    {
+      collection: "string",
+      documentId: "string",
+      locale: "string",
+      transition: "string",
+      from: "string",
+      to: "string",
+      actorId: "string",
+      actorName: "string",
+      scheduledById: "string",
+      scheduledByName: "string",
+      comment: "string",
+      at: "number",
+    },
+    { indexes: [["collection", "documentId", "locale", "at"]] },
+  );
   if (isErr(history)) throw new Error(`workflow/default: cannot prepare "${HISTORY}": ${history.error.message}`);
-  const schedules = await db.ensureCollection(SCHEDULES, {
-    collection: "string",
-    documentId: "string",
-    locale: "string",
-    transition: "string",
-    at: "number",
-    byId: "string",
-    byName: "string",
-    createdAt: "number",
-    state: "string",
-    blocked: "json",
-    claimedUntil: "number",
-    announced: "boolean",
-  }, { indexes: [["state", "at"]] });
+  const schedules = await db.ensureCollection(
+    SCHEDULES,
+    {
+      collection: "string",
+      documentId: "string",
+      locale: "string",
+      transition: "string",
+      at: "number",
+      byId: "string",
+      byName: "string",
+      createdAt: "number",
+      state: "string",
+      blocked: "json",
+      claimedUntil: "number",
+      announced: "boolean",
+    },
+    { indexes: [["state", "at"]] },
+  );
   if (isErr(schedules)) throw new Error(`workflow/default: cannot prepare "${SCHEDULES}": ${schedules.error.message}`);
 
   const newest = await db.findMany<HistoryRow>(HISTORY, {}, { sort: { at: "desc" }, limit: 1 });
@@ -244,22 +289,40 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return last;
   };
 
-  const definitions: Record<string, WorkflowDefinition> = Object.fromEntries(Object.entries(workflows).map(([name, expanded]) => [name, expanded.definition]));
+  const definitions: Record<string, WorkflowDefinition> = Object.fromEntries(
+    Object.entries(workflows).map(([name, expanded]) => [name, expanded.definition]),
+  );
 
   const locate = (target: WorkflowTarget): Located | null => {
     const workflow = Object.hasOwn(workflows, target.collection) ? workflows[target.collection] : undefined;
     if (workflow === undefined) return null;
-    if (locales === null ? target.locale !== NO_LOCALE && target.locale !== defaultLocale : !locales.includes(target.locale)) return null;
+    if (
+      locales === null
+        ? target.locale !== NO_LOCALE && target.locale !== defaultLocale
+        : !locales.includes(target.locale)
+    )
+      return null;
     return { workflow, target: { ...target, locale: workflow.localized ? target.locale : defaultLocale } };
   };
 
   const noTarget = ({ collection, locale }: WorkflowTarget): WorkflowError =>
     Object.hasOwn(workflows, collection)
-      ? failure("NOT_FOUND", `workflow/default: locale "${locale}" is not configured`, { details: { reason: "unknown-locale" satisfies WorkflowReason } })
-      : failure("NOT_FOUND", `workflow/default: "${collection}" has no workflow`, { details: { reason: "no-workflow" satisfies WorkflowReason } });
+      ? failure("NOT_FOUND", `workflow/default: locale "${locale}" is not configured`, {
+          details: { reason: "unknown-locale" satisfies WorkflowReason },
+        })
+      : failure("NOT_FOUND", `workflow/default: "${collection}" has no workflow`, {
+          details: { reason: "no-workflow" satisfies WorkflowReason },
+        });
 
-  const read = async (located: Located, locale = located.target.locale): Promise<Result<ContentDocument | null, WorkflowError>> => {
-    const got = await content.get(located.target.collection, located.target.documentId, locales === null ? {} : { locale, fallback: false });
+  const read = async (
+    located: Located,
+    locale = located.target.locale,
+  ): Promise<Result<ContentDocument | null, WorkflowError>> => {
+    const got = await content.get(
+      located.target.collection,
+      located.target.documentId,
+      locales === null ? {} : { locale, fallback: false },
+    );
     if (isErr(got)) return err(contentError(got.error));
     return ok(got.value);
   };
@@ -278,13 +341,25 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return typeof value === "string" && Object.hasOwn(definition.states, value) ? value : null;
   };
 
-  const latestBy = async (target: WorkflowTarget, transitions: readonly string[]): Promise<Result<HistoryRow | null, WorkflowError>> => {
-    const page = await db.findMany<HistoryRow>(HISTORY, { ...targetFilter(target), transition: { in: [...transitions] } }, { sort: { at: "desc" }, limit: 1 });
+  const latestBy = async (
+    target: WorkflowTarget,
+    transitions: readonly string[],
+  ): Promise<Result<HistoryRow | null, WorkflowError>> => {
+    const page = await db.findMany<HistoryRow>(
+      HISTORY,
+      { ...targetFilter(target), transition: { in: [...transitions] } },
+      { sort: { at: "desc" }, limit: 1 },
+    );
     if (isErr(page)) return err(storageError(page.error));
     return ok(page.value.items[0] ?? null);
   };
 
-  const incomplete = async (located: Located, document: ContentDocument, readIn: Reader, kept: KeptFields | undefined): Promise<Result<Refusal | null, WorkflowError>> => {
+  const incomplete = async (
+    located: Located,
+    document: ContentDocument,
+    readIn: Reader,
+    kept: KeptFields | undefined,
+  ): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
     const documents = [{ ...(locales === null ? {} : { locale: target.locale }), document }];
     for (const locale of workflow.localized ? [] : (locales ?? [])) {
@@ -296,17 +371,39 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     const fields = model.types[target.collection]?.fields ?? {};
     const named = `workflow/default: ${target.collection} "${target.documentId}" cannot go live`;
     try {
-      const { shown: found, hidden } = partedGaps(kept, { type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
+      const { shown: found, hidden } = partedGaps(
+        kept,
+        { type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) },
+        documents,
+      );
       if (hidden.length > 0) return err(keptFailure("kept-required", named, hidden));
-      return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: incompleteHint(found, [target.locale, defaultLocale]) });
+      return ok(
+        found === null
+          ? null
+          : {
+              block: { code: "incomplete", details: { ...found } },
+              cause: incompleteCause(found),
+              hint: incompleteHint(found, [target.locale, defaultLocale]),
+            },
+      );
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
       const field = fieldAt(thrown.path);
-      return isKept(kept, field) ? err(keptFailure("kept-invalid", named, [field], { refusal: `${thrown.message} at ${thrown.path}` })) : ok(unreadable(thrown));
+      return isKept(kept, field)
+        ? err(keptFailure("kept-invalid", named, [field], { refusal: `${thrown.message} at ${thrown.path}` }))
+        : ok(unreadable(thrown));
     }
   };
 
-  const refusalOf = async (located: Located, document: ContentDocument, readIn: Reader, from: string, name: string, judged: WorkflowActor, kept?: KeptFields): Promise<Result<Refusal | null, WorkflowError>> => {
+  const refusalOf = async (
+    located: Located,
+    document: ContentDocument,
+    readIn: Reader,
+    from: string,
+    name: string,
+    judged: WorkflowActor,
+    kept?: KeptFields,
+  ): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
     const conditions = workflow.when[name] ?? [];
     for (const condition of conditions) {
@@ -317,16 +414,29 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
         if (isErr(master)) return master;
         const states = condition.defaultLocaleIn;
         const state = master.value === null ? null : stateIn(master.value, workflow.definition);
-        if (state === null || !states.includes(state)) return ok({ block: { code: "defaultLocale", details: { locale: defaultLocale, states } }, cause: `the ${defaultLocale} version is not in ${states.join(" or ")}` });
+        if (state === null || !states.includes(state))
+          return ok({
+            block: { code: "defaultLocale", details: { locale: defaultLocale, states } },
+            cause: `the ${defaultLocale} version is not in ${states.join(" or ")}`,
+          });
       } else {
         const transitions = condition.notBy;
         const latest = await latestBy(target, transitions);
         if (isErr(latest)) return latest;
-        if (latest.value === null) return ok({ block: { code: "unknownActor", details: { transitions } }, cause: `who ran ${transitions.join(" or ")} is not recorded` });
-        if (judged.id !== null && latest.value.actorId === judged.id) return ok({ block: { code: "sameActor", details: { transitions } }, cause: `the person who ran ${transitions.join(" or ")} cannot run this one as well` });
+        if (latest.value === null)
+          return ok({
+            block: { code: "unknownActor", details: { transitions } },
+            cause: `who ran ${transitions.join(" or ")} is not recorded`,
+          });
+        if (judged.id !== null && latest.value.actorId === judged.id)
+          return ok({
+            block: { code: "sameActor", details: { transitions } },
+            cause: `the person who ran ${transitions.join(" or ")} cannot run this one as well`,
+          });
       }
     }
-    const asksForFields = conditions.includes("complete") || isLive(workflow, workflow.definition.transitions[name]?.to);
+    const asksForFields =
+      conditions.includes("complete") || isLive(workflow, workflow.definition.transitions[name]?.to);
     return asksForFields && !isLive(workflow, from) ? incomplete(located, document, readIn, kept) : ok(null);
   };
 
@@ -335,25 +445,74 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     if (located === null) return err(noTarget(request.target));
     const { target, workflow } = located;
     const transition = workflow.definition.transitions[request.transition];
-    if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`, { hint: `name the transition "${request.transition}" in the workflow of "${target.collection}" again, or plan one it has` }));
+    if (transition === undefined)
+      return err(
+        failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`, {
+          hint: `name the transition "${request.transition}" in the workflow of "${target.collection}" again, or plan one it has`,
+        }),
+      );
     const comment = storableTexts(request.comment ?? null) || null;
-    if (transition.comment === "none" && comment !== null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" of "${target.collection}" takes no comment, and one was sent`, { details: { reason: "comment-not-taken" satisfies WorkflowReason, transition: request.transition }, hint: `leave the comment out, or set comment to "optional" for "${request.transition}" in the workflow of "${target.collection}"` }));
-    if (transition.comment === "required" && (comment === null || comment.trim() === "")) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
+    if (transition.comment === "none" && comment !== null)
+      return err(
+        failure(
+          "VALIDATION",
+          `workflow/default: "${request.transition}" of "${target.collection}" takes no comment, and one was sent`,
+          {
+            details: { reason: "comment-not-taken" satisfies WorkflowReason, transition: request.transition },
+            hint: `leave the comment out, or set comment to "optional" for "${request.transition}" in the workflow of "${target.collection}"`,
+          },
+        ),
+      );
+    if (transition.comment === "required" && (comment === null || comment.trim() === ""))
+      return err(
+        failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, {
+          details: { reason: "comment" satisfies WorkflowReason },
+        }),
+      );
     const readIn = readerOf(located);
     const current = await readIn();
     if (isErr(current)) return current;
     const document = current.value;
-    if (document === null) return err(failure("NOT_FOUND", `workflow/default: no ${target.collection} "${target.documentId}"`));
+    if (document === null)
+      return err(failure("NOT_FOUND", `workflow/default: no ${target.collection} "${target.documentId}"`));
     if (request.expectedUpdatedAt !== undefined && document.updatedAt !== request.expectedUpdatedAt) {
-      return err(failure("CONFLICT", "workflow/default: the document changed since it was read", { details: { reason: "stale" satisfies WorkflowReason, updatedAt: document.updatedAt } }));
+      return err(
+        failure("CONFLICT", "workflow/default: the document changed since it was read", {
+          details: { reason: "stale" satisfies WorkflowReason, updatedAt: document.updatedAt },
+        }),
+      );
     }
     const from = stateIn(document, workflow.definition);
-    if (from === null || !transition.from.includes(from)) return err(failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, { details: { reason: "state" satisfies WorkflowReason, state: from } }));
-    const refusal = await refusalOf(located, document, readIn, from, request.transition, request.scheduledBy ?? request.actor, request.keptFields);
+    if (from === null || !transition.from.includes(from))
+      return err(
+        failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, {
+          details: { reason: "state" satisfies WorkflowReason, state: from },
+        }),
+      );
+    const refusal = await refusalOf(
+      located,
+      document,
+      readIn,
+      from,
+      request.transition,
+      request.scheduledBy ?? request.actor,
+      request.keptFields,
+    );
     if (isErr(refusal)) return refusal;
     if (refusal.value !== null) return err(blocked(refusal.value));
-    const written = await content.update(target.collection, target.documentId, { [workflow.definition.field]: transition.to }, locales === null ? {} : { locale: target.locale });
-    if (isErr(written)) return err(contentError(written.error, request.scheduledBy === undefined ? undefined : "correct the document and plan the transition again"));
+    const written = await content.update(
+      target.collection,
+      target.documentId,
+      { [workflow.definition.field]: transition.to },
+      locales === null ? {} : { locale: target.locale },
+    );
+    if (isErr(written))
+      return err(
+        contentError(
+          written.error,
+          request.scheduledBy === undefined ? undefined : "correct the document and plan the transition again",
+        ),
+      );
     const scheduledBy = request.scheduledBy ?? null;
     const row = await db.createOne<HistoryRow>(HISTORY, {
       id: randomUUID(),
@@ -373,13 +532,23 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
   };
 
   const schedulesOf = async (target: WorkflowTarget): Promise<Result<ScheduleRow[], WorkflowError>> => {
-    const page = await db.findMany<ScheduleRow>(SCHEDULES, targetFilter(target), { sort: { at: "asc", createdAt: "asc" } });
+    const page = await db.findMany<ScheduleRow>(SCHEDULES, targetFilter(target), {
+      sort: { at: "asc", createdAt: "asc" },
+    });
     if (isErr(page)) return err(storageError(page.error));
     return ok(page.value.items);
   };
 
-  const markMissed = async (row: ScheduleRow, held: Record<string, unknown>, block: TransitionBlock): Promise<Result<boolean, WorkflowError>> => {
-    const marked = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held }, { state: "missed", blocked: block, claimedUntil: 0, announced: instance.reportsMissed ? false : null });
+  const markMissed = async (
+    row: ScheduleRow,
+    held: Record<string, unknown>,
+    block: TransitionBlock,
+  ): Promise<Result<boolean, WorkflowError>> => {
+    const marked = await db.updateMany<ScheduleRow>(
+      SCHEDULES,
+      { id: row.id, ...held },
+      { state: "missed", blocked: block, claimedUntil: 0, announced: instance.reportsMissed ? false : null },
+    );
     if (isErr(marked)) return storageFailure(marked.error);
     return ok(marked.value === 1);
   };
@@ -388,14 +557,17 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     if (error.code === "NOT_FOUND") return { code: "gone" };
     if (error.code !== "CONFLICT" && error.code !== "VALIDATION") return null;
     const details = error.details ?? {};
-    if (details.reason === "blocked" && typeof details.code === "string") return { code: details.code, ...(isRecord(details.details) ? { details: details.details } : {}) };
+    if (details.reason === "blocked" && typeof details.code === "string")
+      return { code: details.code, ...(isRecord(details.details) ? { details: details.details } : {}) };
     return { code: details.reason === "state" ? "state" : "invalid", details: { message: error.message } };
   };
 
   const lateBlock = (row: ScheduleRow, now: number): TransitionBlock | null => {
     const workflow = Object.hasOwn(workflows, row.collection) ? workflows[row.collection] : undefined;
     const intoLive = workflow !== undefined && isLive(workflow, workflow.definition.transitions[row.transition]?.to);
-    return intoLive && now - row.at > config.latenessSeconds * 1000 ? { code: "late", details: { at: row.at, latenessSeconds: config.latenessSeconds } } : null;
+    return intoLive && now - row.at > config.latenessSeconds * 1000
+      ? { code: "late", details: { at: row.at, latenessSeconds: config.latenessSeconds } }
+      : null;
   };
 
   const removeRows = async (filter: Record<string, unknown>): Promise<Result<void, WorkflowError>> => {
@@ -453,22 +625,45 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       const located = locate(target);
       if (located === null) return err(noTarget(target));
       const transition = located.workflow.definition.transitions[name];
-      if (transition === undefined || !transition.schedulable) return err(failure("VALIDATION", `workflow/default: "${name}" of "${target.collection}" cannot be scheduled`));
-      if (!Number.isFinite(at) || at <= clock()) return err(failure("VALIDATION", "workflow/default: a schedule must lie in the future"));
+      if (transition === undefined || !transition.schedulable)
+        return err(failure("VALIDATION", `workflow/default: "${name}" of "${target.collection}" cannot be scheduled`));
+      if (!Number.isFinite(at) || at <= clock())
+        return err(failure("VALIDATION", "workflow/default: a schedule must lie in the future"));
       const current = await read(located);
       if (isErr(current)) return current;
-      if (current.value === null) return err(failure("NOT_FOUND", `workflow/default: no ${target.collection} "${target.documentId}"`));
+      if (current.value === null)
+        return err(failure("NOT_FOUND", `workflow/default: no ${target.collection} "${target.documentId}"`));
       const planned = await schedulesOf(located.target);
       if (isErr(planned)) return planned;
       const reachable = new Set<string | null>([stateIn(current.value, located.workflow.definition)]);
-      for (const row of planned.value) if (row.state === "pending" && row.transition !== name && row.at < at) reachable.add(located.workflow.definition.transitions[row.transition]?.to ?? null);
+      for (const row of planned.value)
+        if (row.state === "pending" && row.transition !== name && row.at < at)
+          reachable.add(located.workflow.definition.transitions[row.transition]?.to ?? null);
       if (!transition.from.some((state) => reachable.has(state))) {
         const states = [...reachable].filter((state) => state !== null);
-        return err(failure("CONFLICT", `workflow/default: "${name}" starts from ${transition.from.join(" or ")}; the document will be in ${states.join(" or ") || "no state"}`, { details: { reason: "state" satisfies WorkflowReason } }));
+        return err(
+          failure(
+            "CONFLICT",
+            `workflow/default: "${name}" starts from ${transition.from.join(" or ")}; the document will be in ${states.join(" or ") || "no state"}`,
+            { details: { reason: "state" satisfies WorkflowReason } },
+          ),
+        );
       }
       const replaced = await db.deleteMany(SCHEDULES, { ...targetFilter(located.target), transition: name });
       if (isErr(replaced)) return err(storageError(replaced.error));
-      const created = await db.createOne<ScheduleRow>(SCHEDULES, { id: randomUUID(), ...targetFilter(located.target), transition: name, at, byId: by.id, byName: by.name, createdAt: clock(), state: "pending", blocked: null, claimedUntil: 0, announced: null });
+      const created = await db.createOne<ScheduleRow>(SCHEDULES, {
+        id: randomUUID(),
+        ...targetFilter(located.target),
+        transition: name,
+        at,
+        byId: by.id,
+        byName: by.name,
+        createdAt: clock(),
+        state: "pending",
+        blocked: null,
+        claimedUntil: 0,
+        announced: null,
+      });
       if (isErr(created)) return err(storageError(created.error));
       return ok(scheduleOf(created.value));
     },
@@ -490,7 +685,11 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
 
     async claimDue(): Promise<Result<ClaimedDue, WorkflowError>> {
       const now = clock();
-      const due = await db.findMany<ScheduleRow>(SCHEDULES, { state: { in: ["pending", "running"] }, at: { lte: now }, claimedUntil: { lt: now } }, { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch });
+      const due = await db.findMany<ScheduleRow>(
+        SCHEDULES,
+        { state: { in: ["pending", "running"] }, at: { lte: now }, claimedUntil: { lt: now } },
+        { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch },
+      );
       if (isErr(due)) return err(storageError(due.error));
       const won: WorkflowSchedule[] = [];
       let late = 0;
@@ -503,7 +702,11 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
           if (marked.value) late += 1;
           continue;
         }
-        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...free }, { state: "pending", claimedUntil: now + config.claimSeconds * 1000 });
+        const claimed = await db.updateMany<ScheduleRow>(
+          SCHEDULES,
+          { id: row.id, ...free },
+          { state: "pending", claimedUntil: now + config.claimSeconds * 1000 },
+        );
         if (isErr(claimed)) return err(storageError(claimed.error));
         if (claimed.value === 1) won.push(scheduleOf(row));
       }
@@ -522,10 +725,19 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
         if (isErr(marked)) return marked;
         return ok(marked.value ? { missed: late } : { skipped: "gone" });
       }
-      const taken = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, ...held("pending") }, { state: "running" });
+      const taken = await db.updateMany<ScheduleRow>(
+        SCHEDULES,
+        { id: row.id, ...held("pending") },
+        { state: "running" },
+      );
       if (isErr(taken)) return err(storageError(taken.error));
       if (taken.value !== 1) return ok({ skipped: "gone" });
-      const done = await run({ target: { collection: row.collection, documentId: row.documentId, locale: row.locale }, transition: row.transition, actor: { id: null, name: config.scheduleMarker }, scheduledBy: { id: row.byId, name: row.byName } });
+      const done = await run({
+        target: { collection: row.collection, documentId: row.documentId, locale: row.locale },
+        transition: row.transition,
+        actor: { id: null, name: config.scheduleMarker },
+        scheduledBy: { id: row.byId, name: row.byName },
+      });
       if (isErr(done)) {
         const block = missedBlock(done.error);
         if (block === null) {
@@ -538,7 +750,19 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
         if (block.code === "invalid") {
           const { id, collection, documentId, locale, transition } = row;
           const { message: error, hint } = done.error;
-          logWarn(logger, "workflow/default: a planned transition was refused and did not run; the schedule is marked missed", { scheduleId: id, collection, documentId, locale, transition, error, ...(hint === undefined ? {} : { hint }) });
+          logWarn(
+            logger,
+            "workflow/default: a planned transition was refused and did not run; the schedule is marked missed",
+            {
+              scheduleId: id,
+              collection,
+              documentId,
+              locale,
+              transition,
+              error,
+              ...(hint === undefined ? {} : { hint }),
+            },
+          );
         }
         return ok({ missed: block });
       }
@@ -570,7 +794,12 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       let changed = 0;
       const updates = [
         () => db.updateMany<HistoryRow>(HISTORY, { actorId: fromId }, { actorId: target.id, actorName: target.name }),
-        () => db.updateMany<HistoryRow>(HISTORY, { scheduledById: fromId }, { scheduledById: target.id, scheduledByName: target.name }),
+        () =>
+          db.updateMany<HistoryRow>(
+            HISTORY,
+            { scheduledById: fromId },
+            { scheduledById: target.id, scheduledByName: target.name },
+          ),
         () => db.updateMany<ScheduleRow>(SCHEDULES, { byId: fromId }, { byId: target.id, byName: target.name }),
       ];
       for (const update of updates) {

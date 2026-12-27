@@ -65,5 +65,8 @@ export function tooLongSentence(text: string, limit: number): string {
  * and the `limit`. `where` is the module that refuses, such as `media/default`.
  */
 export function tooLong(where: string, field: string, text: string, limit: number): KestrelError<"VALIDATION"> {
-  return failure("VALIDATION", `${where}: ${field} ${tooLongSentence(text, limit)}`, { details: { reason: "too-long", field, limit }, hint: `shorten it to at most ${limit} characters` });
+  return failure("VALIDATION", `${where}: ${field} ${tooLongSentence(text, limit)}`, {
+    details: { reason: "too-long", field, limit },
+    hint: `shorten it to at most ${limit} characters`,
+  });
 }

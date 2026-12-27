@@ -9,7 +9,11 @@ import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { OFFLINE_COMMAND, refusalOf, runShapeMigrations } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import {
+  OFFLINE_COMMAND,
+  refusalOf,
+  runShapeMigrations,
+} from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
@@ -57,7 +61,10 @@ async function copyWithSiblings(file: string, dir: string): Promise<string> {
 }
 
 interface PersistenceSqliteModule {
-  createPersistenceSqlite(config: { file: string; incompatibleColumns?: "warn" }, deps?: { logger?: unknown }): Persistence & { close(): void };
+  createPersistenceSqlite(
+    config: { file: string; incompatibleColumns?: "warn" },
+    deps?: { logger?: unknown },
+  ): Persistence & { close(): void };
 }
 
 async function loadProjectPersistenceSqlite(root: string): Promise<PersistenceSqliteModule | undefined> {
@@ -85,7 +92,12 @@ function siteDefaultRoutes(config: unknown): Pick<DataContentModel, "routes" | "
   }
   const mounts = config.mounts;
   const target = typeof config.mountTarget === "string" ? { target: config.mountTarget } : {};
-  return { routes, ...(isRecord(mounts) && typeof mounts.type === "string" && typeof mounts.field === "string" ? { mounts: { type: mounts.type, field: mounts.field, ...target } } : {}) };
+  return {
+    routes,
+    ...(isRecord(mounts) && typeof mounts.type === "string" && typeof mounts.field === "string"
+      ? { mounts: { type: mounts.type, field: mounts.field, ...target } }
+      : {}),
+  };
 }
 
 const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }> = [
@@ -93,19 +105,28 @@ const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }>
   { rule: "data/site-media-leftovers", modules: ["blobstore-filesystem", "delivery-static"] },
   { rule: "data/blobstore-tmp-suffix", modules: ["blobstore-filesystem"] },
   { rule: "data/undelivered-outputs", modules: ["delivery-static"] },
-  ...["data/unclean-html", "data/deep-html", "data/undeclared-content"].map((rule) => ({ rule, modules: ["validate-jsonschema"] })),
+  ...["data/unclean-html", "data/deep-html", "data/undeclared-content"].map((rule) => ({
+    rule,
+    modules: ["validate-jsonschema"],
+  })),
 ];
 
 const MODEL_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }> = [
   { rule: "data/underscore-field-stored", modules: ["content-default"] },
   { rule: "data/translation-slug", modules: ["content-default", "site-default"] },
-  ...["data/inherited-noindex", "data/inherited-values"].map((rule) => ({ rule, modules: ["content-default", "delivery-static"] })),
+  ...["data/inherited-noindex", "data/inherited-values"].map((rule) => ({
+    rule,
+    modules: ["content-default", "delivery-static"],
+  })),
 ];
 
 function configLoadFailedFinding(problem: string, plugin: UpgradePlugin | undefined): Finding {
   const builtInModel = plugin?.dataModel === undefined;
-  const skipped = [...(builtInModel ? MODEL_CHECKS : []), ...CONFIG_CHECKS].map((check) => `${check.rule} (${check.modules.join(", ")})`).join(", ");
-  const hookless = plugin !== undefined && builtInModel ? `, and the "${plugin.kind}" plugin provides no dataModel hook` : "";
+  const skipped = [...(builtInModel ? MODEL_CHECKS : []), ...CONFIG_CHECKS]
+    .map((check) => `${check.rule} (${check.modules.join(", ")})`)
+    .join(", ");
+  const hookless =
+    plugin !== undefined && builtInModel ? `, and the "${plugin.kind}" plugin provides no dataModel hook` : "";
   return {
     id: "data/config-load-failed",
     rule: "data/config-load-failed",
@@ -124,11 +145,17 @@ function configLoadFailedFinding(problem: string, plugin: UpgradePlugin | undefi
 
 function builtInDataModel(configs: ModuleConfigs): DataContentModel | undefined {
   const model = contentDefaultModel(configs.configs.get("content-default"));
-  const routes = configs.configs.has("site-default") ? siteDefaultRoutes(configs.configs.get("site-default")) : undefined;
+  const routes = configs.configs.has("site-default")
+    ? siteDefaultRoutes(configs.configs.get("site-default"))
+    : undefined;
   return model === undefined || routes === undefined ? model : { ...model, ...routes };
 }
 
-async function activeDataModel(root: string, configs: ModuleConfigs, plugin: UpgradePlugin | undefined): Promise<{ model?: DataContentModel | undefined; issues: Finding[] }> {
+async function activeDataModel(
+  root: string,
+  configs: ModuleConfigs,
+  plugin: UpgradePlugin | undefined,
+): Promise<{ model?: DataContentModel | undefined; issues: Finding[] }> {
   if (plugin?.dataModel === undefined) return { model: builtInDataModel(configs), issues: [] };
   try {
     return { model: await plugin.dataModel(root), issues: [] };
@@ -137,7 +164,12 @@ async function activeDataModel(root: string, configs: ModuleConfigs, plugin: Upg
   }
 }
 
-async function pluginDataFindings(db: Persistence, root: string, plugin: UpgradePlugin | undefined, model: DataContentModel | undefined): Promise<Finding[]> {
+async function pluginDataFindings(
+  db: Persistence,
+  root: string,
+  plugin: UpgradePlugin | undefined,
+  model: DataContentModel | undefined,
+): Promise<Finding[]> {
   if (plugin?.dataFindings === undefined) return [];
   try {
     return [...(await plugin.dataFindings(db, root, model))];
@@ -149,7 +181,8 @@ async function pluginDataFindings(db: Persistence, root: string, plugin: Upgrade
 function contentFieldsOf(model: DataContentModel): Array<{ typeName: string; field: string; localized: boolean }> {
   const out: Array<{ typeName: string; field: string; localized: boolean }> = [];
   for (const [typeName, type] of Object.entries(model.types)) {
-    for (const [field, def] of Object.entries(type.fields)) out.push({ typeName, field, localized: def.localized === true });
+    for (const [field, def] of Object.entries(type.fields))
+      out.push({ typeName, field, localized: def.localized === true });
   }
   return out;
 }
@@ -164,7 +197,11 @@ function localesOf(model: DataContentModel): string[] {
   return model.locales === undefined ? [] : [...model.locales];
 }
 
-async function underscoreFieldCounts(file: string, db: Persistence, contentModel: DataContentModel): Promise<Record<string, Record<string, number | null>>> {
+async function underscoreFieldCounts(
+  file: string,
+  db: Persistence,
+  contentModel: DataContentModel,
+): Promise<Record<string, Record<string, number | null>>> {
   const locales = localesOf(contentModel);
   const declaredFields = declaredFieldsByType(contentModel);
   const columnsByType = new Map<string, Set<string> | undefined>();
@@ -175,7 +212,9 @@ async function underscoreFieldCounts(file: string, db: Persistence, contentModel
     if (isOrphanProbe && declaredFields.get(typeName)?.has(shadowField)) continue;
     if (!columnsByType.has(typeName)) columnsByType.set(typeName, existingColumns(file, typeName));
     const columns = columnsByType.get(typeName);
-    const columnsOf = localized ? locales.map((locale) => ({ locale, column: localizedColumn(shadowField, locale) })) : [{ locale: "unlocalized", column: shadowField }];
+    const columnsOf = localized
+      ? locales.map((locale) => ({ locale, column: localizedColumn(shadowField, locale) }))
+      : [{ locale: "unlocalized", column: shadowField }];
     if (isOrphanProbe && (columns === undefined || !columnsOf.some((c) => columns.has(c.column)))) continue;
 
     const perLocale: Record<string, number | null> = {};
@@ -211,7 +250,8 @@ function underscoreFieldFindings(counts: Record<string, Record<string, number | 
       tier: "data",
       where: { path: key },
       message: `"${key}": ${describeCounts(perLocale)}`,
-      suggestion: "copy the stored values to the declared field with a migration (defineMigration), then empty the old column",
+      suggestion:
+        "copy the stored values to the declared field with a migration (defineMigration), then empty the old column",
       fix: { kind: "none" },
       docs: upgradingDocs("model-underscore-field"),
     });
@@ -227,8 +267,24 @@ const NO_BLOBS: Blobstore = {
   list: async () => err(failure("TRANSIENT", "the data command reads no blob store")),
 };
 
-function storageFinding(id: string, severity: Finding["severity"], module: string, message: string, suggestion: string): Finding {
-  return { id: `data/storage-shape:${id}`, rule: "data/storage-shape", severity, tier: "data", where: { module }, message, suggestion, fix: { kind: "none" }, docs: upgradingDocs("data-storage-shape") };
+function storageFinding(
+  id: string,
+  severity: Finding["severity"],
+  module: string,
+  message: string,
+  suggestion: string,
+): Finding {
+  return {
+    id: `data/storage-shape:${id}`,
+    rule: "data/storage-shape",
+    severity,
+    tier: "data",
+    where: { module },
+    message,
+    suggestion,
+    fix: { kind: "none" },
+    docs: upgradingDocs("data-storage-shape"),
+  };
 }
 
 /**
@@ -241,21 +297,65 @@ function storageFinding(id: string, severity: Finding["severity"], module: strin
  * an older shape, or with a stored version this release does not read, is an error naming the
  * migration, the command that runs it and the module's storage version, before whose first start it has to run.
  */
-export async function storageFindings(root: string, file: string, db: Persistence, plugins: readonly UpgradePlugin[] = [], moduleConfigs?: ModuleConfigs): Promise<Finding[]> {
-  const { storages, unresolved, configProblem } = await projectStorages(root, file, moduleConfigs === undefined ? { plugins } : { moduleConfigs });
+export async function storageFindings(
+  root: string,
+  file: string,
+  db: Persistence,
+  plugins: readonly UpgradePlugin[] = [],
+  moduleConfigs?: ModuleConfigs,
+): Promise<Finding[]> {
+  const { storages, unresolved, configProblem } = await projectStorages(
+    root,
+    file,
+    moduleConfigs === undefined ? { plugins } : { moduleConfigs },
+  );
   const findings: Finding[] = unresolved.map((u) =>
-    storageFinding(u.package, "warning", u.package, `the database holds ${u.collections.join(", ")}, but the installed ${u.package} has no ./storage export, so the storage shape of its data was not checked`, "install the packages of the release you update to, then run data again"),
+    storageFinding(
+      u.package,
+      "warning",
+      u.package,
+      `the database holds ${u.collections.join(", ")}, but the installed ${u.package} has no ./storage export, so the storage shape of its data was not checked`,
+      "install the packages of the release you update to, then run data again",
+    ),
   );
   if (configProblem !== undefined && storages.length > 0) {
-    findings.push(storageFinding("config", "warning", "", `${configProblem}; the storage shape was checked with the modules' default config, such as the media key prefix "media/"`, "make kestrel.config.ts load (with the environment it reads), then run data again"));
+    findings.push(
+      storageFinding(
+        "config",
+        "warning",
+        "",
+        `${configProblem}; the storage shape was checked with the modules' default config, such as the media key prefix "media/"`,
+        "make kestrel.config.ts load (with the environment it reads), then run data again",
+      ),
+    );
   }
   if (storages.length === 0) return findings;
   const run = await runShapeMigrations({ storages, db, blobs: NO_BLOBS, apply: false, plan: false, blobWrites: false });
-  if (isErr(run)) return [...findings, storageFinding("detect-failed", "warning", "", `the storage migrations could not detect the old shape: ${run.error.message}`, "run kestrel upgrade migrate --plan on a copy of the data to see what it would convert")];
+  if (isErr(run))
+    return [
+      ...findings,
+      storageFinding(
+        "detect-failed",
+        "warning",
+        "",
+        `the storage migrations could not detect the old shape: ${run.error.message}`,
+        "run kestrel upgrade migrate --plan on a copy of the data to see what it would convert",
+      ),
+    ];
   for (const module of run.value.modules) {
     const refusal = refusalOf(module, "check");
     if (refusal === null) continue;
-    findings.push(storageFinding(module.module, "error", module.module, refusal, module.state === "pending" ? `stop the instance, copy the database and the blob store, and run \`${OFFLINE_COMMAND}\` on the copy before the first start of ${module.version} or later` : "restore the data that belongs to this release"));
+    findings.push(
+      storageFinding(
+        module.module,
+        "error",
+        module.module,
+        refusal,
+        module.state === "pending"
+          ? `stop the instance, copy the database and the blob store, and run \`${OFFLINE_COMMAND}\` on the copy before the first start of ${module.version} or later`
+          : "restore the data that belongs to this release",
+      ),
+    );
   }
   return findings;
 }
@@ -279,7 +379,11 @@ async function mediaIdsOf(db: Persistence): Promise<Set<string>> {
     if (isErr(ensured)) return ids;
     let cursor: string | null = null;
     for (;;) {
-      const page: Awaited<ReturnType<typeof db.findMany<Document>>> = await db.findMany<Document>("media_items", cursor === null ? {} : { id: { gt: cursor } }, { sort: { id: "asc" }, limit: MEDIA_ID_PAGE });
+      const page: Awaited<ReturnType<typeof db.findMany<Document>>> = await db.findMany<Document>(
+        "media_items",
+        cursor === null ? {} : { id: { gt: cursor } },
+        { sort: { id: "asc" }, limit: MEDIA_ID_PAGE },
+      );
       if (isErr(page)) return ids;
       for (const item of page.value.items) ids.add(item.id);
       if (page.value.items.length < MEDIA_ID_PAGE) return ids;
@@ -290,15 +394,36 @@ async function mediaIdsOf(db: Persistence): Promise<Set<string>> {
   }
 }
 
-function scanIncompleteFinding(id: string, severity: Finding["severity"], path: string, message: string, suggestion: string): Finding {
-  return { id: `data/blobstore-scan-incomplete:${id}`, rule: "data/blobstore-scan-incomplete", severity, tier: "data", where: { path }, message, suggestion, fix: { kind: "manual" }, docs: upgradingDocs("data-blobstore-scan-incomplete") };
+function scanIncompleteFinding(
+  id: string,
+  severity: Finding["severity"],
+  path: string,
+  message: string,
+  suggestion: string,
+): Finding {
+  return {
+    id: `data/blobstore-scan-incomplete:${id}`,
+    rule: "data/blobstore-scan-incomplete",
+    severity,
+    tier: "data",
+    where: { path },
+    message,
+    suggestion,
+    fix: { kind: "manual" },
+    docs: upgradingDocs("data-blobstore-scan-incomplete"),
+  };
 }
 
 function errorCode(thrown: unknown): string | undefined {
   return isRecord(thrown) && typeof thrown.code === "string" ? thrown.code : undefined;
 }
 
-async function siteMediaLeftoversFindings(root: string, blobstore: BlobstoreFilesystemInfo, deliveryConfig: Record<string, unknown>, mediaIds: ReadonlySet<string>): Promise<Finding[]> {
+async function siteMediaLeftoversFindings(
+  root: string,
+  blobstore: BlobstoreFilesystemInfo,
+  deliveryConfig: Record<string, unknown>,
+  mediaIds: ReadonlySet<string>,
+): Promise<Finding[]> {
   const deliveryPrefix = typeof deliveryConfig.prefix === "string" ? deliveryConfig.prefix : "";
   const media = deliveryConfig.media;
   const target = isRecord(media) && typeof media.target === "string" ? media.target : "media/";
@@ -308,12 +433,22 @@ async function siteMediaLeftoversFindings(root: string, blobstore: BlobstoreFile
     read = await readdir(leftoversDir, { withFileTypes: true });
   } catch (thrown) {
     if (errorCode(thrown) === "ENOENT") return [];
-    return [scanIncompleteFinding("media-export", "warning", leftoversDir, `the 5.x delivery-static media export directory "${leftoversDir}" could not be read (${errorText(thrown)}), so data/site-media-leftovers did not run`, "make the directory readable by the user running kestrel upgrade data, or correct the delivery-static prefix and media.target, then run data again")];
+    return [
+      scanIncompleteFinding(
+        "media-export",
+        "warning",
+        leftoversDir,
+        `the 5.x delivery-static media export directory "${leftoversDir}" could not be read (${errorText(thrown)}), so data/site-media-leftovers did not run`,
+        "make the directory readable by the user running kestrel upgrade data, or correct the delivery-static prefix and media.target, then run data again",
+      ),
+    ];
   }
   const entries = read.filter((e) => !(e.isDirectory() && mediaIds.has(e.name)));
   if (entries.length === 0) return [];
   const names = entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name)).sort();
-  const shown = names.slice(0, LEFTOVER_NAMES_SHOWN).join(", ") + (names.length > LEFTOVER_NAMES_SHOWN ? ` and ${names.length - LEFTOVER_NAMES_SHOWN} more` : "");
+  const shown =
+    names.slice(0, LEFTOVER_NAMES_SHOWN).join(", ") +
+    (names.length > LEFTOVER_NAMES_SHOWN ? ` and ${names.length - LEFTOVER_NAMES_SHOWN} more` : "");
   return [
     {
       id: "data/site-media-leftovers",
@@ -322,7 +457,8 @@ async function siteMediaLeftoversFindings(root: string, blobstore: BlobstoreFile
       tier: "data",
       where: { path: leftoversDir },
       message: `${entries.length} entr${entries.length === 1 ? "y" : "ies"} under "${leftoversDir}", the 5.x delivery-static media export directory, that are not the public copy of a media item: ${shown}`,
-      suggestion: "media.syncPublic writes the public copy of each item under <id>/ in this directory, and removes the files exactly one folder deep (<folder>/<file>) because its own copies go there, so links to those stop working with its first run; a file directly in this directory and anything in a deeper folder stays. Republish every page that might still link one of these entries, then delete what is left of these entries; keep the <id>/ directories",
+      suggestion:
+        "media.syncPublic writes the public copy of each item under <id>/ in this directory, and removes the files exactly one folder deep (<folder>/<file>) because its own copies go there, so links to those stop working with its first run; a file directly in this directory and anything in a deeper folder stays. Republish every page that might still link one of these entries, then delete what is left of these entries; keep the <id>/ directories",
       fix: { kind: "manual" },
       docs: upgradingDocs("data-site-media-leftovers"),
     },
@@ -369,7 +505,8 @@ async function blobstoreTmpSuffixFindings(storeRoot: string): Promise<Finding[]>
       tier: "data",
       where: { path: storeRoot },
       message: `${scan.found.length} stored key(s) already end in "${TMP_SUFFIX}" (first: "${scan.found[0]}")`,
-      suggestion: "rename these keys by hand if they are meant to stay readable; 6.0.0 treats this suffix as its own atomic-write temp file and skips it",
+      suggestion:
+        "rename these keys by hand if they are meant to stay readable; 6.0.0 treats this suffix as its own atomic-write temp file and skips it",
       fix: { kind: "none" },
       docs: upgradingDocs("data-blobstore-tmp-suffix"),
     });
@@ -377,12 +514,24 @@ async function blobstoreTmpSuffixFindings(storeRoot: string): Promise<Finding[]>
   const [first] = scan.unreadable;
   if (first !== undefined) {
     const n = scan.unreadable.length;
-    findings.push(scanIncompleteFinding("subdirectories", "info", storeRoot, `${n} director${n === 1 ? "y" : "ies"} below the blobstore-filesystem root "${storeRoot}" could not be read, so data/blobstore-tmp-suffix did not look inside ${n === 1 ? "it" : "them"} (first: ${first.cause})`, "make the blob store readable by the user running kestrel upgrade data, then run data again"));
+    findings.push(
+      scanIncompleteFinding(
+        "subdirectories",
+        "info",
+        storeRoot,
+        `${n} director${n === 1 ? "y" : "ies"} below the blobstore-filesystem root "${storeRoot}" could not be read, so data/blobstore-tmp-suffix did not look inside ${n === 1 ? "it" : "them"} (first: ${first.cause})`,
+        "make the blob store readable by the user running kestrel upgrade data, then run data again",
+      ),
+    );
   }
   return findings;
 }
 
-async function blobstoreFindings(root: string, configs: ModuleConfigs, mediaIds: ReadonlySet<string>): Promise<Finding[]> {
+async function blobstoreFindings(
+  root: string,
+  configs: ModuleConfigs,
+  mediaIds: ReadonlySet<string>,
+): Promise<Finding[]> {
   const blobstore = blobstoreFilesystemConfig(configs);
   if (blobstore === undefined) return [];
   const deliveryConfig = configs.configs.get("delivery-static");
@@ -390,18 +539,47 @@ async function blobstoreFindings(root: string, configs: ModuleConfigs, mediaIds:
   try {
     await readdir(storeRoot);
   } catch (thrown) {
-    const skipped = [...(isRecord(deliveryConfig) ? ["data/site-media-leftovers"] : []), "data/blobstore-tmp-suffix"].join(" and ");
+    const skipped = [
+      ...(isRecord(deliveryConfig) ? ["data/site-media-leftovers"] : []),
+      "data/blobstore-tmp-suffix",
+    ].join(" and ");
     if (errorCode(thrown) === "ENOENT") {
-      return [scanIncompleteFinding("root", "info", storeRoot, `the blobstore-filesystem root "${storeRoot}" does not exist, so ${skipped} did not run`, "if the blob store lives elsewhere, run data where the blobstore-filesystem root resolves to it; a project that never stored a blob has nothing to check")];
+      return [
+        scanIncompleteFinding(
+          "root",
+          "info",
+          storeRoot,
+          `the blobstore-filesystem root "${storeRoot}" does not exist, so ${skipped} did not run`,
+          "if the blob store lives elsewhere, run data where the blobstore-filesystem root resolves to it; a project that never stored a blob has nothing to check",
+        ),
+      ];
     }
-    return [scanIncompleteFinding("root", "warning", storeRoot, `the blobstore-filesystem root "${storeRoot}" could not be read (${errorText(thrown)}), so ${skipped} did not run`, "make the blob store readable by the user running kestrel upgrade data, or correct the blobstore-filesystem root, then run data again")];
+    return [
+      scanIncompleteFinding(
+        "root",
+        "warning",
+        storeRoot,
+        `the blobstore-filesystem root "${storeRoot}" could not be read (${errorText(thrown)}), so ${skipped} did not run`,
+        "make the blob store readable by the user running kestrel upgrade data, or correct the blobstore-filesystem root, then run data again",
+      ),
+    ];
   }
-  const [leftovers, tmpSuffix] = await Promise.all([isRecord(deliveryConfig) ? siteMediaLeftoversFindings(root, blobstore, deliveryConfig, mediaIds) : Promise.resolve([]), blobstoreTmpSuffixFindings(storeRoot)]);
+  const [leftovers, tmpSuffix] = await Promise.all([
+    isRecord(deliveryConfig)
+      ? siteMediaLeftoversFindings(root, blobstore, deliveryConfig, mediaIds)
+      : Promise.resolve([]),
+    blobstoreTmpSuffixFindings(storeRoot),
+  ]);
   return [...leftovers, ...tmpSuffix];
 }
 
 /** Copies `dbFile` (and any `-wal`/`-shm` siblings), verifies the copy with `PRAGMA quick_check`, then reads it through the project's own persistence-sqlite; the given file is never opened after the copy. The copy directory is always removed before returning, whether the step succeeds or refuses. */
-export async function runDataStep(dbFile: string, root: string, plugins: readonly UpgradePlugin[] = [], isComplete = false): Promise<DataStepResult> {
+export async function runDataStep(
+  dbFile: string,
+  root: string,
+  plugins: readonly UpgradePlugin[] = [],
+  isComplete = false,
+): Promise<DataStepResult> {
   const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-data-"));
   trackTempDir(dir);
   try {
@@ -409,13 +587,29 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     try {
       copy = await copyWithSiblings(dbFile, dir);
     } catch (err) {
-      return { exitCode: 2, error: `cannot copy "${dbFile}", so nothing was checked: ${errorText(err)}${spaceHint(err, copySpaceHint())}` };
+      return {
+        exitCode: 2,
+        error: `cannot copy "${dbFile}", so nothing was checked: ${errorText(err)}${spaceHint(err, copySpaceHint())}`,
+      };
     }
     const checked = quickCheck(copy);
-    if (!checked.ok && checked.unreadable) return { exitCode: 2, error: `the copy of "${dbFile}" could not be opened (${checked.reason}), so nothing was checked\nhint: ${copySpaceHint()}` };
-    if (!checked.ok) return { exitCode: 2, error: `the copy of "${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was checked\nhint: ${CONSISTENT_COPY_HINT}` };
+    if (!checked.ok && checked.unreadable)
+      return {
+        exitCode: 2,
+        error: `the copy of "${dbFile}" could not be opened (${checked.reason}), so nothing was checked\nhint: ${copySpaceHint()}`,
+      };
+    if (!checked.ok)
+      return {
+        exitCode: 2,
+        error: `the copy of "${dbFile}" did not pass PRAGMA quick_check (${checked.reason}), so nothing was checked\nhint: ${CONSISTENT_COPY_HINT}`,
+      };
     const mod = await loadProjectPersistenceSqlite(root);
-    if (mod === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was checked\nhint: install the project's dependencies first" };
+    if (mod === undefined)
+      return {
+        exitCode: 2,
+        error:
+          "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved from it, so nothing was checked\nhint: install the project's dependencies first",
+      };
     const db = mod.createPersistenceSqlite({ file: copy, incompatibleColumns: "warn" }, { logger: silentLogger });
     let queued: { findings: Finding[]; error?: string };
     let counts: Record<string, Record<string, number | null>>;
@@ -436,12 +630,39 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       const { plugin, issues: detectIssues } = await detectPlugin(plugins, root);
       configs = await loadModuleConfigs(root, plugin);
       const { model: contentModel, issues } = await activeDataModel(root, configs, plugin);
-      dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
+      dataModelIssues = [
+        ...loadIssuesAsFindings(detectIssues),
+        ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]),
+        ...issues,
+      ];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...(await undeclaredContentFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete)), ...notAReferenceFindings(copy, contentModel), ...mediaFindings(copy, configs.configs.get("media-default")), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
+      columns = [
+        ...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits),
+        ...slugLengthFindings(copy, contentModel),
+        ...deepJsonFindings(copy, contentModel, isComplete),
+        ...(await undeclaredContentFindings(
+          copy,
+          root,
+          configs.configs.get("validate-jsonschema"),
+          contentModel,
+          isComplete,
+        )),
+        ...notAReferenceFindings(copy, contentModel),
+        ...mediaFindings(copy, configs.configs.get("media-default")),
+        ...columnTypeFindings(copy, contentModel),
+        ...unstorableCharacterFindings(copy, contentModel),
+        ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete),
+        ...emptyTextFindings(copy, contentModel, configs, root),
+        ...accountFindings(copy),
+      ];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
-      inheritedValues = await inheritedValueFindings(db, contentModel, configs.configs.get("delivery-static"), plugin?.dataModel !== undefined);
+      inheritedValues = await inheritedValueFindings(
+        db,
+        contentModel,
+        configs.configs.get("delivery-static"),
+        plugin?.dataModel !== undefined,
+      );
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
       undelivered = undeliveredOutputFindings(copy, configs.configs.get("delivery-static"), contentModel);
@@ -451,7 +672,20 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...columns, ...mediaLayout, ...translationSlugs, ...inheritedValues, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [
+      ...queued.findings,
+      ...underscoreFieldFindings(counts),
+      ...reservedFieldFindings(reservedFields),
+      ...columns,
+      ...mediaLayout,
+      ...translationSlugs,
+      ...inheritedValues,
+      ...redirectRules,
+      ...undelivered,
+      ...blobs,
+      ...dataModelIssues,
+      ...fromPlugin,
+    ];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

@@ -21,7 +21,12 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { INDEX, type LinkEntry } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
-const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", body: "json" } }, blog: { kind: "multi", fields: { title: "text", body: "json" } } } };
+const model: ContentModel = {
+  types: {
+    pages: { kind: "multi", fields: { title: "text", body: "json" } },
+    blog: { kind: "multi", fields: { title: "text", body: "json" } },
+  },
+};
 
 function fakeContent(): Content {
   const docs = new Map<string, Record<string, unknown>>();
@@ -34,7 +39,10 @@ function fakeContent(): Content {
       return ok(row && row.type === type ? boundaryCast<ContentDocument>(row, "host") : null);
     },
     async list(type) {
-      const all = boundaryCast<ContentDocument[]>([...docs.values()].filter((r) => r.type === type), "host");
+      const all = boundaryCast<ContentDocument[]>(
+        [...docs.values()].filter((r) => r.type === type),
+        "host",
+      );
       return ok({ items: all, total: all.length });
     },
     async create(type, data) {
@@ -53,14 +61,18 @@ function fakeContent(): Content {
 async function boot(options: { config?: Record<string, unknown>; authz?: Authz } = {}) {
   const db = createFakePersistence();
   const content = fakeContent();
-  const providers = new Map<string, unknown>([[CONTENT.name, content], [PERSISTENCE.name, db]]);
+  const providers = new Map<string, unknown>([
+    [CONTENT.name, content],
+    [PERSISTENCE.name, db],
+  ]);
   if (options.authz !== undefined) providers.set(AUTHZ.name, options.authz);
   const deps: Deps = {
     get<T>(contract: Contract<T>): T {
       if (!providers.has(contract.name)) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      boundaryCast<T | undefined>(providers.get(contract.name), "host"),
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -79,10 +91,26 @@ function grantingAuthz(grants: Record<string, readonly string[]>, asked: string[
   };
 }
 
-const brokenRow = (fromType: string, fromId: string): Omit<LinkEntry, "id"> => ({ url: `https://example.com/${fromType}/${fromId}`, fromType, fromId, field: "body", locale: "", ok: false, status: 404, error: null, checkedAt: 1 });
+const brokenRow = (fromType: string, fromId: string): Omit<LinkEntry, "id"> => ({
+  url: `https://example.com/${fromType}/${fromId}`,
+  fromType,
+  fromId,
+  field: "body",
+  locale: "",
+  ok: false,
+  status: 404,
+  error: null,
+  checkedAt: 1,
+});
 
 async function seedBroken(db: ReturnType<typeof createFakePersistence>) {
-  expectOk(await db.createMany<LinkEntry>(INDEX, [brokenRow("blog", "b1"), brokenRow("pages", "p1"), brokenRow("pages", "p2")]));
+  expectOk(
+    await db.createMany<LinkEntry>(INDEX, [
+      brokenRow("blog", "b1"),
+      brokenRow("pages", "p1"),
+      brokenRow("pages", "p2"),
+    ]),
+  );
 }
 
 const editor: Identity = { id: "editor", claims: {} };
@@ -90,13 +118,27 @@ const admin: Identity = { id: "admin", claims: {} };
 
 function reportAs(identity: Identity | undefined, instance: unknown): Promise<RunResult> {
   const signIn: Step = async (ctx: Context) => ok(identity === undefined ? ctx : { ...ctx, identity });
-  return runPipeline(definePipeline({ name: "test", steps: ["test.signIn", "links.report"] }), {}, { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } });
+  return runPipeline(
+    definePipeline({ name: "test", steps: ["test.signIn", "links.report"] }),
+    {},
+    { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } },
+  );
 }
 
-const seed = (result: unknown): Record<string, Step | StepFactory> => ({ "test.seed": async (ctx: Context) => ok({ ...ctx, result }) });
+const seed = (result: unknown): Record<string, Step | StepFactory> => ({
+  "test.seed": async (ctx: Context) => ok({ ...ctx, result }),
+});
 
-function run(steps: string[], input: Record<string, unknown>, instance: unknown, extraSteps: Record<string, Step | StepFactory> = {}): Promise<RunResult> {
-  return runPipeline(definePipeline({ name: "test", steps }), input, { modules: [{ module, instance }], steps: extraSteps });
+function run(
+  steps: string[],
+  input: Record<string, unknown>,
+  instance: unknown,
+  extraSteps: Record<string, Step | StepFactory> = {},
+): Promise<RunResult> {
+  return runPipeline(definePipeline({ name: "test", steps }), input, {
+    modules: [{ module, instance }],
+    steps: extraSteps,
+  });
 }
 
 describe("links/default module steps", () => {
@@ -106,14 +148,18 @@ describe("links/default module steps", () => {
     const res = await run(["test.seed", "links.extract:pages"], {}, instance, seed({ id: page.id }));
     expect(res.status).toBe(200);
     const indexed = expectOk(await db.findMany<LinkEntry>(INDEX, { fromType: "pages", fromId: page.id }));
-    expect(indexed.items).toEqual([expect.objectContaining({ url: "https://example.com/x", fromType: "pages", fromId: page.id, field: "body" })]);
+    expect(indexed.items).toEqual([
+      expect.objectContaining({ url: "https://example.com/x", fromType: "pages", fromId: page.id, field: "body" }),
+    ]);
   });
 
   it("unextract drops the indexed links of a document", async () => {
     const { instance, content, db } = await boot();
     const page = expectOk(await content.create("pages", { title: "A", body: { text: "see https://example.com/x" } }));
     await run(["test.seed", "links.extract:pages"], {}, instance, seed({ id: page.id }));
-    expect(expectOk(await db.findMany<LinkEntry>(INDEX, { fromType: "pages", fromId: page.id })).items.length).toBeGreaterThan(0);
+    expect(
+      expectOk(await db.findMany<LinkEntry>(INDEX, { fromType: "pages", fromId: page.id })).items.length,
+    ).toBeGreaterThan(0);
     const res = await run(["links.unextract:pages"], { params: { id: page.id } }, instance);
     expect(res.status).toBe(200);
     expect(expectOk(await db.findMany<LinkEntry>(INDEX, { fromType: "pages", fromId: page.id })).items).toEqual([]);
@@ -153,7 +199,12 @@ describe("links/default module steps", () => {
 
   it("indexes and rebuilds an entry stored with a U+0000 and an unpaired surrogate in its texts and in a member name", async () => {
     const { instance, content } = await boot();
-    const page = expectOk(await content.create("pages", { title: "A\u0000", body: { "te\u0000xt\ud800": "see https://example.com/x\u0000y\ud800z" } }));
+    const page = expectOk(
+      await content.create("pages", {
+        title: "A\u0000",
+        body: { "te\u0000xt\ud800": "see https://example.com/x\u0000y\ud800z" },
+      }),
+    );
     expect((await run(["test.seed", "links.extract:pages"], {}, instance, seed({ id: page.id }))).status).toBe(200);
     expect((await run(["links.rebuild"], {}, instance)).status).toBe(200);
   });
@@ -169,16 +220,25 @@ describe("links/default module steps", () => {
 describe("links/default: reportVerb", () => {
   it("keeps only the rows of collections the caller may <type>.<reportVerb>, asking once per collection", async () => {
     const asked: string[] = [];
-    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ editor: ["pages.manage"] }, asked) });
+    const { instance, db } = await boot({
+      config: { reportVerb: "manage" },
+      authz: grantingAuthz({ editor: ["pages.manage"] }, asked),
+    });
     await seedBroken(db);
     const res = await reportAs(editor, instance);
     expect(res.status).toBe(200);
-    expect(boundaryCast<LinkEntry[]>(res.result, "host").map((row) => `${row.fromType}/${row.fromId}`)).toEqual(["pages/p1", "pages/p2"]);
+    expect(boundaryCast<LinkEntry[]>(res.result, "host").map((row) => `${row.fromType}/${row.fromId}`)).toEqual([
+      "pages/p1",
+      "pages/p2",
+    ]);
     expect([...asked].sort()).toEqual(["blog.manage", "pages.manage"]);
   });
 
   it("keeps every row for a caller who may manage every collection", async () => {
-    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }) });
+    const { instance, db } = await boot({
+      config: { reportVerb: "manage" },
+      authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }),
+    });
     await seedBroken(db);
     const res = await reportAs(admin, instance);
     expect(res.status).toBe(200);
@@ -186,11 +246,18 @@ describe("links/default: reportVerb", () => {
   });
 
   it("leaves out the rows of a type the content model no longer has, so the scope speaks about every reported type", async () => {
-    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage", "retired.manage"] }) });
+    const { instance, db } = await boot({
+      config: { reportVerb: "manage" },
+      authz: grantingAuthz({ admin: ["pages.manage", "blog.manage", "retired.manage"] }),
+    });
     await seedBroken(db);
     expectOk(await db.createOne<LinkEntry>(INDEX, brokenRow("retired", "r1")));
     const res = await reportAs(admin, instance);
-    expect(boundaryCast<LinkEntry[]>(res.result, "host").map((row) => row.fromType)).toEqual(["blog", "pages", "pages"]);
+    expect(boundaryCast<LinkEntry[]>(res.result, "host").map((row) => row.fromType)).toEqual([
+      "blog",
+      "pages",
+      "pages",
+    ]);
     expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
   });
 
@@ -227,7 +294,8 @@ describe("links/default: reportVerb", () => {
 
   it("accepts a plain verb and refuses one that is empty, holds a dot or a wildcard", () => {
     expect(configSchema.safeParse({ reportVerb: "manage" }).success).toBe(true);
-    for (const reportVerb of ["", "pages.manage", "*"]) expect(configSchema.safeParse({ reportVerb }).success, reportVerb).toBe(false);
+    for (const reportVerb of ["", "pages.manage", "*"])
+      expect(configSchema.safeParse({ reportVerb }).success, reportVerb).toBe(false);
   });
 
   it("describes the report as reading the identity only with reportVerb", async () => {
@@ -243,7 +311,11 @@ describe("links/default: reportVerb", () => {
 
 function scopeAs(identity: Identity | undefined, instance: unknown): Promise<RunResult> {
   const signIn: Step = async (ctx: Context) => ok(identity === undefined ? ctx : { ...ctx, identity });
-  return runPipeline(definePipeline({ name: "test", steps: ["test.signIn", "links.reportScope"] }), {}, { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } });
+  return runPipeline(
+    definePipeline({ name: "test", steps: ["test.signIn", "links.reportScope"] }),
+    {},
+    { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } },
+  );
 }
 
 describe("links/default: reportScope", () => {
@@ -295,7 +367,12 @@ describe("links/default: reportScope", () => {
       const { instance } = await boot(options);
       return boundaryCast<Record<string, StepDescription>>(module.describe!(instance), "host").reportScope;
     };
-    expect(await scope({ config: verb, authz: grantingAuthz({}) })).toMatchObject({ effect: "read", reads: ["identity?"], writes: ["result"], atomicSafe: true });
+    expect(await scope({ config: verb, authz: grantingAuthz({}) })).toMatchObject({
+      effect: "read",
+      reads: ["identity?"],
+      writes: ["result"],
+      atomicSafe: true,
+    });
     expect((await scope({}))?.reads).toEqual([]);
   });
 });
@@ -303,8 +380,18 @@ describe("links/default: reportScope", () => {
 describe("links/default: atomicSafe is pinned", () => {
   it("matches the shipped table", async () => {
     const { instance } = await boot();
-    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(module.describe!(instance), "host");
-    const expected: Record<string, boolean> = { extract: true, unextract: true, report: true, reportScope: true, check: false, rebuild: false };
+    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(
+      module.describe!(instance),
+      "host",
+    );
+    const expected: Record<string, boolean> = {
+      extract: true,
+      unextract: true,
+      report: true,
+      reportScope: true,
+      check: false,
+      rebuild: false,
+    };
     for (const [name, expect_] of Object.entries(expected)) {
       const description = describeMap[name];
       const resolved = typeof description === "function" ? description("x") : description;
@@ -324,7 +411,13 @@ function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Man
   const stepOf = ([spec, atomic]: [string, number?]) => {
     const name = spec.split(":")[0] ?? spec;
     const description = { effect: "write", summary: name, reads: [], writes: [], ...descriptions[name] };
-    return { spec, name, module: name.startsWith("content.") ? "content/default" : `${name.split(".")[0] ?? ""}/default`, description, ...(atomic === undefined ? {} : { atomic }) };
+    return {
+      spec,
+      name,
+      module: name.startsWith("content.") ? "content/default" : `${name.split(".")[0] ?? ""}/default`,
+      description,
+      ...(atomic === undefined ? {} : { atomic }),
+    };
   };
   return boundaryCast<Manifest>(
     {
@@ -342,21 +435,60 @@ function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Man
 
 function attachWarnings(manifest: Manifest): ModuleWarningInput[] {
   const warnings: ModuleWarningInput[] = [];
-  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({}, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
+  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({}, "host"), {
+    describe: () => manifest,
+    observe: () => () => {},
+    health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    warn: (warning) => warnings.push(warning),
+  });
   return warnings;
 }
 
 describe("links/default: content writes without an extract step", () => {
   it("warns for a save of an extracted type without links.extract after it and for a delete without links.unextract", () => {
-    const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages"], ["links.extract:pages"]], updatePage: [["content.update:pages"]], deletePage: [["content.remove:pages"]], createNote: [["content.create:notes"]] }));
+    const warnings = attachWarnings(
+      writeManifest({
+        createPage: [["content.create:pages"], ["links.extract:pages"]],
+        updatePage: [["content.update:pages"]],
+        deletePage: [["content.remove:pages"]],
+        createNote: [["content.create:notes"]],
+      }),
+    );
     expect(warnings).toEqual([
-      { check: "write-without-link-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without links.extract:pages after it; the link index misses the links the save adds or removes until it is rebuilt', hint: "add links.extract:pages after content.update:pages" },
-      { check: "write-without-link-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without links.unextract:pages; the link index keeps the links of a deleted document until it is rebuilt', hint: "add links.unextract:pages" },
+      {
+        check: "write-without-link-index",
+        pipeline: "updatePage",
+        message:
+          'pipeline "updatePage" runs content.update:pages without links.extract:pages after it; the link index misses the links the save adds or removes until it is rebuilt',
+        hint: "add links.extract:pages after content.update:pages",
+      },
+      {
+        check: "write-without-link-index",
+        pipeline: "deletePage",
+        message:
+          'pipeline "deletePage" runs content.remove:pages without links.unextract:pages; the link index keeps the links of a deleted document until it is rebuilt',
+        hint: "add links.unextract:pages",
+      },
     ]);
   });
 
   it("stays silent when every change of an extracted type keeps the index", () => {
-    const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages", 1], ["links.extract:pages", 1]], deletePage: [["links.unextract:pages", 1], ["content.remove:pages", 1]], deletePageTranslation: [["content.removeTranslation:pages", 1], ["links.extract:pages", 1]] }));
+    const warnings = attachWarnings(
+      writeManifest({
+        createPage: [
+          ["content.create:pages", 1],
+          ["links.extract:pages", 1],
+        ],
+        deletePage: [
+          ["links.unextract:pages", 1],
+          ["content.remove:pages", 1],
+        ],
+        deletePageTranslation: [
+          ["content.removeTranslation:pages", 1],
+          ["links.extract:pages", 1],
+        ],
+      }),
+    );
     expect(warnings).toEqual([]);
   });
 });

@@ -7,7 +7,14 @@ import { listUpdateRuns, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts"
 import { abortStartedPrevious, resumeAction } from "./resumeAction.ts";
 import { obsoleteSavedCode } from "./savedCode.ts";
 import { endedOnlyBy, startedByHand, type HandContext } from "./startedByHand.ts";
-import { OPEN_STATES, type UpdateContext, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionSet } from "./types.ts";
+import {
+  OPEN_STATES,
+  type UpdateContext,
+  type UpdateReport,
+  type UpdateRun,
+  type UpdateRunState,
+  type VersionSet,
+} from "./types.ts";
 
 /** One update run as `update status` shows it. */
 export interface UpdateRunStatus {
@@ -51,8 +58,15 @@ export async function nextCommandNow(ctx: HandContext, run: UpdateRun, command: 
   if ((run.state !== "down" && run.state !== "rolling-back") || abortStartedPrevious(run)) return next;
   try {
     const action = resumeAction(run);
-    const ends = action === "deploy" || action === "rollback-failed-step" ? ((await endedOnlyBy(ctx, run))?.command ?? null) : run.cutoverBackup !== null && (await startedByHand(ctx, run))?.placed === false ? "abort" : null;
-    return ends === null ? next : fixedText`kestrel update ${literal(ends)} --env ${literal(run.env)} --run ${literal(run.runId)}`;
+    const ends =
+      action === "deploy" || action === "rollback-failed-step"
+        ? ((await endedOnlyBy(ctx, run))?.command ?? null)
+        : run.cutoverBackup !== null && (await startedByHand(ctx, run))?.placed === false
+          ? "abort"
+          : null;
+    return ends === null
+      ? next
+      : fixedText`kestrel update ${literal(ends)} --env ${literal(run.env)} --run ${literal(run.runId)}`;
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
     return next;
@@ -79,11 +93,17 @@ const OPS_PACKAGE = "@michaelthielemann/kestrel-ops";
  * otherwise the way it was deployed before the update.
  */
 export function previousReleaseDeploy(run: Pick<UpdateRun, "env" | "versions">): string {
-  return run.versions?.from?.[OPS_PACKAGE] !== undefined ? fixedText`node .kestrel-ops/run.mjs deploy --env ${literal(run.env)}` : fixedText`deploy the previous release of ${literal(run.env)} again the way it was deployed before the update; it brings no kestrel-ops`;
+  return run.versions?.from?.[OPS_PACKAGE] !== undefined
+    ? fixedText`node .kestrel-ops/run.mjs deploy --env ${literal(run.env)}`
+    : fixedText`deploy the previous release of ${literal(run.env)} again the way it was deployed before the update; it brings no kestrel-ops`;
 }
 
 /** The message of a rollback that brought back the cutover state after `what` but had no previous droplet to start. */
-export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: string, from: VersionSet | null): string {
+export function stoppedAfterRollback(
+  ctx: Pick<UpdateContext, "envName">,
+  what: string,
+  from: VersionSet | null,
+): string {
   const again = previousReleaseDeploy({ env: ctx.envName, versions: { from, to: {} } });
   return fixedText`${what}; the cutover state is back, but no previous droplet was left to start, so the app stays stopped: ${again.startsWith("node ") ? fixedText`deploy the previous release again with the bundle of its own build, ${again}` : again}`;
 }
@@ -100,7 +120,8 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
  */
 export function nextCommand(run: UpdateRun, command: string): string | null {
   const scope = fixedText`--env ${literal(run.env)} --run ${literal(run.runId)}`;
-  if (command === "update prepare") return run.state === "prepared" ? fixedText`node .kestrel-ops/run.mjs deploy --env ${literal(run.env)}` : null;
+  if (command === "update prepare")
+    return run.state === "prepared" ? fixedText`node .kestrel-ops/run.mjs deploy --env ${literal(run.env)}` : null;
   const action = resumeAction(run);
   const resume = fixedText`kestrel update resume ${scope}`;
   const resumeOr = (otherwise: string): string => (action === null ? otherwise : resume);
@@ -112,7 +133,9 @@ export function nextCommand(run: UpdateRun, command: string): string | null {
     case "deploying":
       return abort;
     case "down":
-      return run.records.some((r) => r.phase === "deploy" && r.step === "stop" && r.state === "done") ? resumeOr(abort) : abort;
+      return run.records.some((r) => r.phase === "deploy" && r.step === "stop" && r.state === "done")
+        ? resumeOr(abort)
+        : abort;
     case "verifying":
     case "rolling-back":
       return resumeOr(rollback);
@@ -125,13 +148,20 @@ export function nextCommand(run: UpdateRun, command: string): string | null {
     case "accepted":
       return fixedText`kestrel update cleanup ${scope}`;
     case "rolled-back":
-      return run.records.filter((r) => r.step === "rollback" && r.state === "done").at(-1)?.data.ended === "stopped" ? previousReleaseDeploy(run) : null;
+      return run.records.filter((r) => r.step === "rollback" && r.state === "done").at(-1)?.data.ended === "stopped"
+        ? previousReleaseDeploy(run)
+        : null;
     default:
       return null;
   }
 }
 
-async function statusOf(ctx: UpdateContext, run: UpdateRun, command: string, hosts: Map<string, string>): Promise<UpdateRunStatus> {
+async function statusOf(
+  ctx: UpdateContext,
+  run: UpdateRun,
+  command: string,
+  hosts: Map<string, string>,
+): Promise<UpdateRunStatus> {
   const processes = new Set<string>([run.runId]);
   for (const record of run.records) {
     const process = record.data.process;
@@ -202,23 +232,46 @@ const versionsText = (versions: Record<string, string>): string => {
 };
 
 function runLines(status: UpdateRunStatus): string[] {
-  const lines = [fixedText`run ${literal(status.runId)}  ${literal(status.command)}  ${literal(status.state)}  started ${literal(new Date(status.startedAt).toISOString())}, last entry ${literal(new Date(status.lastAt).toISOString())}`];
+  const lines = [
+    fixedText`run ${literal(status.runId)}  ${literal(status.command)}  ${literal(status.state)}  started ${literal(new Date(status.startedAt).toISOString())}, last entry ${literal(new Date(status.lastAt).toISOString())}`,
+  ];
   lines.push(fixedText`  ran on ${status.hosts.length === 0 ? literal("an unknown host") : status.hosts.join(", ")}`);
-  if (status.versions !== null) lines.push(fixedText`  versions ${literal(status.versions.from === null ? "unknown" : versionsText(status.versions.from))} -> ${literal(versionsText(status.versions.to))}`);
+  if (status.versions !== null)
+    lines.push(
+      fixedText`  versions ${literal(status.versions.from === null ? "unknown" : versionsText(status.versions.from))} -> ${literal(versionsText(status.versions.to))}`,
+    );
   if (status.cutoverBackup !== null) lines.push(fixedText`  cutover backup ${literal(status.cutoverBackup)}`);
-  for (const step of status.report.steps) lines.push(fixedText`  ${literal(`${step.phase} ${step.step}`.padEnd(36, " "))} ${literal(duration(step.ms).padStart(12, " "))}${literal(step.appDown ? "  app down" : "")}`);
-  lines.push(fixedText`  downtime ${literal(status.report.downtimeMs === null ? "the app is still down" : duration(status.report.downtimeMs))}`);
+  for (const step of status.report.steps)
+    lines.push(
+      fixedText`  ${literal(`${step.phase} ${step.step}`.padEnd(36, " "))} ${literal(duration(step.ms).padStart(12, " "))}${literal(step.appDown ? "  app down" : "")}`,
+    );
+  lines.push(
+    fixedText`  downtime ${literal(status.report.downtimeMs === null ? "the app is still down" : duration(status.report.downtimeMs))}`,
+  );
   const derived = status.report.derived;
   if (derived !== undefined) {
     const sample = [...derived.keys.added, ...derived.keys.changed, ...derived.keys.missing].slice(0, 5);
-    if (derived.problem !== undefined) lines.push(fixedText`  derived keys after the rollback: not compared, ${derived.problem}`);
-    else lines.push(fixedText`  derived keys after the rollback: ${derived.added} added, ${derived.changed} changed, ${derived.missing} missing${sample.length === 0 ? literal("") : fixedText`, such as ${sample.join(", ")}`}`);
+    if (derived.problem !== undefined)
+      lines.push(fixedText`  derived keys after the rollback: not compared, ${derived.problem}`);
+    else
+      lines.push(
+        fixedText`  derived keys after the rollback: ${derived.added} added, ${derived.changed} changed, ${derived.missing} missing${sample.length === 0 ? literal("") : fixedText`, such as ${sample.join(", ")}`}`,
+      );
   }
   const stored = status.report.stored;
   if (stored !== undefined) {
-    if (stored.failed.length > 0) lines.push(fixedText`  ${stored.failed.length} stored file(s) the rollback could not compare or put back: ${describeFailures(stored.failed)}`);
-    if (stored.kept.length > 0) lines.push(fixedText`  ${stored.kept.length} stored file(s) changed since the cutover backup and stay: ${firstOf(stored.kept)}`);
-    if (stored.left.length > 0) lines.push(fixedText`  ${stored.left.length} file(s) of the cutover backup not put back, since the environment keeps something else there: ${firstOf(stored.left)}`);
+    if (stored.failed.length > 0)
+      lines.push(
+        fixedText`  ${stored.failed.length} stored file(s) the rollback could not compare or put back: ${describeFailures(stored.failed)}`,
+      );
+    if (stored.kept.length > 0)
+      lines.push(
+        fixedText`  ${stored.kept.length} stored file(s) changed since the cutover backup and stay: ${firstOf(stored.kept)}`,
+      );
+    if (stored.left.length > 0)
+      lines.push(
+        fixedText`  ${stored.left.length} file(s) of the cutover backup not put back, since the environment keeps something else there: ${firstOf(stored.left)}`,
+      );
   }
   lines.push(status.next === null ? fixedText`  nothing to do` : fixedText`  next: ${status.next}`);
   return lines;
@@ -229,9 +282,15 @@ export function renderStatus(report: UpdateStatusReport): string[] {
   const lines: string[] = [];
   if (report.run === null) lines.push(fixedText`${literal(report.env)}: no deploy run`);
   else lines.push(fixedText`${literal(report.env)}:`, ...runLines(report.run));
-  if (report.latestAttempt !== null) lines.push(fixedText`newest attempt ${literal(report.latestAttempt.runId)} is ${literal(report.latestAttempt.state)}: it changed nothing`);
+  if (report.latestAttempt !== null)
+    lines.push(
+      fixedText`newest attempt ${literal(report.latestAttempt.runId)} is ${literal(report.latestAttempt.state)}: it changed nothing`,
+    );
   const others = report.open.filter((status) => status.runId !== report.run?.runId);
   if (others.length > 0) lines.push(fixedText`open runs besides it: ${others.length}`, ...others.flatMap(runLines));
-  if (report.savedCode.length > 0) lines.push(fixedText`saved code and recorded configuration of earlier releases that no rollback needs any more: ${report.savedCode.join(", ")}; kestrel backup prune --env ${literal(report.env)} removes it once it is a day old, with credentials that may delete there`);
+  if (report.savedCode.length > 0)
+    lines.push(
+      fixedText`saved code and recorded configuration of earlier releases that no rollback needs any more: ${report.savedCode.join(", ")}; kestrel backup prune --env ${literal(report.env)} removes it once it is a day old, with credentials that may delete there`,
+    );
   return lines;
 }

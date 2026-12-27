@@ -19,7 +19,8 @@ export const COLLECTIONS: readonly string[] = [JOBS, ENTRIES];
  * made ready to run, `running`, `cancelling` until the entry under way ends, then one of the ends `finished`, `cancelled`
  * and `stopped`; `removing` while its rows are deleted.
  */
-export type Phase = "starting" | "resuming" | "running" | "cancelling" | "finished" | "cancelled" | "stopped" | "removing";
+export type Phase =
+  "starting" | "resuming" | "running" | "cancelling" | "finished" | "cancelled" | "stopped" | "removing";
 
 /** The phases a job counts as under way in, up to `maxOpenJobs` per account. */
 export const OPEN_PHASES: readonly Phase[] = ["starting", "resuming", "running", "cancelling"];
@@ -211,4 +212,9 @@ export const ENTRIES_SCHEMA: Schema = {
 };
 
 /** The secondary indexes of {@link ENTRIES}. */
-export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "position"], ["jobId", "position"], ["jobId", "targetId"], ["runId"]];
+export const ENTRIES_INDEXES: readonly (readonly string[])[] = [
+  ["jobId", "state", "position"],
+  ["jobId", "position"],
+  ["jobId", "targetId"],
+  ["runId"],
+];

@@ -52,17 +52,26 @@ export function mapSteps(entries: readonly StepEntry[], map: (spec: string) => r
 }
 
 /** The module a step name belongs to, from module definitions or manifests and the step names they register. */
-export function moduleOfSteps(modules: ReadonlyArray<{ name: string; steps: readonly string[] }>): (name: string) => string | undefined {
+export function moduleOfSteps(
+  modules: ReadonlyArray<{ name: string; steps: readonly string[] }>,
+): (name: string) => string | undefined {
   const owners = new Map(modules.flatMap((module) => module.steps.map((step) => [step, module.name] as const)));
   return (name) => owners.get(name);
 }
 
 /** The steps that read the token, the headers or the address of a request, which the run of an event does not have, each with the first such path it reads. */
-export function requestBoundSteps(steps: readonly StepEntry[], describe: (spec: string) => StepDescription | undefined): Array<{ step: string; path: string }> {
-  return steps.flatMap((entry) => (typeof entry === "string" ? [entry] : [...entry.atomic])).flatMap((step) => {
-    const path = describe(step)?.reads.find((read) => REQUEST_BOUND.has(read.replace(/\?$/, "").split(".", 1)[0] ?? read));
-    return path === undefined ? [] : [{ step, path }];
-  });
+export function requestBoundSteps(
+  steps: readonly StepEntry[],
+  describe: (spec: string) => StepDescription | undefined,
+): Array<{ step: string; path: string }> {
+  return steps
+    .flatMap((entry) => (typeof entry === "string" ? [entry] : [...entry.atomic]))
+    .flatMap((step) => {
+      const path = describe(step)?.reads.find((read) =>
+        REQUEST_BOUND.has(read.replace(/\?$/, "").split(".", 1)[0] ?? read),
+      );
+      return path === undefined ? [] : [{ step, path }];
+    });
 }
 
 /** The pipelines of a booted manifest as definitions, with their atomic groups. */
@@ -81,7 +90,10 @@ export function manifestPipelines(manifest: BootedPipelines): StepList[] {
         steps.push(group);
       }
     }
-    return { name: pipeline.name, steps: steps.map((entry) => (typeof entry === "string" ? entry : { atomic: [...entry.atomic] })) };
+    return {
+      name: pipeline.name,
+      steps: steps.map((entry) => (typeof entry === "string" ? entry : { atomic: [...entry.atomic] })),
+    };
   });
 }
 
@@ -102,19 +114,36 @@ export interface DerivedPipelines {
  * pipeline, a missing event trigger, and an HTTP or cron trigger on a derived pipeline. `source` names the pipeline they
  * are derived from and `derive` the function that derives them.
  */
-export function compareWithBooted(manifest: BootedServer, derived: DerivedPipelines, { source, derive }: { source: string; derive: string }): PipelineProblem[] {
+export function compareWithBooted(
+  manifest: BootedServer,
+  derived: DerivedPipelines,
+  { source, derive }: { source: string; derive: string },
+): PipelineProblem[] {
   const problems: PipelineProblem[] = [];
   const booted = new Map(manifestPipelines(manifest).map((pipeline) => [pipeline.name, pipeline]));
   for (const pipeline of derived.pipelines) {
     const found = booted.get(pipeline.name);
-    if (found === undefined) problems.push({ pipeline: pipeline.name, message: `is not booted; derive it from the ${source} with ${derive}` });
-    else if (JSON.stringify(found.steps) !== JSON.stringify(pipeline.steps)) problems.push({ pipeline: pipeline.name, message: `differs from its ${source}: booted ${JSON.stringify(found.steps)}, derived ${JSON.stringify(pipeline.steps)}` });
+    if (found === undefined)
+      problems.push({ pipeline: pipeline.name, message: `is not booted; derive it from the ${source} with ${derive}` });
+    else if (JSON.stringify(found.steps) !== JSON.stringify(pipeline.steps))
+      problems.push({
+        pipeline: pipeline.name,
+        message: `differs from its ${source}: booted ${JSON.stringify(found.steps)}, derived ${JSON.stringify(pipeline.steps)}`,
+      });
   }
   for (const trigger of derived.triggers) {
-    if (!manifest.triggers.events.some((event) => event.event === trigger.event && event.pipeline === trigger.pipeline)) problems.push({ pipeline: trigger.pipeline, message: `has no event trigger for ${trigger.event}` });
+    if (!manifest.triggers.events.some((event) => event.event === trigger.event && event.pipeline === trigger.pipeline))
+      problems.push({ pipeline: trigger.pipeline, message: `has no event trigger for ${trigger.event}` });
   }
   const names = new Set(derived.pipelines.map((pipeline) => pipeline.name));
-  for (const route of manifest.triggers.http) if (names.has(route.pipeline)) problems.push({ pipeline: route.pipeline, message: `must not have an HTTP trigger (${route.method} ${route.path})` });
-  for (const cron of manifest.triggers.crons) if (names.has(cron.pipeline)) problems.push({ pipeline: cron.pipeline, message: `must not have a cron trigger (${cron.expression})` });
+  for (const route of manifest.triggers.http)
+    if (names.has(route.pipeline))
+      problems.push({
+        pipeline: route.pipeline,
+        message: `must not have an HTTP trigger (${route.method} ${route.path})`,
+      });
+  for (const cron of manifest.triggers.crons)
+    if (names.has(cron.pipeline))
+      problems.push({ pipeline: cron.pipeline, message: `must not have a cron trigger (${cron.expression})` });
   return problems;
 }

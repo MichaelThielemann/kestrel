@@ -1,4 +1,14 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,20 +48,36 @@ function memoryBlobs() {
       stored.set(key, new Uint8Array(data));
       return ok();
     },
-    get: async (key) => (state.failing && key.includes("gen/") ? err(failure("TRANSIENT", "the store answered 503")) : ok(stored.get(key) ?? null)),
+    get: async (key) =>
+      state.failing && key.includes("gen/")
+        ? err(failure("TRANSIENT", "the store answered 503"))
+        : ok(stored.get(key) ?? null),
     remove: async (key) => {
       stored.delete(key);
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return { blobs, stored, state };
 }
 
 async function started(file: string, blobs: Blobstore, log: string[] = []) {
-  const logger: Logger = { step() {}, info: (message) => log.push(message), warn: (message) => log.push(message), error: (message) => log.push(message) };
-  const deps: Deps = { get: <T>() => boundaryCast<T>(blobs, "host"), find: () => undefined, logger, root: "/", eventTriggers: [], bootStartedAt: Date.now() };
+  const logger: Logger = {
+    step() {},
+    info: (message) => log.push(message),
+    warn: (message) => log.push(message),
+    error: (message) => log.push(message),
+  };
+  const deps: Deps = {
+    get: <T>() => boundaryCast<T>(blobs, "host"),
+    find: () => undefined,
+    logger,
+    root: "/",
+    eventTriggers: [],
+    bootStartedAt: Date.now(),
+  };
   const instance = await replication.setup(replication.configSchema.parse({ file, siteId: "s" }), deps);
   let down = false;
   const stop = async () => {
@@ -99,7 +125,8 @@ async function serving(options: { symlinked?: boolean } = {}) {
   };
   const killedNow = () => {
     const other = folder();
-    for (const name of readdirSync(dir)) if (!name.includes("instance") && !name.includes("-shm")) copyFileSync(join(dir, name), join(other, name));
+    for (const name of readdirSync(dir))
+      if (!name.includes("instance") && !name.includes("-shm")) copyFileSync(join(dir, name), join(other, name));
     return join(other, "live.db");
   };
   return { dir, file, target, add, lose, killedNow, ...memory, ...first };
@@ -165,11 +192,21 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and the note i
     expect(rows(file)).toBe(50);
     expect(next.instance.health().ok).toBe(true);
     expect(next.codes).toContain("earlier-loss");
-    for (const part of [String(generation), "replication.prepareRestore", "drops everything written since the loss", "any next start, also one after a crash", "retention", `delete ${file}.lost`]) expect(next.note).toContain(part);
+    for (const part of [
+      String(generation),
+      "replication.prepareRestore",
+      "drops everything written since the loss",
+      "any next start, also one after a crash",
+      "retention",
+      `delete ${file}.lost`,
+    ])
+      expect(next.note).toContain(part);
     expect(next.log.some((message) => message.includes(String(generation)))).toBe(true);
     await next.stop();
     expect(existsSync(`${file}.lost`)).toBe(true);
-    expect(readdirSync(join(file, "..")).filter((name) => name.includes("previous") || name.endsWith(".restore"))).toEqual([]);
+    expect(
+      readdirSync(join(file, "..")).filter((name) => name.includes("previous") || name.endsWith(".restore")),
+    ).toEqual([]);
   });
 
   it("drops the note once a prepared restore was applied, so the advice cannot be followed twice", async () => {
@@ -191,7 +228,10 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and the note i
   it("drops the note once the missing file was rebuilt from the replica", async () => {
     const run = await serving();
     await run.stop();
-    writeFileSync(`${run.file}.lost`, JSON.stringify({ prefix: "replica/", generation: "g", at: "2026-01-01T00:00:00.000Z" }));
+    writeFileSync(
+      `${run.file}.lost`,
+      JSON.stringify({ prefix: "replica/", generation: "g", at: "2026-01-01T00:00:00.000Z" }),
+    );
     rmSync(run.file);
     const next = await restarted(run.file, run.blobs);
     expect(rows(run.file)).toBe(70);
@@ -202,7 +242,10 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and the note i
   it.each([
     ["empty", ""],
     ["damaged", "{not json"],
-    ["written for another replica", JSON.stringify({ prefix: "other/", generation: "g", at: "2026-01-01T00:00:00.000Z" })],
+    [
+      "written for another replica",
+      JSON.stringify({ prefix: "other/", generation: "g", at: "2026-01-01T00:00:00.000Z" }),
+    ],
   ])("warns about a note that is %s, names the file and starts", async (_, content) => {
     const run = await serving();
     await run.stop();
@@ -236,7 +279,12 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and the note i
     await next.stop();
     const db = new DatabaseSync(file);
     try {
-      expect(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row["name"])).toEqual(["a"]);
+      expect(
+        db
+          .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+          .all()
+          .map((row) => row["name"]),
+      ).toEqual(["a"]);
     } finally {
       db.close();
     }

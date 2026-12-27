@@ -15,18 +15,44 @@ import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 import module from "./module.ts";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, createImages, type Config, type FramingRow, type Images } from "./impl.ts";
+import {
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  FRAMING,
+  createImages,
+  type Config,
+  type FramingRow,
+  type Images,
+} from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
 function memoryBlobs(): Blobstore {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
@@ -36,13 +62,36 @@ const containing = (text: string): unknown => expect.stringContaining(text);
 
 function recording(): Logger & { warnings: Array<{ message: string; data: unknown }> } {
   const warnings: Array<{ message: string; data: unknown }> = [];
-  return { ...quiet, warnings, warn: (message, data) => { warnings.push({ message, data }); } };
+  return {
+    ...quiet,
+    warnings,
+    warn: (message, data) => {
+      warnings.push({ message, data });
+    },
+  };
 }
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const WIDE: Size = { name: "wide", width: 160, height: 90, fit: "cover", format: "webp", quality: 82 };
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: DEFAULT_RENDER_CONCURRENCY, sizes: [SQUARE, WIDE] };
+const CONFIG: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  chunk: 5,
+  staleAfterMs: 60000,
+  maxAttempts: 2,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: DEFAULT_RENDER_CONCURRENCY,
+  sizes: [SQUARE, WIDE],
+};
 
-const jpeg = async (width: number, height: number, background = "#557799"): Promise<Uint8Array> => new Uint8Array(await sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer());
+const jpeg = async (width: number, height: number, background = "#557799"): Promise<Uint8Array> =>
+  new Uint8Array(
+    await sharp({ create: { width, height, channels: 3, background } })
+      .jpeg()
+      .toBuffer(),
+  );
 
 const LEFT = { crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } };
 const RIGHT = { crops: { "1:1": { x: 0.4, y: 0, w: 0.6, h: 1 } } };
@@ -53,7 +102,13 @@ async function world() {
   const blobs = memoryBlobs();
   const db = createFakePersistence();
   const fake = createFakeMedia();
-  fake.add({ id: "m1", contentType: "image/jpeg", data: await jpeg(1000, 600), filename: "photo.jpg", createdAt: 1000 });
+  fake.add({
+    id: "m1",
+    contentType: "image/jpeg",
+    data: await jpeg(1000, 600),
+    filename: "photo.jpg",
+    createdAt: 1000,
+  });
   let replaced: Uint8Array | undefined;
   let outage = false;
   let loads = 0;
@@ -64,7 +119,10 @@ async function world() {
       loads += 1;
       if (outage) return err(failure("TRANSIENT", "the blob store does not answer"));
       const loaded = await fake.load(id);
-      const answer = isErr(loaded) || loaded.value === null || replaced === undefined ? loaded : ok({ ...loaded.value, data: replaced });
+      const answer =
+        isErr(loaded) || loaded.value === null || replaced === undefined
+          ? loaded
+          : ok({ ...loaded.value, data: replaced });
       const hold = held;
       held = undefined;
       if (hold !== undefined) {
@@ -77,23 +135,57 @@ async function world() {
   let renders = 0;
   const render: Renderer = async (_data, _size, planned) => {
     renders += 1;
-    return { data: new TextEncoder().encode(`${renders}`), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
+    return {
+      data: new TextEncoder().encode(`${renders}`),
+      width: planned.width,
+      height: planned.height,
+      format: planned.format,
+      ext: planned.format,
+      contentType: `image/${planned.format}`,
+    };
   };
   const logger = recording();
-  const open = (config: Partial<Config> = {}): Promise<Images> => createImages({ ...CONFIG, ...config }, { blobs, db, media, logger, render }, () => NOW);
+  const open = (config: Partial<Config> = {}): Promise<Images> =>
+    createImages({ ...CONFIG, ...config }, { blobs, db, media, logger, render }, () => NOW);
   const images = await open();
   const stamp = async (): Promise<number | null> => expectOk(await images.framingsOf(["m1"])).get("m1")!.updatedAt;
   const view = async () => expectOk(await images.framingsOf(["m1"])).get("m1")!;
-  const replaceOriginal = async (width: number, height: number, background?: string) => { replaced = await jpeg(width, height, background); };
-  const replaceBytes = (data: Uint8Array) => { replaced = data; };
+  const replaceOriginal = async (width: number, height: number, background?: string) => {
+    replaced = await jpeg(width, height, background);
+  };
+  const replaceBytes = (data: Uint8Array) => {
+    replaced = data;
+  };
   const holdNextLoad = () => {
     let release = () => {};
     let arrived = () => {};
-    const reached = new Promise<void>((resolve) => { arrived = resolve; });
-    held = { wait: new Promise<void>((resolve) => { release = resolve; }), arrived };
+    const reached = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    held = {
+      wait: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+      arrived,
+    };
     return { reached, release };
   };
-  return { images, open, db, stamp, view, logger, holdNextLoad, loads: () => loads, breakStore: () => { outage = true; }, renders: () => renders, replaceOriginal, replaceBytes };
+  return {
+    images,
+    open,
+    db,
+    stamp,
+    view,
+    logger,
+    holdNextLoad,
+    loads: () => loads,
+    breakStore: () => {
+      outage = true;
+    },
+    renders: () => renders,
+    replaceOriginal,
+    replaceBytes,
+  };
 }
 
 const stale = (result: Parameters<typeof expectErr>[0], updatedAt: number) => {
@@ -162,7 +254,10 @@ describe("images/default setFraming against the version that was read", () => {
     const other = await w.open();
     expectOk(await w.images.setFraming("m1", FOCUS));
     const read = (await w.stamp())!;
-    const results = await Promise.all([w.images.setFraming("m1", LEFT, { expectedUpdatedAt: read }), other.setFraming("m1", RIGHT, { expectedUpdatedAt: read })]);
+    const results = await Promise.all([
+      w.images.setFraming("m1", LEFT, { expectedUpdatedAt: read }),
+      other.setFraming("m1", RIGHT, { expectedUpdatedAt: read }),
+    ]);
     expect(results.filter(isErr).map((result) => result.error.code)).toEqual(["CONFLICT"]);
     await w.images.close();
     await other.close();
@@ -237,19 +332,29 @@ describe("images/default framing steps and the version", () => {
     refresh: Step;
     reframe: Step;
   }
-  const ctx = (patch: Partial<Context>): Context => ({ ...createContext({ trigger: { kind: "http", name: "t" } }), ...patch });
+  const ctx = (patch: Partial<Context>): Context => ({
+    ...createContext({ trigger: { kind: "http", name: "t" } }),
+    ...patch,
+  });
   const stepsOf = (images: Images): Steps => boundaryCast<Steps>(module.steps!(images), "host");
 
   it("setFraming takes expectedUpdatedAt from the query and refuses one that is no whole number", async () => {
     const w = await world();
     const steps = stepsOf(w.images);
-    const description = boundaryCast<{ output: Record<string, unknown> }>(module.describe!(w.images).setFraming, "host");
-    const call = (expected: string) => steps.setFraming(ctx({ params: { id: "m1" }, payload: LEFT, query: { expectedUpdatedAt: expected } }));
+    const description = boundaryCast<{ output: Record<string, unknown> }>(
+      module.describe!(w.images).setFraming,
+      "host",
+    );
+    const call = (expected: string) =>
+      steps.setFraming(ctx({ params: { id: "m1" }, payload: LEFT, query: { expectedUpdatedAt: expected } }));
     expectErr(await call("yesterday"), "VALIDATION");
     const done = expectOk(await call("0"));
     expect(done.result).toEqual({ id: "m1", framing: { ...LEFT, focus: null, updatedAt: NOW } });
     expect(validateSchema(description.output, done.result)).toEqual([]);
-    stale(await steps.setFraming(ctx({ params: { id: "m1" }, payload: RIGHT, query: { expectedUpdatedAt: "0" } })), NOW);
+    stale(
+      await steps.setFraming(ctx({ params: { id: "m1" }, payload: RIGHT, query: { expectedUpdatedAt: "0" } })),
+      NOW,
+    );
     await w.images.close();
   });
 
@@ -265,11 +370,20 @@ describe("images/default framing steps and the version", () => {
     const w = await world();
     expectOk(await w.images.setFraming("m1", LEFT));
     const steps = stepsOf(w.images);
-    const description = boundaryCast<{ extendsItems: Record<string, unknown> }>(module.describe!(w.images).attach, "host");
-    const framingOf = async (patch: Partial<Context>) => boundaryCast<{ framing: Record<string, unknown> }>(expectOk(await steps.attach(ctx({ ...patch, result: { id: "m1", contentType: "image/jpeg" } }))).result, "host").framing;
+    const description = boundaryCast<{ extendsItems: Record<string, unknown> }>(
+      module.describe!(w.images).attach,
+      "host",
+    );
+    const framingOf = async (patch: Partial<Context>) =>
+      boundaryCast<{ framing: Record<string, unknown> }>(
+        expectOk(await steps.attach(ctx({ ...patch, result: { id: "m1", contentType: "image/jpeg" } }))).result,
+        "host",
+      ).framing;
     expect(await framingOf({ identity: { id: "u1", claims: {} } })).toMatchObject({ updatedAt: NOW });
     expect(await framingOf({})).not.toHaveProperty("updatedAt");
-    const signedIn = expectOk(await steps.attach(ctx({ identity: { id: "u1", claims: {} }, result: { id: "m1", contentType: "image/jpeg" } })));
+    const signedIn = expectOk(
+      await steps.attach(ctx({ identity: { id: "u1", claims: {} }, result: { id: "m1", contentType: "image/jpeg" } })),
+    );
     expect(validateSchema(description.extendsItems, signedIn.result)).toEqual([]);
     await w.images.close();
   });
@@ -313,7 +427,16 @@ describe("images/default fitting a framing once per original", () => {
 
   it("fits a row without a recorded original once", async () => {
     const w = await world();
-    expectOk(await w.db.createOne<FramingRow>(FRAMING, { mediaId: "m1", focus: null, crops: LEFT.crops, width: 1000, height: 600, updatedAt: 1 }));
+    expectOk(
+      await w.db.createOne<FramingRow>(FRAMING, {
+        mediaId: "m1",
+        focus: null,
+        crops: LEFT.crops,
+        width: 1000,
+        height: 600,
+        updatedAt: 1,
+      }),
+    );
     expectOk(await w.images.reframe("m1"));
     expect(await w.stamp()).toBe(NOW);
     expectOk(await w.images.reframe("m1"));
@@ -377,7 +500,16 @@ describe("images/default fitting a framing once per original", () => {
 
   it("clears a stored row that is invalid when the framing is reset", async () => {
     const w = await world();
-    expectOk(await w.db.createOne<FramingRow>(FRAMING, { mediaId: "m1", focus: null, crops: { "2:2": { x: 0, y: 0, w: 1, h: 1 } }, width: 1000, height: 600, updatedAt: 1 }));
+    expectOk(
+      await w.db.createOne<FramingRow>(FRAMING, {
+        mediaId: "m1",
+        focus: null,
+        crops: { "2:2": { x: 0, y: 0, w: 1, h: 1 } },
+        width: 1000,
+        height: 600,
+        updatedAt: 1,
+      }),
+    );
     expectOk(await w.images.setFraming("m1", {}));
     expect(expectOk(await w.db.findOne<FramingRow>(FRAMING, { mediaId: "m1" }))?.crops).toEqual({});
     await w.images.close();
@@ -395,7 +527,11 @@ describe("images/default fitting a framing once per original", () => {
     expectOk(await w.images.setFraming("m1", LEFT));
     w.breakStore();
     const steps = boundaryCast<{ reframe: Step }>(module.steps!(w.images), "host");
-    const context = { ...createContext({ trigger: { kind: "http", name: "t" } }), params: { id: "m1" }, result: { id: "m1" } };
+    const context = {
+      ...createContext({ trigger: { kind: "http", name: "t" } }),
+      params: { id: "m1" },
+      result: { id: "m1" },
+    };
     expect(expectOk(await steps.reframe(context)).result).toEqual({ id: "m1" });
     const record: unknown = expect.objectContaining({ mediaId: "m1" });
     expect(w.logger.warnings).toEqual([{ message: containing("media/m1"), data: record }]);
@@ -409,7 +545,12 @@ describe("images/default fitting a framing once per original", () => {
     await w.replaceOriginal(400, 800);
     expectOk(await w.images.refresh("m1"));
     expectOk(await w.images.refresh("m1"));
-    expect(w.logger.warnings).toEqual([{ message: containing("1:1"), data: { mediaId: "m1", limited: ["1:1"], removed: [], hint: containing("images.reframe") } }]);
+    expect(w.logger.warnings).toEqual([
+      {
+        message: containing("1:1"),
+        data: { mediaId: "m1", limited: ["1:1"], removed: [], hint: containing("images.reframe") },
+      },
+    ]);
     w.logger.warnings.length = 0;
     await w.replaceOriginal(1000, 600);
     expectOk(await w.images.reframe("m1"));
@@ -424,14 +565,24 @@ describe("images/default fitting a framing once per original", () => {
     const first = createPersistenceSqlite({ file });
     const second = createPersistenceSqlite({ file });
     const media = createFakeMedia();
-    media.add({ id: "m1", contentType: "image/jpeg", data: await jpeg(1000, 600), filename: "photo.jpg", createdAt: 1000 });
-    const open = (db: ReturnType<typeof createPersistenceSqlite>): Promise<Images> => createImages(CONFIG, { blobs: memoryBlobs(), db, media, logger: quiet }, () => NOW);
+    media.add({
+      id: "m1",
+      contentType: "image/jpeg",
+      data: await jpeg(1000, 600),
+      filename: "photo.jpg",
+      createdAt: 1000,
+    });
+    const open = (db: ReturnType<typeof createPersistenceSqlite>): Promise<Images> =>
+      createImages(CONFIG, { blobs: memoryBlobs(), db, media, logger: quiet }, () => NOW);
     const a = await open(first);
     const b = await open(second);
     try {
       expectOk(await a.setFraming("m1", FOCUS, { expectedUpdatedAt: 0 }));
       const read = expectOk(await a.framingsOf(["m1"])).get("m1")!.updatedAt!;
-      const results = await Promise.all([a.setFraming("m1", LEFT, { expectedUpdatedAt: read }), b.setFraming("m1", RIGHT, { expectedUpdatedAt: read })]);
+      const results = await Promise.all([
+        a.setFraming("m1", LEFT, { expectedUpdatedAt: read }),
+        b.setFraming("m1", RIGHT, { expectedUpdatedAt: read }),
+      ]);
       expect(results.filter(isErr).map((result) => result.error.code)).toEqual(["CONFLICT"]);
       const stored = expectOk(await b.framingsOf(["m1"])).get("m1")!;
       expect(stored.updatedAt!).toBeGreaterThan(read);

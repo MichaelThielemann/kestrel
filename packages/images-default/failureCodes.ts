@@ -2,10 +2,12 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 
 /** The stable codes of the failures a variant records in `error`, with the situation each one stands for. `unknown` stands for a row stored before its code was recorded. */
 export const IMAGE_FAILURE_CODES = {
-  undecodable: "the original cannot be decoded: its header is unreadable or it exceeds limitInputPixels; retrying does not help",
+  undecodable:
+    "the original cannot be decoded: its header is unreadable or it exceeds limitInputPixels; retrying does not help",
   "render-timeout": "a render did not finish within renderTimeoutMs",
   "content-mismatch": "the bytes of the original do not match its media type",
-  "render-crashed": "the render process ended during the render: it crashed or was killed from outside, on Linux often by the kernel for lack of memory",
+  "render-crashed":
+    "the render process ended during the render: it crashed or was killed from outside, on Linux often by the kernel for lack of memory",
   "render-over-memory": "the render needed more memory than isolation.memoryLimitMb allows",
   "render-failed": "the renderer raised an error while decoding, resizing or encoding the original",
   "empty-render": "the renderer finished without producing any bytes",
@@ -44,7 +46,12 @@ export class RenderCrashed extends Error {
 
 type RenderCode = "render-timeout" | LostProcessCode | "content-mismatch" | "render-failed" | "empty-render";
 
-export function renderFailure(code: RenderCode, kind: "VALIDATION" | "TRANSIENT", message: string, cause?: unknown): KestrelError {
+export function renderFailure(
+  code: RenderCode,
+  kind: "VALIDATION" | "TRANSIENT",
+  message: string,
+  cause?: unknown,
+): KestrelError {
   return failure(kind, message, { details: { imageFailureCode: code }, ...(cause === undefined ? {} : { cause }) });
 }
 

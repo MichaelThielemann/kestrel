@@ -1,4 +1,16 @@
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -45,9 +57,14 @@ function unclean(dir: string, file: string): void {
   rmSync(source);
 }
 
-const apply = (file: string, prepared: string, options: PreparedRestoreOptions = {}) => applyPreparedRestore(file, prepared, options);
-const beside = (dir: string, part: string): string[] => readdirSync(dir).filter((name) => name.includes(part)).sort();
-const previousDatabases = (dir: string): string[] => beside(dir, ".previous-").filter((name) => !/-(wal|shm)$/.test(name));
+const apply = (file: string, prepared: string, options: PreparedRestoreOptions = {}) =>
+  applyPreparedRestore(file, prepared, options);
+const beside = (dir: string, part: string): string[] =>
+  readdirSync(dir)
+    .filter((name) => name.includes(part))
+    .sort();
+const previousDatabases = (dir: string): string[] =>
+  beside(dir, ".previous-").filter((name) => !/-(wal|shm)$/.test(name));
 
 describe("applyPreparedRestore", () => {
   it("answers none without a prepared file", () => {
@@ -114,33 +131,36 @@ describe("applyPreparedRestore", () => {
     expect(rows(file)).toBe(3);
   });
 
-  describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("in a folder that can be written but not listed", () => {
-    it("goes on without a prepared file and logs it", () => {
-      const { dir, file, prepared } = fresh();
-      database(file, 3);
-      chmodSync(dir, 0o311);
-      const logged: string[] = [];
-      try {
-        expect(apply(file, prepared, { log: (message) => void logged.push(message) })).toEqual({ outcome: "none" });
-      } finally {
-        chmodSync(dir, 0o755);
-      }
-      expect(logged.join("\n")).toContain("cannot list");
-    });
+  describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "in a folder that can be written but not listed",
+    () => {
+      it("goes on without a prepared file and logs it", () => {
+        const { dir, file, prepared } = fresh();
+        database(file, 3);
+        chmodSync(dir, 0o311);
+        const logged: string[] = [];
+        try {
+          expect(apply(file, prepared, { log: (message) => void logged.push(message) })).toEqual({ outcome: "none" });
+        } finally {
+          chmodSync(dir, 0o755);
+        }
+        expect(logged.join("\n")).toContain("cannot list");
+      });
 
-    it("refuses a prepared restore", () => {
-      const { dir, file, prepared } = fresh();
-      database(file, 3);
-      database(prepared, 2);
-      chmodSync(dir, 0o311);
-      try {
-        expect(() => apply(file, prepared)).toThrow(prepared);
-      } finally {
-        chmodSync(dir, 0o755);
-      }
-      expect(rows(file)).toBe(3);
-    });
-  });
+      it("refuses a prepared restore", () => {
+        const { dir, file, prepared } = fresh();
+        database(file, 3);
+        database(prepared, 2);
+        chmodSync(dir, 0o311);
+        try {
+          expect(() => apply(file, prepared)).toThrow(prepared);
+        } finally {
+          chmodSync(dir, 0o755);
+        }
+        expect(rows(file)).toBe(3);
+      });
+    },
+  );
 
   it("sets a database without a table aside", () => {
     const { file, prepared } = fresh();
@@ -152,7 +172,10 @@ describe("applyPreparedRestore", () => {
     expect(rows(file)).toBe(3);
   });
 
-  it.each([["missing", null], ["empty", ""]])("refuses a bad prepared file while the database is %s, naming it and leaving it", (_name, content) => {
+  it.each([
+    ["missing", null],
+    ["empty", ""],
+  ])("refuses a bad prepared file while the database is %s, naming it and leaving it", (_name, content) => {
     const { file, prepared } = fresh();
     if (content !== null) writeFileSync(file, content);
     writeFileSync(prepared, "");
@@ -233,12 +256,27 @@ describe("describeRestore", () => {
   const FILE = "/data/site.db";
 
   it("names the files of a deferred restore by the module that prepared it", () => {
-    expect(describeRestore(FILE, "backup", "backup", { outcome: "deferred" })?.facts).toEqual({ code: "restore-prepared", deferred: true, preparedBy: "backup", preparedFile: `${FILE}.restore-pending`, markerFile: `${FILE}.restore-marker` });
-    expect(describeRestore(FILE, "replication", "replication", { outcome: "deferred" })?.facts).toEqual({ code: "restore-prepared", deferred: true, preparedBy: "replication", preparedFile: `${FILE}.restore`, markerFile: `${FILE}.restore-staged` });
+    expect(describeRestore(FILE, "backup", "backup", { outcome: "deferred" })?.facts).toEqual({
+      code: "restore-prepared",
+      deferred: true,
+      preparedBy: "backup",
+      preparedFile: `${FILE}.restore-pending`,
+      markerFile: `${FILE}.restore-marker`,
+    });
+    expect(describeRestore(FILE, "replication", "replication", { outcome: "deferred" })?.facts).toEqual({
+      code: "restore-prepared",
+      deferred: true,
+      preparedBy: "replication",
+      preparedFile: `${FILE}.restore`,
+      markerFile: `${FILE}.restore-staged`,
+    });
   });
 
   it("has no facts for the restore a module prepared and applied itself", () => {
-    expect(describeRestore(FILE, "backup", "backup", { outcome: "applied", file: FILE, previous: null })).toEqual({ level: "info", message: "applied pending restore of backup-blobstore" });
+    expect(describeRestore(FILE, "backup", "backup", { outcome: "applied", file: FILE, previous: null })).toEqual({
+      level: "info",
+      message: "applied pending restore of backup-blobstore",
+    });
     expect(describeRestore(FILE, "backup", "replication", { outcome: "none" })).toBeNull();
   });
 });

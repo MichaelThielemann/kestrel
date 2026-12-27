@@ -7,7 +7,10 @@ import { COMMAND_USAGE } from "../usage.ts";
 
 type ContentReview = (database: string) => Promise<Array<{ message: string; hint: string }>>;
 
-type UpdateRunner = (argv: readonly string[], options: { host: HostFacts; reviewContent?: ContentReview }) => Promise<number>;
+type UpdateRunner = (
+  argv: readonly string[],
+  options: { host: HostFacts; reviewContent?: ContentReview },
+) => Promise<number>;
 
 const isRunner = (value: unknown): value is UpdateRunner => typeof value === "function";
 
@@ -54,7 +57,11 @@ export async function run(argv: readonly string[]): Promise<number> {
   }
   const reviewContent: ContentReview = async (database) => {
     const { undeclaredContentIn } = await import("@michaelthielemann/kestrel-upgrade/undeclared");
-    return (await undeclaredContentIn(root, facts.plugin, database)).map(({ severity, message, suggestion }) => ({ message, hint: suggestion, ...(severity === "info" ? { isNote: true } : {}) }));
+    return (await undeclaredContentIn(root, facts.plugin, database)).map(({ severity, message, suggestion }) => ({
+      message,
+      hint: suggestion,
+      ...(severity === "info" ? { isNote: true } : {}),
+    }));
   };
   return runUpdate(argv, { host: facts.facts, ...(sub === "prepare" ? { reviewContent } : {}) });
 }

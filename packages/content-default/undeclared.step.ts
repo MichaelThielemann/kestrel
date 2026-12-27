@@ -1,7 +1,14 @@
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { declaredCut, DROP_UNDECLARED_STEP, unreadReport, unreadSentence, VALUE_TOO_LARGE, type EntryRef } from "@michaelthielemann/kestrel-contracts/helpers/declared";
+import {
+  declaredCut,
+  DROP_UNDECLARED_STEP,
+  unreadReport,
+  unreadSentence,
+  VALUE_TOO_LARGE,
+  type EntryRef,
+} from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
@@ -18,7 +25,11 @@ interface Instance {
 
 function entryOf(type: string, document: Readonly<Record<string, unknown>>, read: string | undefined): EntryRef {
   const locale = typeof document._locale === "string" ? document._locale : read;
-  return { type, ...(typeof document.id === "string" ? { id: document.id } : {}), ...(locale === undefined ? {} : { locale }) };
+  return {
+    type,
+    ...(typeof document.id === "string" ? { id: document.id } : {}),
+    ...(locale === undefined ? {} : { locale }),
+  };
 }
 
 /**
@@ -29,7 +40,12 @@ function entryOf(type: string, document: Readonly<Record<string, unknown>>, read
 export function dropUndeclaredStep(content: Instance) {
   const report = unreadReport(content.logger, "content/default");
   return stepFactory((type: string) => {
-    if (!Object.hasOwn(content.model().types, type)) throw new KestrelBootError("content/default", `${DROP_UNDECLARED_STEP}:${type}: the content model has no type "${type}"`, "step-argument");
+    if (!Object.hasOwn(content.model().types, type))
+      throw new KestrelBootError(
+        "content/default",
+        `${DROP_UNDECLARED_STEP}:${type}: the content model has no type "${type}"`,
+        "step-argument",
+      );
     const cut = declaredCut(content.completeness, type);
     return async (ctx: Context) => {
       const { result } = ctx;
@@ -38,18 +54,28 @@ export function dropUndeclaredStep(content: Instance) {
       if (Array.isArray(result.items) && !Object.hasOwn(result, "id")) {
         const items = result.items.flatMap((item: unknown) => {
           if (!isRecord(item)) return [item];
-          const { document, unread: [unread] } = cut(item);
+          const {
+            document,
+            unread: [unread],
+          } = cut(item);
           if (unread === undefined) return [document];
           report(entryOf(type, item, locale), unread, item.updatedAt);
           return [];
         });
         return ok({ ...ctx, result: { ...result, items } });
       }
-      const { document, unread: [unread] } = cut(result);
+      const {
+        document,
+        unread: [unread],
+      } = cut(result);
       if (unread === undefined) return ok({ ...ctx, result: document });
       const entry = entryOf(type, result, locale);
       report(entry, unread, result.updatedAt);
-      return ctx.fail(failure("NOT_FOUND", `content/default: ${unreadSentence(entry, unread)}`, { details: { reason: VALUE_TOO_LARGE satisfies ContentReason, ...entry, field: unread.field } }));
+      return ctx.fail(
+        failure("NOT_FOUND", `content/default: ${unreadSentence(entry, unread)}`, {
+          details: { reason: VALUE_TOO_LARGE satisfies ContentReason, ...entry, field: unread.field },
+        }),
+      );
     };
   });
 }

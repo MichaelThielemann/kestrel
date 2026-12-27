@@ -14,10 +14,15 @@ const NOTE: ReplicationNote = {
 
 const refused = (what: string): Err<BlobstoreError> =>
   err(
-    customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `replication/sqlite: ${what}, because this process is a local start on a copy of the data, which neither reads nor writes the replica`, {
-      details: { reason: "local-start" },
-      hint: "start the deployed app without KESTREL_LOCAL_START",
-    }),
+    customFailure(
+      "TRANSIENT",
+      STATUS_OF.TRANSIENT,
+      `replication/sqlite: ${what}, because this process is a local start on a copy of the data, which neither reads nor writes the replica`,
+      {
+        details: { reason: "local-start" },
+        hint: "start the deployed app without KESTREL_LOCAL_START",
+      },
+    ),
   );
 
 /** The replication of a local start: it opens neither the database nor the blob store, has nothing to seal, says so in its status and its health, and refuses every other call with `details.reason: "local-start"`. */
@@ -30,7 +35,17 @@ export function createLocalReplication(config: { file: string }): Replication {
     snapshot: async () => refused("no snapshot was taken"),
     points: async () => refused("the restore points were not listed"),
     prepareRestore: async () => refused("no restore was prepared"),
-    status: async () => ({ generation: null, lineage: 0, shippedFrames: 0, lastSyncAt: null, lastSnapshotAt: null, lastCheckpointAt: null, walBytes: measuredBytes(`${file}-wal`) ?? 0, segmentsSinceSnapshot: 0, pendingRestore: existsSync(prepared) ? prepared : null }),
+    status: async () => ({
+      generation: null,
+      lineage: 0,
+      shippedFrames: 0,
+      lastSyncAt: null,
+      lastSnapshotAt: null,
+      lastCheckpointAt: null,
+      walBytes: measuredBytes(`${file}-wal`) ?? 0,
+      segmentsSinceSnapshot: 0,
+      pendingRestore: existsSync(prepared) ? prepared : null,
+    }),
     newerGeneration: async () => ({ replicaChecked: false, reason: "local-start" }),
     notes: () => [NOTE],
     health: () => ({ ok: true, note: NOTE.text }),

@@ -10,7 +10,12 @@ import { tempDir } from "../../../test-fixtures/tempDir.ts";
 export const SECRETS = { accessKeyId: "OPSKEY-4c1f-access", secretAccessKey: "s3cr3t-7d2e-never-printed" };
 
 /** The stand-in app's prefixes. */
-export const PREFIXES: FakePrefixes = { replica: "database/", media: "media/", delivery: "www/", derived: "media-variants/" };
+export const PREFIXES: FakePrefixes = {
+  replica: "database/",
+  media: "media/",
+  delivery: "www/",
+  derived: "media-variants/",
+};
 
 /** The backup location in the harness bucket. */
 export const LOCATION = "kestrel-backups/";
@@ -51,14 +56,27 @@ export interface HarnessOptions {
 /** Builds a harness whose tool and app share `store`. */
 export function createHarness(options: HarnessOptions): Harness {
   const root = tempDir("kestrel-ops-harness-");
-  const app = new FakeApp({ store: options.store, dir: join(root, "app"), prefixes: PREFIXES, runtime: options.runtime ?? "6.0.0" });
+  const app = new FakeApp({
+    store: options.store,
+    dir: join(root, "app"),
+    prefixes: PREFIXES,
+    runtime: options.runtime ?? "6.0.0",
+  });
   const environments = {
     environments: {
       prod: {
         production: options.production ?? true,
         target: { adapter: "fake" },
-        storage: { bucket: "kestrel-test", credentials: { accessKeyId: { env: "OPS_ACCESS_KEY" }, secretAccessKey: { env: "OPS_SECRET_KEY" } } },
-        app: { replicaPrefix: PREFIXES.replica, mediaPrefix: PREFIXES.media, deliveryPrefix: PREFIXES.delivery, derivedPrefixes: [PREFIXES.derived] },
+        storage: {
+          bucket: "kestrel-test",
+          credentials: { accessKeyId: { env: "OPS_ACCESS_KEY" }, secretAccessKey: { env: "OPS_SECRET_KEY" } },
+        },
+        app: {
+          replicaPrefix: PREFIXES.replica,
+          mediaPrefix: PREFIXES.media,
+          deliveryPrefix: PREFIXES.delivery,
+          derivedPrefixes: [PREFIXES.derived],
+        },
         backups: { prefix: options.location ?? LOCATION },
         ...(options.update === undefined ? {} : { update: options.update }),
       },
@@ -105,7 +123,10 @@ export function createHarness(options: HarnessOptions): Harness {
     },
     editEnvironments(edit) {
       const file = join(root, "kestrel.environments.json");
-      const value = boundaryCast<{ environments: Record<string, Record<string, unknown>> }>(JSON.parse(readFileSync(file, "utf8")), "json");
+      const value = boundaryCast<{ environments: Record<string, Record<string, unknown>> }>(
+        JSON.parse(readFileSync(file, "utf8")),
+        "json",
+      );
       edit(value);
       writeFileSync(file, JSON.stringify(value, null, 2));
     },

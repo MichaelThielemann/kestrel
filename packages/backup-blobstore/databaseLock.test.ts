@@ -48,7 +48,12 @@ describe.skipIf(process.platform !== "linux")("backup/blobstore on a database fi
     try {
       db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x); PRAGMA wal_checkpoint(TRUNCATE)");
       const held = locksOn(file);
-      expectOk(await createBackupBlobstore({ file, source: file, key: "backups/live.db", restoreOnStart: false, versions: 0 }, blobs).backup());
+      expectOk(
+        await createBackupBlobstore(
+          { file, source: file, key: "backups/live.db", restoreOnStart: false, versions: 0 },
+          blobs,
+        ).backup(),
+      );
       expect({ held: held > 0, after: locksOn(file) }).toEqual({ held: true, after: held });
     } finally {
       db.close();

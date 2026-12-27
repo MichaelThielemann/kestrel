@@ -28,14 +28,23 @@ export function createBase(rt: Runtime) {
   };
   const siteRules = (type: string): SiteRules & { filter: Filter } => {
     const { home, slugField, statusField, publishedValue } = typeConfig(type);
-    return { ...(home === undefined ? {} : { home }), slugField, prefixPrimary: config.prefixPrimary, fallback: config.fallback, filter: { [statusField]: publishedValue } };
+    return {
+      ...(home === undefined ? {} : { home }),
+      slugField,
+      prefixPrimary: config.prefixPrimary,
+      fallback: config.fallback,
+      filter: { [statusField]: publishedValue },
+    };
   };
   const dbFailure = (error: KestrelError): DeliveryError => transientOnly(error, "persistence@2");
   const attemptsOf = (row: StatusRow): number => row.staleAttempts ?? 0;
-  const backoffMs = (attempts: number): number => (dependencies.backoffSeconds[Math.min(attempts - 1, dependencies.backoffSeconds.length - 1)] ?? 0) * 1000;
+  const backoffMs = (attempts: number): number =>
+    (dependencies.backoffSeconds[Math.min(attempts - 1, dependencies.backoffSeconds.length - 1)] ?? 0) * 1000;
 
   const publicWithheld = (row: StatusRow, left: readonly PendingRemoval[]): PublishStatus["withheld"] =>
-    row.state !== "withheld" || row.withheld === undefined || row.withheld === null ? null : { ...row.withheld, filesKept: filesKept(row) || left.some(({ path }) => path === row.path) };
+    row.state !== "withheld" || row.withheld === undefined || row.withheld === null
+      ? null
+      : { ...row.withheld, filesKept: filesKept(row) || left.some(({ path }) => path === row.path) };
 
   const toPublic = (row: StatusRow): PublishStatus => {
     const marked = row.staleToken !== null;
@@ -44,7 +53,9 @@ export function createBase(rt: Runtime) {
     const withdrawn = isWithdrawn(row);
     const { error, reason, staleError, staleReason, failedPath, failedAsset } = errorsOf(row);
     const own = row.state === "deleted" || error === null ? null : { error, reason };
-    const shownError = own ?? (refused === undefined ? null : { error: refused.error ?? null, reason: deliveryReasonOf(refused.reason) });
+    const shownError =
+      own ??
+      (refused === undefined ? null : { error: refused.error ?? null, reason: deliveryReasonOf(refused.reason) });
     const stored = refused === undefined ? "live" : "error";
     const shown = row.state === "draft" || row.state === "deleted" ? (left.length === 0 ? "draft" : stored) : row.state;
     return {
@@ -74,35 +85,57 @@ export function createBase(rt: Runtime) {
   const maskEarlierError = async (row: StatusRow): Promise<Result<void, DeliveryError>> => {
     const { staleError, staleReason } = errorsOf(row);
     if (staleError === row.staleError) return ok();
-    const masked = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken, staleError: row.staleError }, { staleError, staleReason });
+    const masked = await db.updateMany<StatusRow>(
+      STATUS,
+      { id: row.id, staleToken: row.staleToken, staleError: row.staleError },
+      { staleError, staleReason },
+    );
     return isErr(masked) ? err(dbFailure(masked.error)) : ok();
   };
 
-  const readRow = async (type: string, docId: string, locale: string): Promise<Result<StatusRow | null, DeliveryError>> => {
+  const readRow = async (
+    type: string,
+    docId: string,
+    locale: string,
+  ): Promise<Result<StatusRow | null, DeliveryError>> => {
     const found = await db.findOne<StatusRow>(STATUS, { type, docId, locale });
     if (isErr(found)) return err(dbFailure(found.error));
     return ok(found.value);
   };
 
-  const pagedRows = async (filter: Filter, visit: (rows: StatusRow[]) => Promise<Result<void, DeliveryError>> | Result<void, DeliveryError>): Promise<Result<void, DeliveryError>> => {
+  const pagedRows = async (
+    filter: Filter,
+    visit: (rows: StatusRow[]) => Promise<Result<void, DeliveryError>> | Result<void, DeliveryError>,
+  ): Promise<Result<void, DeliveryError>> => {
     const walked = await eachPage<StatusRow, DeliveryError>(db, STATUS, { filter, pageSize: ROW_PAGE }, visit);
     return isErr(walked) ? err(dbFailure(walked.error)) : ok();
   };
 
-  const eachEntries = async (type: string, options: { filter?: Filter; locale?: string; pace?: Pace }, visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, DeliveryError>>): Promise<Result<void, DeliveryError>> => {
+  const eachEntries = async (
+    type: string,
+    options: { filter?: Filter; locale?: string; pace?: Pace },
+    visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, DeliveryError>>,
+  ): Promise<Result<void, DeliveryError>> => {
     const walked = await eachEntryPage<DeliveryError>(content, type, { pace: createPacer(), ...options }, visit);
     return isErr(walked) ? err(transientOnly(walked.error, "content@1")) : ok();
   };
 
-  const logged = (what: string, data: object) => (outcome: Result<void, DeliveryError>): void => {
-    if (isErr(outcome)) logger.error(`delivery/static: ${what}`, { ...data, ...errorData(outcome.error) });
-  };
+  const logged =
+    (what: string, data: object) =>
+    (outcome: Result<void, DeliveryError>): void => {
+      if (isErr(outcome)) logger.error(`delivery/static: ${what}`, { ...data, ...errorData(outcome.error) });
+    };
 
-  const recordingThrow = async <T, E>(run: () => Promise<Result<T, E>>, record: (failed: DeliveryError) => Promise<unknown>): Promise<Result<T, E>> => {
+  const recordingThrow = async <T, E>(
+    run: () => Promise<Result<T, E>>,
+    record: (failed: DeliveryError) => Promise<unknown>,
+  ): Promise<Result<T, E>> => {
     try {
       return await run();
     } catch (error) {
-      await record(thrownExport(error)).catch((second: unknown) => logger.error("delivery/static: could not record the outcome of an export", { error: errorText(second) }));
+      await record(thrownExport(error)).catch((second: unknown) =>
+        logger.error("delivery/static: could not record the outcome of an export", { error: errorText(second) }),
+      );
       throw error;
     }
   };
@@ -120,7 +153,12 @@ export function createBase(rt: Runtime) {
     return err(transient(`delivery/static: the state row ${id} kept changing – try again`));
   };
 
-  const isVersion = (value: unknown): value is OwnedFileVersion => isRecord(value) && typeof value.hash === "string" && typeof value.owners === "string" && (value.write === undefined || typeof value.write === "string") && (value.since === undefined || typeof value.since === "number");
+  const isVersion = (value: unknown): value is OwnedFileVersion =>
+    isRecord(value) &&
+    typeof value.hash === "string" &&
+    typeof value.owners === "string" &&
+    (value.write === undefined || typeof value.write === "string") &&
+    (value.since === undefined || typeof value.since === "number");
 
   const parseRecord = (raw: string | null | undefined): OwnedFileRecord => {
     if (raw && BARE_HASH.test(raw)) return [{ hash: raw, owners: "" }];
@@ -136,7 +174,13 @@ export function createBase(rt: Runtime) {
     all: async () => {
       const found = await db.findMany<StateRow>(STATE, rows);
       if (isErr(found)) return err(dbFailure(found.error));
-      return ok(new Map(found.value.items.map((row) => [nameOf(row.id), parseRecord(row.value)] as const).filter(([, record]) => record.length > 0)));
+      return ok(
+        new Map(
+          found.value.items
+            .map((row) => [nameOf(row.id), parseRecord(row.value)] as const)
+            .filter(([, record]) => record.length > 0),
+        ),
+      );
     },
     read: async (name) => {
       const row = await db.findOne<StateRow>(STATE, { id: idOf(name) });
@@ -152,7 +196,10 @@ export function createBase(rt: Runtime) {
         const value = next.length === 0 ? "" : JSON.stringify(next);
         if (value === (before ?? "")) return ok(next);
         const at = now();
-        const written: Result<unknown, KestrelError> = row.value === null ? await db.createOne<StateRow>(STATE, { id, value, seq: null, updatedAt: at }) : await db.updateMany<StateRow>(STATE, { id, value: before }, { value, updatedAt: at });
+        const written: Result<unknown, KestrelError> =
+          row.value === null
+            ? await db.createOne<StateRow>(STATE, { id, value, seq: null, updatedAt: at })
+            : await db.updateMany<StateRow>(STATE, { id, value: before }, { value, updatedAt: at });
         if (isErr(written) && written.error.code !== "CONFLICT") return err(dbFailure(written.error));
         if (!isErr(written) && written.value !== 0) return ok(next);
       }
@@ -167,10 +214,15 @@ export function createBase(rt: Runtime) {
       (id) => id.slice(prefix.length),
     );
 
-  const fileRecords = (prefix: string): OwnedFileRecords => ({ ...rowsUnder(prefix), lapsed: rowsUnder(`${LAPSED}${prefix}`) });
+  const fileRecords = (prefix: string): OwnedFileRecords => ({
+    ...rowsUnder(prefix),
+    lapsed: rowsUnder(`${LAPSED}${prefix}`),
+  });
 
   const indexFileRows = (prefix: string): OwnedFileRows => {
-    const names = new Map<string, string>(Object.entries(INDEX_FILE_ROWS).map(([name, id]) => [`${prefix}${id}`, name]));
+    const names = new Map<string, string>(
+      Object.entries(INDEX_FILE_ROWS).map(([name, id]) => [`${prefix}${id}`, name]),
+    );
     return recordsOf(
       { id: { in: [...names.keys()] } },
       (name) => `${prefix}${isIndexFileName(name) ? INDEX_FILE_ROWS[name] : name}`,
@@ -180,5 +232,21 @@ export function createBase(rt: Runtime) {
 
   const indexFileRecords = (): OwnedFileRecords => ({ ...indexFileRows(""), lapsed: indexFileRows(LAPSED) });
 
-  return { typeConfig, siteRules, dbFailure, attemptsOf, backoffMs, toPublic, maskEarlierError, readRow, pagedRows, eachEntries, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
+  return {
+    typeConfig,
+    siteRules,
+    dbFailure,
+    attemptsOf,
+    backoffMs,
+    toPublic,
+    maskEarlierError,
+    readRow,
+    pagedRows,
+    eachEntries,
+    logged,
+    recordingThrow,
+    writeState,
+    fileRecords,
+    indexFileRecords,
+  };
 }

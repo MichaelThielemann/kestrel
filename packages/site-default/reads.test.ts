@@ -8,7 +8,13 @@ import { observeReads } from "@michaelthielemann/kestrel/reads";
 import { createSiteDefault } from "./impl.ts";
 
 const rules: SiteRules = { home: "home", fallback: true, filter: { status: "published" } };
-const normalized = { home: "home", slugField: "slug", prefixPrimary: false, fallback: true, filter: { status: "published" } };
+const normalized = {
+  home: "home",
+  slugField: "slug",
+  prefixPrimary: false,
+  fallback: true,
+  filter: { status: "published" },
+};
 
 async function seeded() {
   const content = await createContentDefault(SITE_TEST_MODEL, createFakePersistence());
@@ -34,7 +40,9 @@ describe("site/default notes what it answers inside a read scope", () => {
     const { reads } = await observeReads(async () => {
       expect(expectOk(await site.resolve("pages", "neu", { rules }))).toBeNull();
     });
-    expect(reads).toEqual([{ kind: "query", type: "pages", filter: { status: "published", slug: "neu" }, locale: "de" }]);
+    expect(reads).toEqual([
+      { kind: "query", type: "pages", filter: { status: "published", slug: "neu" }, locale: "de" },
+    ]);
   });
 
   it("resolve in a locale notes that locale's own lookup and never one through the default locale's slug", async () => {
@@ -51,23 +59,52 @@ describe("site/default notes what it answers inside a read scope", () => {
 
   it("resolveLinks notes one path per link with the effective locale and the normalized rules, and no document reads", async () => {
     const { content, site, ids } = await seeded();
-    const page = expectOk(await content.create("pages", { slug: "links", title: "Links", status: "published", body: `<a href="kestrel:pages:${ids.kontakt}">K</a> <a href="kestrel:pages:${ids.entwurf}">E</a>` }));
+    const page = expectOk(
+      await content.create("pages", {
+        slug: "links",
+        title: "Links",
+        status: "published",
+        body: `<a href="kestrel:pages:${ids.kontakt}">K</a> <a href="kestrel:pages:${ids.entwurf}">E</a>`,
+      }),
+    );
     const { reads } = await observeReads(async () => {
       expectOk(await site.resolveLinks("pages", page, { locale: "en", rules }));
-      expectOk(await site.resolveLinks("pages", { ...page, _locale: "de" }, { rules: { filter: { status: "published" } } }));
+      expectOk(
+        await site.resolveLinks("pages", { ...page, _locale: "de" }, { rules: { filter: { status: "published" } } }),
+      );
     });
     expect(reads).toEqual([
       { kind: "path", type: "pages", id: ids.kontakt, locale: "en", rules: normalized, path: "/en/contact" },
       { kind: "path", type: "pages", id: ids.entwurf, locale: "en", rules: normalized, path: null },
-      { kind: "path", type: "pages", id: ids.kontakt, locale: "de", rules: { ...normalized, fallback: false }, path: "/kontakt" },
-      { kind: "path", type: "pages", id: ids.entwurf, locale: "de", rules: { ...normalized, fallback: false }, path: null },
+      {
+        kind: "path",
+        type: "pages",
+        id: ids.kontakt,
+        locale: "de",
+        rules: { ...normalized, fallback: false },
+        path: "/kontakt",
+      },
+      {
+        kind: "path",
+        type: "pages",
+        id: ids.entwurf,
+        locale: "de",
+        rules: { ...normalized, fallback: false },
+        path: null,
+      },
     ]);
   });
 
   it("a link to a type the model does not know notes nothing: no write can ever change it", async () => {
     const { site } = await seeded();
     const { reads } = await observeReads(async () => {
-      expectOk(await site.resolveLinks("pages", { id: "x", createdAt: 0, updatedAt: 0, ref: "kestrel:events:e1" }, { locale: "de", rules }));
+      expectOk(
+        await site.resolveLinks(
+          "pages",
+          { id: "x", createdAt: 0, updatedAt: 0, ref: "kestrel:events:e1" },
+          { locale: "de", rules },
+        ),
+      );
     });
     expect(reads).toEqual([]);
   });

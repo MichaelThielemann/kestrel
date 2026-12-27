@@ -21,16 +21,22 @@ interface UsedFile {
 function expiredUsedFiles(file: string, before: number): UsedFile[] {
   const items = existingColumns(file, COLLECTION);
   const index = existingColumns(file, INDEX);
-  const complete = ["filename", "status", "trashedAt"].every((column) => items?.has(column)) && ["fromType", "fromId", "toId"].every((column) => index?.has(column));
+  const complete =
+    ["filename", "status", "trashedAt"].every((column) => items?.has(column)) &&
+    ["fromType", "fromId", "toId"].every((column) => index?.has(column));
   if (!complete) return [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = db.prepare(`
+    const rows = db
+      .prepare(
+        `
       SELECT item.id, item.filename, COUNT(DISTINCT used.fromType || '/' || used.fromId) AS uses
       FROM ${COLLECTION} AS item JOIN ${INDEX} AS used ON used.toId = item.id
       WHERE item.status = 'trashed' AND item.trashedAt <= ?
       GROUP BY item.id ORDER BY item.id
-    `).all(before);
+    `,
+      )
+      .all(before);
     return boundaryCast<UsedFile[]>(rows, "host");
   } finally {
     db.close();
@@ -47,7 +53,9 @@ export function expiredUsedFileFindings(file: string, mediaConfig: unknown, now:
   const days = typeof configured === "number" ? configured : DEFAULT_RETENTION_DAYS;
   const found = expiredUsedFiles(file, now - days * DAY_MS);
   if (found.length === 0) return [];
-  const shown = found.slice(0, SHOWN).map(({ id, filename, uses }) => `${printable(filename ?? id)} (${printable(id)}, used by ${uses})`);
+  const shown = found
+    .slice(0, SHOWN)
+    .map(({ id, filename, uses }) => `${printable(filename ?? id)} (${printable(id)}, used by ${uses})`);
   return [
     {
       id: `data/expired-used-files:${COLLECTION}`,
@@ -56,7 +64,8 @@ export function expiredUsedFileFindings(file: string, mediaConfig: unknown, now:
       tier: "data",
       where: { path: COLLECTION },
       message: `${found.length} used file(s) are in the trash for longer than ${days} days, so the first run of a pipeline that purges expired files without references.dropReferenced deletes them for good: ${shown.join(", ")}${found.length > SHOWN ? `, and ${found.length - SHOWN} more` : ""}. The places that use them stay broken then`,
-      suggestion: "restore the files that are still needed before the update, or raise trashRetentionDays of media-default",
+      suggestion:
+        "restore the files that are still needed before the update, or raise trashRetentionDays of media-default",
       fix: { kind: "none" },
       docs: upgradingDocs("data-expired-used-files"),
     },

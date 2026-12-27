@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { CONTENT, type Content, type ContentDocument, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import {
+  CONTENT,
+  type Content,
+  type ContentDocument,
+  type ContentModel,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { ok as okResult } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
@@ -11,7 +16,12 @@ import { SITE, type Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import deliveryModule, { configSchema as deliveryConfig } from "@michaelthielemann/kestrel-delivery-static";
 import replicationModule, { configSchema as replicationConfig } from "@michaelthielemann/kestrel-replication-sqlite";
-import { checksumDocument, createReplicationSqlite, restoreFromBlobs, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import {
+  checksumDocument,
+  createReplicationSqlite,
+  restoreFromBlobs,
+  type Replication,
+} from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import type { Introspection, Manifest, RunObserver } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -68,18 +78,34 @@ const BOOT_STEPS = ["replication.checkRestored", "delivery.checkBuild"] as const
 const PAGES_MODEL: ContentModel = {
   locales: ["en"],
   defaultLocale: "en",
-  types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } } } },
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text" },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
+  },
 };
 
 const SITE_PATHS: Site = {
   resolve: () => Promise.reject(new Error("the stand-in site resolves nothing")),
-  pathOf: (_type, doc) => (typeof doc.slug === "string" && doc.slug !== "" ? `/${doc.slug === "home" ? "" : doc.slug}` : null),
+  pathOf: (_type, doc) =>
+    typeof doc.slug === "string" && doc.slug !== "" ? `/${doc.slug === "home" ? "" : doc.slug}` : null,
   resolveLinks: async (_type, doc) => okResult(doc),
 };
 
 const PLAIN_RENDERER: Renderer = {
   formats: () => ["html"],
-  render: async (input) => okResult({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" }),
+  render: async (input) =>
+    okResult({
+      kind: "rendered",
+      data: `<h1>${String(input.document.title)}</h1>`,
+      contentType: "text/html",
+      extension: "html",
+    }),
 };
 
 function withoutChecksums(blobs: Blobstore): Blobstore {
@@ -126,7 +152,10 @@ export class FakeApp implements Target {
   starts = 0;
   restoredFrom: string | null = null;
   /** What the boot run of the last start answered: `replication.checkRestored` and `delivery.checkBuild`; null for a runtime before the sealing major. */
-  lastBoot: { databaseRestoredAt: number | null; checkBuild: { changed: boolean; restored: boolean; marked: number } } | null = null;
+  lastBoot: {
+    databaseRestoredAt: number | null;
+    checkBuild: { changed: boolean; restored: boolean; marked: number };
+  } | null = null;
   failNextBoot = false;
   private synced = 0;
   private readonly deliveryState = createFakePersistence();
@@ -146,7 +175,13 @@ export class FakeApp implements Target {
   }
 
   async describe(): Promise<TargetFacts> {
-    return { kind: "fake", packages: { "@michaelthielemann/kestrel-replication-sqlite": this.options.runtime, "@michaelthielemann/kestrel": this.options.runtime } };
+    return {
+      kind: "fake",
+      packages: {
+        "@michaelthielemann/kestrel-replication-sqlite": this.options.runtime,
+        "@michaelthielemann/kestrel": this.options.runtime,
+      },
+    };
   }
 
   async status(): Promise<TargetStatus> {
@@ -156,7 +191,9 @@ export class FakeApp implements Target {
   async start(): Promise<void> {
     if (this.db !== null) throw new Error("already running");
     const name = basename(this.file);
-    for (const entry of readdirSync(this.options.dir)) if (entry === name || entry.startsWith(`${name}-`) || entry.startsWith(`${name}.`)) rmSync(join(this.options.dir, entry), { recursive: true, force: true });
+    for (const entry of readdirSync(this.options.dir))
+      if (entry === name || entry.startsWith(`${name}-`) || entry.startsWith(`${name}.`))
+        rmSync(join(this.options.dir, entry), { recursive: true, force: true });
     this.restoredFrom = null;
     this.lastBoot = null;
     if (this.sealing) await this.startThroughModule();
@@ -173,22 +210,56 @@ export class FakeApp implements Target {
   private async startOnImpl(): Promise<void> {
     const { store, prefixes } = this.options;
     if ((await listGenerations(store, prefixes.replica)).length > 0) {
-      const restored = await restoreFromBlobs(blobstoreOf(store), prefixes.replica, {}, this.file, undefined, undefined, { acceptMissingChecksums: true });
+      const restored = await restoreFromBlobs(
+        blobstoreOf(store),
+        prefixes.replica,
+        {},
+        this.file,
+        undefined,
+        undefined,
+        { acceptMissingChecksums: true },
+      );
       if (isErr(restored)) throw new Error(restored.error.message);
       this.restoredFrom = restored.value.generation;
     }
-    this.replication = createReplicationSqlite(this.replicationSettings(), blobstoreOf(store), Date.now, { checkIntervalMs: 60_000 });
+    this.replication = createReplicationSqlite(this.replicationSettings(), blobstoreOf(store), Date.now, {
+      checkIntervalMs: 60_000,
+    });
   }
 
-  private replicationSettings(): { file: string; prefix: string; checkpointBytes: number; checkpointSeconds: number; snapshotSeconds: number; retentionSeconds: number; restoreOnStart: boolean; siteId: string } {
-    return { file: this.file, prefix: this.options.prefixes.replica, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true, siteId: FAKE_SITE_ID };
+  private replicationSettings(): {
+    file: string;
+    prefix: string;
+    checkpointBytes: number;
+    checkpointSeconds: number;
+    snapshotSeconds: number;
+    retentionSeconds: number;
+    restoreOnStart: boolean;
+    siteId: string;
+  } {
+    return {
+      file: this.file,
+      prefix: this.options.prefixes.replica,
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 86400,
+      retentionSeconds: 172800,
+      restoreOnStart: true,
+      siteId: FAKE_SITE_ID,
+    };
   }
 
   private async startThroughModule(): Promise<void> {
-    const blobs = this.options.checksums === false ? withoutChecksums(blobstoreOf(this.options.store)) : blobstoreOf(this.options.store);
+    const blobs =
+      this.options.checksums === false
+        ? withoutChecksums(blobstoreOf(this.options.store))
+        : blobstoreOf(this.options.store);
     const newest = (await listGenerations(this.options.store, this.options.prefixes.replica)).at(-1);
     const deps: Deps = { ...providers([[BLOBSTORE, blobs]]), bootStartedAt: Date.now() };
-    const instance = boundaryCast<Replication>(await replicationModule.setup(replicationConfig.parse(this.replicationSettings()), deps), "host");
+    const instance = boundaryCast<Replication>(
+      await replicationModule.setup(replicationConfig.parse(this.replicationSettings()), deps),
+      "host",
+    );
     this.replication = instance;
     this.observers.clear();
     const detach = replicationModule.attach?.(instance, this.introspection());
@@ -197,8 +268,20 @@ export class FakeApp implements Target {
   }
 
   private introspection(): Introspection {
-    const steps = BOOT_STEPS.map((name) => ({ spec: name, name, module: name.startsWith("replication.") ? "replication/sqlite" : "delivery/static", description: { summary: name, reads: [], writes: name === "replication.checkRestored" ? ["result._databaseRestoredAt"] : [] } }));
-    const manifest = boundaryCast<Manifest>({ core: { version: this.options.kestrelVersion ?? this.options.runtime }, pipelines: [{ name: "boot", steps }] }, "host");
+    const steps = BOOT_STEPS.map((name) => ({
+      spec: name,
+      name,
+      module: name.startsWith("replication.") ? "replication/sqlite" : "delivery/static",
+      description: {
+        summary: name,
+        reads: [],
+        writes: name === "replication.checkRestored" ? ["result._databaseRestoredAt"] : [],
+      },
+    }));
+    const manifest = boundaryCast<Manifest>(
+      { core: { version: this.options.kestrelVersion ?? this.options.runtime }, pipelines: [{ name: "boot", steps }] },
+      "host",
+    );
     return {
       describe: () => manifest,
       observe: (observer) => {
@@ -213,7 +296,16 @@ export class FakeApp implements Target {
     const replication = this.replication;
     if (replication === null) throw new Error("the app is not running");
     const content = this.content();
-    const delivery = await deliveryModule.setup(deliveryConfig.parse({ types: { pages: { home: "home" } }, prefix: this.options.prefixes.delivery }), providers([[CONTENT, content], [SITE, SITE_PATHS], [RENDERER, PLAIN_RENDERER], [BLOBSTORE, blobstoreOf(this.options.store)], [PERSISTENCE, this.deliveryState]]));
+    const delivery = await deliveryModule.setup(
+      deliveryConfig.parse({ types: { pages: { home: "home" } }, prefix: this.options.prefixes.delivery }),
+      providers([
+        [CONTENT, content],
+        [SITE, SITE_PATHS],
+        [RENDERER, PLAIN_RENDERER],
+        [BLOBSTORE, blobstoreOf(this.options.store)],
+        [PERSISTENCE, this.deliveryState],
+      ]),
+    );
     try {
       let databaseRestoredAt: number | null = null;
       const capture: Step = async (ctx) => {
@@ -223,21 +315,52 @@ export class FakeApp implements Target {
       };
       const pipeline = definePipeline({ name: "boot", steps: [BOOT_STEPS[0], "boot.capture", BOOT_STEPS[1]] });
       const runId = `boot-${this.starts + 1}`;
-      for (const observer of this.observers) observer.stepStart?.({ runId, pipeline: "boot", step: "replication.checkRestored", at: Date.now() });
-      const run = await runPipeline(pipeline, { payload: { build: "stand-in-build" } }, { modules: [{ module: replicationModule, instance: replication }, { module: deliveryModule, instance: delivery }], steps: { "boot.capture": capture } });
+      for (const observer of this.observers)
+        observer.stepStart?.({ runId, pipeline: "boot", step: "replication.checkRestored", at: Date.now() });
+      const run = await runPipeline(
+        pipeline,
+        { payload: { build: "stand-in-build" } },
+        {
+          modules: [
+            { module: replicationModule, instance: replication },
+            { module: deliveryModule, instance: delivery },
+          ],
+          steps: { "boot.capture": capture },
+        },
+      );
       if (run.status !== 200) throw new Error(`the boot pipeline failed with ${run.status}`);
       const result = boundaryCast<{ changed: boolean; restored: boolean; marked: number }>(run.result, "host");
-      this.lastBoot = { databaseRestoredAt, checkBuild: { changed: result.changed, restored: result.restored, marked: result.marked } };
+      this.lastBoot = {
+        databaseRestoredAt,
+        checkBuild: { changed: result.changed, restored: result.restored, marked: result.marked },
+      };
       const outcome = this.failNextBoot ? "error" : "ok";
       this.failNextBoot = false;
-      for (const observer of this.observers) observer.runEnd?.({ runId, pipeline: "boot", trigger: { kind: "http", name: "boot" }, at: Date.now(), ms: 1, status: outcome === "ok" ? 200 : 500, outcome });
+      for (const observer of this.observers)
+        observer.runEnd?.({
+          runId,
+          pipeline: "boot",
+          trigger: { kind: "http", name: "boot" },
+          at: Date.now(),
+          ms: 1,
+          status: outcome === "ok" ? 200 : 500,
+          outcome,
+        });
     } finally {
       await boundaryCast<{ close(): Promise<void> }>(delivery, "host").close();
     }
   }
 
   private content(): Content {
-    const documents = (): ContentDocument[] => boundaryCast<Array<{ id: string; title: string }>>(this.rows("pages"), "host").map((page) => ({ id: page.id, createdAt: 1, updatedAt: 1, slug: page.id, title: page.title, status: "published" }));
+    const documents = (): ContentDocument[] =>
+      boundaryCast<Array<{ id: string; title: string }>>(this.rows("pages"), "host").map((page) => ({
+        id: page.id,
+        createdAt: 1,
+        updatedAt: 1,
+        slug: page.id,
+        title: page.title,
+        status: "published",
+      }));
     const refuse = (): Promise<never> => Promise.reject(new Error("the stand-in content is read-only"));
     return {
       model: () => PAGES_MODEL,
@@ -269,8 +392,14 @@ export class FakeApp implements Target {
         const sealed = await this.replication.seal();
         if (isErr(sealed)) throw new Error(sealed.error.message);
         if (this.options.kestrelVersion === null && sealed.value !== null) {
-          const seal = Object.fromEntries(Object.entries(sealed.value).filter(([name]) => name !== "generation" && name !== "kestrelVersion"));
-          await this.options.store.put(markerKey(this.options.prefixes.replica, sealed.value.generation, "sealed"), encode(JSON.stringify(seal)), { contentType: "application/json" });
+          const seal = Object.fromEntries(
+            Object.entries(sealed.value).filter(([name]) => name !== "generation" && name !== "kestrelVersion"),
+          );
+          await this.options.store.put(
+            markerKey(this.options.prefixes.replica, sealed.value.generation, "sealed"),
+            encode(JSON.stringify(seal)),
+            { contentType: "application/json" },
+          );
         }
       }
     }
@@ -316,12 +445,22 @@ export class FakeApp implements Target {
   async upload(id: string, name: string, bytes: Uint8Array): Promise<string> {
     const key = `${this.options.prefixes.media}${id}/${name}`;
     await this.options.store.put(key, bytes);
-    this.run(`INSERT INTO media_items ("id", "filename", "key", "checksum", "size") VALUES (?, ?, ?, ?, ?)`, id, name, key, createHash("sha256").update(bytes).digest("hex"), bytes.byteLength);
+    this.run(
+      `INSERT INTO media_items ("id", "filename", "key", "checksum", "size") VALUES (?, ?, ?, ?, ?)`,
+      id,
+      name,
+      key,
+      createHash("sha256").update(bytes).digest("hex"),
+      bytes.byteLength,
+    );
     return key;
   }
 
   async deleteMedia(id: string): Promise<void> {
-    const row = boundaryCast<{ key: string } | undefined>(this.live.prepare(`SELECT "key" FROM media_items WHERE "id" = ?`).get(id), "host");
+    const row = boundaryCast<{ key: string } | undefined>(
+      this.live.prepare(`SELECT "key" FROM media_items WHERE "id" = ?`).get(id),
+      "host",
+    );
     if (row) await this.options.store.delete(row.key);
     this.run(`DELETE FROM media_items WHERE "id" = ?`, id);
   }
@@ -339,12 +478,21 @@ export class FakeApp implements Target {
       wanted.add(key);
       const html = `<h1>${page.title}</h1><p>${page.body}</p>`;
       await store.put(key, encode(html), { contentType: "text/html; charset=utf-8" });
-      if (record) this.run(`INSERT OR REPLACE INTO render_status VALUES (?, ?, ?)`, page.id, key, createHash("sha256").update(html).digest("hex"));
+      if (record)
+        this.run(
+          `INSERT OR REPLACE INTO render_status VALUES (?, ?, ?)`,
+          page.id,
+          key,
+          createHash("sha256").update(html).digest("hex"),
+        );
     }
-    await store.put(`${prefixes.delivery}sitemap.xml`, encode(pages.map((p) => `/${p.id}/`).join("\n")), { contentType: "application/xml" });
+    await store.put(`${prefixes.delivery}sitemap.xml`, encode(pages.map((p) => `/${p.id}/`).join("\n")), {
+      contentType: "application/xml",
+    });
     wanted.add(`${prefixes.delivery}sitemap.xml`);
     for (const info of await store.list(prefixes.delivery)) if (!wanted.has(info.key)) await store.delete(info.key);
-    for (const page of pages) await store.put(`${prefixes.derived}${page.id}/thumb.webp`, encode(`thumb ${page.id} ${page.title}`));
+    for (const page of pages)
+      await store.put(`${prefixes.derived}${page.id}/thumb.webp`, encode(`thumb ${page.id} ${page.title}`));
   }
 
   /** Seeds pages, media, users with sessions, a second factor and audit entries, then exports and syncs. */

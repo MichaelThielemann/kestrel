@@ -10,8 +10,16 @@ export function isShortened({ changes }: Pick<CorrectedValue, "changes">): boole
 }
 
 /** How the stored name of the uploaded file at place `n` of the request differs from the one that was `sent`. */
-export function uploadedFile(sent: string, n: number, item: Pick<MediaItem, "contentType"> & { svgSanitized?: boolean | null }): CorrectedAt {
-  return { path: pointerTo("files", n, "filename"), sent: { field: "filename", value: sent }, ...correctUploadName(sent, item.contentType, item.svgSanitized === true) };
+export function uploadedFile(
+  sent: string,
+  n: number,
+  item: Pick<MediaItem, "contentType"> & { svgSanitized?: boolean | null },
+): CorrectedAt {
+  return {
+    path: pointerTo("files", n, "filename"),
+    sent: { field: "filename", value: sent },
+    ...correctUploadName(sent, item.contentType, item.svgSanitized === true),
+  };
 }
 
 /** How the name of an item taken over under the `filename` that was `sent` differs from it. */

@@ -51,7 +51,10 @@ function queueStep(db: PersistenceSqlite): Step {
 describe("a forced failure inside the group stores nothing", () => {
   it("the request fails and none of the three collections gained a row", async () => {
     const { db, cleanup } = await seedDb();
-    const pipeline = definePipeline({ name: "createNote", steps: [{ atomic: ["content.create", "index.write", "queue.write"] }] });
+    const pipeline = definePipeline({
+      name: "createNote",
+      steps: [{ atomic: ["content.create", "index.write", "queue.write"] }],
+    });
     const result = await runPipeline(
       pipeline,
       { trigger: { kind: "http", name: "POST /notes" }, payload: { title: "hello" } },
@@ -64,9 +67,9 @@ describe("a forced failure inside the group stores nothing", () => {
     );
     expect(result.status).toBe(503);
     expect(result.code).toBe("TRANSIENT");
-    expect((expectOk(await db.findMany("notes", {}, { withTotal: true }))).total).toBe(0);
-    expect((expectOk(await db.findMany("notes_index", {}, { withTotal: true }))).total).toBe(0);
-    expect((expectOk(await db.findMany("notes_queue", {}, { withTotal: true }))).total).toBe(0);
+    expect(expectOk(await db.findMany("notes", {}, { withTotal: true })).total).toBe(0);
+    expect(expectOk(await db.findMany("notes_index", {}, { withTotal: true })).total).toBe(0);
+    expect(expectOk(await db.findMany("notes_queue", {}, { withTotal: true })).total).toBe(0);
     db.close();
     cleanup();
   });
@@ -84,8 +87,8 @@ describe("a forced failure inside the group stores nothing", () => {
       },
     );
     expect(result.status).toBe(503);
-    expect((expectOk(await db.findMany("notes", {}, { withTotal: true }))).total).toBe(1);
-    expect((expectOk(await db.findMany("notes_index", {}, { withTotal: true }))).total).toBe(0);
+    expect(expectOk(await db.findMany("notes", {}, { withTotal: true })).total).toBe(1);
+    expect(expectOk(await db.findMany("notes_index", {}, { withTotal: true })).total).toBe(0);
     db.close();
     cleanup();
   });
@@ -100,7 +103,10 @@ describe("two parallel requests never see a half state", () => {
     });
     const order: string[] = [];
 
-    const pipelineA = definePipeline({ name: "createNote", steps: [{ atomic: ["content.create", "latch.wait", "queue.write"] }] });
+    const pipelineA = definePipeline({
+      name: "createNote",
+      steps: [{ atomic: ["content.create", "latch.wait", "queue.write"] }],
+    });
     const latchStep: Step = async (ctx: Context) => {
       order.push("A-inside-latch");
       await aBlocked;

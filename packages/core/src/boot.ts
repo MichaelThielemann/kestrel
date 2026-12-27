@@ -6,8 +6,24 @@ import type { ContextInput, StepMap } from "./context.ts";
 import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
-import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { hostWarnings, moduleWarningChannel, type BootWarning, type HostWarningInput, warnUnwrittenOptionalReads } from "./bootWarning.ts";
+import {
+  stepPrefix,
+  type ContractLookup,
+  type Deps,
+  type EventEntry,
+  type InstanceHealth,
+  type Introspection,
+  type ModuleDefinition,
+  type StepDescription,
+  type StepDescriptions,
+} from "./defineModule.ts";
+import {
+  hostWarnings,
+  moduleWarningChannel,
+  type BootWarning,
+  type HostWarningInput,
+  warnUnwrittenOptionalReads,
+} from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { detachAll, type Stopper } from "./detach.ts";
 import { moduleStateReader } from "./moduleState.ts";
@@ -24,10 +40,23 @@ import { StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
 import { findMissingRequired, resolveOutputSchema } from "./schema.ts";
 import { checkUnsupportedSchemaKeywords } from "./schemaKeywordCheck.ts";
 import { ok } from "./result.ts";
-import { createRunTracker, runPipeline, tornDownResult, type ActiveRunTracker, type ResolvedPipeline, type RunResult } from "./runner.ts";
+import {
+  createRunTracker,
+  runPipeline,
+  tornDownResult,
+  type ActiveRunTracker,
+  type ResolvedPipeline,
+  type RunResult,
+} from "./runner.ts";
 import { collectSink, throwSink, type BootProblem, type Sink } from "./sink.ts";
 import { writeRoot } from "./writes.ts";
-import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
+import {
+  describeConfigIssue,
+  effectiveModuleConfig,
+  unionIssues,
+  zodSchemaProblem,
+  type ConfigDefaults,
+} from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
 import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
 import { isTimeZone } from "./triggers/cronMatch.ts";
@@ -36,7 +65,14 @@ import { createHttpServer, parseRoute, routePattern, type Route } from "./trigge
 import { listen } from "./triggers/listen.ts";
 
 export type { BootProblem } from "./sink.ts";
-export type { BootWarning, HostWarning, HostWarningInput, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+export type {
+  BootWarning,
+  HostWarning,
+  HostWarningInput,
+  ModuleWarning,
+  UnemittedEventWarning,
+  UnwrittenOptionalReadWarning,
+} from "./bootWarning.ts";
 
 export interface BootInput {
   config: KestrelConfigInput;
@@ -109,7 +145,11 @@ const CORE = "kestrel";
 const SVG = "image/svg+xml";
 const SANITIZE_SVG = "sanitize.svg";
 
-const DUMMY_STEP: ResolvedStep = { name: "", fn: async (ctx) => ok(ctx), description: { summary: "", reads: [], writes: [] } };
+const DUMMY_STEP: ResolvedStep = {
+  name: "",
+  fn: async (ctx) => ok(ctx),
+  description: { summary: "", reads: [], writes: [] },
+};
 
 function readsFiles(path: string): boolean {
   return path === "files" || path === "files?" || path.startsWith("files.");
@@ -133,25 +173,42 @@ function solelyOptionalResultWrite(description: StepDescription): boolean {
 }
 
 function declaresOutput(description: StepDescription): boolean {
-  if (description.output !== undefined || description.extendsOutput !== undefined || description.extendsItems !== undefined || description.binary === true || description.narrows !== undefined) return true;
+  if (
+    description.output !== undefined ||
+    description.extendsOutput !== undefined ||
+    description.extendsItems !== undefined ||
+    description.binary === true ||
+    description.narrows !== undefined
+  )
+    return true;
   return description.terminalOutput !== undefined && solelyOptionalResultWrite(description);
 }
 
 function checkUndeclaredOutput(sink: Sink, pipelines: ReadonlyMap<string, ResolvedPipeline>): void {
   for (const pipeline of pipelines.values()) {
     for (const step of pipeline.steps) {
-      if (!step.description.writes.some((path) => writeRoot(path) === "result") || declaresOutput(step.description)) continue;
-      sink.fail("undeclared-output", `pipelines/${pipeline.name}`, `step "${step.name}" writes result without declaring output, extendsOutput, extendsItems, narrows or binary: true (terminalOutput alone only covers an optional "result?" write)`, { step: step.name });
+      if (!step.description.writes.some((path) => writeRoot(path) === "result") || declaresOutput(step.description))
+        continue;
+      sink.fail(
+        "undeclared-output",
+        `pipelines/${pipeline.name}`,
+        `step "${step.name}" writes result without declaring output, extendsOutput, extendsItems, narrows or binary: true (terminalOutput alone only covers an optional "result?" write)`,
+        { step: step.name },
+      );
     }
   }
 }
 
-function declaredOutputSchemas(description: StepDescription): Array<{ key: string; schema: NonNullable<StepDescription["output"]> }> {
+function declaredOutputSchemas(
+  description: StepDescription,
+): Array<{ key: string; schema: NonNullable<StepDescription["output"]> }> {
   const schemas: Array<{ key: string; schema: NonNullable<StepDescription["output"]> }> = [];
   if (description.output !== undefined) schemas.push({ key: "output", schema: description.output });
-  if (description.extendsOutput !== undefined) schemas.push({ key: "extendsOutput", schema: description.extendsOutput });
+  if (description.extendsOutput !== undefined)
+    schemas.push({ key: "extendsOutput", schema: description.extendsOutput });
   if (description.extendsItems !== undefined) schemas.push({ key: "extendsItems", schema: description.extendsItems });
-  if (description.terminalOutput !== undefined) schemas.push({ key: "terminalOutput", schema: description.terminalOutput });
+  if (description.terminalOutput !== undefined)
+    schemas.push({ key: "terminalOutput", schema: description.terminalOutput });
   return schemas;
 }
 
@@ -160,7 +217,12 @@ function checkUndeclaredRequired(sink: Sink, pipelines: ReadonlyMap<string, Reso
     for (const step of pipeline.steps) {
       for (const { key, schema } of declaredOutputSchemas(step.description)) {
         for (const path of findMissingRequired(schema, `$.${key}`)) {
-          sink.fail("undeclared-required", `pipelines/${pipeline.name}`, `step "${step.name}"'s output schema at ${path} declares properties without declaring required`, { step: step.name, path });
+          sink.fail(
+            "undeclared-required",
+            `pipelines/${pipeline.name}`,
+            `step "${step.name}"'s output schema at ${path} declares properties without declaring required`,
+            { step: step.name, path },
+          );
         }
       }
     }
@@ -175,7 +237,12 @@ function checkOutputFold(sink: Sink, pipelines: ReadonlyMap<string, ResolvedPipe
         const step = pipeline.steps[index]!;
         const earlier = sourceIndex === undefined ? undefined : pipeline.steps[sourceIndex];
         const detail = earlier === undefined ? reason : `${reason} (set by step "${earlier.name}")`;
-        sink.fail("output-fold-contradiction", `pipelines/${pipeline.name}`, `step "${step.name}"'s ${keyword} cannot fold onto the active output schema: ${detail}`, { step: step.name });
+        sink.fail(
+          "output-fold-contradiction",
+          `pipelines/${pipeline.name}`,
+          `step "${step.name}"'s ${keyword} cannot fold onto the active output schema: ${detail}`,
+          { step: step.name },
+        );
       },
     );
   }
@@ -187,16 +254,31 @@ function checkTerminalOutputPlacement(sink: Sink, pipelines: ReadonlyMap<string,
     for (const step of pipeline.steps) {
       if (step.description.terminalOutput === undefined) continue;
       if (!step.description.writes.some((path) => writeRoot(path) === "result")) {
-        sink.fail("terminal-output-misplaced", `pipelines/${pipeline.name}`, `step "${step.name}" declares terminalOutput without a write to result`, { step: step.name });
+        sink.fail(
+          "terminal-output-misplaced",
+          `pipelines/${pipeline.name}`,
+          `step "${step.name}" declares terminalOutput without a write to result`,
+          { step: step.name },
+        );
       }
       if (hasBinary) {
-        sink.fail("terminal-output-misplaced", `pipelines/${pipeline.name}`, `step "${step.name}" declares terminalOutput in a pipeline with a binary step`, { step: step.name });
+        sink.fail(
+          "terminal-output-misplaced",
+          `pipelines/${pipeline.name}`,
+          `step "${step.name}" declares terminalOutput in a pipeline with a binary step`,
+          { step: step.name },
+        );
       }
     }
   }
 }
 
-function registerModuleSteps(steps: StepRegistry, mod: ModuleDefinition, instance: unknown, sink: Sink): string | undefined {
+function registerModuleSteps(
+  steps: StepRegistry,
+  mod: ModuleDefinition,
+  instance: unknown,
+  sink: Sink,
+): string | undefined {
   if (!mod.steps) return undefined;
   let stepMap: StepMap;
   try {
@@ -240,7 +322,11 @@ async function drainConnections(server: Server, closing: Promise<void>, deadline
   return closed;
 }
 
-async function teardownAll(ordered: readonly ModuleDefinition[], instances: ReadonlyMap<ModuleDefinition, unknown>, logger: Logger): Promise<void> {
+async function teardownAll(
+  ordered: readonly ModuleDefinition[],
+  instances: ReadonlyMap<ModuleDefinition, unknown>,
+  logger: Logger,
+): Promise<void> {
   for (const mod of [...ordered].reverse()) {
     if (!mod.teardown || !instances.has(mod)) continue;
     try {
@@ -251,7 +337,11 @@ async function teardownAll(ordered: readonly ModuleDefinition[], instances: Read
   }
 }
 
-function quiesceAll(ordered: readonly ModuleDefinition[], instances: ReadonlyMap<ModuleDefinition, unknown>, logger: Logger): void {
+function quiesceAll(
+  ordered: readonly ModuleDefinition[],
+  instances: ReadonlyMap<ModuleDefinition, unknown>,
+  logger: Logger,
+): void {
   for (const mod of [...ordered].reverse()) {
     if (!mod.quiesce || !instances.has(mod)) continue;
     try {
@@ -293,7 +383,10 @@ function longRunsNote(runs: ActiveRunTracker, thresholdMs: number): string | und
   const now = Date.now();
   const long = runs.runs().filter((run) => now - run.startedAt >= thresholdMs);
   if (long.length === 0) return undefined;
-  const parts = long.map((run) => `${run.pipeline === undefined ? "a run" : `pipeline "${run.pipeline}"`} running for ${Math.floor((now - run.startedAt) / 1000)} s`);
+  const parts = long.map(
+    (run) =>
+      `${run.pipeline === undefined ? "a run" : `pipeline "${run.pipeline}"`} running for ${Math.floor((now - run.startedAt) / 1000)} s`,
+  );
   return `${long.length === 1 ? "1 run" : `${long.length} runs`} over ${thresholdMs} ms: ${parts.join(", ")}`;
 }
 
@@ -303,7 +396,13 @@ function isSelected(setup: SetupSelector, use: string): boolean {
   return setup.has(use);
 }
 
-async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, errors: readonly BootProblem[], state: EngineState): Promise<EngineCore | undefined> {
+async function runEngine(
+  input: BootInput,
+  sink: Sink,
+  setup: SetupSelector,
+  errors: readonly BootProblem[],
+  state: EngineState,
+): Promise<EngineCore | undefined> {
   const bootStartedAt = Date.now();
   const logger = input.logger ?? consoleLogger;
   const root = input.root ?? process.cwd();
@@ -319,20 +418,36 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
 
   const given: unknown = input.modules;
   if (Array.isArray(given)) {
-    sink.fail("module-not-loaded", CORE, "modules is a record keyed by the use of each config.modules entry, such as { \"./store\": storeModule }, not a list");
-    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "modules is a list, not a record keyed by use" });
+    sink.fail(
+      "module-not-loaded",
+      CORE,
+      'modules is a record keyed by the use of each config.modules entry, such as { "./store": storeModule }, not a list',
+    );
+    for (const p of input.pipelines)
+      notChecked.push({ kind: "pipeline", name: p.name, because: "modules is a list, not a record keyed by use" });
     return undefined;
   }
 
   const parsed = configSchema.safeParse(input.config);
   if (!parsed.success) {
-    sink.fail("invalid-config", CORE, `invalid kestrel.config: ${parsed.error.issues.flatMap((issue) => unionIssues(issue, configSchema, input.config)).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
-    for (const mod of namedModules(input)) notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config is invalid" });
-    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "kestrel.config is invalid" });
+    sink.fail(
+      "invalid-config",
+      CORE,
+      `invalid kestrel.config: ${parsed.error.issues
+        .flatMap((issue) => unionIssues(issue, configSchema, input.config))
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ")}`,
+    );
+    for (const mod of namedModules(input))
+      notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config is invalid" });
+    for (const p of input.pipelines)
+      notChecked.push({ kind: "pipeline", name: p.name, because: "kestrel.config is invalid" });
     return undefined;
   }
   const config = parsed.data;
-  const eventTriggers: readonly EventEntry[] = config.triggers.flatMap((t) => ("event" in t ? [{ event: t.event, pipeline: t.pipeline }] : []));
+  const eventTriggers: readonly EventEntry[] = config.triggers.flatMap((t) =>
+    "event" in t ? [{ event: t.event, pipeline: t.pipeline }] : [],
+  );
 
   const configByModule = new Map<ModuleDefinition, unknown>();
   const defaultsByModule = new Map<ModuleDefinition, ConfigDefaults>();
@@ -361,8 +476,18 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     useByModule.set(mod, entry.use);
   }
   if (entryProblem) {
-    for (const mod of modules) notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config's module list does not resolve to loaded modules" });
-    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "kestrel.config's module list does not resolve to loaded modules" });
+    for (const mod of modules)
+      notChecked.push({
+        kind: "module",
+        name: mod.name,
+        because: "kestrel.config's module list does not resolve to loaded modules",
+      });
+    for (const p of input.pipelines)
+      notChecked.push({
+        kind: "pipeline",
+        name: p.name,
+        because: "kestrel.config's module list does not resolve to loaded modules",
+      });
     return undefined;
   }
 
@@ -376,7 +501,11 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     if (mod.provides.length === 0) continue;
     const prefix = stepPrefix(mod.name);
     if (mod.provides.some((c) => c.name.split("@")[0] === prefix)) continue;
-    sink.fail("module-name-contract", mod.name, `provides ${mod.provides.map((c) => `"${c.name}"`).join(", ")} but registers steps under "${prefix}."; a module must be named after a contract it provides`);
+    sink.fail(
+      "module-name-contract",
+      mod.name,
+      `provides ${mod.provides.map((c) => `"${c.name}"`).join(", ")} but registers steps under "${prefix}."; a module must be named after a contract it provides`,
+    );
     markNotSetUp(notSetUp, mod, "provides a contract but is not named after it");
   }
 
@@ -415,7 +544,11 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     const cfg = mod.configSchema.safeParse(effective);
     if (!cfg.success) {
       const origin = defaults === undefined ? "" : ` (with defaults from "${defaults.from}")`;
-      sink.fail("invalid-module-config", mod.name, `invalid config${origin}: ${cfg.error.issues.map((i) => describeConfigIssue(mod.configSchema, i, effective)).join("; ")}`);
+      sink.fail(
+        "invalid-module-config",
+        mod.name,
+        `invalid config${origin}: ${cfg.error.issues.map((i) => describeConfigIssue(mod.configSchema, i, effective)).join("; ")}`,
+      );
       markNotSetUp(notSetUp, mod, "invalid config");
       continue;
     }
@@ -461,7 +594,11 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     });
     if (allMissing.length > 0) {
       const first = allMissing[0]!;
-      sink.fail("missing-methods", mod.name, `setup() result lacks ${first.contract.name} method(s): ${first.missing.join(", ")}`);
+      sink.fail(
+        "missing-methods",
+        mod.name,
+        `setup() result lacks ${first.contract.name} method(s): ${first.missing.join(", ")}`,
+      );
       markNotSetUp(notSetUp, mod, "setup() result lacks required contract methods");
       continue;
     }
@@ -478,7 +615,11 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const svgSanitizerProvider = prefixToModule.get(SANITIZE_SVG.split(".")[0]!);
   const svgSanitizerUnchecked = svgSanitizerProvider !== undefined && notSetUp.has(svgSanitizerProvider);
   if (config.http?.inlineTypes.includes(SVG) && !steps.has(SANITIZE_SVG) && !svgSanitizerUnchecked) {
-    sink.fail("svg-without-sanitizer", CORE, `http.inlineTypes contains "${SVG}" but no module registers the step "${SANITIZE_SVG}"`);
+    sink.fail(
+      "svg-without-sanitizer",
+      CORE,
+      `http.inlineTypes contains "${SVG}" but no module registers the step "${SANITIZE_SVG}"`,
+    );
   }
   if (config.http !== null) {
     try {
@@ -527,8 +668,14 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
       } else if (step.code === "unknown-step" && stepName !== undefined && steps.failedToRegister(stepName)) {
         cascadeStep = stepName;
       } else {
-        const builtBy = step.code === "step-argument" || step.code === "describe-threw" || step.code === "step-not-function" ? owner?.name : undefined;
-        sink.fail(step.code, step.module, step.reason, { step: s, ...(builtBy === undefined ? {} : { module: builtBy }) });
+        const builtBy =
+          step.code === "step-argument" || step.code === "describe-threw" || step.code === "step-not-function"
+            ? owner?.name
+            : undefined;
+        sink.fail(step.code, step.module, step.reason, {
+          step: s,
+          ...(builtBy === undefined ? {} : { module: builtBy }),
+        });
       }
       failed = true;
       return DUMMY_STEP;
@@ -549,7 +696,12 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   for (const [name, pipeline] of pipelines) {
     for (const step of pipeline.steps) {
       if (step.atomic === undefined || step.description.atomicSafe === true) continue;
-      sink.fail("atomic-unsafe-step", `pipelines/${name}`, `step "${step.name}" is in an atomic group but does not declare atomicSafe`, { step: step.name });
+      sink.fail(
+        "atomic-unsafe-step",
+        `pipelines/${name}`,
+        `step "${step.name}" is in an atomic group but does not declare atomicSafe`,
+        { step: step.name },
+      );
     }
   }
 
@@ -559,7 +711,11 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const byPattern = new Map<string, string>();
   const timeZone = config.cron?.timezone;
   if (timeZone !== undefined && !isTimeZone(timeZone)) {
-    sink.fail("unknown-time-zone", CORE, `cron.timezone: "${timeZone}" is not an IANA time zone this runtime knows; fix: set a name such as "Europe/Berlin", or remove cron.timezone to use the time zone of the process`);
+    sink.fail(
+      "unknown-time-zone",
+      CORE,
+      `cron.timezone: "${timeZone}" is not an IANA time zone this runtime knows; fix: set a name such as "Europe/Berlin", or remove cron.timezone to use the time zone of the process`,
+    );
   }
   for (const t of config.triggers) {
     if (!pipelines.has(t.pipeline) && !notCheckedPipelines.has(t.pipeline)) {
@@ -573,14 +729,22 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
         crons.push(createCronEntry(t.cron, t.pipeline));
       }
     } catch (err) {
-      sink.fail("invalid-trigger", CORE, `invalid trigger for "${t.pipeline}": ${err instanceof Error ? err.message : String(err)}`);
+      sink.fail(
+        "invalid-trigger",
+        CORE,
+        `invalid trigger for "${t.pipeline}": ${err instanceof Error ? err.message : String(err)}`,
+      );
       continue;
     }
     if (route === undefined) continue;
     const pattern = routePattern(route);
     const other = byPattern.get(pattern);
     if (other !== undefined) {
-      sink.fail("duplicate-route", CORE, `http triggers for pipelines "${other}" and "${t.pipeline}" both resolve to "${pattern}"`);
+      sink.fail(
+        "duplicate-route",
+        CORE,
+        `http triggers for pipelines "${other}" and "${t.pipeline}" both resolve to "${pattern}"`,
+      );
       continue;
     }
     byPattern.set(pattern, t.pipeline);
@@ -603,35 +767,73 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const potentialEventHooks = ordered.filter((mod) => mod.triggers?.event !== undefined);
   const eventHooks = potentialEventHooks.filter((mod) => !notSetUp.has(mod));
   const eventHookUnchecked = potentialEventHooks.some((mod) => notSetUp.has(mod));
-  if (eventHooks.length > 1) sink.fail("event-hooks-twice", CORE, `modules "${eventHooks[0]?.name ?? ""}" and "${eventHooks[1]?.name ?? ""}" both provide an event trigger hook`);
-  if (events.length > 0 && eventHooks.length === 0 && !eventHookUnchecked) sink.fail("event-hook-missing", CORE, "event triggers need a module that provides an event trigger hook");
+  if (eventHooks.length > 1)
+    sink.fail(
+      "event-hooks-twice",
+      CORE,
+      `modules "${eventHooks[0]?.name ?? ""}" and "${eventHooks[1]?.name ?? ""}" both provide an event trigger hook`,
+    );
+  if (events.length > 0 && eventHooks.length === 0 && !eventHookUnchecked)
+    sink.fail("event-hook-missing", CORE, "event triggers need a module that provides an event trigger hook");
   const eventHook = eventHooks[0];
 
   const potentialScopeHooks = ordered.filter((mod) => mod.atomicScope !== undefined);
   const scopeHooks = potentialScopeHooks.filter((mod) => !notSetUp.has(mod));
   const scopeHookUnchecked = potentialScopeHooks.some((mod) => notSetUp.has(mod));
-  if (scopeHooks.length > 1) sink.fail("atomic-scope-twice", CORE, `modules "${scopeHooks[0]?.name ?? ""}" and "${scopeHooks[1]?.name ?? ""}" both provide an atomic scope`);
+  if (scopeHooks.length > 1)
+    sink.fail(
+      "atomic-scope-twice",
+      CORE,
+      `modules "${scopeHooks[0]?.name ?? ""}" and "${scopeHooks[1]?.name ?? ""}" both provide an atomic scope`,
+    );
   const grouped = [...pipelines.values()].filter((p) => p.steps.some((s) => s.atomic !== undefined));
   if (grouped.length > 0 && scopeHooks.length === 0 && !scopeHookUnchecked) {
-    sink.fail("atomic-scope-missing", CORE, `pipeline "${grouped[0]?.name ?? ""}" has an atomic group but no module provides an atomic scope`);
+    sink.fail(
+      "atomic-scope-missing",
+      CORE,
+      `pipeline "${grouped[0]?.name ?? ""}" has an atomic group but no module provides an atomic scope`,
+    );
   }
   const scopeHook = scopeHooks[0];
-  const atomicScope: AtomicScope | undefined = scopeHook ? (info, body) => scopeHook.atomicScope!(instances.get(scopeHook), info, body) : undefined;
+  const atomicScope: AtomicScope | undefined = scopeHook
+    ? (info, body) => scopeHook.atomicScope!(instances.get(scopeHook), info, body)
+    : undefined;
 
   checkUndeclaredOutput(sink, pipelines);
   checkUndeclaredRequired(sink, pipelines);
   checkOutputFold(sink, pipelines);
   checkTerminalOutputPlacement(sink, pipelines);
   checkUnsupportedSchemaKeywords(sink, pipelines, steps);
-  warnings.push(...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger));
+  warnings.push(
+    ...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger),
+    ...warnUnwrittenOptionalReads(pipelines, steps, logger),
+  );
 
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;
   const describe = (): Manifest => {
-    manifest ??= buildManifest({ root, modules, uses: modules.map((m) => useByModule.get(m) ?? ""), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, timeZone: config.cron?.timezone, warnings });
+    manifest ??= buildManifest({
+      root,
+      modules,
+      uses: modules.map((m) => useByModule.get(m) ?? ""),
+      rawConfigs: configByModule,
+      parsedConfigs: parsedByModule,
+      computedEmits,
+      configDefaults: defaultsByModule,
+      contracts: contracts.names(),
+      steps,
+      pipelines,
+      triggers: { http: routes, events, crons },
+      timeZone: config.cron?.timezone,
+      warnings,
+    });
     return manifest;
   };
-  const read = moduleStateReader(ordered.filter((mod) => !notSetUp.has(mod)), instances, logger);
+  const read = moduleStateReader(
+    ordered.filter((mod) => !notSetUp.has(mod)),
+    instances,
+    logger,
+  );
   const runs = createRunTracker();
   const health = (): InstanceHealth => {
     const modules = read.health();
@@ -641,7 +843,12 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     if (note !== undefined) modules.push({ module: CORE, ok: true, note });
     return { ok, restartRequired, modules };
   };
-  const introspection: Introspection & Pick<Kestrel, "usage"> = { describe, observe: hub.observe, health, usage: read.usage };
+  const introspection: Introspection & Pick<Kestrel, "usage"> = {
+    describe,
+    observe: hub.observe,
+    health,
+    usage: read.usage,
+  };
   const channel = moduleWarningChannel(warnings, () => manifest, logger);
 
   const shouldAttach = !sink.collecting || (errors.length === 0 && notSetUp.size === 0);
@@ -660,11 +867,31 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     channel.close();
   } else {
     for (const mod of ordered) {
-      if (mod.attach) notChecked.push({ kind: "attach", name: mod.name, because: "a boot problem exists, or a module was not set up" });
+      if (mod.attach)
+        notChecked.push({
+          kind: "attach",
+          name: mod.name,
+          because: "a boot problem exists, or a module was not set up",
+        });
     }
   }
 
-  return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, runs };
+  return {
+    introspection,
+    contracts,
+    steps,
+    pipelines,
+    routes,
+    crons,
+    events,
+    eventHook,
+    atomicScope,
+    warnings,
+    config,
+    root,
+    hub,
+    runs,
+  };
 }
 
 export async function boot(input: BootInput): Promise<Kestrel> {
@@ -672,7 +899,10 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [], warnings: [] };
   let booted: { core: EngineCore | undefined; facts: StartFacts };
   try {
-    booted = { core: await runEngine(input, throwSink(), "all", [], state), facts: await startFacts(input.localStart === true, state.ordered, state.instances, logger) };
+    booted = {
+      core: await runEngine(input, throwSink(), "all", [], state),
+      facts: await startFacts(input.localStart === true, state.ordered, state.instances, logger),
+    };
   } catch (err) {
     detachAll(state.stoppers, logger);
     await teardownAll(state.ordered, state.instances, logger);
@@ -680,14 +910,36 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   }
   if (booted.core === undefined) throw new Error("unreachable: boot() always either throws or fully resolves");
 
-  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, runs } = booted.core;
+  const {
+    introspection,
+    contracts,
+    steps,
+    pipelines,
+    routes,
+    crons,
+    events,
+    eventHook,
+    atomicScope,
+    warnings,
+    config,
+    hub,
+    runs,
+  } = booted.core;
   const { instances, ordered, stoppers } = state;
   const validateOutput = input.validateOutput ?? false;
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
     if (!pipeline) throw new Error(`unknown pipeline "${name}"`);
     if (torndown) return Promise.resolve(tornDownResult(name, ctxInput, logger));
-    return runs.track(() => runPipeline(pipeline, ctxInput, logger, hub.observer, { validateOutput, stepLog: config.stepLog, ...(atomicScope === undefined ? {} : { atomicScope }) }), name);
+    return runs.track(
+      () =>
+        runPipeline(pipeline, ctxInput, logger, hub.observer, {
+          validateOutput,
+          stepLog: config.stepLog,
+          ...(atomicScope === undefined ? {} : { atomicScope }),
+        }),
+      name,
+    );
   };
   const triggers: Triggers = { http: routes, events, crons };
 
@@ -712,9 +964,19 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     async start() {
       const started: { http?: AddressInfo } = {};
       const background = input.localStart !== true;
-      if (!background) logWarn(logger, "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up", { hint: "unset KESTREL_LOCAL_START when this is the deployed app" });
-      if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push({ module: eventHook.name, stop: eventHook.triggers.event(instances.get(eventHook), events, run, logger) });
-      if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
+      if (!background)
+        logWarn(
+          logger,
+          "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up",
+          { hint: "unset KESTREL_LOCAL_START when this is the deployed app" },
+        );
+      if (background && events.length > 0 && eventHook?.triggers?.event)
+        stoppers.push({
+          module: eventHook.name,
+          stop: eventHook.triggers.event(instances.get(eventHook), events, run, logger),
+        });
+      if (background && crons.length > 0)
+        cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
       const http = config.http;
       if (http !== null) {
         server = createHttpServer(routes, run, logger, {
@@ -750,9 +1012,11 @@ export async function boot(input: BootInput): Promise<Kestrel> {
       server = undefined;
       let closing: Promise<void> | undefined;
       if (s) {
-        closing = new Promise<void>((resolve, reject) => s.close((err) => (err ? reject(err) : resolve()))).catch((err: unknown) => {
-          httpError = err instanceof Error ? err : new Error(String(err));
-        });
+        closing = new Promise<void>((resolve, reject) => s.close((err) => (err ? reject(err) : resolve()))).catch(
+          (err: unknown) => {
+            httpError = err instanceof Error ? err : new Error(String(err));
+          },
+        );
       }
       let drained = await runs.drain(deadline - Date.now());
       if (s && closing) {
@@ -784,7 +1048,8 @@ export async function boot(input: BootInput): Promise<Kestrel> {
  */
 export async function checkBoot(input: BootInput, options: CheckBootOptions): Promise<BootCheck> {
   const logger = input.logger ?? consoleLogger;
-  const selector: SetupSelector = options.setup === "all" || options.setup === "none" ? options.setup : new Set(options.setup.only);
+  const selector: SetupSelector =
+    options.setup === "all" || options.setup === "none" ? options.setup : new Set(options.setup.only);
   const errors: BootProblem[] = [];
   const sink = collectSink(errors);
   const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [], warnings: [] };
@@ -799,5 +1064,10 @@ export async function checkBoot(input: BootInput, options: CheckBootOptions): Pr
   const manifest = core?.introspection.describe();
   detachAll(state.stoppers, logger);
   await teardownAll(state.ordered, state.instances, logger);
-  return { errors, warnings: state.warnings, notChecked: state.notChecked, ...(manifest === undefined ? {} : { manifest }) };
+  return {
+    errors,
+    warnings: state.warnings,
+    notChecked: state.notChecked,
+    ...(manifest === undefined ? {} : { manifest }),
+  };
 }

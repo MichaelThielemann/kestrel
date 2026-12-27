@@ -17,7 +17,12 @@ function tiff(orientation: number | null, little = false): number[] {
   if (orientation !== null) entries.push([...w16(0x0112), ...w16(3), ...w32(1), ...w16(orientation), 0, 0]);
   entries.push([...w16(0x8825), ...w16(4), ...w32(1), ...w32(8 + 2 + entries.length * 12 + 12 + 4 + 40)]);
   const ifd = [...w16(entries.length), ...entries.flat(), ...w32(0)];
-  return [...(little ? bytes("II*\0") : bytes("MM\0*")), ...w32(8), ...ifd, ...bytes("GPSLatitude-52.5200N-GPSLongitude-13.4050E")];
+  return [
+    ...(little ? bytes("II*\0") : bytes("MM\0*")),
+    ...w32(8),
+    ...ifd,
+    ...bytes("GPSLatitude-52.5200N-GPSLongitude-13.4050E"),
+  ];
 }
 
 function jpegSegment(marker: number, payload: Uint8Array | number[]): number[] {
@@ -39,7 +44,26 @@ function jpeg(options: { orientation?: number | null; little?: boolean } = {}): 
   const sos = jpegSegment(0xda, bytes([1, 1, 0], [0, 63, 0]));
   const scan = bytes([0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, 0xff, 0xff, 0x00, 0x78]);
   const secondSos = jpegSegment(0xda, bytes([1, 1, 0], [1, 63, 0]));
-  return bytes([0xff, 0xd8], jfif, exif, xmp, iptc, comment, icc, mpf, adobe, dqt, sof, dht, sos, scan, secondSos, [0x9a, 0xbc], [0xff, 0xd9], "TRAILING-EMBEDDED-THUMBNAIL-GPS");
+  return bytes(
+    [0xff, 0xd8],
+    jfif,
+    exif,
+    xmp,
+    iptc,
+    comment,
+    icc,
+    mpf,
+    adobe,
+    dqt,
+    sof,
+    dht,
+    sos,
+    scan,
+    secondSos,
+    [0x9a, 0xbc],
+    [0xff, 0xd9],
+    "TRAILING-EMBEDDED-THUMBNAIL-GPS",
+  );
 }
 
 describe("stripImageMetadata: JPEG", () => {
@@ -47,7 +71,17 @@ describe("stripImageMetadata: JPEG", () => {
     const result = stripImageMetadata(jpeg({ orientation: null }));
     expect(result.kind).toBe("stripped");
     if (result.kind !== "stripped") return;
-    for (const needle of ["GPSLatitude", "Exif", "PrivateAuthor", "IPTC-Caption", "CommentSecret", "MultiPictureData", "TRAILING", "THUMBNAIL"]) expect(includes(result.data, needle)).toBe(false);
+    for (const needle of [
+      "GPSLatitude",
+      "Exif",
+      "PrivateAuthor",
+      "IPTC-Caption",
+      "CommentSecret",
+      "MultiPictureData",
+      "TRAILING",
+      "THUMBNAIL",
+    ])
+      expect(includes(result.data, needle)).toBe(false);
   });
 
   it("keeps everything a decoder needs, byte for byte: tables, frame, scans, colour profile, Adobe transform", () => {
@@ -66,10 +100,27 @@ describe("stripImageMetadata: JPEG", () => {
   it("keeps the JFIF header but drops its embedded thumbnail", () => {
     const result = stripImageMetadata(jpeg());
     if (result.kind !== "stripped") throw new Error("expected stripped");
-    expect(Array.from(result.data.subarray(2, 20))).toEqual([0xff, 0xe0, 0x00, 0x10, ...bytes("JFIF\0"), 1, 1, 0, ...u16(72), ...u16(72), 0, 0]);
+    expect(Array.from(result.data.subarray(2, 20))).toEqual([
+      0xff,
+      0xe0,
+      0x00,
+      0x10,
+      ...bytes("JFIF\0"),
+      1,
+      1,
+      0,
+      ...u16(72),
+      ...u16(72),
+      0,
+      0,
+    ]);
   });
 
-  it.each([[6, false], [3, true], [8, false]])("keeps orientation %i as the only EXIF tag", (orientation, little) => {
+  it.each([
+    [6, false],
+    [3, true],
+    [8, false],
+  ])("keeps orientation %i as the only EXIF tag", (orientation, little) => {
     const result = stripImageMetadata(jpeg({ orientation, little }));
     if (result.kind !== "stripped") throw new Error("expected stripped");
     expect(exifOrientation(result.data)).toBe(orientation);
@@ -109,7 +160,8 @@ describe("stripImageMetadata: JPEG", () => {
     const result = stripImageMetadata(withStray);
     expect(result.kind).toBe("stripped");
     if (result.kind !== "stripped") return;
-    for (const needle of ["GPSLatitude", "PrivateAuthor", "CommentSecret", "TRAILING"]) expect(includes(result.data, needle)).toBe(false);
+    for (const needle of ["GPSLatitude", "PrivateAuthor", "CommentSecret", "TRAILING"])
+      expect(includes(result.data, needle)).toBe(false);
     expect(exifOrientation(result.data)).toBe(6);
     const clean = stripImageMetadata(source);
     if (clean.kind !== "stripped") throw new Error("expected stripped");
@@ -180,7 +232,18 @@ describe("stripImageMetadata: PNG", () => {
   it("removes text, XMP, timestamp, EXIF with GPS, unknown chunks and data after IEND", () => {
     const result = stripImageMetadata(png());
     if (result.kind !== "stripped") throw new Error("expected stripped");
-    for (const needle of ["PrivateAuthor", "PrivateCompressed", "PrivateXmp", "tIME", "eXIf", "GPS", "prVt", "PrivateUnknown", "TRAILING"]) expect(includes(result.data, needle)).toBe(false);
+    for (const needle of [
+      "PrivateAuthor",
+      "PrivateCompressed",
+      "PrivateXmp",
+      "tIME",
+      "eXIf",
+      "GPS",
+      "prVt",
+      "PrivateUnknown",
+      "TRAILING",
+    ])
+      expect(includes(result.data, needle)).toBe(false);
   });
 
   it("keeps the chunks that decide how the pixels look, in order, with valid checksums", () => {
@@ -189,9 +252,17 @@ describe("stripImageMetadata: PNG", () => {
     const types: string[] = [];
     let at = 8;
     while (at < result.data.length) {
-      const length = ((result.data[at] ?? 0) * 2 ** 24) + ((result.data[at + 1] ?? 0) << 16) + ((result.data[at + 2] ?? 0) << 8) + (result.data[at + 3] ?? 0);
+      const length =
+        (result.data[at] ?? 0) * 2 ** 24 +
+        ((result.data[at + 1] ?? 0) << 16) +
+        ((result.data[at + 2] ?? 0) << 8) +
+        (result.data[at + 3] ?? 0);
       const body = result.data.subarray(at + 4, at + 8 + length);
-      const stored = ((result.data[at + 8 + length] ?? 0) * 2 ** 24) + ((result.data[at + 9 + length] ?? 0) << 16) + ((result.data[at + 10 + length] ?? 0) << 8) + (result.data[at + 11 + length] ?? 0);
+      const stored =
+        (result.data[at + 8 + length] ?? 0) * 2 ** 24 +
+        ((result.data[at + 9 + length] ?? 0) << 16) +
+        ((result.data[at + 10 + length] ?? 0) << 8) +
+        (result.data[at + 11 + length] ?? 0);
       expect(stored).toBe(crc32(body));
       types.push(text(body.subarray(0, 4)));
       at += 12 + length;
@@ -216,7 +287,12 @@ describe("stripImageMetadata: PNG", () => {
   });
 
   it("reports a chunk that runs past the end of the file as malformed", () => {
-    const broken = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], pngChunk("IHDR", bytes(u32(1), u32(1), [8, 2, 0, 0, 0])), u32(9999), "tEXt");
+    const broken = bytes(
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      pngChunk("IHDR", bytes(u32(1), u32(1), [8, 2, 0, 0, 0])),
+      u32(9999),
+      "tEXt",
+    );
     expect(stripImageMetadata(broken).kind).toBe("malformed");
   });
 });
@@ -241,8 +317,10 @@ describe("stripImageMetadata: WebP", () => {
   it("removes EXIF, XMP and unknown chunks, clears their flags and fixes the RIFF size", () => {
     const result = stripImageMetadata(webp());
     if (result.kind !== "stripped") throw new Error("expected stripped");
-    for (const needle of ["GPS", "EXIF", "PrivateXmp", "XMP ", "PrivateJunk"]) expect(includes(result.data, needle)).toBe(false);
-    for (const needle of ["VP8X", "ICCP", "ICCDATA", "VP8L", "PIXELS"]) expect(includes(result.data, needle)).toBe(true);
+    for (const needle of ["GPS", "EXIF", "PrivateXmp", "XMP ", "PrivateJunk"])
+      expect(includes(result.data, needle)).toBe(false);
+    for (const needle of ["VP8X", "ICCP", "ICCDATA", "VP8L", "PIXELS"])
+      expect(includes(result.data, needle)).toBe(true);
     const riffSize = result.data[4]! | (result.data[5]! << 8) | (result.data[6]! << 16) | (result.data[7]! << 24);
     expect(riffSize).toBe(result.data.length - 8);
     expect(result.data[20]! & 0x0c).toBe(0);
@@ -283,13 +361,25 @@ describe("stripImageMetadata: WebP", () => {
 function gif(): Uint8Array {
   const subBlocks = (payload: string): number[] => [payload.length, ...bytes(payload), 0];
   return bytes(
-    "GIF89a", u16(1).reverse(), u16(1).reverse(), [0x80, 0, 0], [0, 0, 0, 255, 255, 255],
-    [0x21, 0xff, 11], "NETSCAPE2.0", [3, 1, 0, 0, 0],
-    [0x21, 0xff, 11], "XMP DataXMP", subBlocks("PrivateXmp"),
-    [0x21, 0xfe], subBlocks("PrivateComment"),
+    "GIF89a",
+    u16(1).reverse(),
+    u16(1).reverse(),
+    [0x80, 0, 0],
+    [0, 0, 0, 255, 255, 255],
+    [0x21, 0xff, 11],
+    "NETSCAPE2.0",
+    [3, 1, 0, 0, 0],
+    [0x21, 0xff, 11],
+    "XMP DataXMP",
+    subBlocks("PrivateXmp"),
+    [0x21, 0xfe],
+    subBlocks("PrivateComment"),
     [0x21, 0xf9, 4, 0, 10, 0, 0, 0],
-    [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0], [2], subBlocks("\x44\x01"),
-    [0x3b], "TRAILING-AFTER-TRAILER",
+    [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+    [2],
+    subBlocks("\x44\x01"),
+    [0x3b],
+    "TRAILING-AFTER-TRAILER",
   );
 }
 
@@ -297,7 +387,8 @@ describe("stripImageMetadata: GIF", () => {
   it("removes comment extensions, XMP and trailing data, and keeps the animation loop and frames", () => {
     const result = stripImageMetadata(gif());
     if (result.kind !== "stripped") throw new Error("expected stripped");
-    for (const needle of ["PrivateXmp", "XMP DataXMP", "PrivateComment", "TRAILING"]) expect(includes(result.data, needle)).toBe(false);
+    for (const needle of ["PrivateXmp", "XMP DataXMP", "PrivateComment", "TRAILING"])
+      expect(includes(result.data, needle)).toBe(false);
     for (const needle of ["NETSCAPE2.0", "\x21\xf9", "\x2c"]) expect(includes(result.data, needle)).toBe(true);
     expect(result.data[result.data.length - 1]).toBe(0x3b);
   });

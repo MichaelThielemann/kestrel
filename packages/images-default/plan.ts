@@ -23,7 +23,12 @@ export function plannedExt(size: Size, contentType: string): string {
 }
 
 /** Width and height a size renders to, from the oriented original's dimensions, or for a `cover` size from its crop; never enlarges, always at least 1px. */
-export function plannedDimensions(size: Size, ow: number, oh: number, crop?: PixelCrop | null): { width: number; height: number } {
+export function plannedDimensions(
+  size: Size,
+  ow: number,
+  oh: number,
+  crop?: PixelCrop | null,
+): { width: number; height: number } {
   if (size.fit === "inside") {
     if (size.height === undefined) {
       const w = Math.min(size.width, ow);
@@ -41,7 +46,10 @@ export function plannedDimensions(size: Size, ow: number, oh: number, crop?: Pix
 }
 
 /** The original's width/height after EXIF orientation, or null when sharp cannot decode it or it has more than `limitInputPixels` pixels. */
-export async function orientedOriginalDimensions(data: Uint8Array, limitInputPixels: number = DEFAULT_LIMIT_INPUT_PIXELS): Promise<{ width: number; height: number } | null> {
+export async function orientedOriginalDimensions(
+  data: Uint8Array,
+  limitInputPixels: number = DEFAULT_LIMIT_INPUT_PIXELS,
+): Promise<{ width: number; height: number } | null> {
   try {
     const meta = await sharp(data, { failOn: "error", limitInputPixels }).metadata();
     if (meta.width === undefined || meta.height === undefined) return null;

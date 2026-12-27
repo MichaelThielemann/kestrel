@@ -57,7 +57,10 @@ export function sortModules(modules: readonly ModuleDefinition[], sink: Sink = t
     const other = otherMajorOf(wanted, m);
     const otherProvider = other === undefined ? undefined : providerOf.get(other);
     if (other === undefined || otherProvider === undefined) return "";
-    const fix = majorOf(other) < majorOf(wanted) ? `install a version of ${otherProvider.name} that provides "${wanted}"` : `change ${m.name} to use "${other}" or install a version of it that does`;
+    const fix =
+      majorOf(other) < majorOf(wanted)
+        ? `install a version of ${otherProvider.name} that provides "${wanted}"`
+        : `change ${m.name} to use "${other}" or install a version of it that does`;
     return `; ${otherProvider.name} provides "${other}", another major of the same contract; ${fix}`;
   };
 

@@ -2,7 +2,15 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { z } from "zod";
-import { contentEntrySchema, firstIssue, mediaEntrySchema, userEntrySchema, type ContentEntry, type Manifest, type MediaEntry } from "./format.ts";
+import {
+  contentEntrySchema,
+  firstIssue,
+  mediaEntrySchema,
+  userEntrySchema,
+  type ContentEntry,
+  type Manifest,
+  type MediaEntry,
+} from "./format.ts";
 import type { TransferFileReason } from "./reasons.ts";
 import { ENTRIES, UNSCHEDULED, type Area, type Counts, type EntryRow, type Refusal } from "./store.ts";
 
@@ -55,15 +63,30 @@ export class EntryWriter {
     return true;
   }
 
-  private async push(area: Area, fields: Pick<EntryRow, "collection" | "locale" | "sourceId" | "file" | "data">): Promise<Outcome> {
-    this.rows.push({ jobId: this.jobId, n: this.next, area, state: "staged", ...fields, ...UNSCHEDULED, passes: [], updatedAt: 0 });
+  private async push(
+    area: Area,
+    fields: Pick<EntryRow, "collection" | "locale" | "sourceId" | "file" | "data">,
+  ): Promise<Outcome> {
+    this.rows.push({
+      jobId: this.jobId,
+      n: this.next,
+      area,
+      state: "staged",
+      ...fields,
+      ...UNSCHEDULED,
+      passes: [],
+      updatedAt: 0,
+    });
     this.next++;
     return this.rows.length >= BATCH ? this.flush() : null;
   }
 
   private counted(origin: Origin): Refusal | null {
     if (this.next < this.maxImportEntries) return null;
-    return { ...this.refuse("limit", `the file holds more than ${this.maxImportEntries} entries`, origin), limit: "maxImportEntries" };
+    return {
+      ...this.refuse("limit", `the file holds more than ${this.maxImportEntries} entries`, origin),
+      limit: "maxImportEntries",
+    };
   }
 
   /** Writes the rows not yet written. */
@@ -80,7 +103,8 @@ export class EntryWriter {
    */
   async content(collection: string, value: unknown, origin: Origin): Promise<Outcome> {
     const declared = this.manifest.areas.content?.[collection];
-    if (declared === undefined) return this.refuse("invalid-entry", `the collection "${collection}" is not in the manifest`, origin);
+    if (declared === undefined)
+      return this.refuse("invalid-entry", `the collection "${collection}" is not in the manifest`, origin);
     let schema = this.schemas.get(collection);
     if (schema === undefined) {
       schema = contentEntrySchema(declared);
@@ -90,15 +114,26 @@ export class EntryWriter {
     if (!parsed.success) return this.refuse("invalid-entry", firstIssue(parsed.error), origin);
     const entry = parsed.data;
     const sourceId = entry.id ?? null;
-    if (sourceId !== null && !this.firstUse(`content:${collection}`, sourceId)) return this.refuse("duplicate-id", `the id ${sourceId} occurs twice in "${collection}"`, origin);
-    if (sourceId === null && !this.firstUse(`content:${collection}`, "")) return this.refuse("duplicate-id", `the single type "${collection}" occurs twice`, origin);
+    if (sourceId !== null && !this.firstUse(`content:${collection}`, sourceId))
+      return this.refuse("duplicate-id", `the id ${sourceId} occurs twice in "${collection}"`, origin);
+    if (sourceId === null && !this.firstUse(`content:${collection}`, ""))
+      return this.refuse("duplicate-id", `the single type "${collection}" occurs twice`, origin);
     const present = declared.locales.filter((locale) => Object.hasOwn(entry.locales, locale));
-    const locales = [...present.filter((locale) => locale === this.defaultLocale), ...present.filter((locale) => locale !== this.defaultLocale)];
+    const locales = [
+      ...present.filter((locale) => locale === this.defaultLocale),
+      ...present.filter((locale) => locale !== this.defaultLocale),
+    ];
     if (locales.length === 0) return this.refuse("invalid-entry", "a document without any locale", origin);
     for (const locale of locales) {
       const limited = this.counted(origin);
       if (limited !== null) return limited;
-      const outcome = await this.push("content", { collection, locale, sourceId, file: null, data: entry.locales[locale] ?? {} });
+      const outcome = await this.push("content", {
+        collection,
+        locale,
+        sourceId,
+        file: null,
+        data: entry.locales[locale] ?? {},
+      });
       if (outcome !== null) return outcome;
     }
     this.counts.content[collection] = (this.counts.content[collection] ?? 0) + 1;
@@ -110,12 +145,20 @@ export class EntryWriter {
     const parsed = mediaEntrySchema.safeParse(value);
     if (!parsed.success) return this.refuse("invalid-entry", firstIssue(parsed.error), origin);
     const { framing, ...entry } = parsed.data;
-    if (!this.firstUse("media", entry.id)) return this.refuse("duplicate-id", `the id ${entry.id} occurs twice in media`, origin);
-    if (this.mediaFiles.has(entry.file)) return this.refuse("invalid-entry", `the file ${entry.file} belongs to two media entries`, origin);
+    if (!this.firstUse("media", entry.id))
+      return this.refuse("duplicate-id", `the id ${entry.id} occurs twice in media`, origin);
+    if (this.mediaFiles.has(entry.file))
+      return this.refuse("invalid-entry", `the file ${entry.file} belongs to two media entries`, origin);
     this.mediaFiles.set(entry.file, entry.checksum);
     const limited = this.counted(origin);
     if (limited !== null) return limited;
-    const outcome = await this.push("media", { collection: null, locale: null, sourceId: entry.id, file: stagedFile(parsed.data), data: entry });
+    const outcome = await this.push("media", {
+      collection: null,
+      locale: null,
+      sourceId: entry.id,
+      file: stagedFile(parsed.data),
+      data: entry,
+    });
     if (outcome !== null) return outcome;
     this.counts.media++;
     if (framing === undefined) return null;
@@ -129,12 +172,20 @@ export class EntryWriter {
   async user(value: unknown, origin: Origin): Promise<Outcome> {
     const parsed = userEntrySchema.safeParse(value);
     if (!parsed.success) return this.refuse("invalid-entry", firstIssue(parsed.error), origin);
-    if (!this.firstUse("users", parsed.data.id)) return this.refuse("duplicate-id", `the id ${parsed.data.id} occurs twice in users`, origin);
-    if (!this.firstUse("usernames", parsed.data.username)) return this.refuse("duplicate-id", "a username occurs twice in users", origin);
+    if (!this.firstUse("users", parsed.data.id))
+      return this.refuse("duplicate-id", `the id ${parsed.data.id} occurs twice in users`, origin);
+    if (!this.firstUse("usernames", parsed.data.username))
+      return this.refuse("duplicate-id", "a username occurs twice in users", origin);
     const limited = this.counted(origin);
     if (limited !== null) return limited;
     this.counts.users++;
-    return this.push("users", { collection: null, locale: null, sourceId: parsed.data.id, file: null, data: parsed.data });
+    return this.push("users", {
+      collection: null,
+      locale: null,
+      sourceId: parsed.data.id,
+      file: null,
+      data: parsed.data,
+    });
   }
 
   /** Whether every area holds as many entries as the manifest says. */
@@ -142,10 +193,13 @@ export class EntryWriter {
     const areas = this.manifest.areas;
     for (const [collection, declared] of Object.entries(areas.content ?? {})) {
       const found = this.counts.content[collection] ?? 0;
-      if (found !== declared.count) return `the manifest counts ${declared.count} documents in "${collection}", the file holds ${found}`;
+      if (found !== declared.count)
+        return `the manifest counts ${declared.count} documents in "${collection}", the file holds ${found}`;
     }
-    if ((areas.media?.count ?? 0) !== this.counts.media) return `the manifest counts ${areas.media?.count ?? 0} media items, the file holds ${this.counts.media}`;
-    if ((areas.users?.count ?? 0) !== this.counts.users) return `the manifest counts ${areas.users?.count ?? 0} users, the file holds ${this.counts.users}`;
+    if ((areas.media?.count ?? 0) !== this.counts.media)
+      return `the manifest counts ${areas.media?.count ?? 0} media items, the file holds ${this.counts.media}`;
+    if ((areas.users?.count ?? 0) !== this.counts.users)
+      return `the manifest counts ${areas.users?.count ?? 0} users, the file holds ${this.counts.users}`;
     return null;
   }
 }

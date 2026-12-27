@@ -36,7 +36,9 @@ function store(): Blobstore & { blobs: Map<string, Uint8Array> } {
       return err(failure("TRANSIENT", "not needed"));
     },
     async list(prefix) {
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
 }
@@ -46,7 +48,8 @@ afterAll(async () => {
   for (const dir of dirs) await rm(dir, { recursive: true, force: true });
 });
 
-const readJson = (data: Uint8Array | undefined): Record<string, unknown> => boundaryCast<Record<string, unknown>>(JSON.parse(new TextDecoder().decode(data ?? new Uint8Array())), "json");
+const readJson = (data: Uint8Array | undefined): Record<string, unknown> =>
+  boundaryCast<Record<string, unknown>>(JSON.parse(new TextDecoder().decode(data ?? new Uint8Array())), "json");
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
 async function backedUp(signingKey: string | undefined, versions = 2) {
@@ -56,8 +59,19 @@ async function backedUp(signingKey: string | undefined, versions = 2) {
   const source = join(dir, "source.db");
   await writeFile(source, "the backed up content");
   const signed = signingKey === undefined ? {} : { signingKey };
-  expectOk(await createBackupBlobstore({ file: source, key: BACKUP, restoreOnStart: true, versions, ...signed }, blobs).backup());
-  const restoring = (config: Partial<Config> = {}, logger?: Logger) => createBackupBlobstore({ file: join(dir, "restored.db"), key: BACKUP, restoreOnStart: true, versions, ...config }, blobs, Date.now, logger);
+  expectOk(
+    await createBackupBlobstore(
+      { file: source, key: BACKUP, restoreOnStart: true, versions, ...signed },
+      blobs,
+    ).backup(),
+  );
+  const restoring = (config: Partial<Config> = {}, logger?: Logger) =>
+    createBackupBlobstore(
+      { file: join(dir, "restored.db"), key: BACKUP, restoreOnStart: true, versions, ...config },
+      blobs,
+      Date.now,
+      logger,
+    );
   return { dir, blobs, restoring, restored: join(dir, "restored.db") };
 }
 
@@ -77,12 +91,19 @@ describe("backup/blobstore signatures", () => {
     for (const key of [...b.blobs.blobs.keys()].filter((k) => k === BACKUP || /^backups\/kestrel\.db\.\d/.test(k))) {
       b.blobs.blobs.set(key, forged);
       const sum = checksumKey(BACKUP, key);
-      b.blobs.blobs.set(sum, new TextEncoder().encode(JSON.stringify({ ...readJson(b.blobs.blobs.get(sum)), sha256: sha256(forged), size: forged.byteLength })));
+      b.blobs.blobs.set(
+        sum,
+        new TextEncoder().encode(
+          JSON.stringify({ ...readJson(b.blobs.blobs.get(sum)), sha256: sha256(forged), size: forged.byteLength }),
+        ),
+      );
     }
     const error = expectErr(await b.restoring({ signingKey: KEY }).prepareRestore(), "CONFLICT");
     expect(error.message).toContain("carries a signature that does not match the signing key");
     expect(error.details).toEqual({ key: BACKUP, checksumKey: checksumKey(BACKUP, BACKUP), signature: "mismatch" });
-    await expect(b.restoring({ signingKey: KEY }).restoreWhenMissing()).rejects.toThrow("does not match the signing key");
+    await expect(b.restoring({ signingKey: KEY }).restoreWhenMissing()).rejects.toThrow(
+      "does not match the signing key",
+    );
     expect(await exists(b.restored)).toBe(false);
   });
 
@@ -95,27 +116,43 @@ describe("backup/blobstore signatures", () => {
 
   it("refuses a version whose checksum was signed for another version", async () => {
     const b = await backedUp(KEY, 3);
-    const backup = createBackupBlobstore({ file: join(b.dir, "source.db"), key: BACKUP, restoreOnStart: true, versions: 3, signingKey: KEY }, b.blobs, () => Date.UTC(2030, 0, 1));
+    const backup = createBackupBlobstore(
+      { file: join(b.dir, "source.db"), key: BACKUP, restoreOnStart: true, versions: 3, signingKey: KEY },
+      b.blobs,
+      () => Date.UTC(2030, 0, 1),
+    );
     await writeFile(join(b.dir, "source.db"), "a newer content");
     expectOk(await backup.backup());
     const [newer, older] = expectOk(await backup.versions());
     if (newer === undefined || older === undefined) throw new Error("two versions expected");
     b.blobs.blobs.set(older, b.blobs.blobs.get(newer) ?? new Uint8Array());
     b.blobs.blobs.set(checksumKey(BACKUP, older), b.blobs.blobs.get(checksumKey(BACKUP, newer)) ?? new Uint8Array());
-    expect(expectErr(await b.restoring({ signingKey: KEY }).prepareRestore(older), "CONFLICT").details?.signature).toBe("mismatch");
+    expect(expectErr(await b.restoring({ signingKey: KEY }).prepareRestore(older), "CONFLICT").details?.signature).toBe(
+      "mismatch",
+    );
   });
 
   it("with requireSignatures: false, restores a backup signed with another key and logs a warning", async () => {
     const b = await backedUp(OTHER_KEY);
     const warnings: string[] = [];
-    const logger: Logger = { step: () => {}, info: () => {}, warn: (message) => warnings.push(message), error: () => {} };
-    expect(await b.restoring({ signingKey: KEY, requireSignatures: false }, logger).restoreWhenMissing()).toMatchObject({ restored: true });
+    const logger: Logger = {
+      step: () => {},
+      info: () => {},
+      warn: (message) => warnings.push(message),
+      error: () => {},
+    };
+    expect(await b.restoring({ signingKey: KEY, requireSignatures: false }, logger).restoreWhenMissing()).toMatchObject(
+      { restored: true },
+    );
     expect(warnings).toEqual([expect.stringContaining("carries no signature of signingKey")]);
   });
 
   it("without a key, writes checksums without a signature and restores signed backups as before", async () => {
     const plain = await backedUp(undefined);
-    expect(Object.keys(readJson(plain.blobs.blobs.get(checksumKey(BACKUP, BACKUP)))).sort()).toEqual(["sha256", "size"]);
+    expect(Object.keys(readJson(plain.blobs.blobs.get(checksumKey(BACKUP, BACKUP)))).sort()).toEqual([
+      "sha256",
+      "size",
+    ]);
     expectOk(await plain.restoring().prepareRestore());
     const signed = await backedUp(KEY);
     expect(await signed.restoring().restoreWhenMissing()).toMatchObject({ restored: true });

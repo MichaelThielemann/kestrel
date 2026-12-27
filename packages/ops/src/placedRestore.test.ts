@@ -23,7 +23,15 @@ describe("restore onto a runtime that understands origin.json", () => {
       h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
       await h.app.sync();
 
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.stderr).toBe("");
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ acknowledgement: "applied" });
@@ -35,7 +43,12 @@ describe("restore onto a runtime that understands origin.json", () => {
       expect(boot?.databaseRestoredAt).toEqual(expect.any(Number));
       expect(boot?.checkBuild.restored).toBe(true);
       expect(boot?.checkBuild.marked).toBe(3);
-      expect(readJson<Applied>(bucket, markerKey(PREFIXES.replica, promoted, "applied"))).toEqual({ generation: promoted, nonce: origin?.nonce, restoredAt: boot?.databaseRestoredAt, kestrelVersion: "6.0.0" });
+      expect(readJson<Applied>(bucket, markerKey(PREFIXES.replica, promoted, "applied"))).toEqual({
+        generation: promoted,
+        nonce: origin?.nonce,
+        restoredAt: boot?.databaseRestoredAt,
+        kestrelVersion: "6.0.0",
+      });
       expect(h.app.rows("pages")).toContainEqual({ id: "home", title: "Home", body: "Welcome" });
 
       await h.app.stop();
@@ -57,7 +70,15 @@ describe("restore onto a runtime that understands origin.json", () => {
       h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
       await h.app.sync();
       h.app.failNextBoot = true;
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed" });
       const promoted = String(boundaryCast<{ generation: string }>(restored.json.promoted, "json").generation);
@@ -68,7 +89,9 @@ describe("restore onto a runtime that understands origin.json", () => {
       await h.app.start();
       expect(h.app.lastBoot?.checkBuild.restored).toBe(true);
       const nonce = readJson<Origin>(bucket, markerKey(PREFIXES.replica, promoted, "origin"))?.nonce;
-      const acknowledged = [...bucket.objects.keys()].filter((key) => key.endsWith("/applied.json")).map((key) => readJson<Applied>(bucket, key));
+      const acknowledged = [...bucket.objects.keys()]
+        .filter((key) => key.endsWith("/applied.json"))
+        .map((key) => readJson<Applied>(bucket, key));
       expect(acknowledged.length).toBeGreaterThan(0);
       expect(acknowledged.every((applied) => applied?.nonce === nonce)).toBe(true);
 
@@ -96,14 +119,32 @@ describe("restore and the replica.json marker", () => {
       const before = [...bucket.objects.keys()].filter((key) => !key.startsWith(`${PREFIXES.replica}gen/`)).sort();
       const written = bucket.writes.length;
 
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const restored = await h.run([
+        "restore",
+        "--backup",
+        String(backup.json.id),
+        "--yes",
+        "--answers",
+        h.answers({ "access-changes": "accept" }),
+        "--json",
+      ]);
       expect(restored.code).toBe(0);
 
-      expect(Buffer.from(bucket.objects.get(`${PREFIXES.replica}replica.json`)?.data ?? new Uint8Array()).equals(Buffer.from(marker))).toBe(true);
-      const beside = [...bucket.objects.keys()].filter((key) => key.startsWith(PREFIXES.replica) && !key.startsWith(`${PREFIXES.replica}gen/`));
+      expect(
+        Buffer.from(bucket.objects.get(`${PREFIXES.replica}replica.json`)?.data ?? new Uint8Array()).equals(
+          Buffer.from(marker),
+        ),
+      ).toBe(true);
+      const beside = [...bucket.objects.keys()].filter(
+        (key) => key.startsWith(PREFIXES.replica) && !key.startsWith(`${PREFIXES.replica}gen/`),
+      );
       expect(beside).toEqual([`${PREFIXES.replica}replica.json`]);
       expect(before.filter((key) => key.startsWith(PREFIXES.replica))).toEqual(beside);
-      expect(bucket.writes.slice(written).filter((write) => write.key === `${PREFIXES.replica}replica.json` && write.existed)).toEqual([]);
+      expect(
+        bucket.writes
+          .slice(written)
+          .filter((write) => write.key === `${PREFIXES.replica}replica.json` && write.existed),
+      ).toEqual([]);
     } finally {
       await h.dispose();
     }
@@ -122,15 +163,29 @@ describe("restore and the replica.json marker", () => {
       if (!options.markerAtBackup) bucket.objects.delete(markerKeyOf);
       const backup = await h.run(["backup", "create", "--freeze", "--json"]);
       expect(backup.code).toBe(0);
-      const generations = () => [...bucket.objects.keys()].filter((key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db")).sort();
-      const restore = () => h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      const generations = () =>
+        [...bucket.objects.keys()]
+          .filter((key) => key.startsWith(`${PREFIXES.replica}gen/`) && key.endsWith("/snapshot.db"))
+          .sort();
+      const restore = () =>
+        h.run([
+          "restore",
+          "--backup",
+          String(backup.json.id),
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+          "--json",
+        ]);
       return { bucket, store, h, generations, restore, id: String(backup.json.id) };
     }
 
     it("records the siteId of the marker in the manifest and places under the same site", async () => {
       const { bucket, h, generations, restore, id } = await prepared("site-same", { markerAtBackup: true });
       try {
-        expect(readJson<{ siteId?: string }>(bucket, `kestrel-backups/backups/${id}/manifest.json`)?.siteId).toBe(FAKE_SITE_ID);
+        expect(readJson<{ siteId?: string }>(bucket, `kestrel-backups/backups/${id}/manifest.json`)?.siteId).toBe(
+          FAKE_SITE_ID,
+        );
         const before = generations();
         expect((await restore()).code).toBe(0);
         expect(generations().length).toBe(before.length + 1);
@@ -146,7 +201,8 @@ describe("restore and the replica.json marker", () => {
         const before = generations();
         const refused = await restore();
         expect(refused.code).toBe(1);
-        for (const part of ["https://other.example", FAKE_SITE_ID, id, markerKeyOf]) expect(refused.stderr).toContain(part);
+        for (const part of ["https://other.example", FAKE_SITE_ID, id, markerKeyOf])
+          expect(refused.stderr).toContain(part);
         expect(refused.stderr).not.toContain("starting the app again");
         expect(generations()).toEqual(before);
       } finally {

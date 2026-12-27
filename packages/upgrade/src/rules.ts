@@ -17,7 +17,9 @@ import { SITE_PATH_RULES } from "./ruleSitePaths.ts";
 import { zodDescribeOrderRule } from "./ruleZod.ts";
 import { JUMP_RULES } from "./jumpRules.ts";
 
-function kestrelDependencyRanges(source: string): Array<{ map: "dependencies" | "devDependencies" | "peerDependencies"; name: string; range: string }> {
+function kestrelDependencyRanges(
+  source: string,
+): Array<{ map: "dependencies" | "devDependencies" | "peerDependencies"; name: string; range: string }> {
   const pkg = boundaryCast<unknown>(JSON.parse(source), "json");
   const out: Array<{ map: "dependencies" | "devDependencies" | "peerDependencies"; name: string; range: string }> = [];
   if (!isRecord(pkg)) return out;
@@ -85,7 +87,15 @@ function acceptableRange(range: string): boolean {
 }
 
 function pinnedOldFinding(pkgFile: string, name: string, range: string): Finding {
-  return finding(`deps/kestrel-range:${name}`, "deps/kestrel-range", `${name} is at ${range}, which pins another major through an alias, a tarball or a repository reference`, `point ${name} at a ${ENGINE_MAJOR}.x release`, { file: pkgFile, module: name }, undefined, upgradingDocs("deps-kestrel-range"));
+  return finding(
+    `deps/kestrel-range:${name}`,
+    "deps/kestrel-range",
+    `${name} is at ${range}, which pins another major through an alias, a tarball or a repository reference`,
+    `point ${name} at a ${ENGINE_MAJOR}.x release`,
+    { file: pkgFile, module: name },
+    undefined,
+    upgradingDocs("deps-kestrel-range"),
+  );
 }
 
 const CLI_PACKAGE = "@michaelthielemann/kestrel-cli";
@@ -100,7 +110,12 @@ function blockEntry(pkg: unknown, block: DependencyBlock, name: string): string 
   return typeof range === "string" ? range : undefined;
 }
 
-function cliPackageFinding(pkgFile: string, source: string, hasKestrel: boolean, pluginKind: string | undefined): Finding | undefined {
+function cliPackageFinding(
+  pkgFile: string,
+  source: string,
+  hasKestrel: boolean,
+  pluginKind: string | undefined,
+): Finding | undefined {
   const pkg = boundaryCast<unknown>(JSON.parse(source), "json");
   const target: DependencyBlock = pluginKind === undefined ? "dependencies" : "devDependencies";
   const other: DependencyBlock = target === "dependencies" ? "devDependencies" : "dependencies";
@@ -111,17 +126,40 @@ function cliPackageFinding(pkgFile: string, source: string, hasKestrel: boolean,
   if (pinned !== undefined) return pinnedOldFinding(pkgFile, CLI_PACKAGE, pinned);
   const edits: Edit[] = [];
   const keptRange = inTarget === undefined && inOther !== undefined && acceptableRange(inOther) ? inOther : undefined;
-  if (inTarget === undefined || !acceptableRange(inTarget)) edits.push(setDependencyRange(pkgFile, source, target, CLI_PACKAGE, keptRange ?? KESTREL_RANGE));
+  if (inTarget === undefined || !acceptableRange(inTarget))
+    edits.push(setDependencyRange(pkgFile, source, target, CLI_PACKAGE, keptRange ?? KESTREL_RANGE));
   if (inOther !== undefined) {
     const removed = removeDependency(pkgFile, source, other, CLI_PACKAGE);
     if (removed !== undefined) edits.push(removed);
   }
   if (edits.length === 0) return undefined;
-  const why = pluginKind === undefined ? "its `kestrel` command starts the server, so production installs need it" : `the host plugin "${pluginKind}" starts the server, so the command is a development tool here`;
+  const why =
+    pluginKind === undefined
+      ? "its `kestrel` command starts the server, so production installs need it"
+      : `the host plugin "${pluginKind}" starts the server, so the command is a development tool here`;
   const bothBlocks = inTarget !== undefined && acceptableRange(inTarget) && inOther !== undefined;
-  const message = inTarget === undefined && inOther === undefined ? `${CLI_PACKAGE} is missing; the kestrel command lives in that package from 6.0.0` : bothBlocks ? `${CLI_PACKAGE} is listed in both ${target} and ${other}` : inTarget === undefined ? `${CLI_PACKAGE} is in ${other}, not ${target}` : `${CLI_PACKAGE} is at ${inTarget}, not a ${ENGINE_MAJOR}.x range`;
-  const suggestion = bothBlocks ? `remove ${CLI_PACKAGE} from ${other} (${why})` : keptRange === undefined ? `set ${CLI_PACKAGE} to "${KESTREL_RANGE}" in ${target} (${why})` : `move ${CLI_PACKAGE} (${keptRange}) to ${target} (${why})`;
-  return finding(`deps/kestrel-range:${CLI_PACKAGE}`, "deps/kestrel-range", message, suggestion, { file: pkgFile, module: CLI_PACKAGE }, edits, upgradingDocs("deps-kestrel-range"));
+  const message =
+    inTarget === undefined && inOther === undefined
+      ? `${CLI_PACKAGE} is missing; the kestrel command lives in that package from 6.0.0`
+      : bothBlocks
+        ? `${CLI_PACKAGE} is listed in both ${target} and ${other}`
+        : inTarget === undefined
+          ? `${CLI_PACKAGE} is in ${other}, not ${target}`
+          : `${CLI_PACKAGE} is at ${inTarget}, not a ${ENGINE_MAJOR}.x range`;
+  const suggestion = bothBlocks
+    ? `remove ${CLI_PACKAGE} from ${other} (${why})`
+    : keptRange === undefined
+      ? `set ${CLI_PACKAGE} to "${KESTREL_RANGE}" in ${target} (${why})`
+      : `move ${CLI_PACKAGE} (${keptRange}) to ${target} (${why})`;
+  return finding(
+    `deps/kestrel-range:${CLI_PACKAGE}`,
+    "deps/kestrel-range",
+    message,
+    suggestion,
+    { file: pkgFile, module: CLI_PACKAGE },
+    edits,
+    upgradingDocs("deps-kestrel-range"),
+  );
 }
 
 export const kestrelRangeRule: SourceRule = {
@@ -141,7 +179,17 @@ export const kestrelRangeRule: SourceRule = {
         continue;
       }
       const edit = setDependencyRange(pkgFile, source, dep.map, dep.name, KESTREL_RANGE);
-      findings.push(finding(`deps/kestrel-range:${dep.name}`, "deps/kestrel-range", `${dep.name} is at ${dep.range}, not a ${ENGINE_MAJOR}.x range`, `set ${dep.name} to "${KESTREL_RANGE}"`, { file: pkgFile, module: dep.name }, [edit], upgradingDocs("deps-kestrel-range")));
+      findings.push(
+        finding(
+          `deps/kestrel-range:${dep.name}`,
+          "deps/kestrel-range",
+          `${dep.name} is at ${dep.range}, not a ${ENGINE_MAJOR}.x range`,
+          `set ${dep.name} to "${KESTREL_RANGE}"`,
+          { file: pkgFile, module: dep.name },
+          [edit],
+          upgradingDocs("deps-kestrel-range"),
+        ),
+      );
     }
     const hasKestrel = ranges.some((dep) => dep.map !== "peerDependencies");
     const cli = cliPackageFinding(pkgFile, source, hasKestrel, pluginKindOf(ctx));

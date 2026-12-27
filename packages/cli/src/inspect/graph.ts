@@ -58,7 +58,9 @@ export interface ExplainGraph {
 export interface GraphInput {
   manifest: Manifest | undefined;
   pipelines: readonly PipelineDefinition[];
-  triggers: readonly ({ http: string; pipeline: string } | { event: string; pipeline: string } | { cron: string; pipeline: string })[];
+  triggers: readonly (
+    { http: string; pipeline: string } | { event: string; pipeline: string } | { cron: string; pipeline: string }
+  )[];
   problems: readonly BootProblem[];
   notChecked: readonly NotChecked[];
   /** `cron.timezone` of the config. */
@@ -87,9 +89,33 @@ function stringList(value: unknown): string[] {
 
 function deliveryProvider(manifest: Manifest | undefined): Provider {
   const hook = manifest?.modules.find((m) => m.eventHook);
-  if (hook === undefined) return { name: null, mode: "none", lanes: new Map(), lanesUnreadable: false, delayMs: new Map(), relayPipelines: "all" };
-  if (hook.name === "events/direct") return { name: hook.name, mode: "direct", lanes: new Map(), lanesUnreadable: false, delayMs: new Map(), relayPipelines: "all" };
-  if (hook.name !== "events/queue") return { name: hook.name, mode: "unknown", lanes: new Map(), lanesUnreadable: false, delayMs: new Map(), relayPipelines: "all" };
+  if (hook === undefined)
+    return {
+      name: null,
+      mode: "none",
+      lanes: new Map(),
+      lanesUnreadable: false,
+      delayMs: new Map(),
+      relayPipelines: "all",
+    };
+  if (hook.name === "events/direct")
+    return {
+      name: hook.name,
+      mode: "direct",
+      lanes: new Map(),
+      lanesUnreadable: false,
+      delayMs: new Map(),
+      relayPipelines: "all",
+    };
+  if (hook.name !== "events/queue")
+    return {
+      name: hook.name,
+      mode: "unknown",
+      lanes: new Map(),
+      lanesUnreadable: false,
+      delayMs: new Map(),
+      relayPipelines: "all",
+    };
   const value = (path: string): unknown => hook.config.variables.find((v) => v.path === path)?.value;
   const rawLanes = value("lanes");
   const lanes = new Map<string, readonly string[]>();
@@ -106,7 +132,14 @@ function deliveryProvider(manifest: Manifest | undefined): Provider {
     for (const [name, ms] of Object.entries(rawDelay)) if (typeof ms === "number") delayMs.set(name, ms);
   }
   const rawRelay = value("relayPipelines");
-  return { name: hook.name, mode: "queue", lanes, lanesUnreadable, delayMs, relayPipelines: Array.isArray(rawRelay) ? stringList(rawRelay) : "all" };
+  return {
+    name: hook.name,
+    mode: "queue",
+    lanes,
+    lanesUnreadable,
+    delayMs,
+    relayPipelines: Array.isArray(rawRelay) ? stringList(rawRelay) : "all",
+  };
 }
 
 function deliveryFor(provider: Provider, pipeline: string): Delivery {
@@ -178,7 +211,8 @@ class GraphBuilder {
 
   eventNames(): string[] {
     const names = new Set<string>();
-    for (const name of this.pipelineNames()) for (const event of this.pipelineEvents(this.pipeline(name))) names.add(event);
+    for (const name of this.pipelineNames())
+      for (const event of this.pipelineEvents(this.pipeline(name))) names.add(event);
     for (const t of this.input.triggers) if ("event" in t) names.add(t.event);
     for (const m of this.input.manifest?.modules ?? []) for (const event of m.emits) names.add(event);
     return [...names].sort();
@@ -236,7 +270,8 @@ class GraphBuilder {
       node = { name, checked: true, triggers: this.triggersOf(name), steps, moduleEmits };
     } else {
       const def = this.raw.get(name);
-      const because = this.input.notChecked.find((n) => n.kind === "pipeline" && n.name === name)?.because ?? "it was not checked";
+      const because =
+        this.input.notChecked.find((n) => n.kind === "pipeline" && n.name === name)?.because ?? "it was not checked";
       const steps = (def === undefined ? [] : rawSteps(def)).map((step, i): GraphStep => {
         const emits = emittedEvent(step.spec);
         return {
@@ -260,7 +295,8 @@ class GraphBuilder {
 
   private pipelineEvents(node: GraphPipeline): string[] {
     const events: string[] = [];
-    for (const step of node.steps) if (step.emits !== undefined && !events.includes(step.emits)) events.push(step.emits);
+    for (const step of node.steps)
+      if (step.emits !== undefined && !events.includes(step.emits)) events.push(step.emits);
     for (const m of node.moduleEmits) for (const event of m.events) if (!events.includes(event)) events.push(event);
     return events;
   }
@@ -278,7 +314,8 @@ class GraphBuilder {
   private sendersOf(event: string): Sender[] {
     const senders: Sender[] = [];
     for (const name of this.pipelineNames()) {
-      for (const step of this.pipeline(name).steps) if (step.emits === event) senders.push({ pipeline: name, step: step.index });
+      for (const step of this.pipeline(name).steps)
+        if (step.emits === event) senders.push({ pipeline: name, step: step.index });
     }
     for (const m of this.input.manifest?.modules ?? []) if (m.emits.includes(event)) senders.push({ module: m.name });
     return senders;
@@ -287,7 +324,14 @@ class GraphBuilder {
   private event(name: string): GraphEvent {
     const existing = this.events.get(name);
     if (existing !== undefined) return existing;
-    const node: GraphEvent = { name, emittedBy: this.sendersOf(name), listeners: this.listenersOf(name).map((pipeline) => ({ pipeline, delivery: deliveryFor(this.provider, pipeline) })) };
+    const node: GraphEvent = {
+      name,
+      emittedBy: this.sendersOf(name),
+      listeners: this.listenersOf(name).map((pipeline) => ({
+        pipeline,
+        delivery: deliveryFor(this.provider, pipeline),
+      })),
+    };
     this.events.set(name, node);
     return node;
   }
@@ -375,7 +419,13 @@ function distance(a: string, b: string): number {
 export function closeMatches(query: string, names: readonly string[]): string[] {
   const lower = query.toLowerCase();
   return names
-    .map((name) => ({ name, score: name.toLowerCase().includes(lower) || lower.includes(name.toLowerCase()) ? 0 : distance(lower, name.toLowerCase()) }))
+    .map((name) => ({
+      name,
+      score:
+        name.toLowerCase().includes(lower) || lower.includes(name.toLowerCase())
+          ? 0
+          : distance(lower, name.toLowerCase()),
+    }))
     .filter((c) => c.score <= Math.max(2, Math.floor(query.length / 3)))
     .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
     .slice(0, 3)
@@ -390,7 +440,10 @@ export function buildGraph(input: GraphInput, root: ExplainGraph["root"], depth:
   const known = root.kind === "pipeline" ? builder.pipelineNames() : builder.eventNames();
   if (!known.includes(root.name)) {
     const close = closeMatches(root.name, known);
-    return { ok: false, message: `unknown ${root.kind} "${root.name}"${close.length === 0 ? "" : `; did you mean ${close.map((n) => `"${n}"`).join(", ")}?`}` };
+    return {
+      ok: false,
+      message: `unknown ${root.kind} "${root.name}"${close.length === 0 ? "" : `; did you mean ${close.map((n) => `"${n}"`).join(", ")}?`}`,
+    };
   }
   if (root.kind === "pipeline") {
     builder.reach(root.name);

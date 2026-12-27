@@ -43,7 +43,12 @@ function pngWithTruncatedPixels(width: number, height: number): Buffer {
   const raw = Buffer.alloc(stride * height);
   for (let i = 0; i < raw.length; i++) raw[i] = i % stride === 0 ? 0 : (i * 7919) % 251;
   const compressed = deflateSync(raw);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk("IHDR", header), pngChunk("IDAT", compressed.subarray(0, Math.floor(compressed.length / 2))), pngChunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", compressed.subarray(0, Math.floor(compressed.length / 2))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 interface Gate {
@@ -129,12 +134,16 @@ function holdingFailedRenders(real: object, hold: FailedRenders): object {
       if (prop !== "updateMany") return method;
       return async (collection: unknown, filter: unknown, patch: unknown, ...rest: unknown[]) => {
         const state: unknown = typeof patch === "object" && patch !== null ? Reflect.get(patch, "state") : undefined;
-        if (collection !== "images_variants" || (state !== "error" && state !== "failed")) return method(collection, filter, patch, ...rest);
+        if (collection !== "images_variants" || (state !== "error" && state !== "failed"))
+          return method(collection, filter, patch, ...rest);
         if (hold.gate.closed) {
           hold.gate.arrive();
           await hold.gate.wait;
         }
-        const updated = boundaryCast<{ ok: boolean; value?: unknown }>(await method(collection, filter, patch, ...rest), "host");
+        const updated = boundaryCast<{ ok: boolean; value?: unknown }>(
+          await method(collection, filter, patch, ...rest),
+          "host",
+        );
         if (updated.ok && typeof updated.value === "number") hold.recorded += updated.value;
         return updated;
       };
@@ -147,14 +156,37 @@ async function bootExample(options: Options = {}): Promise<Example> {
   const dataDir = tempDir("kestrel-minimal-media-");
   const queue = options.lanes !== undefined;
   const modulesConfig = configInput.modules.map((m) => {
-    if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...(m.config as object), file: ":memory:" } };
-    if (m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...(m.config as object), file: join(dataDir, "replication.db") } };
-    if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...(m.config as object), root: join(dataDir, "blobs") } };
-    if (m.use === "@michaelthielemann/kestrel-authz-roles" && (options.extraRoles !== undefined || options.anonymous !== undefined)) {
+    if (m.use === "@michaelthielemann/kestrel-persistence-sqlite")
+      return { ...m, config: { ...(m.config as object), file: ":memory:" } };
+    if (m.use === "@michaelthielemann/kestrel-replication-sqlite")
+      return { ...m, config: { ...(m.config as object), file: join(dataDir, "replication.db") } };
+    if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem")
+      return { ...m, config: { ...(m.config as object), root: join(dataDir, "blobs") } };
+    if (
+      m.use === "@michaelthielemann/kestrel-authz-roles" &&
+      (options.extraRoles !== undefined || options.anonymous !== undefined)
+    ) {
       const authz = boundaryCast<{ roles: Record<string, string[]>; anonymous: string[] }>(m.config, "host");
-      return { ...m, config: { ...authz, roles: { ...authz.roles, ...options.extraRoles }, anonymous: options.anonymous ?? authz.anonymous } };
+      return {
+        ...m,
+        config: {
+          ...authz,
+          roles: { ...authz.roles, ...options.extraRoles },
+          anonymous: options.anonymous ?? authz.anonymous,
+        },
+      };
     }
-    if (queue && m.use === "@michaelthielemann/kestrel-events-direct") return { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 10, maxAttempts: 1, relayMs: 5000, relayPipelines: ["publishPage", "unpublishPage"], lanes: options.lanes } };
+    if (queue && m.use === "@michaelthielemann/kestrel-events-direct")
+      return {
+        use: "@michaelthielemann/kestrel-events-queue",
+        config: {
+          pollMs: 10,
+          maxAttempts: 1,
+          relayMs: 5000,
+          relayPipelines: ["publishPage", "unpublishPage"],
+          lanes: options.lanes,
+        },
+      };
     return m;
   });
   const loaded = await loadModules(root, { ...configInput, modules: modulesConfig });
@@ -212,16 +244,33 @@ async function bootExample(options: Options = {}): Promise<Example> {
   const pipelines = await loadPipelines(root, "pipelines");
   if (queue) {
     triggers = triggers.filter((t) => !("event" in t && t.event === "media.uploaded"));
-    triggers.push({ event: "media.uploaded", pipeline: "planImageVariants" }, { event: "images.planned", pipeline: "generateImageVariants" });
-    pipelines.push(definePipeline({ name: "planImageVariants", steps: ["images.plan", "events.emit:images.planned"] }), definePipeline({ name: "queueStatus", steps: ["events.readQueueStatus"] }));
+    triggers.push(
+      { event: "media.uploaded", pipeline: "planImageVariants" },
+      { event: "images.planned", pipeline: "generateImageVariants" },
+    );
+    pipelines.push(
+      definePipeline({ name: "planImageVariants", steps: ["images.plan", "events.emit:images.planned"] }),
+      definePipeline({ name: "queueStatus", steps: ["events.readQueueStatus"] }),
+    );
   }
   const noting = (options.noteEvents ?? []).length > 0;
   if (noting) {
     for (const event of options.noteEvents ?? []) triggers.push({ event, pipeline: "noteEvent" });
     pipelines.push(definePipeline({ name: "noteEvent", steps: ["probe.note"] }));
   }
-  const config: KestrelConfigInput = { ...configInput, http: null, modules: [...modulesConfig, ...(noting ? [{ use: "probe/events", config: {} }] : [])], triggers };
-  const kestrel = await boot({ config, modules: noting ? { ...modules, "probe/events": probe } : modules, pipelines, root, validateOutput: true });
+  const config: KestrelConfigInput = {
+    ...configInput,
+    http: null,
+    modules: [...modulesConfig, ...(noting ? [{ use: "probe/events", config: {} }] : [])],
+    triggers,
+  };
+  const kestrel = await boot({
+    config,
+    modules: noting ? { ...modules, "probe/events": probe } : modules,
+    pipelines,
+    root,
+    validateOutput: true,
+  });
   await kestrel.start();
   return {
     kestrel,
@@ -246,7 +295,10 @@ async function pollUntil(check: () => Promise<boolean>, timeoutMs = 60_000, inte
 }
 
 async function adminToken(example: Example): Promise<string> {
-  const session = await example.kestrel.run("login", { trigger, payload: { username: "admin", password: "kestrel-demo" } });
+  const session = await example.kestrel.run("login", {
+    trigger,
+    payload: { username: "admin", password: "kestrel-demo" },
+  });
   expect(session.status).toBe(200);
   return boundaryCast<{ token: string }>(session.result, "json").token;
 }
@@ -259,8 +311,20 @@ interface Item {
   variantCounts: { done: number; pending: number; error: number; failed: number };
 }
 
-async function upload(example: Example, token: string, filename: string, contentType: string, data: Uint8Array, folder?: string): Promise<Item> {
-  const uploaded = await example.kestrel.run("uploadMedia", { trigger, headers: bearer(token), ...(folder === undefined ? {} : { payload: { folder } }), files: [{ field: "file", filename, contentType, data }] });
+async function upload(
+  example: Example,
+  token: string,
+  filename: string,
+  contentType: string,
+  data: Uint8Array,
+  folder?: string,
+): Promise<Item> {
+  const uploaded = await example.kestrel.run("uploadMedia", {
+    trigger,
+    headers: bearer(token),
+    ...(folder === undefined ? {} : { payload: { folder } }),
+    files: [{ field: "file", filename, contentType, data }],
+  });
   expect(uploaded.status).toBe(200);
   return boundaryCast<Item>(uploaded.result, "json");
 }
@@ -278,10 +342,22 @@ interface Served {
   data: Uint8Array | undefined;
 }
 
-async function serveVariant(example: Example, id: string, file: string, headers: Record<string, string> = {}): Promise<Served> {
+async function serveVariant(
+  example: Example,
+  id: string,
+  file: string,
+  headers: Record<string, string> = {},
+): Promise<Served> {
   const served = await example.kestrel.run("serveImageVariant", { trigger, headers, params: { id, file } });
-  const result = boundaryCast<{ contentType?: string; headers?: Record<string, string>; data?: Uint8Array } | undefined>(served.result, "json");
-  return { status: served.status, contentType: result?.contentType, headers: result?.headers ?? {}, data: result?.data };
+  const result = boundaryCast<
+    { contentType?: string; headers?: Record<string, string>; data?: Uint8Array } | undefined
+  >(served.result, "json");
+  return {
+    status: served.status,
+    contentType: result?.contentType,
+    headers: result?.headers ?? {},
+    data: result?.data,
+  };
 }
 
 function fileOf(path: string): string {
@@ -290,7 +366,9 @@ function fileOf(path: string): string {
 
 function filesUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
 }
 
 describe("examples/minimal media: a published page and the public copies", { timeout: 180_000 }, () => {
@@ -302,8 +380,19 @@ describe("examples/minimal media: a published page and the public copies", { tim
       const listed = await getItem(example, item.id, token);
       expect(listed.available).toBe(true);
       const thumb = listed.variants.find((variant) => variant.size === "thumb")!;
-      const fields = { slug: "gallery", title: "Gallery", status: "published", hero: item.id, body: [{ type: "image", props: { image: thumb.path } }] };
-      const created = await example.kestrel.run("createPage", { trigger, headers: bearer(token), payload: fields, body: fields });
+      const fields = {
+        slug: "gallery",
+        title: "Gallery",
+        status: "published",
+        hero: item.id,
+        body: [{ type: "image", props: { image: thumb.path } }],
+      };
+      const created = await example.kestrel.run("createPage", {
+        trigger,
+        headers: bearer(token),
+        payload: fields,
+        body: fields,
+      });
       expect(created.status).toBe(200);
 
       const pages = filesUnder(join(example.blobRoot, "site")).filter((file) => file.endsWith("index.html"));
@@ -313,7 +402,10 @@ describe("examples/minimal media: a published page and the public copies", { tim
 
       expect(existsSync(join(example.blobRoot, "site", "media", item.id, fileOf(item.path)))).toBe(true);
       for (const variant of listed.variants) {
-        expect(existsSync(join(example.blobRoot, "site", "media", item.id, "variants", fileOf(variant.path))), variant.path).toBe(true);
+        expect(
+          existsSync(join(example.blobRoot, "site", "media", item.id, "variants", fileOf(variant.path))),
+          variant.path,
+        ).toBe(true);
       }
     } finally {
       await example.dispose();
@@ -325,17 +417,39 @@ describe("examples/minimal media: a published page and the public copies", { tim
     try {
       const token = await adminToken(example);
       const item = await upload(example, token, "photo.jpg", "image/jpeg", TEST_JPEG);
-      const created = await example.kestrel.run("createUser", { trigger, headers: bearer(token), payload: { username: "vera", password: "long-enough", roles: ["viewer"] } });
+      const created = await example.kestrel.run("createUser", {
+        trigger,
+        headers: bearer(token),
+        payload: { username: "vera", password: "long-enough", roles: ["viewer"] },
+      });
       expect(created.status).toBe(200);
-      const session = await example.kestrel.run("login", { trigger, payload: { username: "vera", password: "long-enough" } });
+      const session = await example.kestrel.run("login", {
+        trigger,
+        payload: { username: "vera", password: "long-enough" },
+      });
       const viewer = boundaryCast<{ token: string }>(session.result, "json").token;
-      const original = await example.kestrel.run("serveMediaFile", { trigger, headers: bearer(viewer), params: { id: item.id, name: fileOf(item.path) } });
+      const original = await example.kestrel.run("serveMediaFile", {
+        trigger,
+        headers: bearer(viewer),
+        params: { id: item.id, name: fileOf(item.path) },
+      });
       expect(original.status).toBe(200);
       const listed = await getItem(example, item.id, token);
-      for (const variant of listed.variants) expect((await serveVariant(example, item.id, fileOf(variant.path), bearer(viewer))).status).toBe(200);
-      const read = await example.kestrel.run("downloadMedia", { trigger, headers: bearer(viewer), params: { id: item.id } });
+      for (const variant of listed.variants)
+        expect((await serveVariant(example, item.id, fileOf(variant.path), bearer(viewer))).status).toBe(200);
+      const read = await example.kestrel.run("downloadMedia", {
+        trigger,
+        headers: bearer(viewer),
+        params: { id: item.id },
+      });
       expect(read.status).toBe(200);
-      const write = await example.kestrel.run("updateMedia", { trigger, headers: bearer(viewer), params: { id: item.id }, payload: { alt: "x" }, body: { alt: "x" } });
+      const write = await example.kestrel.run("updateMedia", {
+        trigger,
+        headers: bearer(viewer),
+        params: { id: item.id },
+        payload: { alt: "x" },
+        body: { alt: "x" },
+      });
       expect(write.status).toBe(403);
     } finally {
       await example.dispose();
@@ -345,18 +459,27 @@ describe("examples/minimal media: a published page and the public copies", { tim
 
 describe("examples/minimal media: public copies need anonymous read", () => {
   it("does not boot when anonymous callers may not read media, naming the serve pipeline", async () => {
-    await expect(bootExample({ anonymous: [] })).rejects.toThrow(/pipeline "serve(MediaFile|ImageVariant)" runs (media|images)\.serve.*anonymous callers lack "media.read"/);
+    await expect(bootExample({ anonymous: [] })).rejects.toThrow(
+      /pipeline "serve(MediaFile|ImageVariant)" runs (media|images)\.serve.*anonymous callers lack "media.read"/,
+    );
   });
 
   it("each of the two public serve pipelines on its own fails that check without anonymous media.read", async () => {
     const example = await bootExample();
     try {
       const pipelines = example.kestrel.describe().pipelines;
-      for (const [name, step] of [["serveMediaFile", "media.serve"], ["serveImageVariant", "images.serve"]] as const) {
+      for (const [name, step] of [
+        ["serveMediaFile", "media.serve"],
+        ["serveImageVariant", "images.serve"],
+      ] as const) {
         const only = { pipelines: pipelines.filter((pipeline) => pipeline.name === name) };
         expect(only.pipelines).toHaveLength(1);
-        expect(() => assertAnonymousAccess({ roles: {}, roleClaim: "roles", anonymous: [] }, only)).toThrow(`pipeline "${name}" runs ${step}, whose output is also published without an access check, but anonymous callers lack "media.read"`);
-        expect(() => assertAnonymousAccess({ roles: {}, roleClaim: "roles", anonymous: ["media.read"] }, only)).not.toThrow();
+        expect(() => assertAnonymousAccess({ roles: {}, roleClaim: "roles", anonymous: [] }, only)).toThrow(
+          `pipeline "${name}" runs ${step}, whose output is also published without an access check, but anonymous callers lack "media.read"`,
+        );
+        expect(() =>
+          assertAnonymousAccess({ roles: {}, roleClaim: "roles", anonymous: ["media.read"] }, only),
+        ).not.toThrow();
       }
     } finally {
       await example.dispose();
@@ -369,7 +492,18 @@ describe("examples/minimal media: nothing active reaches the public copy", () =>
     const example = await bootExample();
     try {
       const token = await adminToken(example);
-      const refused = await example.kestrel.run("uploadMedia", { trigger, headers: bearer(token), files: [{ field: "file", filename: "Invite.HTML", contentType: "image/x-foo", data: new TextEncoder().encode("<html><script>alert(1)</script></html>") }] });
+      const refused = await example.kestrel.run("uploadMedia", {
+        trigger,
+        headers: bearer(token),
+        files: [
+          {
+            field: "file",
+            filename: "Invite.HTML",
+            contentType: "image/x-foo",
+            data: new TextEncoder().encode("<html><script>alert(1)</script></html>"),
+          },
+        ],
+      });
       expect(refused.status).toBe(415);
       expect(refused.error).toMatch(/text\/html/);
       expect(existsSync(join(example.blobRoot, "site", "media"))).toBe(false);
@@ -382,7 +516,8 @@ describe("examples/minimal media: nothing active reaches the public copy", () =>
     const example = await bootExample();
     try {
       const token = await adminToken(example);
-      const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="1" height="1"/></svg>';
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="1" height="1"/></svg>';
       const item = await upload(example, token, "logo.SVG.html", "image/svg+xml", new TextEncoder().encode(svg));
       expect(fileOf(item.path)).toBe("logo-SVG.svg");
       const copy = readFileSync(join(example.blobRoot, "site", "media", item.id, "logo-SVG.svg"), "utf8");
@@ -413,19 +548,27 @@ describe("examples/minimal media: an image whose render fails", () => {
         expect(served.status).toBe(200);
         expect(served.contentType).toBe("image/png");
         expect(served.headers["x-kestrel-variant"]).toBe("original");
-        expect(Buffer.compare(readFileSync(join(example.blobRoot, "site", "media", item.id, "variants", file)), png)).toBe(0);
+        expect(
+          Buffer.compare(readFileSync(join(example.blobRoot, "site", "media", item.id, "variants", file)), png),
+        ).toBe(0);
       }
 
       failedRenders.gate.open();
       await pollUntil(async () => failedRenders.recorded === 5);
-      expect((await getItem(example, item.id, token)).variants.every((variant) => variant.state === "error")).toBe(true);
+      expect((await getItem(example, item.id, token)).variants.every((variant) => variant.state === "error")).toBe(
+        true,
+      );
       const synced = await example.kestrel.run("syncImages", { trigger, headers: bearer(token) });
       expect(synced.status).toBe(200);
       await pollUntil(async () => failedRenders.recorded === 10);
-      expect((await getItem(example, item.id, token)).variants.every((variant) => variant.state === "error")).toBe(true);
+      expect((await getItem(example, item.id, token)).variants.every((variant) => variant.state === "error")).toBe(
+        true,
+      );
       for (const variant of placed.variants) {
         const file = fileOf(variant.path);
-        expect(Buffer.compare(readFileSync(join(example.blobRoot, "site", "media", item.id, "variants", file)), png)).toBe(0);
+        expect(
+          Buffer.compare(readFileSync(join(example.blobRoot, "site", "media", item.id, "variants", file)), png),
+        ).toBe(0);
         expect((await serveVariant(example, item.id, file)).status).toBe(200);
       }
       expect(filesUnder(join(example.blobRoot, "media-variants", item.id))).toEqual([]);
@@ -443,11 +586,18 @@ describe("examples/minimal media: deleting a folder", () => {
       const first = await upload(example, token, "a.jpg", "image/jpeg", TEST_JPEG, "shoot");
       const second = await upload(example, token, "b.jpg", "image/jpeg", TEST_JPEG, "shoot");
       const kept = await upload(example, token, "c.jpg", "image/jpeg", TEST_JPEG);
-      const deleted = await example.kestrel.run("deleteMediaFolder", { trigger, headers: bearer(token), params: { path: "shoot" }, payload: { recursive: "true" } });
+      const deleted = await example.kestrel.run("deleteMediaFolder", {
+        trigger,
+        headers: bearer(token),
+        params: { path: "shoot" },
+        payload: { recursive: "true" },
+      });
       expect(deleted.status).toBe(200);
       expect(example.notes).toHaveLength(1);
       expect(example.notes[0]).toMatchObject({ id: null });
-      expect(boundaryCast<{ ids: string[] }>(example.notes[0], "host").ids.sort()).toEqual([first.id, second.id].sort());
+      expect(boundaryCast<{ ids: string[] }>(example.notes[0], "host").ids.sort()).toEqual(
+        [first.id, second.id].sort(),
+      );
       for (const id of [first.id, second.id]) {
         expect(existsSync(join(example.blobRoot, "site", "media", id))).toBe(false);
         expect(existsSync(join(example.blobRoot, "media", id))).toBe(false);
@@ -461,7 +611,9 @@ describe("examples/minimal media: deleting a folder", () => {
 });
 
 function noted(example: Example, event: string): string[][] {
-  return example.notes.filter((note) => note.event === event).map((note) => boundaryCast<{ ids: string[] }>(note, "host").ids);
+  return example.notes
+    .filter((note) => note.event === event)
+    .map((note) => boundaryCast<{ ids: string[] }>(note, "host").ids);
 }
 
 interface RunInput {
@@ -469,9 +621,17 @@ interface RunInput {
   params?: Record<string, string>;
 }
 
-async function run(example: Example, pipeline: string, token: string, input: RunInput = {}): Promise<{ status: number; result: unknown }> {
+async function run(
+  example: Example,
+  pipeline: string,
+  token: string,
+  input: RunInput = {},
+): Promise<{ status: number; result: unknown }> {
   const ran = await example.kestrel.run(pipeline, { trigger, headers: bearer(token), ...input });
-  const result = typeof ran.result === "object" && ran.result !== null && !Array.isArray(ran.result) ? Object.fromEntries(Object.entries(ran.result).filter(([key]) => key !== "_events")) : ran.result;
+  const result =
+    typeof ran.result === "object" && ran.result !== null && !Array.isArray(ran.result)
+      ? Object.fromEntries(Object.entries(ran.result).filter(([key]) => key !== "_events"))
+      : ran.result;
   return { status: ran.status, result };
 }
 
@@ -486,30 +646,60 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       const publicDir = join(example.blobRoot, "site", "media", item.id);
 
       const trashed = await run(example, "trashMedia", token, { payload: { ids: [item.id, "missing"] } });
-      expect(trashed).toEqual({ status: 200, result: { ids: [item.id], unchanged: [], skipped: [{ id: "missing", reason: "not_found" }], trashVersions: { [item.id]: 1 } } });
+      expect(trashed).toEqual({
+        status: 200,
+        result: {
+          ids: [item.id],
+          unchanged: [],
+          skipped: [{ id: "missing", reason: "not_found" }],
+          trashVersions: { [item.id]: 1 },
+        },
+      });
       expect(noted(example, "media.trashed")).toEqual([[item.id]]);
-      expect((await example.kestrel.run("getMedia", { trigger, headers: bearer(token), params: { id: item.id } })).status).toBe(404);
-      expect(boundaryCast<{ items: Item[] }>((await run(example, "listMedia", token)).result, "json").items).toEqual([]);
+      expect(
+        (await example.kestrel.run("getMedia", { trigger, headers: bearer(token), params: { id: item.id } })).status,
+      ).toBe(404);
+      expect(boundaryCast<{ items: Item[] }>((await run(example, "listMedia", token)).result, "json").items).toEqual(
+        [],
+      );
       expect((await serveVariant(example, item.id, fileOf(variants[0]!.path))).status).toBe(404);
-      expect((await example.kestrel.run("serveMediaFile", { trigger, params: { id: item.id, name: "photo.jpg" } })).status).toBe(404);
+      expect(
+        (await example.kestrel.run("serveMediaFile", { trigger, params: { id: item.id, name: "photo.jpg" } })).status,
+      ).toBe(404);
       expect(filesUnder(publicDir)).toEqual([]);
       expect(filesUnder(join(example.blobRoot, "media-variants", item.id))).toHaveLength(5);
 
-      const listed = boundaryCast<{ items: Array<Record<string, unknown>>; total: number }>((await run(example, "listMediaTrash", token)).result, "json");
+      const listed = boundaryCast<{ items: Array<Record<string, unknown>>; total: number }>(
+        (await run(example, "listMediaTrash", token)).result,
+        "json",
+      );
       expect(listed.total).toBe(1);
       expect(listed.items[0]).toMatchObject({ id: item.id, filename: "photo.jpg", folder: "shoot", path: null });
-      expect(boundaryCast<number>(listed.items[0]!.expiresAt, "json") - boundaryCast<number>(listed.items[0]!.trashedAt, "json")).toBe(30 * 86_400_000);
+      expect(
+        boundaryCast<number>(listed.items[0]!.expiresAt, "json") -
+          boundaryCast<number>(listed.items[0]!.trashedAt, "json"),
+      ).toBe(30 * 86_400_000);
 
       const again = await upload(example, token, "photo.jpg", "image/jpeg", TEST_JPEG, "shoot");
       expect(again.id).not.toBe(item.id);
 
       const restored = await run(example, "restoreMedia", token, { payload: { ids: [item.id] } });
-      expect(restored).toEqual({ status: 200, result: { ids: [item.id], unchanged: [], skipped: [], renamed: [{ id: item.id, from: "photo.jpg", to: "photo-2.jpg" }], trashVersions: { [item.id]: 2 } } });
+      expect(restored).toEqual({
+        status: 200,
+        result: {
+          ids: [item.id],
+          unchanged: [],
+          skipped: [],
+          renamed: [{ id: item.id, from: "photo.jpg", to: "photo-2.jpg" }],
+          trashVersions: { [item.id]: 2 },
+        },
+      });
       expect(noted(example, "media.restored")).toEqual([[item.id]]);
       const back = await getItem(example, item.id, token);
       expect(back.path).toBe(item.path);
       expect(back.variants.map((variant) => variant.path)).toEqual(variants.map((variant) => variant.path));
-      for (const variant of back.variants) expect((await serveVariant(example, item.id, fileOf(variant.path))).status).toBe(200);
+      for (const variant of back.variants)
+        expect((await serveVariant(example, item.id, fileOf(variant.path))).status).toBe(200);
       expect(filesUnder(publicDir)).toHaveLength(6);
     } finally {
       await example.dispose();
@@ -530,7 +720,10 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       expect(noted(example, "media.trashed")).toEqual([]);
 
       const again = await run(example, "trashMedia", token, { payload: { ids: [item.id] } });
-      expect(again).toEqual({ status: 200, result: { ids: [item.id], unchanged: [item.id], skipped: [], trashVersions: { [item.id]: 1 } } });
+      expect(again).toEqual({
+        status: 200,
+        result: { ids: [item.id], unchanged: [item.id], skipped: [], trashVersions: { [item.id]: 1 } },
+      });
       expect((await serveVariant(example, item.id, variant)).status).toBe(404);
       expect(filesUnder(join(example.blobRoot, "site", "media", item.id))).toEqual([]);
       expect(noted(example, "media.trashed")).toEqual([[item.id]]);
@@ -543,24 +736,30 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
     { pipeline: "trashMedia", input: (id: string): RunInput => ({ payload: { ids: [id] } }) },
     { pipeline: "trashMediaFolder", input: (): RunInput => ({ params: { path: "shoot" } }) },
     { pipeline: "deleteMedia", input: (id: string): RunInput => ({ params: { id } }) },
-    { pipeline: "deleteMediaFolder", input: (): RunInput => ({ params: { path: "shoot" }, payload: { recursive: "true" } }) },
-  ])("$pipeline has withdrawn the public variants also when the references to the file could not be re-checked", async ({ pipeline, input }) => {
-    const fault: StoreFault = { method: "findOne", collection: "references_index", armed: false };
-    const example = await bootExample({ storeFault: fault });
-    try {
-      const token = await adminToken(example);
-      const item = await upload(example, token, "photo.jpg", "image/jpeg", TEST_JPEG, "shoot");
-      await pollUntil(async () => (await getItem(example, item.id, token)).variantCounts.done === 5);
-      const variant = fileOf((await getItem(example, item.id, token)).variants[0]!.path);
-      fault.armed = true;
-      expect((await run(example, pipeline, token, input(item.id))).status).toBe(503);
-      expect(fault.armed).toBe(false);
-      expect((await serveVariant(example, item.id, variant)).status).toBe(404);
-      expect(filesUnder(join(example.blobRoot, "site", "media", item.id))).toEqual([]);
-    } finally {
-      await example.dispose();
-    }
-  });
+    {
+      pipeline: "deleteMediaFolder",
+      input: (): RunInput => ({ params: { path: "shoot" }, payload: { recursive: "true" } }),
+    },
+  ])(
+    "$pipeline has withdrawn the public variants also when the references to the file could not be re-checked",
+    async ({ pipeline, input }) => {
+      const fault: StoreFault = { method: "findOne", collection: "references_index", armed: false };
+      const example = await bootExample({ storeFault: fault });
+      try {
+        const token = await adminToken(example);
+        const item = await upload(example, token, "photo.jpg", "image/jpeg", TEST_JPEG, "shoot");
+        await pollUntil(async () => (await getItem(example, item.id, token)).variantCounts.done === 5);
+        const variant = fileOf((await getItem(example, item.id, token)).variants[0]!.path);
+        fault.armed = true;
+        expect((await run(example, pipeline, token, input(item.id))).status).toBe(503);
+        expect(fault.armed).toBe(false);
+        expect((await serveVariant(example, item.id, variant)).status).toBe(404);
+        expect(filesUnder(join(example.blobRoot, "site", "media", item.id))).toEqual([]);
+      } finally {
+        await example.dispose();
+      }
+    },
+  );
 
   it("a restore repeated after images.showMany failed serves the variants again", async () => {
     const fault: StoreFault = { method: "updateMany", collection: "images_hidden", armed: false };
@@ -576,7 +775,10 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       expect((await serveVariant(example, item.id, variant)).status).toBe(404);
 
       const again = await run(example, "restoreMedia", token, { payload: { ids: [item.id] } });
-      expect(again).toEqual({ status: 200, result: { ids: [item.id], unchanged: [item.id], skipped: [], renamed: [], trashVersions: { [item.id]: 2 } } });
+      expect(again).toEqual({
+        status: 200,
+        result: { ids: [item.id], unchanged: [item.id], skipped: [], renamed: [], trashVersions: { [item.id]: 2 } },
+      });
       expect((await serveVariant(example, item.id, variant)).status).toBe(200);
       expect((await getItem(example, item.id, token)).available).toBe(true);
     } finally {
@@ -598,7 +800,10 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       expect(noted(example, "media.trashed")).toEqual([]);
 
       const again = await run(example, "trashMediaFolder", token, { params: { path: "shoot" } });
-      expect(again).toEqual({ status: 200, result: { path: "shoot", ids: [item.id], unchanged: [item.id], trashVersions: { [item.id]: 1 } } });
+      expect(again).toEqual({
+        status: 200,
+        result: { path: "shoot", ids: [item.id], unchanged: [item.id], trashVersions: { [item.id]: 1 } },
+      });
       expect((await serveVariant(example, item.id, variant)).status).toBe(404);
       expect(filesUnder(join(example.blobRoot, "site", "media", item.id))).toEqual([]);
       expect(noted(example, "media.trashed")).toEqual([[item.id]]);
@@ -636,18 +841,43 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       const live = await upload(example, token, "live.jpg", "image/jpeg", TEST_JPEG);
       await pollUntil(async () => (await getItem(example, unused.id, token)).variantCounts.done === 5);
       const fields = { slug: "about", title: "About", status: "published", hero: used.id };
-      expect((await example.kestrel.run("createPage", { trigger, headers: bearer(token), payload: fields, body: fields })).status).toBe(200);
+      expect(
+        (await example.kestrel.run("createPage", { trigger, headers: bearer(token), payload: fields, body: fields }))
+          .status,
+      ).toBe(200);
       expect((await run(example, "trashMedia", token, { payload: { ids: [used.id, unused.id] } })).status).toBe(200);
 
       const purged = await run(example, "purgeMedia", token, { payload: { ids: [used.id, unused.id, live.id] } });
-      expect(purged).toEqual({ status: 200, result: { ids: [unused.id], skipped: [{ id: live.id, reason: "not_trashed" }, { id: used.id, reason: "referenced", total: 1 }] } });
+      expect(purged).toEqual({
+        status: 200,
+        result: {
+          ids: [unused.id],
+          skipped: [
+            { id: live.id, reason: "not_trashed" },
+            { id: used.id, reason: "referenced", total: 1 },
+          ],
+        },
+      });
       expect(noted(example, "media.deleted")).toEqual([[unused.id]]);
-      for (const dir of ["media", "media-variants", join("site", "media")]) expect(existsSync(join(example.blobRoot, dir, unused.id)), dir).toBe(false);
-      expect(boundaryCast<{ items: Array<{ id: string }> }>((await run(example, "listMediaTrash", token)).result, "json").items.map((entry) => entry.id)).toEqual([used.id]);
+      for (const dir of ["media", "media-variants", join("site", "media")])
+        expect(existsSync(join(example.blobRoot, dir, unused.id)), dir).toBe(false);
+      expect(
+        boundaryCast<{ items: Array<{ id: string }> }>(
+          (await run(example, "listMediaTrash", token)).result,
+          "json",
+        ).items.map((entry) => entry.id),
+      ).toEqual([used.id]);
 
-      expect((await run(example, "emptyMediaTrash", token)).result).toEqual({ ids: [], skipped: [{ id: used.id, reason: "referenced", total: 1 }] });
-      expect((await example.kestrel.run("purgeExpiredMedia", { trigger: { kind: "cron", name: "0 4 * * *" } })).result).toEqual({ ids: [], skipped: [] });
-      expect((await example.kestrel.run("deleteMedia", { trigger, headers: bearer(token), params: { id: used.id } })).status).toBe(409);
+      expect((await run(example, "emptyMediaTrash", token)).result).toEqual({
+        ids: [],
+        skipped: [{ id: used.id, reason: "referenced", total: 1 }],
+      });
+      expect(
+        (await example.kestrel.run("purgeExpiredMedia", { trigger: { kind: "cron", name: "0 4 * * *" } })).result,
+      ).toEqual({ ids: [], skipped: [] });
+      expect(
+        (await example.kestrel.run("deleteMedia", { trigger, headers: bearer(token), params: { id: used.id } })).status,
+      ).toBe(409);
       expect(filesUnder(join(example.blobRoot, "media", used.id))).toHaveLength(1);
     } finally {
       await example.dispose();
@@ -660,20 +890,41 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       const token = await adminToken(example);
       const used = await upload(example, token, "used.jpg", "image/jpeg", TEST_JPEG);
       const fields = { slug: "about", title: "About", status: "published", hero: used.id };
-      const page = await example.kestrel.run("createPage", { trigger, headers: bearer(token), payload: fields, body: fields });
+      const page = await example.kestrel.run("createPage", {
+        trigger,
+        headers: bearer(token),
+        payload: fields,
+        body: fields,
+      });
       const { id } = boundaryCast<{ id: string }>(page.result, "json");
-      const broken = async () => boundaryCast<Array<{ fromId: string; toId: string }>>((await run(example, "brokenReferences", token)).result, "json").map(({ fromId, toId }) => [fromId, toId]);
+      const broken = async () =>
+        boundaryCast<Array<{ fromId: string; toId: string }>>(
+          (await run(example, "brokenReferences", token)).result,
+          "json",
+        ).map(({ fromId, toId }) => [fromId, toId]);
 
       await run(example, "trashMedia", token, { payload: { ids: [used.id] } });
       expect(await broken()).toEqual([[id, used.id]]);
       const saved = { title: "About us", hero: used.id };
-      expect((await example.kestrel.run("updatePage", { trigger, headers: bearer(token), params: { id }, payload: saved, body: saved })).status).toBe(200);
+      expect(
+        (
+          await example.kestrel.run("updatePage", {
+            trigger,
+            headers: bearer(token),
+            params: { id },
+            payload: saved,
+            body: saved,
+          })
+        ).status,
+      ).toBe(200);
       await run(example, "restoreMedia", token, { payload: { ids: [used.id] } });
       expect(await broken()).toEqual([]);
 
       await run(example, "trashMedia", token, { payload: { ids: [used.id] } });
       const agreed = { ids: [used.id], breakReferences: { [used.id]: 1 } };
-      expect(await example.kestrel.run("purgeMedia", { trigger, headers: bearer(token), payload: agreed, body: agreed })).toMatchObject({ result: { ids: [used.id], skipped: [] } });
+      expect(
+        await example.kestrel.run("purgeMedia", { trigger, headers: bearer(token), payload: agreed, body: agreed }),
+      ).toMatchObject({ result: { ids: [used.id], skipped: [] } });
       expect(await broken()).toEqual([[id, used.id]]);
     } finally {
       await example.dispose();
@@ -681,67 +932,84 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
   });
 });
 
-describe("examples/minimal media: placing and rendering in separate lanes of events-queue", { timeout: 180_000 }, () => {
-  it("each of twenty uploads in a row becomes available after its own plan job while every render waits in the variants lane", async () => {
-    const hold = gate();
-    const example = await bootExample({ lanes: { variants: ["generateImageVariants"] }, holdVariantWrites: hold });
-    try {
-      const token = await adminToken(example);
-      const items: Item[] = [];
-      for (let i = 0; i < 20; i++) {
-        const item = await upload(example, token, `p${i}.jpg`, "image/jpeg", TEST_JPEG);
-        await pollUntil(async () => (await getItem(example, item.id, token)).available);
-        if (i === 0) await hold.reached;
-        items.push(item);
-      }
-      expect(filesUnder(join(example.blobRoot, "media-variants"))).toEqual([]);
-      for (const item of items) {
-        const listed = await getItem(example, item.id, token);
-        expect(listed.variants.map((variant) => variant.state)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
-        expect((await serveVariant(example, item.id, fileOf(listed.variants[0]!.path))).headers["x-kestrel-variant"]).toBe("original");
-      }
-
-      hold.open();
-      await pollUntil(async () => {
-        for (const item of items) if ((await getItem(example, item.id, token)).variantCounts.done !== 5) return false;
-        return true;
-      });
-      for (const item of items) {
-        const listed = await getItem(example, item.id, token);
-        for (const variant of listed.variants) {
-          const served = await serveVariant(example, item.id, fileOf(variant.path));
-          expect(served.status).toBe(200);
-          expect(served.contentType).toBe("image/webp");
-          expect(served.headers["x-kestrel-variant"]).toBeUndefined();
+describe(
+  "examples/minimal media: placing and rendering in separate lanes of events-queue",
+  { timeout: 180_000 },
+  () => {
+    it("each of twenty uploads in a row becomes available after its own plan job while every render waits in the variants lane", async () => {
+      const hold = gate();
+      const example = await bootExample({ lanes: { variants: ["generateImageVariants"] }, holdVariantWrites: hold });
+      try {
+        const token = await adminToken(example);
+        const items: Item[] = [];
+        for (let i = 0; i < 20; i++) {
+          const item = await upload(example, token, `p${i}.jpg`, "image/jpeg", TEST_JPEG);
+          await pollUntil(async () => (await getItem(example, item.id, token)).available);
+          if (i === 0) await hold.reached;
+          items.push(item);
         }
-      }
-    } finally {
-      await example.dispose();
-    }
-  });
+        expect(filesUnder(join(example.blobRoot, "media-variants"))).toEqual([]);
+        for (const item of items) {
+          const listed = await getItem(example, item.id, token);
+          expect(listed.variants.map((variant) => variant.state)).toEqual([
+            "pending",
+            "pending",
+            "pending",
+            "pending",
+            "pending",
+          ]);
+          expect(
+            (await serveVariant(example, item.id, fileOf(listed.variants[0]!.path))).headers["x-kestrel-variant"],
+          ).toBe("original");
+        }
 
-  it("with the renders in the main lane, a second upload stays unavailable until the first one's renders finish", async () => {
-    const hold = gate();
-    const example = await bootExample({ lanes: {}, holdVariantWrites: hold });
-    try {
-      const token = await adminToken(example);
-      const first = await upload(example, token, "p0.jpg", "image/jpeg", TEST_JPEG);
-      await pollUntil(async () => (await getItem(example, first.id, token)).available);
-      await hold.reached;
-      const second = await upload(example, token, "p1.jpg", "image/jpeg", TEST_JPEG);
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect((await getItem(example, second.id, token)).available).toBe(false);
-      hold.open();
-      await pollUntil(async () => (await getItem(example, second.id, token)).available);
-    } finally {
-      await example.dispose();
-    }
-  });
-});
+        hold.open();
+        await pollUntil(async () => {
+          for (const item of items) if ((await getItem(example, item.id, token)).variantCounts.done !== 5) return false;
+          return true;
+        });
+        for (const item of items) {
+          const listed = await getItem(example, item.id, token);
+          for (const variant of listed.variants) {
+            const served = await serveVariant(example, item.id, fileOf(variant.path));
+            expect(served.status).toBe(200);
+            expect(served.contentType).toBe("image/webp");
+            expect(served.headers["x-kestrel-variant"]).toBeUndefined();
+          }
+        }
+      } finally {
+        await example.dispose();
+      }
+    });
+
+    it("with the renders in the main lane, a second upload stays unavailable until the first one's renders finish", async () => {
+      const hold = gate();
+      const example = await bootExample({ lanes: {}, holdVariantWrites: hold });
+      try {
+        const token = await adminToken(example);
+        const first = await upload(example, token, "p0.jpg", "image/jpeg", TEST_JPEG);
+        await pollUntil(async () => (await getItem(example, first.id, token)).available);
+        await hold.reached;
+        const second = await upload(example, token, "p1.jpg", "image/jpeg", TEST_JPEG);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect((await getItem(example, second.id, token)).available).toBe(false);
+        hold.open();
+        await pollUntil(async () => (await getItem(example, second.id, token)).available);
+      } finally {
+        await example.dispose();
+      }
+    });
+  },
+);
 
 describe("examples/minimal media: an upload of several files in one request", { timeout: 180_000 }, () => {
   async function uploadMany(example: Example, token: string, count: number): Promise<string[]> {
-    const files = Array.from({ length: count }, (_, i) => ({ field: "file", filename: `batch${i}.jpg`, contentType: "image/jpeg", data: TEST_JPEG }));
+    const files = Array.from({ length: count }, (_, i) => ({
+      field: "file",
+      filename: `batch${i}.jpg`,
+      contentType: "image/jpeg",
+      data: TEST_JPEG,
+    }));
     const uploaded = await example.kestrel.run("uploadMedia", { trigger, headers: bearer(token), files });
     expect(uploaded.status).toBe(200);
     const result = boundaryCast<{ ids: string[] }>(uploaded.result, "json");

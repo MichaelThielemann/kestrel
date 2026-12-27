@@ -1,6 +1,16 @@
-import { JSON_DEPTH_LIMIT, nestsTooDeep, TOO_DEEP_CAUSE, TOO_DEEP_FIX } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
+import {
+  JSON_DEPTH_LIMIT,
+  nestsTooDeep,
+  TOO_DEEP_CAUSE,
+  TOO_DEEP_FIX,
+} from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { correctFolder, correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
-import { isLongerThan, LENGTH_LIMITS, MAX_LENGTH_KEYWORD, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
+import {
+  isLongerThan,
+  LENGTH_LIMITS,
+  MAX_LENGTH_KEYWORD,
+  tooLongSentence,
+} from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { z } from "zod";
 
@@ -27,18 +37,30 @@ function shownValue(value: unknown): string {
   return JSON.stringify(start.length > SHOWN_VALUE ? `${start.slice(0, SHOWN_VALUE).join("")}\u2026` : text);
 }
 
-const reference = z.string().refine(isGeneratedId, { params: { reason: NOT_A_REFERENCE }, error: (issue) => `${shownValue(issue.input)} is not an id (a lower-case UUID)` });
+const reference = z.string().refine(isGeneratedId, {
+  params: { reason: NOT_A_REFERENCE },
+  error: (issue) => `${shownValue(issue.input)} is not an id (a lower-case UUID)`,
+});
 const name = z.string().regex(NAME, "must be a name of letters, digits, _ and -, starting with a letter or _");
 const locale = z.string().regex(LOCALE, "must be a language tag such as en or de-CH");
 const count = z.number().int().min(0);
 const sha256 = z.string().regex(SHA256, "must be a lower-case hex SHA-256").max(LENGTH_LIMITS.checksum);
 
 const textOf = (limit: number, stored: (value: string) => string) =>
-  z.string().refine((value) => !isLongerThan(stored(value), limit), { params: { limit }, error: (issue) => (typeof issue.input === "string" ? tooLongSentence(stored(issue.input), limit) : undefined) });
+  z.string().refine((value) => !isLongerThan(stored(value), limit), {
+    params: { limit },
+    error: (issue) => (typeof issue.input === "string" ? tooLongSentence(stored(issue.input), limit) : undefined),
+  });
 const storedName = (value: string): string => correctName(value).value;
-const accountName = textOf(LENGTH_LIMITS.accountName, storedName).min(1).meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.accountName });
-const roleName = textOf(LENGTH_LIMITS.roleName, storedName).min(1).meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.roleName });
-const folder = textOf(LENGTH_LIMITS.mediaFolder, (value) => correctFolder(value).value).meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.mediaFolder });
+const accountName = textOf(LENGTH_LIMITS.accountName, storedName)
+  .min(1)
+  .meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.accountName });
+const roleName = textOf(LENGTH_LIMITS.roleName, storedName)
+  .min(1)
+  .meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.roleName });
+const folder = textOf(LENGTH_LIMITS.mediaFolder, (value) => correctFolder(value).value).meta({
+  [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.mediaFolder,
+});
 const aiTool = textOf(LENGTH_LIMITS.aiTool, (value) => value);
 
 /** The content field types a manifest may name; the same as `content@1`'s. */
@@ -57,8 +79,14 @@ const collectionManifest = z
     const seen = new Set<string>();
     value.hiddenBlocksOmitted?.forEach((field, index) => {
       const type = Object.hasOwn(value.fields, field) ? value.fields[field] : undefined;
-      if (type !== "json") ctx.addIssue({ code: "custom", path: ["hiddenBlocksOmitted", index], message: `must name a json field of the collection, and "${field}" is ${type === undefined ? "not one of its fields" : `a ${type} field`}` });
-      else if (seen.has(field)) ctx.addIssue({ code: "custom", path: ["hiddenBlocksOmitted", index], message: `names "${field}" twice` });
+      if (type !== "json")
+        ctx.addIssue({
+          code: "custom",
+          path: ["hiddenBlocksOmitted", index],
+          message: `must name a json field of the collection, and "${field}" is ${type === undefined ? "not one of its fields" : `a ${type} field`}`,
+        });
+      else if (seen.has(field))
+        ctx.addIssue({ code: "custom", path: ["hiddenBlocksOmitted", index], message: `names "${field}" twice` });
       seen.add(field);
     });
   });
@@ -90,13 +118,19 @@ export type CollectionManifest = z.output<typeof collectionManifest>;
 const rect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).strict();
 
 /** The framing of an image as `images-default` stores it: a focus rectangle or `null`, and manual crops keyed by ratio. */
-export const framingSchema = z.object({ focus: rect.nullable(), crops: z.record(z.string().min(1).max(16), rect) }).strict();
+export const framingSchema = z
+  .object({ focus: rect.nullable(), crops: z.record(z.string().min(1).max(16), rect) })
+  .strict();
 
-const originName = aiTool.refine((value) => value.trim() !== "", { message: "must not be blank" }).meta({ maxLength: LENGTH_LIMITS.aiTool });
+const originName = aiTool
+  .refine((value) => value.trim() !== "", { message: "must not be blank" })
+  .meta({ maxLength: LENGTH_LIMITS.aiTool });
 const provenanceName = aiTool.meta({ maxLength: LENGTH_LIMITS.aiTool }).optional();
 
 /** Where one text came from, as `media-default` records it per text field and locale. */
-export const textOriginSchema = z.object({ kind: z.enum(["ai", "mixed"]), tool: originName, model: originName }).strict();
+export const textOriginSchema = z
+  .object({ kind: z.enum(["ai", "mixed"]), tool: originName, model: originName })
+  .strict();
 
 const TEXT_FIELDS = ["alt", "title", "description"] as const;
 const texts = z
@@ -104,13 +138,25 @@ const texts = z
     alt: z.string().nullable().optional(),
     title: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
-    textOrigin: z.object({ alt: textOriginSchema.optional(), title: textOriginSchema.optional(), description: textOriginSchema.optional() }).strict().optional(),
+    textOrigin: z
+      .object({
+        alt: textOriginSchema.optional(),
+        title: textOriginSchema.optional(),
+        description: textOriginSchema.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
     for (const field of TEXT_FIELDS) {
       const text = value[field];
-      if (value.textOrigin?.[field] !== undefined && (typeof text !== "string" || text === "")) ctx.addIssue({ code: "custom", path: ["textOrigin", field], message: `an origin needs the ${field} text in the same locale` });
+      if (value.textOrigin?.[field] !== undefined && (typeof text !== "string" || text === ""))
+        ctx.addIssue({
+          code: "custom",
+          path: ["textOrigin", field],
+          message: `an origin needs the ${field} text in the same locale`,
+        });
     }
   });
 
@@ -124,7 +170,12 @@ export const mediaEntrySchema = z
     contentType: z.string().min(1).max(255),
     checksum: sha256,
     provenance: z
-      .object({ origin: z.enum(["human", "ai", "mixed", "unknown"]), tool: provenanceName, model: provenanceName, at: z.number().int().min(0).optional() })
+      .object({
+        origin: z.enum(["human", "ai", "mixed", "unknown"]),
+        tool: provenanceName,
+        model: provenanceName,
+        at: z.number().int().min(0).optional(),
+      })
       .strict()
       .nullable(),
     locales: z.record(locale, texts),
@@ -155,13 +206,19 @@ export interface ContentEntry {
 }
 
 const fieldValue = z.unknown().superRefine((value, ctx) => {
-  if (nestsTooDeep(value)) ctx.addIssue({ code: "custom", message: `${TOO_DEEP_CAUSE}; ${TOO_DEEP_FIX}`, params: { limit: JSON_DEPTH_LIMIT } });
+  if (nestsTooDeep(value))
+    ctx.addIssue({
+      code: "custom",
+      message: `${TOO_DEEP_CAUSE}; ${TOO_DEEP_FIX}`,
+      params: { limit: JSON_DEPTH_LIMIT },
+    });
 });
 
 /** The schema of one document of `collection` as the manifest describes it: only its locales and fields, a `ref` field holding a UUID or `null`, and no value deeper than a write takes. */
 export function contentEntrySchema(collection: CollectionManifest): z.ZodType<ContentEntry> {
   const fields: Record<string, z.ZodType> = {};
-  for (const [field, type] of Object.entries(collection.fields)) fields[field] = (type === "ref" ? reference.nullable() : fieldValue).optional();
+  for (const [field, type] of Object.entries(collection.fields))
+    fields[field] = (type === "ref" ? reference.nullable() : fieldValue).optional();
   const values = z.object(fields).strict();
   const locales = z.partialRecord(z.enum(collection.locales), values);
   return collection.kind === "multi" ? z.object({ id: uuid, locales }).strict() : z.object({ locales }).strict();
@@ -205,13 +262,27 @@ export function firstIssue(error: z.ZodError): string {
  * `format-version`) is refused with a message naming both; anything else that does not match the schema with its
  * first problem.
  */
-export function parseManifest(value: unknown): { ok: true; manifest: Manifest } | { ok: false; reason: "format" | "format-version"; message: string } {
+export function parseManifest(
+  value: unknown,
+): { ok: true; manifest: Manifest } | { ok: false; reason: "format" | "format-version"; message: string } {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     const format: unknown = Reflect.get(value, "format");
     const version: unknown = Reflect.get(value, "formatVersion");
-    if (format !== FORMAT) return { ok: false, reason: "format", message: `the file is not a ${FORMAT} file (format ${JSON.stringify(format ?? null)})` };
-    if (version !== FORMAT_VERSION) return { ok: false, reason: "format-version", message: `the file has format version ${JSON.stringify(version ?? null)}; this site reads format version ${FORMAT_VERSION}` };
+    if (format !== FORMAT)
+      return {
+        ok: false,
+        reason: "format",
+        message: `the file is not a ${FORMAT} file (format ${JSON.stringify(format ?? null)})`,
+      };
+    if (version !== FORMAT_VERSION)
+      return {
+        ok: false,
+        reason: "format-version",
+        message: `the file has format version ${JSON.stringify(version ?? null)}; this site reads format version ${FORMAT_VERSION}`,
+      };
   }
   const parsed = manifestSchema.safeParse(value);
-  return parsed.success ? { ok: true, manifest: parsed.data } : { ok: false, reason: "format", message: `manifest: ${firstIssue(parsed.error)}` };
+  return parsed.success
+    ? { ok: true, manifest: parsed.data }
+    : { ok: false, reason: "format", message: `manifest: ${firstIssue(parsed.error)}` };
 }

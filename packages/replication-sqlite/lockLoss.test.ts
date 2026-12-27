@@ -34,7 +34,11 @@ async function lockless() {
   const dir = tempDir("kestrel-lock-loss-");
   dirs.push(dir);
   const file = join(dir, "live.db");
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", DROPS_ITS_LOCKS, file], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", DROPS_ITS_LOCKS, file],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
   children.push(child);
   const answered = () => new Promise<void>((resolve) => child.stdout.once("data", () => resolve()));
   await answered();
@@ -64,7 +68,12 @@ function rows(file: string, readOnly: boolean): unknown {
 }
 
 const openElsewhere = (file: string, readOnly: boolean): void => {
-  execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", `const d = new (require("node:sqlite").DatabaseSync)(process.argv[1], { readOnly: ${readOnly} }); d.prepare("SELECT count(*) FROM t").get(); d.close();`, file]);
+  execFileSync(process.execPath, [
+    "--disable-warning=ExperimentalWarning",
+    "-e",
+    `const d = new (require("node:sqlite").DatabaseSync)(process.argv[1], { readOnly: ${readOnly} }); d.prepare("SELECT count(*) FROM t").get(); d.close();`,
+    file,
+  ]);
 };
 
 const holds = (pid: number, target: string): string | undefined =>

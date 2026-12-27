@@ -30,7 +30,15 @@ export interface HeldJob {
  * the job is lost. A failure gives the job up as well, so that the next attempt need not wait; `staysHeld` is told the
  * cause when the store refuses that too.
  */
-export async function whileHeld(db: Persistence, { module, jobs, job, still = {} }: HeldJob, { now, stuckMs, staysHeld }: HoldOptions, work: (held: Persistence, renew: () => Promise<Result<boolean, PersistenceError>>) => Promise<Result<Record<string, unknown>, KestrelError>>): Promise<Result<boolean, KestrelError>> {
+export async function whileHeld(
+  db: Persistence,
+  { module, jobs, job, still = {} }: HeldJob,
+  { now, stuckMs, staysHeld }: HoldOptions,
+  work: (
+    held: Persistence,
+    renew: () => Promise<Result<boolean, PersistenceError>>,
+  ) => Promise<Result<Record<string, unknown>, KestrelError>>,
+): Promise<Result<boolean, KestrelError>> {
   let token = now();
   const claimed = await moveJob(db, jobs, job, { busyAt: token }, { ...still, busyAt: { lt: token - stuckMs } });
   if (isErr(claimed) || !claimed.value) return claimed;
@@ -43,10 +51,18 @@ export async function whileHeld(db: Persistence, { module, jobs, job, still = {}
     if (!lost) token = next;
     return renewal;
   };
-  const renewed = async <T>(write: () => Promise<Result<T, PersistenceError>>): Promise<Result<T, PersistenceError>> => {
+  const renewed = async <T>(
+    write: () => Promise<Result<T, PersistenceError>>,
+  ): Promise<Result<T, PersistenceError>> => {
     const renewal = await renew();
     if (isErr(renewal)) return renewal;
-    if (!renewal.value) return err(failure("CONFLICT", `${module}: another process or a cancel took the job, so its entries were left as they are`));
+    if (!renewal.value)
+      return err(
+        failure(
+          "CONFLICT",
+          `${module}: another process or a cancel took the job, so its entries were left as they are`,
+        ),
+      );
     return write();
   };
   const held: Persistence = {
@@ -65,7 +81,9 @@ export async function whileHeld(db: Persistence, { module, jobs, job, still = {}
   try {
     const worked = await work(held, renew);
     if (lost) return ok(false);
-    const done = isErr(worked) ? worked : await moveJob(db, jobs, job, { ...worked.value, busyAt: 0, updatedAt: now() }, { busyAt: token });
+    const done = isErr(worked)
+      ? worked
+      : await moveJob(db, jobs, job, { ...worked.value, busyAt: 0, updatedAt: now() }, { busyAt: token });
     if (isErr(done)) await giveUp(done.error);
     return done;
   } catch (error) {

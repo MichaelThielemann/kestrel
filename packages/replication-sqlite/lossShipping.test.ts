@@ -1,5 +1,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -28,7 +39,8 @@ function memoryBlobs() {
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return { blobs, stored, state };
 }
@@ -52,8 +64,20 @@ async function running(options: { checkIntervalMs?: number; checkpointBytes?: nu
   const memory = memoryBlobs();
   const errors: string[] = [];
   const logger: Logger = { step() {}, info() {}, warn() {}, error: (message) => errors.push(message) };
-  const config = { file, prefix: "replica/", checkpointBytes: options.checkpointBytes ?? 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86_400, retentionSeconds: 172_800, restoreOnStart: false };
-  const repl: Replication = createReplicationSqlite(config, memory.blobs, Date.now, { logger, checkIntervalMs: options.checkIntervalMs ?? 20, copyBackBytes: 0 });
+  const config = {
+    file,
+    prefix: "replica/",
+    checkpointBytes: options.checkpointBytes ?? 4 * 1024 * 1024,
+    checkpointSeconds: 300,
+    snapshotSeconds: 86_400,
+    retentionSeconds: 172_800,
+    restoreOnStart: false,
+  };
+  const repl: Replication = createReplicationSqlite(config, memory.blobs, Date.now, {
+    logger,
+    checkIntervalMs: options.checkIntervalMs ?? 20,
+    copyBackBytes: 0,
+  });
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -77,7 +101,10 @@ async function running(options: { checkIntervalMs?: number; checkpointBytes?: nu
     expectOk(await restoreFromBlobs(memory.blobs, "replica/", {}, out));
     const copy = new DatabaseSync(out);
     try {
-      return { rows: copy.prepare("SELECT count(*) AS n FROM notes").get()?.["n"], check: copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"] };
+      return {
+        rows: copy.prepare("SELECT count(*) AS n FROM notes").get()?.["n"],
+        check: copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"],
+      };
     } finally {
       copy.close();
     }
@@ -85,11 +112,27 @@ async function running(options: { checkIntervalMs?: number; checkpointBytes?: nu
   const sealed = () => [...memory.stored.keys()].some((key) => key.endsWith("/sealed.json"));
   const second = () => {
     const other = memoryBlobs();
-    const replica = createReplicationSqlite({ ...config, prefix: "second/" }, other.blobs, Date.now, { logger, checkIntervalMs: options.checkIntervalMs ?? 20 });
+    const replica = createReplicationSqlite({ ...config, prefix: "second/" }, other.blobs, Date.now, {
+      logger,
+      checkIntervalMs: options.checkIntervalMs ?? 20,
+    });
     cleanups.push(() => replica.close());
     return { repl: replica, ...other };
   };
-  return { dir, file, repl, close, second, insert, add, restored, sealed, errors, ...memory, acknowledged: () => acknowledged };
+  return {
+    dir,
+    file,
+    repl,
+    close,
+    second,
+    insert,
+    add,
+    restored,
+    sealed,
+    errors,
+    ...memory,
+    acknowledged: () => acknowledged,
+  };
 }
 
 async function until(done: () => boolean): Promise<void> {
@@ -103,7 +146,10 @@ async function until(done: () => boolean): Promise<void> {
 const contentOf = (file: string) => {
   const db = new DatabaseSync(file);
   try {
-    return { rows: db.prepare("SELECT count(*) AS n FROM notes").get()?.["n"], check: db.prepare("PRAGMA integrity_check").get()?.["integrity_check"] };
+    return {
+      rows: db.prepare("SELECT count(*) AS n FROM notes").get()?.["n"],
+      check: db.prepare("PRAGMA integrity_check").get()?.["integrity_check"],
+    };
   } finally {
     db.close();
   }
@@ -111,7 +157,9 @@ const contentOf = (file: string) => {
 
 const foreignDatabase = (file: string): void => {
   const db = new DatabaseSync(file);
-  db.exec("CREATE TABLE a (x); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 500) INSERT INTO a SELECT hex(randomblob(500)) FROM c");
+  db.exec(
+    "CREATE TABLE a (x); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 500) INSERT INTO a SELECT hex(randomblob(500)) FROM c",
+  );
   db.close();
 };
 
@@ -166,26 +214,35 @@ describe.skipIf(process.platform === "win32")("replication/sqlite after its data
     expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
   });
 
-  it.skipIf(process.platform !== "linux")("leaves every row to the documented rescue script while the upload fails", async () => {
-    const run = await running();
-    await run.add(20);
-    expectOk(await run.repl.sync());
-    run.state.failing = true;
-    await run.add(30);
-    rmSync(`${run.file}-wal`);
-    await until(() => !run.repl.health().ok);
-    const guide = readFileSync(new URL("../../docs/operations.md", import.meta.url), "utf8");
-    const script = join(run.dir, "rescue.sh");
-    writeFileSync(script, (/```sh\n( {3}#!\/bin\/sh\n[\s\S]*?) {3}```/.exec(guide)?.[1] ?? "exit 9").replace(/^ {3}/gm, ""));
-    const out = join(run.dir, "rescued");
-    execFileSync("sh", [script, String(process.pid), run.file, out]);
-    const copy = new DatabaseSync(join(out, "rescue.db"));
-    try {
-      expect({ rows: copy.prepare("SELECT count(*) AS n FROM notes").get()?.["n"], check: copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"] }).toEqual({ rows: run.acknowledged(), check: "ok" });
-    } finally {
-      copy.close();
-    }
-  });
+  it.skipIf(process.platform !== "linux")(
+    "leaves every row to the documented rescue script while the upload fails",
+    async () => {
+      const run = await running();
+      await run.add(20);
+      expectOk(await run.repl.sync());
+      run.state.failing = true;
+      await run.add(30);
+      rmSync(`${run.file}-wal`);
+      await until(() => !run.repl.health().ok);
+      const guide = readFileSync(new URL("../../docs/operations.md", import.meta.url), "utf8");
+      const script = join(run.dir, "rescue.sh");
+      writeFileSync(
+        script,
+        (/```sh\n( {3}#!\/bin\/sh\n[\s\S]*?) {3}```/.exec(guide)?.[1] ?? "exit 9").replace(/^ {3}/gm, ""),
+      );
+      const out = join(run.dir, "rescued");
+      execFileSync("sh", [script, String(process.pid), run.file, out]);
+      const copy = new DatabaseSync(join(out, "rescue.db"));
+      try {
+        expect({
+          rows: copy.prepare("SELECT count(*) AS n FROM notes").get()?.["n"],
+          check: copy.prepare("PRAGMA integrity_check").get()?.["integrity_check"],
+        }).toEqual({ rows: run.acknowledged(), check: "ok" });
+      } finally {
+        copy.close();
+      }
+    },
+  );
 
   it("finishes shipping when it is stopped while an upload is under way", async () => {
     const run = await running({ checkIntervalMs: 60_000 });
@@ -245,81 +302,101 @@ describe.skipIf(process.platform === "win32")("replication/sqlite after its data
     expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
   });
 
-  it.skipIf(process.getuid?.() === 0)("reports a note instead of crashing when the files cannot be looked at", async () => {
-    const run = await running();
-    await run.add(1);
-    expectOk(await run.repl.sync());
-    chmodSync(run.dir, 0o000);
-    await until(() => run.repl.notes().some((note) => note.code === "files-check-failed"));
-    expect(run.repl.health().ok).toBe(true);
-    chmodSync(run.dir, 0o755);
-    await until(() => run.repl.notes().length === 0);
-  });
+  it.skipIf(process.getuid?.() === 0)(
+    "reports a note instead of crashing when the files cannot be looked at",
+    async () => {
+      const run = await running();
+      await run.add(1);
+      expectOk(await run.repl.sync());
+      chmodSync(run.dir, 0o000);
+      await until(() => run.repl.notes().some((note) => note.code === "files-check-failed"));
+      expect(run.repl.health().ok).toBe(true);
+      chmodSync(run.dir, 0o755);
+      await until(() => run.repl.notes().length === 0);
+    },
+  );
 });
 
-const beside = (file: string, kind: string): string[] => readdirSync(dirname(file)).filter((name) => name.startsWith(`${basename(file)}.${kind}-`)).sort();
+const beside = (file: string, kind: string): string[] =>
+  readdirSync(dirname(file))
+    .filter((name) => name.startsWith(`${basename(file)}.${kind}-`))
+    .sort();
 
-describe.skipIf(process.platform === "win32")("replication/sqlite when another file takes the place of the database", () => {
-  const replaced = async (options: { storeDown?: boolean } = {}) => {
-    const run = await running();
-    await run.add(20);
-    expectOk(await run.repl.sync());
-    await run.add(10);
-    run.state.failing = options.storeDown === true;
-    foreignDatabase(`${run.file}.other`);
-    renameSync(`${run.file}.other`, run.file);
-    return run;
-  };
-  const untouched = (file: string) => {
-    const db = new DatabaseSync(file);
-    try {
-      return { rows: db.prepare("SELECT count(*) AS n FROM a").get()?.["n"], check: db.prepare("PRAGMA integrity_check").get()?.["integrity_check"] };
-    } finally {
-      db.close();
-    }
-  };
+describe.skipIf(process.platform === "win32")(
+  "replication/sqlite when another file takes the place of the database",
+  () => {
+    const replaced = async (options: { storeDown?: boolean } = {}) => {
+      const run = await running();
+      await run.add(20);
+      expectOk(await run.repl.sync());
+      await run.add(10);
+      run.state.failing = options.storeDown === true;
+      foreignDatabase(`${run.file}.other`);
+      renameSync(`${run.file}.other`, run.file);
+      return run;
+    };
+    const untouched = (file: string) => {
+      const db = new DatabaseSync(file);
+      try {
+        return {
+          rows: db.prepare("SELECT count(*) AS n FROM a").get()?.["n"],
+          check: db.prepare("PRAGMA integrity_check").get()?.["integrity_check"],
+        };
+      } finally {
+        db.close();
+      }
+    };
 
-  it("moves its own log aside, ships what it had and leaves the file for the next start", async () => {
-    const run = await replaced();
-    await until(() => askedToRestart(run.repl));
-    expect(existsSync(`${run.file}-wal`)).toBe(false);
-    expect(beside(run.file, "detached").some((name) => name.endsWith("-wal"))).toBe(true);
-    expect(existsSync(restoreMarker(run.file))).toBe(false);
-    const health = run.repl.health();
-    const generation = (await run.repl.status()).generation;
-    expect(!health.ok && health.reason).toContain(generation);
-    expect(!health.ok && health.reason).toContain(".detached-");
-    expectOk(await run.repl.seal());
-    run.close();
-    expect((await applyModuleRestore(run.file, "replication")).outcome).toBe("none");
-    expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
-    expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
-  });
+    it("moves its own log aside, ships what it had and leaves the file for the next start", async () => {
+      const run = await replaced();
+      await until(() => askedToRestart(run.repl));
+      expect(existsSync(`${run.file}-wal`)).toBe(false);
+      expect(beside(run.file, "detached").some((name) => name.endsWith("-wal"))).toBe(true);
+      expect(existsSync(restoreMarker(run.file))).toBe(false);
+      const health = run.repl.health();
+      const generation = (await run.repl.status()).generation;
+      expect(!health.ok && health.reason).toContain(generation);
+      expect(!health.ok && health.reason).toContain(".detached-");
+      expectOk(await run.repl.seal());
+      run.close();
+      expect((await applyModuleRestore(run.file, "replication")).outcome).toBe("none");
+      expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
+      expect(await run.restored()).toEqual({ rows: run.acknowledged(), check: "ok" });
+    });
 
-  it.skipIf(process.platform !== "linux")("leaves every row to the documented copy by hand while the upload fails", async () => {
-    const run = await replaced({ storeDown: true });
-    await until(() => !run.repl.health().ok);
-    const guide = readFileSync(new URL("../../docs/operations.md", import.meta.url), "utf8");
-    const block = /```sh\n( +ls -l \/proc\/<pid>\/fd\n[\s\S]*?) +```/.exec(guide)?.[1] ?? "exit 9";
-    const log = beside(run.file, "detached").find((name) => name.endsWith("-wal")) ?? "";
-    const [list = "", ...copy] = block.replace(/^ +/gm, "").replaceAll("<pid>", String(process.pid)).replaceAll("<db>.detached-<time>-wal", join(run.dir, log)).replaceAll("<db>", run.file).split("\n");
-    const listing = spawnSync("sh", ["-c", list], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
-    const closedMeanwhile = /\/proc\/\d+\/fd\/\d+'?: No such file or directory$/;
-    expect(listing.stderr.split("\n").filter((line) => line !== "" && !closedMeanwhile.test(line))).toEqual([]);
-    const shown = listing.stdout.split("\n").find((line) => line.endsWith(` -> ${run.file} (deleted)`)) ?? "";
-    const link = / (\d+) -> /.exec(shown)?.[1] ?? "missing";
-    execFileSync("sh", ["-ec", copy.join("\n").replaceAll("<n>", link)], { cwd: run.dir, stdio: "pipe" });
-    expect(contentOf(join(run.dir, "rescue.db"))).toEqual({ rows: run.acknowledged(), check: "ok" });
-  });
+    it.skipIf(process.platform !== "linux")(
+      "leaves every row to the documented copy by hand while the upload fails",
+      async () => {
+        const run = await replaced({ storeDown: true });
+        await until(() => !run.repl.health().ok);
+        const guide = readFileSync(new URL("../../docs/operations.md", import.meta.url), "utf8");
+        const block = /```sh\n( +ls -l \/proc\/<pid>\/fd\n[\s\S]*?) +```/.exec(guide)?.[1] ?? "exit 9";
+        const log = beside(run.file, "detached").find((name) => name.endsWith("-wal")) ?? "";
+        const [list = "", ...copy] = block
+          .replace(/^ +/gm, "")
+          .replaceAll("<pid>", String(process.pid))
+          .replaceAll("<db>.detached-<time>-wal", join(run.dir, log))
+          .replaceAll("<db>", run.file)
+          .split("\n");
+        const listing = spawnSync("sh", ["-c", list], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+        const closedMeanwhile = /\/proc\/\d+\/fd\/\d+'?: No such file or directory$/;
+        expect(listing.stderr.split("\n").filter((line) => line !== "" && !closedMeanwhile.test(line))).toEqual([]);
+        const shown = listing.stdout.split("\n").find((line) => line.endsWith(` -> ${run.file} (deleted)`)) ?? "";
+        const link = / (\d+) -> /.exec(shown)?.[1] ?? "missing";
+        execFileSync("sh", ["-ec", copy.join("\n").replaceAll("<n>", link)], { cwd: run.dir, stdio: "pipe" });
+        expect(contentOf(join(run.dir, "rescue.db"))).toEqual({ rows: run.acknowledged(), check: "ok" });
+      },
+    );
 
-  it("leaves that file as it is when the store is down and the process stops", async () => {
-    const run = await replaced({ storeDown: true });
-    await until(() => !run.repl.health().ok);
-    run.close();
-    expect(existsSync(`${run.file}.lost`)).toBe(true);
-    expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
-  });
-});
+    it("leaves that file as it is when the store is down and the process stops", async () => {
+      const run = await replaced({ storeDown: true });
+      await until(() => !run.repl.health().ok);
+      run.close();
+      expect(existsSync(`${run.file}.lost`)).toBe(true);
+      expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
+    });
+  },
+);
 
 describe.skipIf(process.platform === "win32")("replication/sqlite and what it asks of the next start", () => {
   it("asks for a restart only once every replication of the file has shipped what its replica lacks", async () => {
@@ -366,7 +443,9 @@ describe.skipIf(process.platform === "win32")("replication/sqlite and what it as
     removeLog(run.file);
     await until(() => !run.repl.health().ok);
     const health = run.repl.health();
-    expect(!health.ok && health.reason).toContain("This cannot be shipped. Copy the data out now, then stop the server.");
+    expect(!health.ok && health.reason).toContain(
+      "This cannot be shipped. Copy the data out now, then stop the server.",
+    );
     expect(health).toMatchObject({ restartRequired: false });
   });
 });

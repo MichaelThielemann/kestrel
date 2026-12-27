@@ -8,7 +8,11 @@ export interface DeniedCall {
 }
 
 /** Wraps `store` so that it refuses each call `denies` picks: like a bucket that denies access to the key, or with the error `name` of another failure. */
-export function deniedStore(store: ObjectStore, denies: (call: DeniedCall) => boolean, name = "AccessDenied"): ObjectStore {
+export function deniedStore(
+  store: ObjectStore,
+  denies: (call: DeniedCall) => boolean,
+  name = "AccessDenied",
+): ObjectStore {
   const check = (call: DeniedCall): void => {
     if (denies(call)) throw new StoreError(`${call.call} "${call.key}"`, { name });
   };

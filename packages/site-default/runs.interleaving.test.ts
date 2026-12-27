@@ -24,9 +24,14 @@ const MODEL: ContentModel = {
 describe("site/default: the tree while pages are deleted", () => {
   it("holds every page that is still there, with its label", async () => {
     const store = changedMeanwhile(createFakePersistence(), "pages");
-    const { content, paths } = await routedSite({ model: MODEL, routes: { pages: routeWith({ home: "home", parentField: "parent" }) }, db: store.db });
+    const { content, paths } = await routedSite({
+      model: MODEL,
+      routes: { pages: routeWith({ home: "home", parentField: "parent" }) },
+      db: store.db,
+    });
     const ids: string[] = [];
-    for (let n = 0; n < 210; n++) ids.push(expectOk(await content.create("pages", { slug: `page-${n}`, title: `Page ${n}` })).id);
+    for (let n = 0; n < 210; n++)
+      ids.push(expectOk(await content.create("pages", { slug: `page-${n}`, title: `Page ${n}` })).id);
     store.start();
     const tree = expectOk(await paths.tree("pages"));
     expect(store.gone).toHaveLength(2);

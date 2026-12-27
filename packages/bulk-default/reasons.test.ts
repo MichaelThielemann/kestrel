@@ -9,7 +9,8 @@ const sources = readdirSync(dir)
   .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "reasons.ts")
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
-const literals = (pattern: RegExp): string[] => [...new Set([...sources.matchAll(pattern)].map((match) => match[1] ?? ""))].sort();
+const literals = (pattern: RegExp): string[] =>
+  [...new Set([...sources.matchAll(pattern)].map((match) => match[1] ?? ""))].sort();
 
 describe("the reasons of bulk/default", () => {
   it("are those the source refuses a request with", () => {
@@ -31,7 +32,9 @@ describe("the reasons of bulk/default", () => {
   });
 
   it("each go with a fix", () => {
-    const refusals = [...sources.matchAll(/\brefuse\(((?:"[A-Z]+", "[^"]+", )(?:`[^`]*`|"[^"]*"), (?:"[^"]*"|'[^']*'|hint))/g)];
+    const refusals = [
+      ...sources.matchAll(/\brefuse\(((?:"[A-Z]+", "[^"]+", )(?:`[^`]*`|"[^"]*"), (?:"[^"]*"|'[^']*'|hint))/g),
+    ];
     expect(refusals).toHaveLength([...sources.matchAll(/\brefuse\("/g)].length);
   });
 });

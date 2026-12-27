@@ -13,20 +13,33 @@ import { integrityProblem } from "./sqlite.ts";
 export const UNTOUCHED = fixedText`nothing was stopped or changed`;
 
 /** Runs what the command `what` names needs before it stops the app; when that fails or a signal ends it, the error adds `state`. */
-export async function beforeStop<T>(ctx: OpsContext, what: string, work: () => Promise<T>, state: string = UNTOUCHED): Promise<T> {
+export async function beforeStop<T>(
+  ctx: OpsContext,
+  what: string,
+  work: () => Promise<T>,
+  state: string = UNTOUCHED,
+): Promise<T> {
   try {
     return await work();
   } catch (caught) {
     const cause = await failureOf(ctx, caught);
     if (cause instanceof Interrupted) throw new Interrupted(cause.signal, state);
     const known = cause instanceof OpsError ? cause : undefined;
-    throw new OpsError(fixedText`${describeFailure(cause, what)}; ${state}`, known?.exitCode ?? 1, known?.element, { backupId: known?.backupId, cause });
+    throw new OpsError(fixedText`${describeFailure(cause, what)}; ${state}`, known?.exitCode ?? 1, known?.element, {
+      backupId: known?.backupId,
+      cause,
+    });
   }
 }
 
 /** The refusal of a target that takes neither a promoted generation nor a database file. */
 export function noTransport(ctx: OpsContext): OpsError {
-  return new OpsError(`the target adapter ${ctx.env.target.adapter} can take neither a promoted generation nor a database file`, 2, "target", { hint: fixedText`use a target adapter with the transport "promote" or with installDatabase` });
+  return new OpsError(
+    `the target adapter ${ctx.env.target.adapter} can take neither a promoted generation nor a database file`,
+    2,
+    "target",
+    { hint: fixedText`use a target adapter with the transport "promote" or with installDatabase` },
+  );
 }
 
 /** Refuses what the placement of the restored database would refuse once the app is stopped: a target that takes none ({@link noTransport}), and for a promotion what {@link checkClockForPromotion} refuses. */
@@ -38,7 +51,15 @@ export async function checkTransport(ctx: OpsContext): Promise<void> {
 /** Asks `unreadable-current` and, in `production`, `access-changes`, for a restore over a database nobody can read, which `lines` describe. */
 export async function confirmUnreadable(ctx: OpsContext, lines: readonly string[]): Promise<void> {
   await confirm(ctx.answers, "unreadable-current", fixedLines(lines));
-  if (ctx.env.production) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`]));
+  if (ctx.env.production)
+    await confirm(
+      ctx.answers,
+      "access-changes",
+      fixedLines([
+        ...lines,
+        fixedText`access changes cannot be listed; every login session ends; everyone signs in again`,
+      ]),
+    );
 }
 
 const BACKUP_AGAIN_HINT = fixedText`the running app may still hold a sound database: take a new snapshot there with replication.snapshot, then run the backup again`;
@@ -46,14 +67,26 @@ const BACKUP_AGAIN_HINT = fixedText`the running app may still hold a sound datab
 /** Refuses a backup over a replica that cannot be read while the app runs; it says so when a start on an empty disk cannot read it either. */
 export function refuseLiveReplica(cause: unknown): never {
   if (!(cause instanceof OpsError)) throw cause;
-  if (leavesReplicaOpen(cause)) throw new OpsError(fixedText`${cause.message}; no backup was written`, 1, cause.element, { cause });
-  throw new OpsError(fixedText`${cause.message}; no backup was written, and a start on an empty disk cannot take this generation either`, 1, cause.element, { cause, hint: BACKUP_AGAIN_HINT });
+  if (leavesReplicaOpen(cause))
+    throw new OpsError(fixedText`${cause.message}; no backup was written`, 1, cause.element, { cause });
+  throw new OpsError(
+    fixedText`${cause.message}; no backup was written, and a start on an empty disk cannot take this generation either`,
+    1,
+    cause.element,
+    { cause, hint: BACKUP_AGAIN_HINT },
+  );
 }
 
 /** Refuses `file`, the database rebuilt from `generation`, when it fails `integrity_check`; `live` names what a running app can still save. */
 export function refuseDamaged(file: string, generation: string, live: boolean): void {
   const problem = integrityProblem(file);
-  if (problem !== null) throw new OpsError(`the database rebuilt from generation ${generation} ${problem.text}`, 1, "db.sqlite", live && problem.damaged ? { hint: BACKUP_AGAIN_HINT } : { cause: problem.cause });
+  if (problem !== null)
+    throw new OpsError(
+      `the database rebuilt from generation ${generation} ${problem.text}`,
+      1,
+      "db.sqlite",
+      live && problem.damaged ? { hint: BACKUP_AGAIN_HINT } : { cause: problem.cause },
+    );
 }
 
 /** The newest generation of the replica as the running app has written it, listed without a gap; refuses an unfinished placement on top. */
@@ -89,34 +122,63 @@ export interface UnreadableReplica {
 }
 
 /** What {@link readReplica} found: the newest generation with the `file` it was rebuilt into, which nobody changes, and whether an instance of the app ran then; or why it cannot be rebuilt. */
-export type ReplicaCheck = { seal: SealReport; file: string; running: boolean; unreadable: null } | { unreadable: UnreadableReplica };
+export type ReplicaCheck =
+  { seal: SealReport; file: string; running: boolean; unreadable: null } | { unreadable: UnreadableReplica };
 
 /**
  * Rebuilds the newest generation of the replica before `command`, `restore` or `rollback`, stops the app, since an app
  * on an empty disk starts from it again when the command ends after the stop. An unfinished placement on top is passed over.
  * `options` are those of {@link rebuildOnce}.
  */
-export async function readReplica(ctx: OpsContext, command: "restore" | "rollback", options: RebuildOptions = {}): Promise<ReplicaCheck> {
+export async function readReplica(
+  ctx: OpsContext,
+  command: "restore" | "rollback",
+  options: RebuildOptions = {},
+): Promise<ReplicaCheck> {
   const running = (await ctx.target.status()).instances > 0;
   const prefix = ctx.env.app.replicaPrefix;
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
   const unfinished = await unfinishedPlacements(ctx, gens);
   const newest = gens[gens.length - unfinished.length - 1];
   try {
-    if (newest === undefined) throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
+    if (newest === undefined)
+      throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
     const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll);
     const { file } = await rebuildOnce(ctx, listed, options);
-    return { file, running, seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
+    return {
+      file,
+      running,
+      seal: {
+        state: "live",
+        generation: newest.name,
+        lastFrameAt: listed.lastFrameAt,
+        seal: null,
+        runtime: null,
+        listed,
+      },
+      unreadable: null,
+    };
   } catch (cause) {
     if (!(cause instanceof OpsError)) throw cause;
     const open = leavesReplicaOpen(cause);
     const lines = [
-      running ? fixedText`the replica of the running app cannot be read: ${messageOf(cause)}` : fixedText`the current database cannot be read: ${messageOf(cause)}`,
-      ...(running && !open && ctx.target.transport === "promote" ? [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`] : []),
+      running
+        ? fixedText`the replica of the running app cannot be read: ${messageOf(cause)}`
+        : fixedText`the current database cannot be read: ${messageOf(cause)}`,
+      ...(running && !open && ctx.target.transport === "promote"
+        ? [fixedText`once the app stops, a start on an empty disk cannot bring back the current database`]
+        : []),
       fixedText`what was saved after the ${command === "restore" ? literal("restored") : literal("cutover")} state is discarded: it cannot be listed, and the pre-restore backup holds the originals and delivery keys but no database`,
     ];
     const hint = fixedText`take a new snapshot of the running app with replication.snapshot, then run the ${literal(command)} again, whose pre-restore backup then holds the current database`;
-    return { unreadable: { cause, running, lines, notes: !running || newest === undefined || open ? notesOf(cause) : { hint } } };
+    return {
+      unreadable: {
+        cause,
+        running,
+        lines,
+        notes: !running || newest === undefined || open ? notesOf(cause) : { hint },
+      },
+    };
   }
 }
 

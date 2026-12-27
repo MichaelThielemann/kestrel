@@ -107,19 +107,32 @@ describe("persistence/sqlite", () => {
   it("createMany is atomic and reports the duplicate as CONFLICT", async () => {
     const db = createPersistenceSqlite({ file: ":memory:" });
     expectOk(await db.ensureCollection("t", { a: "string" }));
-    const error = expectErr(await db.createMany("t", [{ id: "1", a: "x" }, { id: "1", a: "y" }]), "CONFLICT");
+    const error = expectErr(
+      await db.createMany("t", [
+        { id: "1", a: "x" },
+        { id: "1", a: "y" },
+      ]),
+      "CONFLICT",
+    );
     expect(error.message).toMatch(/already exists/);
     expect(error.status).toBe(409);
     expect(expectOk(await db.count("t", {}))).toBe(0);
   });
 });
 
-const ctx = (params: Record<string, string> = {}, payload: Record<string, unknown> = {}): Context => createContext({ trigger: { kind: "http", name: "t" }, params, payload });
+const ctx = (params: Record<string, string> = {}, payload: Record<string, unknown> = {}): Context =>
+  createContext({ trigger: { kind: "http", name: "t" }, params, payload });
 
 const stepsOf = (db: PersistenceSqlite) => module.steps!(db);
 
 function fakeDb(): PersistenceSqlite & { failNext(code: "TRANSIENT" | "CONFLICT"): void } {
-  return Object.assign(createFakePersistence(), { checkpoint: async () => {}, snapshot: async () => {}, close: () => {}, health: () => ({ ok: true as const }), usage: () => ({ busyMs: 0, waits: { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 } }) });
+  return Object.assign(createFakePersistence(), {
+    checkpoint: async () => {},
+    snapshot: async () => {},
+    close: () => {},
+    health: () => ({ ok: true as const }),
+    usage: () => ({ busyMs: 0, waits: { count: 0, over10Ms: 0, timedOut: 0, totalMs: 0, maxMs: 0 } }),
+  });
 }
 
 describe("persistence/sqlite steps", () => {
@@ -185,7 +198,10 @@ interface Warning {
 
 function warningRecorder(): { logger: Logger; warnings: Warning[] } {
   const warnings: Warning[] = [];
-  return { warnings, logger: { step() {}, info() {}, warn: (message, data) => warnings.push({ message, data }), error() {} } };
+  return {
+    warnings,
+    logger: { step() {}, info() {}, warn: (message, data) => warnings.push({ message, data }), error() {} },
+  };
 }
 
 describe("persistence/sqlite: schema drift on an existing table", () => {
@@ -195,12 +211,18 @@ describe("persistence/sqlite: schema drift on an existing table", () => {
     expectOk(await db.ensureCollection("docs", { views: "string", title: "string" }));
     expectOk(await db.createOne("docs", { id: "1", views: "9", title: "a" }));
 
-    const error = expectErr(await db.ensureCollection("docs", { views: "number", title: "string", added: "string" }), "CONFLICT");
+    const error = expectErr(
+      await db.ensureCollection("docs", { views: "number", title: "string", added: "string" }),
+      "CONFLICT",
+    );
 
     expect(error.retryable).toBe(false);
     expect(error.message).toContain('"docs.views" is declared as REAL but stored as TEXT');
     expect(error.message).toContain("Declare the field with its stored type again");
-    expect(error.details).toEqual({ collection: "docs", columns: [{ field: "views", stored: "TEXT", declared: "REAL" }] });
+    expect(error.details).toEqual({
+      collection: "docs",
+      columns: [{ field: "views", stored: "TEXT", declared: "REAL" }],
+    });
     expect(warnings).toHaveLength(0);
     expectOk(await db.ensureCollection("docs", { views: "string", title: "string" }));
     expect(expectOk(await db.findOne("docs", { id: "1" }))).toEqual({ id: "1", views: "9", title: "a" });
@@ -209,8 +231,17 @@ describe("persistence/sqlite: schema drift on an existing table", () => {
   it("refuses a column stored as a number that is declared as text, naming every such column", async () => {
     const db = createPersistenceSqlite({ file: ":memory:" });
     expectOk(await db.ensureCollection("docs", { views: "number", shown: "boolean", title: "string" }));
-    const error = expectErr(await db.ensureCollection("docs", { views: "string", shown: "json", title: "string" }), "CONFLICT");
-    expect(error.details).toEqual({ collection: "docs", columns: [{ field: "views", stored: "REAL", declared: "TEXT" }, { field: "shown", stored: "INTEGER", declared: "TEXT" }] });
+    const error = expectErr(
+      await db.ensureCollection("docs", { views: "string", shown: "json", title: "string" }),
+      "CONFLICT",
+    );
+    expect(error.details).toEqual({
+      collection: "docs",
+      columns: [
+        { field: "views", stored: "REAL", declared: "TEXT" },
+        { field: "shown", stored: "INTEGER", declared: "TEXT" },
+      ],
+    });
   });
 
   it("warns, and answers ok, for a stored type of the same comparison class and for a column without a type", async () => {

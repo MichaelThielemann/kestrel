@@ -14,16 +14,24 @@ const sources = readdirSync(dir)
 const NOT_IN_DETAILS: readonly string[] = ["state-not-kept"];
 
 function written(): string[] {
-  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));
+  return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) =>
+    [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""),
+  );
 }
 
 describe("workflow/default: details.reason", () => {
   it("lists every reason the source writes", () => {
-    expect(written().filter((reason) => !Object.hasOwn(WORKFLOW_REASONS, reason) && !NOT_IN_DETAILS.includes(reason))).toEqual([]);
+    expect(
+      written().filter((reason) => !Object.hasOwn(WORKFLOW_REASONS, reason) && !NOT_IN_DETAILS.includes(reason)),
+    ).toEqual([]);
   });
 
   it("uses every listed reason", () => {
-    expect(Object.keys(WORKFLOW_REASONS).filter((reason) => reason !== "unknown" && !Object.hasOwn(KEPT_REASONS, reason) && !sources.includes(`"${reason}"`))).toEqual([]);
+    expect(
+      Object.keys(WORKFLOW_REASONS).filter(
+        (reason) => reason !== "unknown" && !Object.hasOwn(KEPT_REASONS, reason) && !sources.includes(`"${reason}"`),
+      ),
+    ).toEqual([]);
   });
 
   it("says for every reason what happened", () => {

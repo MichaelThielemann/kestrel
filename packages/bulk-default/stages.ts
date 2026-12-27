@@ -4,7 +4,11 @@ import type { BulkEntryReason } from "./reasons.ts";
 import type { EntryFailure, EntryRow, FailedRun, Follow, JobRow } from "./store.ts";
 
 /** The pipeline the next or current run of the entry goes through: the one of its job, or for a translation behind a restored document the one its route names; `null` when the route names none any more. */
-export function pipelineOf(job: Pick<JobRow, "pipeline">, row: Pick<EntryRow, "follow">, routes: ReadonlyMap<string, BulkRoute>): string | null {
+export function pipelineOf(
+  job: Pick<JobRow, "pipeline">,
+  row: Pick<EntryRow, "follow">,
+  routes: ReadonlyMap<string, BulkRoute>,
+): string | null {
   const current = row.follow?.current ?? null;
   return current === null ? job.pipeline : (routes.get(job.pipeline)?.translations ?? null);
 }
@@ -45,17 +49,36 @@ const named = ({ id, locale }: DetachedTranslation): DetachedTranslation => ({ i
  * on with its next translation. With the last one it is done, or failed with everything that failed on the way; what may
  * be tried again of that is then its next run.
  */
-export function afterRun({ targetId, follow }: Pick<EntryRow, "targetId" | "follow">, end: Partial<EntryRow>): Partial<EntryRow> {
+export function afterRun(
+  { targetId, follow }: Pick<EntryRow, "targetId" | "follow">,
+  end: Partial<EntryRow>,
+): Partial<EntryRow> {
   if (follow === null || (end.state !== "done" && end.state !== "failed")) return end;
   const { current, next, failed } = follow;
-  const refused = end.state === "failed" && end.failure ? [{ ...(current ?? { id: targetId, locale: null }), retryable: end.retryable === true, failure: end.failure }] : [];
+  const refused =
+    end.state === "failed" && end.failure
+      ? [{ ...(current ?? { id: targetId, locale: null }), retryable: end.retryable === true, failure: end.failure }]
+      : [];
   const all = [...failed, ...refused];
   const goesOn = { runId: null, attempts: 0, started: false, written: false };
   const [following, ...rest] = next;
-  if (following !== undefined) return { ...goesOn, state: "pending", failure: null, retryable: false, follow: { current: following, next: rest, failed: all } };
+  if (following !== undefined)
+    return {
+      ...goesOn,
+      state: "pending",
+      failure: null,
+      retryable: false,
+      follow: { current: following, next: rest, failed: all },
+    };
   if (all.length === 0) return { ...end, failure: null };
   const [again, ...later] = all.filter(({ retryable }) => retryable);
   const failure = failureOfAll(targetId, all);
   if (again === undefined) return { ...end, state: "failed", retryable: false, failure };
-  return { ...goesOn, state: "failed", retryable: true, failure, follow: { current: named(again), next: later.map(named), failed: all.filter(({ retryable }) => !retryable) } };
+  return {
+    ...goesOn,
+    state: "failed",
+    retryable: true,
+    failure,
+    follow: { current: named(again), next: later.map(named), failed: all.filter(({ retryable }) => !retryable) },
+  };
 }

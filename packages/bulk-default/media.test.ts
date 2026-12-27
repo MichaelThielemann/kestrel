@@ -18,49 +18,72 @@ async function trashed(site: Site, ...names: string[]): Promise<string[]> {
 
 const entries = (ids: readonly string[]) => ids.map((id) => ({ id }));
 
-describe.each(["direct", "queue"] as const)("a bulk job that deletes media from the trash for good with events-%s", (delivery) => {
-  it("deletes each once, and after the end of the process tells whether its event is certain", async () => {
-    for (const moment of ["after", "end"] as const) {
-      const boot = server({ delivery });
-      const first = await boot();
-      const media = await trashed(first, "one.pdf", "two.pdf");
-      const { id } = await first.start("startDeleteTrashedMedias", "owner", entries(media));
-      const second = await endsAt(first, moment, media[0], boot);
-      const job = await second.until("owner", id, "finished");
-      expect(job.failures.items).toEqual(moment === "end" ? [] : [expect.objectContaining({ id: media[0], details: { reason: "written-before-lost-outcome", steps: ["events.emit:media.deleted"] }, retryable: false, written: true })]);
-      expect(await Promise.all(media.map((medium) => second.folder(medium)))).toEqual([null, null]);
-      await expect.poll(async () => (await second.audited()).sort()).toEqual((moment === "end" ? media : [media[1]]).map((medium) => `media.deleted ${medium ?? ""}`).sort());
-      await second.stop();
-    }
-  });
-
-  it("leaves no part of a medium whose file was gone when the process ended, and says that its event was not raised", async () => {
-    const blobs = createFakeBlobstore();
-    const boot = server({ delivery, blobs });
-    const first = await boot();
-    const [medium = ""] = await trashed(first, "one.pdf");
-    const remove = blobs.remove.bind(blobs);
-    const ended = new Promise<void>((resolve) => {
-      blobs.remove = async (key) => {
-        blobs.remove = remove;
-        const removed = await remove(key);
-        first.kill();
-        resolve();
-        return removed;
-      };
+describe.each(["direct", "queue"] as const)(
+  "a bulk job that deletes media from the trash for good with events-%s",
+  (delivery) => {
+    it("deletes each once, and after the end of the process tells whether its event is certain", async () => {
+      for (const moment of ["after", "end"] as const) {
+        const boot = server({ delivery });
+        const first = await boot();
+        const media = await trashed(first, "one.pdf", "two.pdf");
+        const { id } = await first.start("startDeleteTrashedMedias", "owner", entries(media));
+        const second = await endsAt(first, moment, media[0], boot);
+        const job = await second.until("owner", id, "finished");
+        expect(job.failures.items).toEqual(
+          moment === "end"
+            ? []
+            : [
+                expect.objectContaining({
+                  id: media[0],
+                  details: { reason: "written-before-lost-outcome", steps: ["events.emit:media.deleted"] },
+                  retryable: false,
+                  written: true,
+                }),
+              ],
+        );
+        expect(await Promise.all(media.map((medium) => second.folder(medium)))).toEqual([null, null]);
+        await expect
+          .poll(async () => (await second.audited()).sort())
+          .toEqual((moment === "end" ? media : [media[1]]).map((medium) => `media.deleted ${medium ?? ""}`).sort());
+        await second.stop();
+      }
     });
-    const { id } = await first.start("startDeleteTrashedMedias", "owner", entries([medium]));
-    await ended;
-    await first.stop();
-    const second = await boot();
-    await second.age();
-    const job = await second.until("owner", id, "finished");
-    expect(job.failures.items).toMatchObject([{ id: medium, details: { reason: "written-before-lost-outcome", steps: ["events.emit:media.deleted"] }, retryable: false, written: true }]);
-    expect(await second.folder(medium)).toBeNull();
-    expect(expectOk(await blobs.list("media/"))).toEqual([]);
-    expect(await second.audited()).toEqual([]);
-  });
-});
+
+    it("leaves no part of a medium whose file was gone when the process ended, and says that its event was not raised", async () => {
+      const blobs = createFakeBlobstore();
+      const boot = server({ delivery, blobs });
+      const first = await boot();
+      const [medium = ""] = await trashed(first, "one.pdf");
+      const remove = blobs.remove.bind(blobs);
+      const ended = new Promise<void>((resolve) => {
+        blobs.remove = async (key) => {
+          blobs.remove = remove;
+          const removed = await remove(key);
+          first.kill();
+          resolve();
+          return removed;
+        };
+      });
+      const { id } = await first.start("startDeleteTrashedMedias", "owner", entries([medium]));
+      await ended;
+      await first.stop();
+      const second = await boot();
+      await second.age();
+      const job = await second.until("owner", id, "finished");
+      expect(job.failures.items).toMatchObject([
+        {
+          id: medium,
+          details: { reason: "written-before-lost-outcome", steps: ["events.emit:media.deleted"] },
+          retryable: false,
+          written: true,
+        },
+      ]);
+      expect(await second.folder(medium)).toBeNull();
+      expect(expectOk(await blobs.list("media/"))).toEqual([]);
+      expect(await second.audited()).toEqual([]);
+    });
+  },
+);
 
 describe("a bulk job on media whose entries are refused", () => {
   it("leaves a medium alone that was restored meanwhile, says so as the single action does and deletes the rest", async () => {
@@ -72,7 +95,16 @@ describe("a bulk job on media whose entries are refused", () => {
     const { id } = await site.start("startDeleteTrashedMedias", "owner", entries(media));
     const job = await site.until("owner", id, "finished");
     expect(single).toMatchObject({ status: 409, details: { reason: "not-trashed" } });
-    expect(job.failures.items).toEqual([{ id: restored, code: single.code, message: single.error, step: single.step, details: single.details, retryable: false }]);
+    expect(job.failures.items).toEqual([
+      {
+        id: restored,
+        code: single.code,
+        message: single.error,
+        step: single.step,
+        details: single.details,
+        retryable: false,
+      },
+    ]);
     expect(job).toMatchObject({ done: 2, failed: 1 });
     expect(await site.folder(restored)).toBe("");
   });
@@ -82,9 +114,13 @@ describe("a bulk job on media whose entries are refused", () => {
     const holder = await site.addMedia("one.pdf");
     await site.answered("updateMedia", "owner", { params: { id: holder }, body: { folder: "brochures" } });
     const media = [await site.addMedia("one.pdf"), await site.addMedia("two.pdf")];
-    const { id } = await site.start("startMoveMedias", "owner", await site.listed(media), { body: { folder: "brochures" } });
+    const { id } = await site.start("startMoveMedias", "owner", await site.listed(media), {
+      body: { folder: "brochures" },
+    });
     const job = await site.until("owner", id, "finished");
-    expect(job.failures.items).toMatchObject([{ id: media[0], code: "CONFLICT", step: "media.update", details: { reason: "name-taken" }, retryable: false }]);
+    expect(job.failures.items).toMatchObject([
+      { id: media[0], code: "CONFLICT", step: "media.update", details: { reason: "name-taken" }, retryable: false },
+    ]);
     expect(await Promise.all(media.map((medium) => site.folder(medium)))).toEqual(["", "brochures"]);
   });
 });
@@ -97,17 +133,29 @@ describe("a bulk move to a folder whose name is too long", () => {
     const single = await site.run("updateMedia", "owner", { params: { id: medium }, body: { folder } });
     expect(single).toMatchObject({ status: 400, details: { reason: "too-long", field: "folder", limit: 1024 } });
     const selection = { kind: "entries", entries: await site.listed([medium]) };
-    const started = await site.run("startMoveMedias", "owner", { body: { requestKey: "key", selection, body: { folder } } });
-    expect(started).toMatchObject({ status: 400, error: "bulk/default: folder has 1025 characters, more than the 1024 allowed", details: { reason: "too-long", field: "folder", limit: 1024 } });
+    const started = await site.run("startMoveMedias", "owner", {
+      body: { requestKey: "key", selection, body: { folder } },
+    });
+    expect(started).toMatchObject({
+      status: 400,
+      error: "bulk/default: folder has 1025 characters, more than the 1024 allowed",
+      details: { reason: "too-long", field: "folder", limit: 1024 },
+    });
     expect((await site.answered("bulkJobs", "owner")).total).toBe(0);
-    const longest = await site.start("startMoveMedias", "owner", await site.listed([medium]), { requestKey: "key", body: { folder: `/${"f".repeat(1024)}/ ` } });
+    const longest = await site.start("startMoveMedias", "owner", await site.listed([medium]), {
+      requestKey: "key",
+      body: { folder: `/${"f".repeat(1024)}/ ` },
+    });
     await site.until("owner", longest.id, "finished");
     expect(await site.folder(medium)).toBe("f".repeat(1024));
   });
 });
 
 describe("a bulk move to a folder whose name is stored in another form than it was sent", () => {
-  const corrected = (written: string, ...changes: string[]) => ({ corrections: [{ path: "/body/folder", written, changes }], total: 1 });
+  const corrected = (written: string, ...changes: string[]) => ({
+    corrections: [{ path: "/body/folder", written, changes }],
+    total: 1,
+  });
 
   it.each([
     [" brochures ", "brochures", ["edge-white-space"]],
@@ -116,7 +164,8 @@ describe("a bulk move to a folder whose name is stored in another form than it w
   ])("moves every medium from %j on to %j, and the start says so once", async (sent, stored, changes) => {
     const site = await bootSite();
     const media = [await site.addMedia("one.pdf"), await site.addMedia("two.pdf")];
-    for (const id of media) await site.answered("updateMedia", "owner", { params: { id }, body: { folder: "archive" } });
+    for (const id of media)
+      await site.answered("updateMedia", "owner", { params: { id }, body: { folder: "archive" } });
     const started = await site.start("startMoveMedias", "owner", await site.listed(media), { body: { folder: sent } });
     expect(started).toMatchObject({ body: { folder: stored }, _corrected: corrected(stored, ...changes) });
     const job = await site.until("owner", started.id, "finished");
@@ -128,9 +177,17 @@ describe("a bulk move to a folder whose name is stored in another form than it w
   it("answers the job of the same key again, whichever way the folder is written, and says only what this request had corrected", async () => {
     const site = await bootSite();
     const media = await site.listed([await site.addMedia("one.pdf")]);
-    const first = await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures " } });
-    expect(await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures " } })).toMatchObject({ id: first.id, _corrected: corrected("brochures", "edge-white-space") });
-    const plain = await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures" } });
+    const first = await site.start("startMoveMedias", "owner", media, {
+      requestKey: "key",
+      body: { folder: "brochures " },
+    });
+    expect(
+      await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures " } }),
+    ).toMatchObject({ id: first.id, _corrected: corrected("brochures", "edge-white-space") });
+    const plain = await site.start("startMoveMedias", "owner", media, {
+      requestKey: "key",
+      body: { folder: "brochures" },
+    });
     expect(plain.id).toBe(first.id);
     expect(plain).not.toHaveProperty("_corrected");
   });
@@ -138,14 +195,27 @@ describe("a bulk move to a folder whose name is stored in another form than it w
   it("compares the folder an action sets with the corrected one of the request", async () => {
     const site = await bootSite({ starts: { startArchive: "bulkMoveMedia?action=archive&set.folder=archive" } });
     const media = await site.listed([await site.addMedia("one.pdf")]);
-    expect(await site.start("startArchive", "owner", media, { body: { folder: " archive" } })).toMatchObject({ body: { folder: "archive" }, _corrected: corrected("archive", "edge-white-space") });
+    expect(await site.start("startArchive", "owner", media, { body: { folder: " archive" } })).toMatchObject({
+      body: { folder: "archive" },
+      _corrected: corrected("archive", "edge-white-space"),
+    });
   });
 
   it("corrects the texts of the change once as well, before the entries", async () => {
     const site = await bootSite();
     const media = [await site.addMedia("one.pdf"), await site.addMedia("two.pdf")];
-    const started = await site.start("startMoveMedias", "owner", await site.listed(media), { body: { folder: "brochures", title: "Spring\u0000\u0007" } });
-    expect(started).toMatchObject({ body: { folder: "brochures", title: "Spring\u0007" }, _corrected: { corrections: [{ path: "/body/title", written: "Spring\u0007", changes: ["control-characters"], removed: ["U+0000"] }], total: 1 } });
+    const started = await site.start("startMoveMedias", "owner", await site.listed(media), {
+      body: { folder: "brochures", title: "Spring\u0000\u0007" },
+    });
+    expect(started).toMatchObject({
+      body: { folder: "brochures", title: "Spring\u0007" },
+      _corrected: {
+        corrections: [
+          { path: "/body/title", written: "Spring\u0007", changes: ["control-characters"], removed: ["U+0000"] },
+        ],
+        total: 1,
+      },
+    });
     expect(await site.until("owner", started.id, "finished")).toMatchObject({ done: 2, failed: 0 });
     expect(await Promise.all(media.map((medium) => site.folder(medium)))).toEqual(["brochures", "brochures"]);
   });
@@ -157,10 +227,15 @@ describe("a bulk move to a folder whose name is stored in another form than it w
 });
 
 describe("what a failed entry of a bulk job on media says about its change", () => {
-  const marks = (item: object | undefined) => ({ written: item !== undefined && "written" in item ? item.written : undefined, writtenUnknown: item !== undefined && "writtenUnknown" in item ? item.writtenUnknown : undefined });
+  const marks = (item: object | undefined) => ({
+    written: item !== undefined && "written" in item ? item.written : undefined,
+    writtenUnknown: item !== undefined && "writtenUnknown" in item ? item.writtenUnknown : undefined,
+  });
   const refusal = failure("TRANSIENT", "the index is busy");
   const moved = async (site: Site, medium: string) => {
-    const { id } = await site.start("startMoveMedias", "owner", await site.listed([medium]), { body: { folder: "brochures" } });
+    const { id } = await site.start("startMoveMedias", "owner", await site.listed([medium]), {
+      body: { folder: "brochures" },
+    });
     return site.until("owner", id, "finished");
   };
 
@@ -170,7 +245,9 @@ describe("what a failed entry of a bulk job on media says about its change", () 
     site.hooks.before = () => refusal;
     expect(marks((await moved(site, medium)).failures.items[0])).toEqual({});
     delete site.hooks.before;
-    const stale = await site.start("startMoveMedias", "owner", [{ id: medium, updatedAt: 1 }], { body: { folder: "brochures" } });
+    const stale = await site.start("startMoveMedias", "owner", [{ id: medium, updatedAt: 1 }], {
+      body: { folder: "brochures" },
+    });
     const job = await site.until("owner", stale.id, "finished");
     expect(job.failures.items).toMatchObject([{ details: { reason: "stale" } }]);
     expect(marks(job.failures.items[0])).toEqual({});
@@ -181,11 +258,21 @@ describe("what a failed entry of a bulk job on media says about its change", () 
     const medium = await site.addMedia("one.pdf");
     site.hooks.after = () => refusal;
     const [passing] = (await moved(site, medium)).failures.items;
-    expect(passing).toMatchObject({ step: "test.hook:after", retryable: true, written: true, fix: expect.stringContaining("try the entry again") as unknown });
+    expect(passing).toMatchObject({
+      step: "test.hook:after",
+      retryable: true,
+      written: true,
+      fix: expect.stringContaining("try the entry again") as unknown,
+    });
     site.hooks.after = () => failure("CONFLICT", "the index refuses the medium");
     const other = await site.addMedia("two.pdf");
     const [final] = (await moved(site, other)).failures.items;
-    expect(final).toMatchObject({ step: "test.hook:after", retryable: false, written: true, fix: expect.stringContaining("the change is stored") as unknown });
+    expect(final).toMatchObject({
+      step: "test.hook:after",
+      retryable: false,
+      written: true,
+      fix: expect.stringContaining("the change is stored") as unknown,
+    });
     expect(await site.folder(other)).toBe("brochures");
   });
 
@@ -222,7 +309,12 @@ describe("what a failed entry of a bulk job on media says about its change", () 
   });
 
   it("says that it is not known when a pipeline that changes the medium with a step of its own failed there or behind it", async () => {
-    const saved = (pipelines: PipelineDefinition[]): PipelineDefinition[] => pipelines.map((pipeline) => (pipeline.name === "updateMedia" ? { ...pipeline, steps: pipeline.steps.map((step) => (step === "media.update" ? "test.touch:medium" : step)) } : pipeline));
+    const saved = (pipelines: PipelineDefinition[]): PipelineDefinition[] =>
+      pipelines.map((pipeline) =>
+        pipeline.name === "updateMedia"
+          ? { ...pipeline, steps: pipeline.steps.map((step) => (step === "media.update" ? "test.touch:medium" : step)) }
+          : pipeline,
+      );
     const site = await bootSite({ saved, bulk: { maxAttempts: 1 } });
     const medium = await site.addMedia("one.pdf");
     site.hooks.after = () => refusal;
@@ -249,7 +341,9 @@ describe("an entry of a bulk job on media whose last run was lost", () => {
     const medium = await first.addMedia("one.pdf");
     let runs = 0;
     first.hooks.after = () => failure("TRANSIENT", "the index is busy");
-    const { id } = await first.start("startMoveMedias", "owner", await first.listed([medium]), { body: { folder: "brochures" } });
+    const { id } = await first.start("startMoveMedias", "owner", await first.listed([medium]), {
+      body: { folder: "brochures" },
+    });
     await expect.poll(async () => (await first.entryRows(id))[0]?.state).toBe("retrying");
     first.hooks.before = () => {
       runs += 1;
@@ -261,7 +355,12 @@ describe("an entry of a bulk job on media whose last run was lost", () => {
     const second = await boot();
     await second.age();
     const [failed] = (await second.until("owner", id, "finished")).failures.items;
-    expect(failed).toMatchObject({ details: { reason: "run-lost" }, retryable: true, written: true, message: expect.stringContaining("the change is stored") as unknown });
+    expect(failed).toMatchObject({
+      details: { reason: "run-lost" },
+      retryable: true,
+      written: true,
+      message: expect.stringContaining("the change is stored") as unknown,
+    });
     expect(failed).not.toHaveProperty("writtenUnknown");
   });
 });

@@ -33,7 +33,8 @@ function memoryBlobs(): Blobstore {
       blobs.delete(from);
       return ok();
     },
-    list: async (prefix) => ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
 }
 
@@ -47,7 +48,12 @@ describe.skipIf(process.platform === "win32")("permissions of the files a backup
     const db = new DatabaseSync(source);
     db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
     db.close();
-    expectOk(await createBackupBlobstore({ file: source, key: "backups/db", restoreOnStart: true, versions: 0 }, blobs).backup());
+    expectOk(
+      await createBackupBlobstore(
+        { file: source, key: "backups/db", restoreOnStart: true, versions: 0 },
+        blobs,
+      ).backup(),
+    );
 
     const file = join(dir, "data", "kestrel.db");
     mkdirSync(join(dir, "data"));

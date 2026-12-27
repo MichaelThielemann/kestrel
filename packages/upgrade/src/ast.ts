@@ -33,7 +33,16 @@ export function walk(root: AstNode, visit: (node: AstNode, parent: AstNode | und
     seen.add(value);
     visit(value, parent);
     for (const [key, child] of Object.entries(value)) {
-      if (key === "loc" || key === "start" || key === "end" || key === "type" || key === "leadingComments" || key === "trailingComments" || key === "extra") continue;
+      if (
+        key === "loc" ||
+        key === "start" ||
+        key === "end" ||
+        key === "type" ||
+        key === "leadingComments" ||
+        key === "trailingComments" ||
+        key === "extra"
+      )
+        continue;
       if (child && typeof child === "object") visitValue(child, value);
     }
   };
@@ -76,7 +85,8 @@ function templateLiteralValue(node: AstNode): string | undefined {
   if (expressions.length > 0 || quasis.length !== 1) return undefined;
   const quasi = quasis[0];
   const quasiValue = isNode(quasi) ? quasi.value : undefined;
-  const cooked = quasiValue !== null && typeof quasiValue === "object" ? (quasiValue as { cooked?: unknown }).cooked : undefined;
+  const cooked =
+    quasiValue !== null && typeof quasiValue === "object" ? (quasiValue as { cooked?: unknown }).cooked : undefined;
   return typeof cooked === "string" ? cooked : undefined;
 }
 
@@ -95,7 +105,8 @@ export function literalStringSpans(source: string, value: string): Array<{ start
   const spans: Array<{ start: number; end: number }> = [];
   walk(root, (node) => {
     if (node.start === null || node.end === null) return;
-    if (stringValue(node) === value || templateLiteralValue(node) === value) spans.push({ start: node.start, end: node.end });
+    if (stringValue(node) === value || templateLiteralValue(node) === value)
+      spans.push({ start: node.start, end: node.end });
   });
   return spans;
 }
@@ -105,7 +116,12 @@ function moduleSpecifierSpan(node: AstNode, packageName: string): { start: numbe
     if (!isAstNode(specifier) || specifier.start === null || specifier.end === null) return undefined;
     return stringValue(specifier) === packageName ? { start: specifier.start, end: specifier.end } : undefined;
   };
-  if (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") return span(node.source);
+  if (
+    node.type === "ImportDeclaration" ||
+    node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportAllDeclaration"
+  )
+    return span(node.source);
   if (node.type === "CallExpression") {
     const callee = node.callee;
     const args: unknown[] = Array.isArray(node.arguments) ? node.arguments : [];
@@ -172,7 +188,9 @@ export function isArrayExpression(node: unknown): node is AstNode {
 
 /** An array literal's elements, skipping holes (`[a, , b]`) and anything that is not itself an AST node. */
 export function arrayElements(node: AstNode): AstNode[] {
-  return isArrayExpression(node) && Array.isArray(node.elements) ? node.elements.filter((e): e is AstNode => isAstNode(e)) : [];
+  return isArrayExpression(node) && Array.isArray(node.elements)
+    ? node.elements.filter((e): e is AstNode => isAstNode(e))
+    : [];
 }
 
 /** Every `<calleeName>(...)` call in the file, by the callee's plain identifier name. */
@@ -190,6 +208,7 @@ export function firstArgument(call: AstNode): AstNode | undefined {
 
 /** A node's source span; throws for a synthetic node with no source position. */
 export function span(node: AstNode): { start: number; end: number } {
-  if (typeof node.start !== "number" || typeof node.end !== "number") throw new Error(`ast node "${node.type}" has no source position`);
+  if (typeof node.start !== "number" || typeof node.end !== "number")
+    throw new Error(`ast node "${node.type}" has no source position`);
   return { start: node.start, end: node.end };
 }

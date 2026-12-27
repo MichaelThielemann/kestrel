@@ -22,7 +22,11 @@ export function pendingRecoveryEvent(userId: string): { userId: string; eventId:
 }
 
 /** Removes the account id from the applied-recovery rows of `userId` and marks them as done, so that nothing is sent for a deleted account. */
-export async function dropRecoveryEvents(db: Persistence, collection: string, userId: string): Promise<Result<void, PersistenceError>> {
+export async function dropRecoveryEvents(
+  db: Persistence,
+  collection: string,
+  userId: string,
+): Promise<Result<void, PersistenceError>> {
   const dropped = await db.updateMany<RecoveryEventRow>(collection, { userId }, { userId: null, announced: true });
   return isErr(dropped) ? dropped : ok();
 }
@@ -46,36 +50,73 @@ export interface RecoveryAnnouncement {
 
 const SETTLE_WAIT_MS = 1000;
 
-async function sendOpenRows({ db, events, accounts, collection, event, eventOf = () => event, module, logger }: RecoveryAnnouncement): Promise<void> {
+async function sendOpenRows({
+  db,
+  events,
+  accounts,
+  collection,
+  event,
+  eventOf = () => event,
+  module,
+  logger,
+}: RecoveryAnnouncement): Promise<void> {
   const later = "the next start tries again";
   const open = await db.findMany<RecoveryEventRow>(collection, { announced: false }, { sort: { appliedAt: "asc" } });
   if (isErr(open)) {
-    logWarn(logger, `${module}: could not read the recoveries whose ${event} event is still to be sent; ${later}`, errorData(open.error));
+    logWarn(
+      logger,
+      `${module}: could not read the recoveries whose ${event} event is still to be sent; ${later}`,
+      errorData(open.error),
+    );
     return;
   }
   if (open.value.items.length === 0) return;
   const stored = await accounts();
   if (isErr(stored)) {
-    logWarn(logger, `${module}: could not read the accounts, so the ${event} events of recoveries stay pending; ${later}`, errorData(stored.error));
+    logWarn(
+      logger,
+      `${module}: could not read the accounts, so the ${event} events of recoveries stay pending; ${later}`,
+      errorData(stored.error),
+    );
     return;
   }
   for (const row of open.value.items) {
     if (typeof row.userId !== "string") continue;
     if (!stored.value.has(row.userId)) {
       const dropped = await dropRecoveryEvents(db, collection, row.userId);
-      if (isErr(dropped)) logWarn(logger, `${module}: could not clear the recovery of a deleted account; ${later}`, errorData(dropped.error));
+      if (isErr(dropped))
+        logWarn(
+          logger,
+          `${module}: could not clear the recovery of a deleted account; ${later}`,
+          errorData(dropped.error),
+        );
       continue;
     }
     const raised = eventOf(row.id);
     if (events === undefined || raised === undefined) continue;
     try {
-      await events.emit(raised, { eventId: row.eventId, event: raised, at: row.appliedAt, identity: { id: "recovery" }, params: {}, id: row.userId, ip: null });
+      await events.emit(raised, {
+        eventId: row.eventId,
+        event: raised,
+        at: row.appliedAt,
+        identity: { id: "recovery" },
+        params: {},
+        id: row.userId,
+        ip: null,
+      });
     } catch (error) {
-      logWarn(logger, `${module}: the ${raised} event of a recovery could not be sent; ${later}`, { userId: row.userId, ...errorData(error) });
+      logWarn(logger, `${module}: the ${raised} event of a recovery could not be sent; ${later}`, {
+        userId: row.userId,
+        ...errorData(error),
+      });
       continue;
     }
     const marked = await db.updateOne<RecoveryEventRow>(collection, row.id, { announced: true, userId: null });
-    if (isErr(marked)) logWarn(logger, `${module}: sent the ${raised} event of a recovery but could not record that; ${later}`, { userId: row.userId, ...errorData(marked.error) });
+    if (isErr(marked))
+      logWarn(logger, `${module}: sent the ${raised} event of a recovery but could not record that; ${later}`, {
+        userId: row.userId,
+        ...errorData(marked.error),
+      });
   }
 }
 
@@ -86,7 +127,11 @@ async function sendOpenRows({ db, events, accounts, collection, event, eventOf =
  */
 export function announceRecoveries(announcement: RecoveryAnnouncement): () => Promise<void> {
   const sending = sendOpenRows(announcement).catch((error: unknown) => {
-    logWarn(announcement.logger, `${announcement.module}: could not send the ${announcement.event} events of recoveries; the next start tries again`, errorData(error));
+    logWarn(
+      announcement.logger,
+      `${announcement.module}: could not send the ${announcement.event} events of recoveries; the next start tries again`,
+      errorData(error),
+    );
   });
   return async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;

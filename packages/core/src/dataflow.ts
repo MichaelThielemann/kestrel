@@ -28,7 +28,13 @@ function apply(write: string, sets: readonly Set<string>[]): void {
 }
 
 /** Checks a pipeline's reads against what runs before them, reporting every bad read of every step through the sink. */
-export function checkDataflowCollecting(sink: Sink, pipeline: ResolvedPipeline, httpRoutes: readonly Route[], hasCronTrigger: boolean, hasEventTrigger: boolean): void {
+export function checkDataflowCollecting(
+  sink: Sink,
+  pipeline: ResolvedPipeline,
+  httpRoutes: readonly Route[],
+  hasCronTrigger: boolean,
+  hasEventTrigger: boolean,
+): void {
   const available = new Set<string>(CONTEXT_KEYS);
   for (const param of commonParams(httpRoutes)) available.add(`params.${param}`);
   const written = new Set<string>();
@@ -49,17 +55,34 @@ export function checkDataflowCollecting(sink: Sink, pipeline: ResolvedPipeline, 
       if (ok) continue;
       if (optional) {
         if (satisfied(key, optionallyWritten)) continue;
-        const laterWriter = pipeline.steps.slice(i + 1).find((later) => later.description.writes.some((write) => overlaps(key, stripOptional(write))));
+        const laterWriter = pipeline.steps
+          .slice(i + 1)
+          .find((later) => later.description.writes.some((write) => overlaps(key, stripOptional(write))));
         if (laterWriter) {
-          sink.fail("optional-read-order", `pipelines/${pipeline.name}`, `step "${step.name}" optionally reads "${key}" but step "${laterWriter.name}" writes it later`, { step: step.name });
+          sink.fail(
+            "optional-read-order",
+            `pipelines/${pipeline.name}`,
+            `step "${step.name}" optionally reads "${key}" but step "${laterWriter.name}" writes it later`,
+            { step: step.name },
+          );
         }
         continue;
       }
-      sink.fail("unsatisfied-read", `pipelines/${pipeline.name}`, `step "${step.name}" reads "${read}" but no earlier step writes it (earlier writes: ${written.size === 0 ? "none" : [...written].join(", ")})`, { step: step.name });
+      sink.fail(
+        "unsatisfied-read",
+        `pipelines/${pipeline.name}`,
+        `step "${step.name}" reads "${read}" but no earlier step writes it (earlier writes: ${written.size === 0 ? "none" : [...written].join(", ")})`,
+        { step: step.name },
+      );
     }
     const missingQuery = (step.description.requiredQuery ?? []).filter((key) => !satisfied(`query.${key}`, written));
     if ((hasCronTrigger || hasEventTrigger) && missingQuery.length > 0) {
-      sink.fail("unsatisfied-read", `pipelines/${pipeline.name}`, `step "${step.name}" requires the query parameter${missingQuery.length === 1 ? "" : "s"} ${missingQuery.map((key) => `"${key}"`).join(", ")}, which a run of the pipeline's ${hasCronTrigger ? "cron" : "event"} trigger never carries and no earlier step is sure to write`, { step: step.name });
+      sink.fail(
+        "unsatisfied-read",
+        `pipelines/${pipeline.name}`,
+        `step "${step.name}" requires the query parameter${missingQuery.length === 1 ? "" : "s"} ${missingQuery.map((key) => `"${key}"`).join(", ")}, which a run of the pipeline's ${hasCronTrigger ? "cron" : "event"} trigger never carries and no earlier step is sure to write`,
+        { step: step.name },
+      );
     }
     for (const write of step.description.writes) {
       if (write.endsWith("?")) optionallyWritten.add(stripOptional(write));
@@ -69,6 +92,11 @@ export function checkDataflowCollecting(sink: Sink, pipeline: ResolvedPipeline, 
 }
 
 /** Throws on the first bad read. */
-export function checkDataflow(pipeline: ResolvedPipeline, httpRoutes: readonly Route[], hasCronTrigger: boolean, hasEventTrigger: boolean): void {
+export function checkDataflow(
+  pipeline: ResolvedPipeline,
+  httpRoutes: readonly Route[],
+  hasCronTrigger: boolean,
+  hasEventTrigger: boolean,
+): void {
   checkDataflowCollecting(throwSink(), pipeline, httpRoutes, hasCronTrigger, hasEventTrigger);
 }

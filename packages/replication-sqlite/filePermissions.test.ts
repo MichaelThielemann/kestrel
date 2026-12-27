@@ -44,14 +44,23 @@ function memoryBlobs(): Blobstore {
       blobs.delete(from);
       return ok();
     },
-    list: async (prefix) => ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
 }
 
 const mode = (path: string): number => statSync(path).mode & 0o777;
 
 function replication(file: string, blobs: Blobstore): Replication {
-  const config = { file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true };
+  const config = {
+    file,
+    prefix: "replica/",
+    checkpointBytes: 4 * 1024 * 1024,
+    checkpointSeconds: 300,
+    snapshotSeconds: 24 * 3600,
+    retentionSeconds: 48 * 3600,
+    restoreOnStart: true,
+  };
   const repl = createReplicationSqlite(config, blobs, Date.now);
   open.push(repl);
   return repl;

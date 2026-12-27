@@ -6,7 +6,12 @@ import { randomUUID } from "node:crypto";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { heartbeatLockFile, instanceLockFile, type InstanceLock, type InstanceLockOptions } from "@michaelthielemann/kestrel/instanceLock";
+import {
+  heartbeatLockFile,
+  instanceLockFile,
+  type InstanceLock,
+  type InstanceLockOptions,
+} from "@michaelthielemann/kestrel/instanceLock";
 import { createDirectorySync } from "./directory.ts";
 
 interface HolderRecord {
@@ -60,7 +65,8 @@ function sharedHolders(): Map<string, Holder> {
 
 function sharedExitWatch(): ExitWatch {
   const existing: unknown = Reflect.get(globalThis, EXIT_KEY);
-  if (typeof existing === "object" && existing !== null && "listener" in existing) return boundaryCast<ExitWatch>(existing, "host");
+  if (typeof existing === "object" && existing !== null && "listener" in existing)
+    return boundaryCast<ExitWatch>(existing, "host");
   const created: ExitWatch = { listener: undefined };
   Reflect.set(globalThis, EXIT_KEY, created);
   return created;
@@ -145,9 +151,25 @@ function take(file: string, lockPath: string, opts: InstanceLockOptions): Holder
   if (legacy !== undefined) refuseHeartbeatLock(file, legacy, opts);
   createDirectorySync(dirname(lockPath));
   const { connection, identity } = lockExclusively(file, lockPath, opts);
-  const record: HolderRecord = { instanceId: randomUUID(), pid: process.pid, host: hostname(), startedAt: new Date().toISOString() };
+  const record: HolderRecord = {
+    instanceId: randomUUID(),
+    pid: process.pid,
+    host: hostname(),
+    startedAt: new Date().toISOString(),
+  };
   writeFileSync(infoPath(lockPath), JSON.stringify(record));
-  const holder: Holder = { lockPath, record, identity, connection, refs: 0, lost: undefined, note: undefined, timer: undefined, health: () => healthOf(holder), onExit: () => drop(holder) };
+  const holder: Holder = {
+    lockPath,
+    record,
+    identity,
+    connection,
+    refs: 0,
+    lost: undefined,
+    note: undefined,
+    timer: undefined,
+    health: () => healthOf(holder),
+    onExit: () => drop(holder),
+  };
   holder.timer = setInterval(() => refresh(holder), CHECK_MS);
   holder.timer.unref();
   holders.set(lockPath, holder);
@@ -168,9 +190,13 @@ function statIdentity(path: string): string | undefined {
   }
 }
 
-function lockExclusively(file: string, lockPath: string, opts: InstanceLockOptions): { connection: DatabaseSync; identity: string } {
+function lockExclusively(
+  file: string,
+  lockPath: string,
+  opts: InstanceLockOptions,
+): { connection: DatabaseSync; identity: string } {
   const deadline = performance.now() + BUSY_WAIT_MS;
-  for (let replaced = 0; replaced < ATTEMPTS; ) {
+  for (let replaced = 0; replaced < ATTEMPTS;) {
     const before = statIdentity(lockPath);
     const connection = new DatabaseSync(lockPath, { timeout: 0 });
     const opened = statIdentity(lockPath);
@@ -180,21 +206,35 @@ function lockExclusively(file: string, lockPath: string, opts: InstanceLockOptio
     } catch (err) {
       closeQuietly(connection);
       if (!isBusy(err)) throw unusable(file, lockPath, opts, err);
-      if (performance.now() >= deadline) throw new KestrelBootError(opts.module, refusal(file, lockPath, opts.optOut ?? DEFAULT_OPT_OUT), "instance-locked");
+      if (performance.now() >= deadline)
+        throw new KestrelBootError(
+          opts.module,
+          refusal(file, lockPath, opts.optOut ?? DEFAULT_OPT_OUT),
+          "instance-locked",
+        );
       pause(BUSY_PAUSE_MS + Math.random() * BUSY_PAUSE_MS);
       continue;
     }
     const locked = statIdentity(lockPath);
-    if (locked !== undefined && locked === opened && (before === undefined || before === opened)) return { connection, identity: locked };
+    if (locked !== undefined && locked === opened && (before === undefined || before === opened))
+      return { connection, identity: locked };
     closeQuietly(connection);
     replaced++;
   }
-  throw new KestrelBootError(opts.module, `${file}: could not take the instance lock ${lockPath} because other processes kept replacing it; retry once they have settled`, "instance-locked");
+  throw new KestrelBootError(
+    opts.module,
+    `${file}: could not take the instance lock ${lockPath} because other processes kept replacing it; retry once they have settled`,
+    "instance-locked",
+  );
 }
 
 function unusable(file: string, lockPath: string, opts: InstanceLockOptions, err: unknown): KestrelBootError {
   const cause = err instanceof Error ? err.message : String(err);
-  return new KestrelBootError(opts.module, `${file}: the instance lock file ${lockPath} cannot be used as a lock (${cause}). If no process uses the database, delete ${lockPath} and ${infoPath(lockPath)}; the next start creates them anew.`, "instance-locked");
+  return new KestrelBootError(
+    opts.module,
+    `${file}: the instance lock file ${lockPath} cannot be used as a lock (${cause}). If no process uses the database, delete ${lockPath} and ${infoPath(lockPath)}; the next start creates them anew.`,
+    "instance-locked",
+  );
 }
 
 function isBusy(err: unknown): boolean {
@@ -230,7 +270,8 @@ function refresh(holder: Holder): void {
 function checkRecord(holder: Holder): void {
   const seen = readRecord(infoPath(holder.lockPath));
   if (seen === undefined) lose(holder, "has no holder record any more");
-  else if (seen.instanceId !== holder.record.instanceId) lose(holder, `is recorded as held by host "${seen.host}", pid ${seen.pid} (started ${seen.startedAt})`);
+  else if (seen.instanceId !== holder.record.instanceId)
+    lose(holder, `is recorded as held by host "${seen.host}", pid ${seen.pid} (started ${seen.startedAt})`);
 }
 
 function lose(holder: Holder, what: string): void {
@@ -244,7 +285,11 @@ function stop(holder: Holder): void {
 }
 
 function lostHealth(holder: Holder): ModuleHealth {
-  return { ok: false, restartRequired: true, reason: `${holder.lost ?? ""}; this process no longer holds the database alone` };
+  return {
+    ok: false,
+    restartRequired: true,
+    reason: `${holder.lost ?? ""}; this process no longer holds the database alone`,
+  };
 }
 
 function discard(holder: Holder): void {
@@ -297,17 +342,33 @@ function readRecord(path: string): HolderRecord | undefined {
   } catch {
     return undefined;
   }
-  if (typeof value !== "object" || value === null || !("instanceId" in value && "pid" in value && "host" in value && "startedAt" in value)) return undefined;
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("instanceId" in value && "pid" in value && "host" in value && "startedAt" in value)
+  )
+    return undefined;
   const { instanceId, pid, host, startedAt } = value;
-  if (typeof instanceId !== "string" || typeof host !== "string" || typeof startedAt !== "string" || typeof pid !== "number" || !Number.isInteger(pid)) return undefined;
+  if (
+    typeof instanceId !== "string" ||
+    typeof host !== "string" ||
+    typeof startedAt !== "string" ||
+    typeof pid !== "number" ||
+    !Number.isInteger(pid)
+  )
+    return undefined;
   return { instanceId, pid, host, startedAt };
 }
 
 function refusal(file: string, lockPath: string, optOut: string): string {
   const advice = `Stop that process, or set ${optOut} to run several processes on this database on purpose.`;
   const seen = readRecord(infoPath(lockPath));
-  if (seen === undefined) return `${file} is in use by another process that has not recorded its host and PID (lock file ${lockPath}). ${advice}`;
-  const sameProcess = seen.pid === process.pid && seen.host === hostname() ? " This is this process: the lock is held by another worker thread or through another route." : "";
+  if (seen === undefined)
+    return `${file} is in use by another process that has not recorded its host and PID (lock file ${lockPath}). ${advice}`;
+  const sameProcess =
+    seen.pid === process.pid && seen.host === hostname()
+      ? " This is this process: the lock is held by another worker thread or through another route."
+      : "";
   return `${file} is in use by another process: host "${seen.host}", pid ${seen.pid}, started ${seen.startedAt} (lock file ${lockPath}).${sameProcess} ${advice}`;
 }
 
@@ -324,11 +385,19 @@ function refuseHeartbeatLock(file: string, legacyPath: string, opts: InstanceLoc
   const seen = readHeartbeat(raw);
   if (seen === undefined) {
     if (Date.now() - mtimeMs > HEARTBEAT_DEFAULT_TTL_MS) return;
-    throw new KestrelBootError(opts.module, `${file} is locked by ${legacyPath}, a heartbeat lock file of Kestrel 6 that is unreadable and was written within the last ${HEARTBEAT_DEFAULT_TTL_MS / 1000} s. ${advice}`, "instance-locked");
+    throw new KestrelBootError(
+      opts.module,
+      `${file} is locked by ${legacyPath}, a heartbeat lock file of Kestrel 6 that is unreadable and was written within the last ${HEARTBEAT_DEFAULT_TTL_MS / 1000} s. ${advice}`,
+      "instance-locked",
+    );
   }
   const expiry = Date.parse(seen.heartbeatAt) + seen.ttlMs;
   if (!(Date.now() <= expiry)) return;
-  throw new KestrelBootError(opts.module, `${file} is in use by a process of Kestrel 6: host "${seen.host}", pid ${seen.pid}, started ${seen.startedAt}, last heartbeat ${seen.heartbeatAt} (lock file ${legacyPath}); the file counts as abandoned from ${new Date(expiry).toISOString()} if no further heartbeat follows. ${advice}`, "instance-locked");
+  throw new KestrelBootError(
+    opts.module,
+    `${file} is in use by a process of Kestrel 6: host "${seen.host}", pid ${seen.pid}, started ${seen.startedAt}, last heartbeat ${seen.heartbeatAt} (lock file ${legacyPath}); the file counts as abandoned from ${new Date(expiry).toISOString()} if no further heartbeat follows. ${advice}`,
+    "instance-locked",
+  );
 }
 
 interface Heartbeat {
@@ -346,9 +415,21 @@ function readHeartbeat(raw: string): Heartbeat | undefined {
   } catch {
     return undefined;
   }
-  if (typeof value !== "object" || value === null || !("host" in value && "pid" in value && "startedAt" in value && "heartbeatAt" in value && "ttlMs" in value)) return undefined;
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("host" in value && "pid" in value && "startedAt" in value && "heartbeatAt" in value && "ttlMs" in value)
+  )
+    return undefined;
   const { host, pid, startedAt, heartbeatAt, ttlMs } = value;
-  if (typeof host !== "string" || typeof startedAt !== "string" || typeof heartbeatAt !== "string" || typeof pid !== "number" || typeof ttlMs !== "number") return undefined;
+  if (
+    typeof host !== "string" ||
+    typeof startedAt !== "string" ||
+    typeof heartbeatAt !== "string" ||
+    typeof pid !== "number" ||
+    typeof ttlMs !== "number"
+  )
+    return undefined;
   if (Number.isNaN(Date.parse(heartbeatAt)) || !Number.isFinite(ttlMs) || ttlMs <= 0) return undefined;
   return { host, pid, startedAt, heartbeatAt, ttlMs };
 }

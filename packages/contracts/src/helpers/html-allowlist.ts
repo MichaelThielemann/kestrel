@@ -1,7 +1,47 @@
 /** The tags HTML kept by the sanitizer may contain. */
 export const HTML_ALLOWED_TAGS: readonly string[] = [
-  "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code", "em", "strong", "b", "i", "u", "s", "sub", "sup", "small", "mark",
-  "ul", "ol", "li", "dl", "dt", "dd", "a", "img", "figure", "figcaption", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "span", "div",
+  "p",
+  "br",
+  "hr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "blockquote",
+  "pre",
+  "code",
+  "em",
+  "strong",
+  "b",
+  "i",
+  "u",
+  "s",
+  "sub",
+  "sup",
+  "small",
+  "mark",
+  "ul",
+  "ol",
+  "li",
+  "dl",
+  "dt",
+  "dd",
+  "a",
+  "img",
+  "figure",
+  "figcaption",
+  "table",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "th",
+  "td",
+  "caption",
+  "span",
+  "div",
 ];
 
 /** The attributes kept per tag; `*` holds those every tag may carry. */
@@ -23,7 +63,10 @@ export const HTML_IMG_SCHEMES: readonly string[] = ["http", "https", "data"];
 /** The ids kept: an ASCII letter, then up to 63 ASCII letters, digits, `-` or `_`. Any other `id` is dropped, so stored content cannot take an id that starts like a framework's own (`__…`). */
 export const HTML_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
-const LIST_VALUES: ReadonlyMap<string, RegExp> = new Map([["start", /^-?\d{1,9}$/], ["type", /^[1aAiI]$/]]);
+const LIST_VALUES: ReadonlyMap<string, RegExp> = new Map([
+  ["start", /^-?\d{1,9}$/],
+  ["type", /^[1aAiI]$/],
+]);
 
 const URL_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src"]);
 
@@ -71,7 +114,10 @@ function plainlyRelative(tagName: string, attribute: string, value: string): str
 }
 
 function forcedRel(rel: string | undefined): string {
-  const others = (rel ?? "").toLowerCase().split(/\s+/).filter((token) => token !== "" && token !== "opener" && token !== "noopener" && token !== "noreferrer");
+  const others = (rel ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((token) => token !== "" && token !== "opener" && token !== "noopener" && token !== "noreferrer");
   return ["noopener", "noreferrer", ...new Set(others)].join(" ");
 }
 
@@ -90,7 +136,10 @@ function opensInOtherContext(target: string): boolean {
  * HTML parser, only the first of two names that differ in case only is kept; the order of the attributes is kept and a
  * new `rel` comes last.
  */
-export function normalizeHtmlAttributes(tagName: string, attribs: Readonly<Record<string, string>>): Record<string, string> {
+export function normalizeHtmlAttributes(
+  tagName: string,
+  attribs: Readonly<Record<string, string>>,
+): Record<string, string> {
   const tag = tagName.toLowerCase();
   const kept = new Map<string, string>();
   const seen = new Set<string>();

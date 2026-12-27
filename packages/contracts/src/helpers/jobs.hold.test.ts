@@ -21,16 +21,24 @@ describe("holding a job", () => {
     clock = 1000;
     staysHeld.mockReset();
     db = createFakePersistence();
-    expectOk(await db.ensureCollection(JOBS, { phase: "string", generation: "number", busyAt: "number", updatedAt: "number" }));
+    expectOk(
+      await db.ensureCollection(JOBS, { phase: "string", generation: "number", busyAt: "number", updatedAt: "number" }),
+    );
     expectOk(await db.ensureCollection(NOTES, { text: "string" }));
-    job = expectOk(await db.createOne<HoldState>(JOBS, { id: "one", phase: "running", generation: 1, busyAt: 0, updatedAt: 1 }));
+    job = expectOk(
+      await db.createOne<HoldState>(JOBS, { id: "one", phase: "running", generation: 1, busyAt: 0, updatedAt: 1 }),
+    );
   });
 
   it("writes what the work answers and gives the job up", async () => {
-    expect(expectOk(await whileHeld(db, held(), options, async () => {
-      expect((await stored())?.busyAt).toBe(1000);
-      return ok({ phase: "finished" });
-    }))).toBe(true);
+    expect(
+      expectOk(
+        await whileHeld(db, held(), options, async () => {
+          expect((await stored())?.busyAt).toBe(1000);
+          return ok({ phase: "finished" });
+        }),
+      ),
+    ).toBe(true);
     expect(await stored()).toMatchObject({ phase: "finished", busyAt: 0, updatedAt: 1000 });
   });
 
@@ -47,7 +55,9 @@ describe("holding a job", () => {
     const answered = await whileHeld(db, held(), options, async (store) => {
       expectOk(await store.createOne(NOTES, { text: "before" }));
       expectOk(await db.updateOne<HoldState>(JOBS, "one", { busyAt: 5000 }));
-      expect(expectErr(await store.createOne(NOTES, { text: "after" }), "CONFLICT").message).toBe("acme/default: another process or a cancel took the job, so its entries were left as they are");
+      expect(expectErr(await store.createOne(NOTES, { text: "after" }), "CONFLICT").message).toBe(
+        "acme/default: another process or a cancel took the job, so its entries were left as they are",
+      );
       return ok({ phase: "finished" });
     });
     expect(expectOk(answered)).toBe(false);
@@ -56,8 +66,12 @@ describe("holding a job", () => {
   });
 
   it.each(["answers", "throws"] as const)("gives the job up when the work %s a failure", async (how) => {
-    const work = () => (how === "throws" ? Promise.reject(new Error("broken")) : Promise.resolve(err(failure("TRANSIENT", "broken"))));
-    const said = await whileHeld(db, held(), options, work).then((result) => expectErr(result, "TRANSIENT").message, (error: unknown) => (error instanceof Error ? error.message : ""));
+    const work = () =>
+      how === "throws" ? Promise.reject(new Error("broken")) : Promise.resolve(err(failure("TRANSIENT", "broken")));
+    const said = await whileHeld(db, held(), options, work).then(
+      (result) => expectErr(result, "TRANSIENT").message,
+      (error: unknown) => (error instanceof Error ? error.message : ""),
+    );
     expect(said).toBe("broken");
     expect((await stored())?.busyAt).toBe(0);
     expect(staysHeld).not.toHaveBeenCalled();
@@ -65,7 +79,18 @@ describe("holding a job", () => {
 
   it("tells the cause when the store refuses to give the job up", async () => {
     const cause = failure("TRANSIENT", "the disk is full");
-    expectErr(await whileHeld({ ...db, updateMany: async (...args) => ((await stored())?.busyAt === 0 ? db.updateMany(...args) : err(cause)) }, held(), options, () => Promise.resolve(err(cause))), "TRANSIENT");
+    expectErr(
+      await whileHeld(
+        {
+          ...db,
+          updateMany: async (...args) => ((await stored())?.busyAt === 0 ? db.updateMany(...args) : err(cause)),
+        },
+        held(),
+        options,
+        () => Promise.resolve(err(cause)),
+      ),
+      "TRANSIENT",
+    );
     expect(staysHeld).toHaveBeenCalledWith(cause);
   });
 });

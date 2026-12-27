@@ -61,7 +61,13 @@ export async function bootAudited(
     },
   };
   const start = (wanted: ReadonlySet<string>, run: readonly PipelineDefinition[], loaded = modules): Promise<Kestrel> =>
-    core.boot({ config: { ...config, modules: config.modules.filter((entry) => wanted.has(entry.use)), triggers: [], http: null }, modules: loaded, pipelines: run, logger, root });
+    core.boot({
+      config: { ...config, modules: config.modules.filter((entry) => wanted.has(entry.use)), triggers: [], http: null },
+      modules: loaded,
+      pipelines: run,
+      logger,
+      root,
+    });
   const audit = listed.find((entry) => stepPrefix(entry.module.name) === AUDIT_PREFIX);
   if (audit === undefined) return { kestrel: await start(uses, pipelines), cause };
   let stuck = false;
@@ -84,13 +90,19 @@ export async function bootAudited(
   try {
     const needed = audit.module.requires.flatMap((contract) => moduleClosure(listed, contract.name));
     const wanted = new Set([...uses, audit.use, ...needed]);
-    const auditOnly = Object.fromEntries(Object.entries(modules).map(([use, module]) => [use, wanted.has(use) && !uses.has(use) ? bounded(module) : module]));
+    const auditOnly = Object.fromEntries(
+      Object.entries(modules).map(([use, module]) => [
+        use,
+        wanted.has(use) && !uses.has(use) ? bounded(module) : module,
+      ]),
+    );
     const kestrel = await start(wanted, [...pipelines, { name: RECORD_STEP, steps: [RECORD_STEP] }], auditOnly);
     return kestrel.steps.has(RECORD_STEP) ? { kestrel, cause, record: recorder(kestrel, cause) } : { kestrel, cause };
   } catch (err) {
     if (err instanceof core.KestrelBootError && err.code === "instance-locked") throw err;
     const kestrel = await start(uses, pipelines);
-    const noRecordStep = err instanceof core.KestrelBootError && err.code === "unknown-step" && err.reason.includes(`"${RECORD_STEP}"`);
+    const noRecordStep =
+      err instanceof core.KestrelBootError && err.code === "unknown-step" && err.reason.includes(`"${RECORD_STEP}"`);
     return noRecordStep ? { kestrel, cause, stuck } : { kestrel, cause, stuck, unavailable: reasonOf(core, err) };
   }
 }

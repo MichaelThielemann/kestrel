@@ -3,7 +3,12 @@ import { z } from "zod";
 import { boot as bootKestrel, defineModule, KestrelBootError } from "@michaelthielemann/kestrel";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
-import { CONTENT, type Content, type ContentModel, type TypeDefinition } from "@michaelthielemann/kestrel-contracts/content";
+import {
+  CONTENT,
+  type Content,
+  type ContentModel,
+  type TypeDefinition,
+} from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { RevisionPage, RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -19,13 +24,27 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module, { configSchema } from "./module.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
-const model: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { title: "text", status: "enum" } } } };
+const model: ContentModel = {
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  types: { pages: { kind: "multi", fields: { title: "text", status: "enum" } } },
+};
 
 const IDENTITY = { id: "u1", claims: { username: "alice" } };
 
 function fakeContent(types: ContentModel["types"] = model.types): Content {
   const notImplemented = () => Promise.reject(new Error("not needed"));
-  return { model: () => ({ ...model, types }), validate: () => ({ ok: true, data: {} }), get: notImplemented, list: notImplemented, create: notImplemented, set: notImplemented, update: notImplemented, remove: notImplemented, removeTranslation: notImplemented };
+  return {
+    model: () => ({ ...model, types }),
+    validate: () => ({ ok: true, data: {} }),
+    get: notImplemented,
+    list: notImplemented,
+    create: notImplemented,
+    set: notImplemented,
+    update: notImplemented,
+    remove: notImplemented,
+    removeTranslation: notImplemented,
+  };
 }
 
 const pagesWith = (fields: TypeDefinition["fields"]): ContentModel["types"] => ({ pages: { kind: "multi", fields } });
@@ -36,7 +55,8 @@ function depsWith(providers: Map<string, unknown>): Deps {
       if (!providers.has(contract.name)) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      boundaryCast<T | undefined>(providers.get(contract.name), "host"),
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -61,13 +81,22 @@ const helpers: Record<string, Step | StepFactory> = {
   "test.identify": async (ctx: Context) => ok({ ...ctx, identity: IDENTITY }),
   "test.seed": async (ctx: Context) => ok({ ...ctx, result: { id: "p1", title: "A", status: "draft" } }),
   "test.save": async (ctx: Context) => ok({ ...ctx, result: { id: "p1", ...ctx.payload } }),
-  "test.judged": async (ctx: Context) => ok({ ...ctx, undeclaredRestore: { ...ctx.undeclaredRestore, body: [{ path: "/0", kind: "type" as const, name: "gone" }], teaser: [{ path: "/old", kind: "member" as const, name: "old" }] } }),
+  "test.judged": async (ctx: Context) =>
+    ok({
+      ...ctx,
+      undeclaredRestore: {
+        ...ctx.undeclaredRestore,
+        body: [{ path: "/0", kind: "type" as const, name: "gone" }],
+        teaser: [{ path: "/old", kind: "member" as const, name: "old" }],
+      },
+    }),
   "test.keepTitle": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title", "teaser"] } }),
   "test.verifiedUser": async (ctx: Context) => {
     const raw = ctx.payload.verifiedReassignTo;
     if (raw === undefined) return ok(ctx);
     if (raw === null) return ok({ ...ctx, verifiedUser: null });
-    if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.name !== "string") throw new Error("test.verifiedUser: verifiedReassignTo must be { id, name } or null");
+    if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.name !== "string")
+      throw new Error("test.verifiedUser: verifiedReassignTo must be { id, name } or null");
     return ok({ ...ctx, verifiedUser: { id: raw.id, name: raw.name } });
   },
 };
@@ -76,7 +105,14 @@ function run(steps: string[], input: Record<string, unknown>, instance: unknown)
   return runPipeline(definePipeline({ name: "test", steps }), input, {
     modules: [{ module, instance }],
     steps: helpers,
-    writes: { "test.identify": ["identity"], "test.seed": ["result"], "test.save": ["result"], "test.judged": ["undeclaredRestore"], "test.keepTitle": ["keptFields"], "test.verifiedUser": ["verifiedUser?"] },
+    writes: {
+      "test.identify": ["identity"],
+      "test.seed": ["result"],
+      "test.save": ["result"],
+      "test.judged": ["undeclaredRestore"],
+      "test.keepTitle": ["keptFields"],
+      "test.verifiedUser": ["verifiedUser?"],
+    },
   });
 }
 
@@ -90,7 +126,16 @@ describe("revisions/default module steps", () => {
     const listed = await run(["revisions.list:pages"], { params: { id: "p1" } }, instance);
     expect(listed.status).toBe(200);
     const [first] = page(listed.result).items;
-    expect(first).toMatchObject({ collection: "pages", documentId: "p1", locale: "de", parentId: null, kind: "save", status: "draft", live: false, label: null });
+    expect(first).toMatchObject({
+      collection: "pages",
+      documentId: "p1",
+      locale: "de",
+      parentId: null,
+      kind: "save",
+      status: "draft",
+      live: false,
+      label: null,
+    });
     expect(first?.author).toEqual({ id: "u1", name: "alice" });
     expect(page(listed.result).head).toBe(first?.id);
   });
@@ -102,16 +147,29 @@ describe("revisions/default module steps", () => {
       return page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items[0]?.author;
     };
     expect(await authorAfter(["test.seed", "revisions.record:pages"])).toEqual({ id: null, name: null });
-    expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages"])).toEqual({ id: "u1", name: "alice" });
-    expect(await authorAfter(["test.seed", "revisions.record:pages?author=schedule"])).toEqual({ id: null, name: "schedule" });
-    expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages?author=schedule"])).toEqual({ id: "u1", name: "alice" });
+    expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages"])).toEqual({
+      id: "u1",
+      name: "alice",
+    });
+    expect(await authorAfter(["test.seed", "revisions.record:pages?author=schedule"])).toEqual({
+      id: null,
+      name: "schedule",
+    });
+    expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages?author=schedule"])).toEqual({
+      id: "u1",
+      name: "alice",
+    });
   });
 
   it("refuses an author that is not a plain name at wiring, and warns about another argument while recording as before", async () => {
     const instance = await boot();
-    await expect(async () => run(["test.seed", "revisions.record:pages?author=a b"], {}, instance)).rejects.toThrow(/author must be a name/);
+    await expect(async () => run(["test.seed", "revisions.record:pages?author=a b"], {}, instance)).rejects.toThrow(
+      /author must be a name/,
+    );
     expect((await run(["test.seed", "revisions.record:pages?by=schedule"], {}, instance)).status).toBe(200);
-    expect(page((await run(["revisions.list:pages?by=schedule"], { params: { id: "p1" } }, instance)).result).total).toBe(1);
+    expect(
+      page((await run(["revisions.list:pages?by=schedule"], { params: { id: "p1" } }, instance)).result).total,
+    ).toBe(1);
     expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(0);
   });
 
@@ -120,7 +178,10 @@ describe("revisions/default module steps", () => {
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     await run(["test.seed", "revisions.record:pages"], { query: { locale: "en" } }, instance);
     expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(1);
-    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result).total).toBe(1);
+    expect(
+      page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result)
+        .total,
+    ).toBe(1);
   });
 
   it("records under * when no content model declares locales", async () => {
@@ -156,13 +217,25 @@ describe("revisions/default module steps", () => {
 
     const restoreOtherDoc = await run(["revisions.restore:pages"], { params: { id: "p2", revisionId } }, instance);
     expect(restoreOtherDoc.status).toBe(404);
-    const restoreOtherCollection = await run(["revisions.restore:posts"], { params: { id: "p1", revisionId } }, instance);
+    const restoreOtherCollection = await run(
+      ["revisions.restore:posts"],
+      { params: { id: "p1", revisionId } },
+      instance,
+    );
     expect(restoreOtherCollection.status).toBe(404);
     provesObjectBinding("revisions/default", "restore");
 
-    const labelOtherDoc = await run(["revisions.label:pages"], { params: { id: "p2", revisionId }, body: { label: "x" } }, instance);
+    const labelOtherDoc = await run(
+      ["revisions.label:pages"],
+      { params: { id: "p2", revisionId }, body: { label: "x" } },
+      instance,
+    );
     expect(labelOtherDoc.status).toBe(404);
-    const labelOtherCollection = await run(["revisions.label:posts"], { params: { id: "p1", revisionId }, body: { label: "x" } }, instance);
+    const labelOtherCollection = await run(
+      ["revisions.label:posts"],
+      { params: { id: "p1", revisionId }, body: { label: "x" } },
+      instance,
+    );
     expect(labelOtherCollection.status).toBe(404);
     provesObjectBinding("revisions/default", "label");
   });
@@ -171,9 +244,17 @@ describe("revisions/default module steps", () => {
     const instance = await boot();
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     const [older] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
-    await run(["test.save", "revisions.record:pages"], { body: { title: "B", status: "draft" }, payload: { title: "B", status: "draft" } }, instance);
+    await run(
+      ["test.save", "revisions.record:pages"],
+      { body: { title: "B", status: "draft" }, payload: { title: "B", status: "draft" } },
+      instance,
+    );
 
-    const restored = await run(["revisions.restore:pages", "test.save", "revisions.record:pages"], { params: { id: "p1", revisionId: older?.id ?? "" } }, instance);
+    const restored = await run(
+      ["revisions.restore:pages", "test.save", "revisions.record:pages"],
+      { params: { id: "p1", revisionId: older?.id ?? "" } },
+      instance,
+    );
     expect(restored.status).toBe(200);
     expect(restored.result).toMatchObject({ id: "p1", title: "A", status: "draft", locale: "de" });
 
@@ -195,7 +276,12 @@ describe("revisions/default module steps", () => {
     const after = await bootOn(db, {}, fakeContent(pagesWith({ title: "text", status: "enum", author: "text" })));
     const restored = await run(["revisions.restore:pages", "test.save", "revisions.reportRestore"], { params }, after);
     expect(restored.status).toBe(200);
-    expect(restored.result).toMatchObject({ id: "p1", title: "A", status: "draft", restore: { revisionId: only?.id, dropped: ["teaser"], missing: ["author"] } });
+    expect(restored.result).toMatchObject({
+      id: "p1",
+      title: "A",
+      status: "draft",
+      restore: { revisionId: only?.id, dropped: ["teaser"], missing: ["author"] },
+    });
     expect(restored.result).not.toHaveProperty("teaser");
   });
 
@@ -208,7 +294,10 @@ describe("revisions/default module steps", () => {
 
     const after = await bootOn(db, {}, fakeContent(pagesWith({ title: "text", status: "enum", author: "text" })));
     const read = await run(["revisions.read:pages"], { params: { id: "p1", revisionId: only?.id ?? "" } }, after);
-    expect(read.result).toMatchObject({ snapshot: fields, restore: { revisionId: only?.id, dropped: ["teaser"], missing: ["author"] } });
+    expect(read.result).toMatchObject({
+      snapshot: fields,
+      restore: { revisionId: only?.id, dropped: ["teaser"], missing: ["author"] },
+    });
   });
 
   it("hands the snapshot over untouched and reports nothing when no content model is known", async () => {
@@ -218,7 +307,11 @@ describe("revisions/default module steps", () => {
     const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
     const params = { id: "p1", revisionId: only?.id ?? "" };
 
-    const restored = await run(["revisions.restore:pages", "test.save", "revisions.reportRestore"], { params }, instance);
+    const restored = await run(
+      ["revisions.restore:pages", "test.save", "revisions.reportRestore"],
+      { params },
+      instance,
+    );
     expect(restored.result).toMatchObject({ teaser: "T" });
     expect(restored.result).not.toHaveProperty("restore");
     expect((await run(["revisions.read:pages"], { params }, instance)).result).not.toHaveProperty("restore");
@@ -228,7 +321,11 @@ describe("revisions/default module steps", () => {
     const instance = await boot({}, fakeContent(pagesWith({ title: "text" })));
     await run(["test.seed", "revisions.record:posts"], {}, instance);
     const [only] = page((await run(["revisions.list:posts"], { params: { id: "p1" } }, instance)).result).items;
-    const restored = await run(["revisions.restore:posts", "test.save", "revisions.reportRestore"], { params: { id: "p1", revisionId: only?.id ?? "" } }, instance);
+    const restored = await run(
+      ["revisions.restore:posts", "test.save", "revisions.reportRestore"],
+      { params: { id: "p1", revisionId: only?.id ?? "" } },
+      instance,
+    );
     expect(restored.result).toMatchObject({ status: "draft" });
     expect(restored.result).not.toHaveProperty("restore");
   });
@@ -237,15 +334,31 @@ describe("revisions/default module steps", () => {
     const db = createFakePersistence();
     const instance = await bootOn(db, {}, fakeContent(pagesWith({ title: "text", body: "json", teaser: "json" })));
     const fields = { title: "A", body: [{ type: "gone" }], teaser: { old: 1 } };
-    await run(["test.save", "revisions.record:pages"], { body: fields, payload: fields, params: { locale: "en" } }, instance);
-    const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1", locale: "en" } }, instance)).result).items;
+    await run(
+      ["test.save", "revisions.record:pages"],
+      { body: fields, payload: fields, params: { locale: "en" } },
+      instance,
+    );
+    const [only] = page(
+      (await run(["revisions.list:pages"], { params: { id: "p1", locale: "en" } }, instance)).result,
+    ).items;
     const params = { id: "p1", revisionId: only?.id ?? "" };
     const steps = ["revisions.restore:pages", "test.judged", "test.save", "revisions.reportRestore"];
-    const place = { body: { path: "/body/0", kind: "type", name: "gone" }, teaser: { path: "/teaser/old", kind: "member", name: "old" } };
+    const place = {
+      body: { path: "/body/0", kind: "type", name: "gone" },
+      teaser: { path: "/teaser/old", kind: "member", name: "old" },
+    };
 
-    expect((await run(steps, { params }, instance)).result).toMatchObject({ body: fields.body, restore: { dropped: [] }, _undeclared: { locale: "en", places: [place.body, place.teaser], total: 2 } });
+    expect((await run(steps, { params }, instance)).result).toMatchObject({
+      body: fields.body,
+      restore: { dropped: [] },
+      _undeclared: { locale: "en", places: [place.body, place.teaser], total: 2 },
+    });
     const seenInPart = (await run(["test.keepTitle", ...steps], { params }, instance)).result;
-    expect(seenInPart).toMatchObject({ restore: { notice: { code: "kept-fields" } }, _undeclared: { locale: "en", places: [place.teaser], total: 1 } });
+    expect(seenInPart).toMatchObject({
+      restore: { notice: { code: "kept-fields" } },
+      _undeclared: { locale: "en", places: [place.teaser], total: 1 },
+    });
 
     const withoutModel = (await run(steps, { params }, await bootOn(db, {}, null))).result;
     expect(withoutModel).toMatchObject({ _undeclared: { total: 2 } });
@@ -257,7 +370,11 @@ describe("revisions/default module steps", () => {
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
     expect(only?.skipped).toBe(true);
-    const restored = await run(["revisions.restore:pages"], { params: { id: "p1", revisionId: only?.id ?? "" } }, instance);
+    const restored = await run(
+      ["revisions.restore:pages"],
+      { params: { id: "p1", revisionId: only?.id ?? "" } },
+      instance,
+    );
     expect(restored.status).toBe(409);
     expect(restored.code).toBe("CONFLICT");
   });
@@ -267,8 +384,12 @@ describe("revisions/default module steps", () => {
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
     const params = { id: "p1", revisionId: only?.id ?? "" };
-    expect(summary((await run(["revisions.label:pages"], { params, body: { label: "launch" } }, instance)).result).label).toBe("launch");
-    expect(summary((await run(["revisions.label:pages"], { params, body: { label: null } }, instance)).result).label).toBeNull();
+    expect(
+      summary((await run(["revisions.label:pages"], { params, body: { label: "launch" } }, instance)).result).label,
+    ).toBe("launch");
+    expect(
+      summary((await run(["revisions.label:pages"], { params, body: { label: null } }, instance)).result).label,
+    ).toBeNull();
     const invalid = await run(["revisions.label:pages"], { params, body: { label: 5 } }, instance);
     expect(invalid.status).toBe(400);
     expect(invalid.code).toBe("VALIDATION");
@@ -278,11 +399,25 @@ describe("revisions/default module steps", () => {
     const instance = await boot();
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
-    const label = async (name: string) => (await run(["revisions.label:pages"], { params: { id: "p1", revisionId: only?.id ?? "" }, body: { label: name } }, instance)).result;
+    const label = async (name: string) =>
+      (
+        await run(
+          ["revisions.label:pages"],
+          { params: { id: "p1", revisionId: only?.id ?? "" }, body: { label: name } },
+          instance,
+        )
+      ).result;
     expect(await label("  Launch\t\u0007 ")).toMatchObject({ label: "  Launch\t\u0007 " });
     expect(await label("  ")).toMatchObject({ label: "  " });
     const corrected = await label(" La\u0000unch\ud800");
-    expect(corrected).toMatchObject({ label: " Launch", _corrected: { corrections: [{ path: "/label", changes: ["control-characters"], removed: ["U+0000", "U+D800"], written: " Launch" }] } });
+    expect(corrected).toMatchObject({
+      label: " Launch",
+      _corrected: {
+        corrections: [
+          { path: "/label", changes: ["control-characters"], removed: ["U+0000", "U+D800"], written: " Launch" },
+        ],
+      },
+    });
     const [stored] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
     expect(stored?.label).toBe(" Launch");
     expect(summary(await label("")).label).toBeNull();
@@ -301,8 +436,13 @@ describe("revisions/default module steps", () => {
     const instance = await boot();
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     await run(["test.seed", "revisions.record:pages"], { query: { locale: "en" } }, instance);
-    expect((await run(["revisions.removeTranslation:pages"], { params: { id: "p1", locale: "en" } }, instance)).status).toBe(200);
-    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result).total).toBe(0);
+    expect(
+      (await run(["revisions.removeTranslation:pages"], { params: { id: "p1", locale: "en" } }, instance)).status,
+    ).toBe(200);
+    expect(
+      page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result)
+        .total,
+    ).toBe(0);
     expect((await run(["revisions.remove:pages"], { params: { id: "p1" } }, instance)).status).toBe(200);
     expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(0);
   });
@@ -311,12 +451,21 @@ describe("revisions/default module steps", () => {
     const instance = await boot({}, { ...fakeContent(), get: () => Promise.resolve(ok(null)) });
     await run(["test.seed", "revisions.record:pages"], {}, instance);
     await run(["test.seed", "revisions.record:pages"], { query: { locale: "en" } }, instance);
-    const selected = (entries: Array<Record<string, unknown>>) => ({ "test.select": async (ctx: Context) => ok({ ...ctx, result: { entries, skipped: [] } }) });
+    const selected = (entries: Array<Record<string, unknown>>) => ({
+      "test.select": async (ctx: Context) => ok({ ...ctx, result: { entries, skipped: [] } }),
+    });
     const withSelection = (entries: Array<Record<string, unknown>>) =>
-      runPipeline(definePipeline({ name: "test", steps: ["test.select", "revisions.removeTrashed:pages"] }), {}, { modules: [{ module, instance }], steps: selected(entries), writes: { "test.select": ["result"] } });
+      runPipeline(
+        definePipeline({ name: "test", steps: ["test.select", "revisions.removeTrashed:pages"] }),
+        {},
+        { modules: [{ module, instance }], steps: selected(entries), writes: { "test.select": ["result"] } },
+      );
     const ref = (locale: string | null) => ({ id: "e1", type: "pages", documentId: "p1", kind: "translation", locale });
     expect((await withSelection([ref("en"), { ...ref("en"), type: "other", documentId: "p9" }])).status).toBe(200);
-    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result).total).toBe(0);
+    expect(
+      page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result)
+        .total,
+    ).toBe(0);
     expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(1);
     expect((await withSelection([ref(null)])).status).toBe(200);
     expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(0);
@@ -324,16 +473,35 @@ describe("revisions/default module steps", () => {
   });
 
   it("removeTrashed keeps the revisions of a locale whose translation is stored again", async () => {
-    const content = { ...fakeContent(), get: () => Promise.resolve(ok({ id: "p1", createdAt: 1, updatedAt: 1, _translations: { de: true, en: true } })) };
+    const content = {
+      ...fakeContent(),
+      get: () => Promise.resolve(ok({ id: "p1", createdAt: 1, updatedAt: 1, _translations: { de: true, en: true } })),
+    };
     const instance = await boot({}, content);
     await run(["test.seed", "revisions.record:pages"], { query: { locale: "en" } }, instance);
-    const res = await runPipeline(definePipeline({ name: "test", steps: ["test.select", "revisions.removeTrashed:pages"] }), {}, {
-      modules: [{ module, instance }],
-      steps: { "test.select": async (ctx: Context) => ok({ ...ctx, result: { entries: [{ id: "e1", type: "pages", documentId: "p1", kind: "translation", locale: "en" }], skipped: [] } }) },
-      writes: { "test.select": ["result"] },
-    });
+    const res = await runPipeline(
+      definePipeline({ name: "test", steps: ["test.select", "revisions.removeTrashed:pages"] }),
+      {},
+      {
+        modules: [{ module, instance }],
+        steps: {
+          "test.select": async (ctx: Context) =>
+            ok({
+              ...ctx,
+              result: {
+                entries: [{ id: "e1", type: "pages", documentId: "p1", kind: "translation", locale: "en" }],
+                skipped: [],
+              },
+            }),
+        },
+        writes: { "test.select": ["result"] },
+      },
+    );
     expect(res.status).toBe(200);
-    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result).total).toBe(1);
+    expect(
+      page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result)
+        .total,
+    ).toBe(1);
   });
 
   it("reassignAuthor moves a history to the user a preceding step verified, ignoring payload.reassignTo", async () => {
@@ -341,7 +509,10 @@ describe("revisions/default module steps", () => {
     await run(["test.identify", "test.seed", "revisions.record:pages"], {}, instance);
     const reassigned = await run(
       ["test.verifiedUser", "revisions.reassignAuthor"],
-      { params: { id: "u1" }, payload: { reassignTo: { id: "u3", name: "ignored" }, verifiedReassignTo: { id: "u2", name: "bob" } } },
+      {
+        params: { id: "u1" },
+        payload: { reassignTo: { id: "u3", name: "ignored" }, verifiedReassignTo: { id: "u2", name: "bob" } },
+      },
       instance,
     );
     expect(reassigned.status).toBe(200);
@@ -354,22 +525,42 @@ describe("revisions/default module steps", () => {
   it("reassignAuthor anonymises when the preceding step verifies no target, and repeats without effect", async () => {
     const instance = await boot();
     await run(["test.identify", "test.seed", "revisions.record:pages"], {}, instance);
-    const first = await run(["test.verifiedUser", "revisions.reassignAuthor"], { params: { id: "u1" }, payload: { verifiedReassignTo: null } }, instance);
+    const first = await run(
+      ["test.verifiedUser", "revisions.reassignAuthor"],
+      { params: { id: "u1" }, payload: { verifiedReassignTo: null } },
+      instance,
+    );
     expect(first.result).toEqual({ from: "u1", to: null, revisions: 1 });
-    const again = await run(["test.verifiedUser", "revisions.reassignAuthor"], { params: { id: "u1" }, payload: { verifiedReassignTo: null } }, instance);
+    const again = await run(
+      ["test.verifiedUser", "revisions.reassignAuthor"],
+      { params: { id: "u1" }, payload: { verifiedReassignTo: null } },
+      instance,
+    );
     expect(again.status).toBe(200);
     expect(again.result).toEqual({ from: "u1", to: null, revisions: 0 });
-    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items[0]?.author).toEqual({ id: null, name: null });
+    expect(
+      page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items[0]?.author,
+    ).toEqual({ id: null, name: null });
   });
 
   it("reassignAuthor rejects the former author again, and a missing id", async () => {
     const instance = await boot();
     await run(["test.identify", "test.seed", "revisions.record:pages"], {}, instance);
-    const itself = await run(["test.verifiedUser", "revisions.reassignAuthor"], { params: { id: "u1" }, payload: { verifiedReassignTo: { id: "u1", name: "alice" } } }, instance);
+    const itself = await run(
+      ["test.verifiedUser", "revisions.reassignAuthor"],
+      { params: { id: "u1" }, payload: { verifiedReassignTo: { id: "u1", name: "alice" } } },
+      instance,
+    );
     expect(itself).toMatchObject({ status: 400, code: "VALIDATION" });
-    const noId = await run(["test.verifiedUser", "revisions.reassignAuthor"], { payload: { verifiedReassignTo: null } }, instance);
+    const noId = await run(
+      ["test.verifiedUser", "revisions.reassignAuthor"],
+      { payload: { verifiedReassignTo: null } },
+      instance,
+    );
     expect(noId).toMatchObject({ status: 400, code: "VALIDATION" });
-    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items[0]?.author).toEqual({ id: "u1", name: "alice" });
+    expect(
+      page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items[0]?.author,
+    ).toEqual({ id: "u1", name: "alice" });
   });
 
   it("reassignAuthor is a wiring error without a preceding step providing verifiedUser", async () => {
@@ -414,13 +605,26 @@ describe("revisions/default restore against the real content/default", () => {
     const after = await wire(db, { title: "text", status: "text", author: "text" });
     const edited = { title: "B", status: "published", author: "Bob" };
     expect((await after(["content.update:pages"], { params: { id }, body: edited, payload: edited })).status).toBe(200);
-    const rejected = await after(["content.update:pages"], { params: { id }, body: { teaser: "T" }, payload: { teaser: "T" } });
+    const rejected = await after(["content.update:pages"], {
+      params: { id },
+      body: { teaser: "T" },
+      payload: { teaser: "T" },
+    });
     expect(rejected.status).toBe(400);
     expect(rejected.error).toContain("teaser");
 
-    const restored = await after(["revisions.restore:pages", "content.update:pages", "revisions.record:pages", "revisions.reportRestore"], { params: { id, revisionId } });
+    const restored = await after(
+      ["revisions.restore:pages", "content.update:pages", "revisions.record:pages", "revisions.reportRestore"],
+      { params: { id, revisionId } },
+    );
     expect(restored.status).toBe(200);
-    expect(restored.result).toMatchObject({ id, title: "A", status: "draft", author: "Bob", restore: { revisionId, dropped: ["teaser"], missing: ["author"] } });
+    expect(restored.result).toMatchObject({
+      id,
+      title: "A",
+      status: "draft",
+      author: "Bob",
+      restore: { revisionId, dropped: ["teaser"], missing: ["author"] },
+    });
     expect(document(restored.result)).not.toHaveProperty("teaser");
 
     const listed = page((await after(["revisions.list:pages"], { params: { id } })).result);
@@ -431,7 +635,10 @@ describe("revisions/default restore against the real content/default", () => {
 describe("revisions/default: atomicSafe is pinned", () => {
   it("matches the shipped table", async () => {
     const instance = await boot();
-    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(module.describe!(instance), "host");
+    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(
+      module.describe!(instance),
+      "host",
+    );
     const expected: Record<string, boolean> = {
       record: true,
       remove: true,
@@ -464,7 +671,13 @@ describe("revisions/default: a collection the content model does not know", () =
     const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
     const providers = new Map<string, unknown>([[PERSISTENCE.name, createFakePersistence()]]);
     if (content !== null) providers.set(CONTENT.name, content);
-    const deps = { ...depsWith(providers), logger: { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) } };
+    const deps = {
+      ...depsWith(providers),
+      logger: {
+        ...silentLogger,
+        warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }),
+      },
+    };
     const instance = await module.setup(configSchema.parse({}), deps);
     return { steps: module.steps!(instance), warnings };
   };
@@ -484,7 +697,10 @@ describe("revisions/default: a collection the content model does not know", () =
     const { steps, warnings } = await bootLogging(fakeContent());
     steps.record("pages?by=schedule");
     expect(warnings[0]?.message).toContain('revisions.record:pages?by=schedule: unknown argument "by"');
-    expect(warnings.map((w) => w.data)).toContainEqual({ step: "revisions.record:pages?by=schedule", collection: "pages?by=schedule" });
+    expect(warnings.map((w) => w.data)).toContainEqual({
+      step: "revisions.record:pages?by=schedule",
+      collection: "pages?by=schedule",
+    });
   });
 
   it("stays silent for a collection of the model and without a content provider", async () => {
@@ -500,7 +716,11 @@ describe("revisions/default: a collection the content model does not know", () =
 
   it("still records and lists revisions of a collection outside the model", async () => {
     const instance = await boot();
-    const saved = await run(["test.identify", "test.seed", "revisions.record:notes"], { params: { id: "p1" } }, instance);
+    const saved = await run(
+      ["test.identify", "test.seed", "revisions.record:notes"],
+      { params: { id: "p1" } },
+      instance,
+    );
     expect(saved.status).toBe(200);
     const listed = await run(["revisions.list:notes"], { params: { id: "p1" } }, instance);
     expect(page(listed.result).items).toHaveLength(1);
@@ -530,15 +750,41 @@ describe("revisions/default: record and the step that writes the identity", () =
       identify: async (ctx: Context) => ok({ ...ctx, identity: IDENTITY }),
     }),
     describe: () => ({
-      save: { effect: "write", summary: "saves a document", reads: [], writes: ["result"], output: { type: "object", additionalProperties: true } },
-      identify: { effect: "none", summary: "identifies the caller when there is one", reads: [], writes: ["identity?"] },
+      save: {
+        effect: "write",
+        summary: "saves a document",
+        reads: [],
+        writes: ["result"],
+        output: { type: "object", additionalProperties: true },
+      },
+      identify: {
+        effect: "none",
+        summary: "identifies the caller when there is one",
+        reads: [],
+        writes: ["identity?"],
+      },
     }),
   });
   const bootOrdered = (steps: string[]) =>
     bootKestrel({
-      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "./probe.ts" }, { use: "@michaelthielemann/kestrel-revisions-default", config: {} }], triggers: [], http: null },
-      modules: { "./persistence-fake.ts": persistence, "./probe.ts": probe, "@michaelthielemann/kestrel-revisions-default": module },
-      pipelines: [definePipeline({ name: "savePage", steps }), definePipeline({ name: "listRevisions", steps: ["revisions.list:pages"] })],
+      config: {
+        modules: [
+          { use: "./persistence-fake.ts" },
+          { use: "./probe.ts" },
+          { use: "@michaelthielemann/kestrel-revisions-default", config: {} },
+        ],
+        triggers: [],
+        http: null,
+      },
+      modules: {
+        "./persistence-fake.ts": persistence,
+        "./probe.ts": probe,
+        "@michaelthielemann/kestrel-revisions-default": module,
+      },
+      pipelines: [
+        definePipeline({ name: "savePage", steps }),
+        definePipeline({ name: "listRevisions", steps: ["revisions.list:pages"] }),
+      ],
       logger: silentLogger,
     });
 
@@ -549,7 +795,9 @@ describe("revisions/default: record and the step that writes the identity", () =
     );
     expect(failure).toBeInstanceOf(KestrelBootError);
     expect(failure).toMatchObject({ code: "optional-read-order" });
-    expect(String(failure)).toContain('step "revisions.record:pages" optionally reads "identity" but step "probe.identify" writes it later');
+    expect(String(failure)).toContain(
+      'step "revisions.record:pages" optionally reads "identity" but step "probe.identify" writes it later',
+    );
   });
 
   it("boots revisions.record after the step that writes the identity and records its author", async () => {
@@ -578,13 +826,26 @@ describe("revisions/default: content writes without a revision step", () => {
       config: {
         modules: [
           { use: "./persistence-fake.ts" },
-          { use: "@michaelthielemann/kestrel-content-default", config: { types: { pages: { kind: "multi", fields: { title: "text" } }, notes: { kind: "multi", fields: { title: "text" } } }, ...(trash ? { trashRetentionDays: 30 } : {}) } },
+          {
+            use: "@michaelthielemann/kestrel-content-default",
+            config: {
+              types: {
+                pages: { kind: "multi", fields: { title: "text" } },
+                notes: { kind: "multi", fields: { title: "text" } },
+              },
+              ...(trash ? { trashRetentionDays: 30 } : {}),
+            },
+          },
           { use: "@michaelthielemann/kestrel-revisions-default", config: {} },
         ],
         triggers: [],
         http: null,
       },
-      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-revisions-default": module },
+      modules: {
+        "./persistence-fake.ts": persistence,
+        "@michaelthielemann/kestrel-content-default": contentModule,
+        "@michaelthielemann/kestrel-revisions-default": module,
+      },
       pipelines: Object.entries(pipelines).map(([name, steps]) => definePipeline({ name, steps })),
       logger: silentLogger,
     });
@@ -602,7 +863,8 @@ describe("revisions/default: content writes without a revision step", () => {
         module: "revisions/default",
         check: "write-without-revision",
         pipeline: "updatePage",
-        message: 'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; a save through it records no revision',
+        message:
+          'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; a save through it records no revision',
         hint: "add revisions.record:pages after content.update:pages",
       },
     ]);
@@ -610,18 +872,22 @@ describe("revisions/default: content writes without a revision step", () => {
   });
 
   it("warns for a purge of the content trash of a recorded type that drops no revisions", async () => {
-    const kestrel = await bootWith({
-      createPage: ["content.create:pages", "revisions.record:pages"],
-      purgePages: ["content.selectAllTrash:pages", "content.purgeTrash:pages"],
-      purgeNotes: ["content.selectAllTrash:notes", "content.purgeTrash:notes"],
-    }, true);
+    const kestrel = await bootWith(
+      {
+        createPage: ["content.create:pages", "revisions.record:pages"],
+        purgePages: ["content.selectAllTrash:pages", "content.purgeTrash:pages"],
+        purgeNotes: ["content.selectAllTrash:notes", "content.purgeTrash:notes"],
+      },
+      true,
+    );
     expect(kestrel.warnings.filter((warning) => warning.code === "module-warning")).toEqual([
       {
         code: "module-warning",
         module: "revisions/default",
         check: "write-without-revision",
         pipeline: "purgePages",
-        message: 'pipeline "purgePages" runs content.purgeTrash:pages without revisions.removeTrashed:pages; the revisions of what it deletes for good stay',
+        message:
+          'pipeline "purgePages" runs content.purgeTrash:pages without revisions.removeTrashed:pages; the revisions of what it deletes for good stay',
         hint: "to delete those revisions as well, run revisions.removeTrashed:pages before content.purgeTrash:pages",
       },
     ]);
@@ -629,10 +895,13 @@ describe("revisions/default: content writes without a revision step", () => {
   });
 
   it("stays silent for a purge that drops the revisions of what it deletes", async () => {
-    const kestrel = await bootWith({
-      createPage: ["content.create:pages", "revisions.record:pages"],
-      purgePages: ["content.selectAllTrash:pages", "revisions.removeTrashed:pages", "content.purgeTrash:pages"],
-    }, true);
+    const kestrel = await bootWith(
+      {
+        createPage: ["content.create:pages", "revisions.record:pages"],
+        purgePages: ["content.selectAllTrash:pages", "revisions.removeTrashed:pages", "content.purgeTrash:pages"],
+      },
+      true,
+    );
     expect(kestrel.warnings.filter((warning) => warning.code === "module-warning")).toEqual([]);
     await kestrel.stop();
   });

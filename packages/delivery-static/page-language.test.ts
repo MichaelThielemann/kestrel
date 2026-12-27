@@ -53,7 +53,9 @@ function memoryBlobs(): Blobstore & { files: Map<string, string> } {
       throw new Error("not used");
     },
     async list(prefix) {
-      return ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, file]) => ({ key, size: file.length })));
+      return ok(
+        [...files].filter(([key]) => key.startsWith(prefix)).map(([key, file]) => ({ key, size: file.length })),
+      );
     },
   };
 }
@@ -71,8 +73,14 @@ async function site(options: { fallback?: boolean } = {}) {
     formats: () => ["html"],
     async render({ path, document }) {
       rendered.set(path, document);
-      const robots = isRecord(document.seo) && document.seo.noindex === true ? '<meta name="robots" content="noindex">' : "";
-      return ok({ kind: "rendered", data: `<html><head>${robots}</head><body><main><h1>${text(document.title)}</h1><p>${text(document.teaser)}</p>${text(document.body)}</main></body></html>`, contentType: "text/html", extension: "html" });
+      const robots =
+        isRecord(document.seo) && document.seo.noindex === true ? '<meta name="robots" content="noindex">' : "";
+      return ok({
+        kind: "rendered",
+        data: `<html><head>${robots}</head><body><main><h1>${text(document.title)}</h1><p>${text(document.teaser)}</p>${text(document.body)}</main></body></html>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const config = configSchema.parse({
@@ -84,12 +92,35 @@ async function site(options: { fallback?: boolean } = {}) {
     dependencies: { render: "events" },
     ...options,
   });
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
+  const delivery = await createDeliveryStatic(config, {
+    content,
+    site: createSiteDefault(content),
+    renderer,
+    blobs,
+    db,
+    logger: silentLogger,
+    events: { emit: async () => {}, on: () => () => {} },
+  });
   instances.push(delivery);
   for (const type of ["pages", "posts"]) {
-    const german = { slug: `${type}-buero`, title: "Büro", status: "published", teaser: "Neuigkeiten", body: "<p>Unser Büro</p>", accent: "green", seo: { title: "Suchtitel", description: "Suchtext", noindex: true } };
+    const german = {
+      slug: `${type}-buero`,
+      title: "Büro",
+      status: "published",
+      teaser: "Neuigkeiten",
+      body: "<p>Unser Büro</p>",
+      accent: "green",
+      seo: { title: "Suchtitel", description: "Suchtext", noindex: true },
+    };
     const { id } = expectOk(await content.create(type, german, { locale: "de" }));
-    expectOk(await content.update(type, id, { slug: `${type}-office`, title: "Office", status: "published" }, { locale: "en" }));
+    expectOk(
+      await content.update(
+        type,
+        id,
+        { slug: `${type}-office`, title: "Office", status: "published" },
+        { locale: "en" },
+      ),
+    );
     expectOk(await delivery.publish(type, id));
   }
   expectOk(await delivery.exportIndexes());
@@ -99,15 +130,24 @@ async function site(options: { fallback?: boolean } = {}) {
 }
 
 describe("a page in one language", () => {
-  it.each(["pages", "posts"])("is rendered with its own values and those all languages share, never with the default language's (%s)", async (type) => {
-    const { files, rendered } = await site();
-    expect(rendered.get(`/en/${type}-office`)).toMatchObject({ title: "Office", teaser: null, body: null, seo: null, accent: "green" });
-    const html = files.get(`en/${type}-office/index.html`);
-    expect(html).toContain("<h1>Office</h1>");
-    expect(html).not.toMatch(GERMAN);
-    expect(html).not.toContain("noindex");
-    expect(files.get(`${type}-buero/index.html`)).toContain("noindex");
-  });
+  it.each(["pages", "posts"])(
+    "is rendered with its own values and those all languages share, never with the default language's (%s)",
+    async (type) => {
+      const { files, rendered } = await site();
+      expect(rendered.get(`/en/${type}-office`)).toMatchObject({
+        title: "Office",
+        teaser: null,
+        body: null,
+        seo: null,
+        accent: "green",
+      });
+      const html = files.get(`en/${type}-office/index.html`);
+      expect(html).toContain("<h1>Office</h1>");
+      expect(html).not.toMatch(GERMAN);
+      expect(html).not.toContain("noindex");
+      expect(files.get(`${type}-buero/index.html`)).toContain("noindex");
+    },
+  );
 
   it("stands in the index files with its own texts, also where the default language is hidden from search engines", async () => {
     const { files } = await site();
@@ -121,7 +161,11 @@ describe("a page in one language", () => {
 
   it("takes them from the default language where the config asks for the fallback", async () => {
     const { files, rendered } = await site({ fallback: true });
-    expect(rendered.get("/en/pages-office")).toMatchObject({ title: "Office", teaser: "Neuigkeiten", _locales: { title: "en", teaser: "de" } });
+    expect(rendered.get("/en/pages-office")).toMatchObject({
+      title: "Office",
+      teaser: "Neuigkeiten",
+      _locales: { title: "en", teaser: "de" },
+    });
     expect(files.get("en/pages-office/index.html")).toContain("noindex");
     expect(files.has("sitemap.xml")).toBe(false);
   });

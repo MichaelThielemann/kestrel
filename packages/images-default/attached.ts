@@ -41,7 +41,18 @@ export function attachedOf(stored: StoredPicture, pathOf: (row: Variant) => stri
   const variants = rows.flatMap((row): AttachedVariant[] => {
     if (row.state === "planned") return [];
     const crop = typeof row.renderedCrop === "string" ? parseCrop(row.renderedCrop) : null;
-    return [{ size: row.size, width: row.width, height: row.height, format: row.format, bytes: row.bytes, state: row.state, path: pathOf(row), crop }];
+    return [
+      {
+        size: row.size,
+        width: row.width,
+        height: row.height,
+        format: row.format,
+        bytes: row.bytes,
+        state: row.state,
+        path: pathOf(row),
+        crop,
+      },
+    ];
   });
   variants.sort((a, b) => (a.size < b.size ? -1 : a.size > b.size ? 1 : 0));
   return {

@@ -5,7 +5,18 @@ import { nextTurn, sha256 } from "./encoding.ts";
 import { createIndexFiles, type ExportCount, type IndexCandidate, type SeenPages } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Delivery, DeliveryError, ExportOutcome, PagesWithoutText, StateRow, StatusRow } from "./types.ts";
-import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
+import {
+  APPLIED_OPTIONS,
+  INDEXES_OUTCOME,
+  INDEXES_REQUESTED,
+  LLMS_FULL_OUTCOME,
+  MARKABLE,
+  PENDING_OPTIONS,
+  SEARCH_FILE,
+  SEARCH_OUTCOME,
+  STATE,
+  STATUS,
+} from "./constants.ts";
 import { failedOutcome, hashesOf, keyFor, sourceOf, transientOnly } from "./helpers.ts";
 import { EARLIER_EXPORT_ERROR } from "./leftfiles.ts";
 import { deliveryReasonOf } from "./reasons.ts";
@@ -52,14 +63,34 @@ interface OwnExport {
 }
 
 export function createExportfiles(rt: Runtime) {
-  const { config, content, blobs, db, logger, now, dependencies, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, searchCollections, state } = rt.env;
-  const { siteRules, dbFailure, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords } = rt.base;
+  const {
+    config,
+    content,
+    blobs,
+    db,
+    logger,
+    now,
+    dependencies,
+    model,
+    locales,
+    siteUrl,
+    robots,
+    deliveredTypes,
+    deliveredLocales,
+    claimTtlMs,
+    searchCollections,
+    state,
+  } = rt.env;
+  const { siteRules, dbFailure, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords } =
+    rt.base;
 
   const filterFor = (type: string): Filter => siteRules(type).filter;
 
   const htmlKeyOf = (row: StatusRow, path: string): string => {
     const recordedHtml = row.writtenKeys?.html;
-    return recordedHtml !== undefined && rt.removal.underPath(recordedHtml, path) ? recordedHtml : keyFor(config.prefix, path, "html");
+    return recordedHtml !== undefined && rt.removal.underPath(recordedHtml, path)
+      ? recordedHtml
+      : keyFor(config.prefix, path, "html");
   };
 
   const candidateOf = (row: StatusRow, path: string, rowState: "live" | "error"): IndexCandidate => ({
@@ -72,7 +103,9 @@ export function createExportfiles(rt: Runtime) {
     htmlKey: htmlKeyOf(row, path),
     version: String(row.version),
     source: String(sourceOf(row) ?? `version ${row.version}`),
-    ...(row.version === null ? {} : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path))?.count ?? 0}` }),
+    ...(row.version === null
+      ? {}
+      : { revision: `${row.version}.${state.outputWrites.get(htmlKeyOf(row, path))?.count ?? 0}` }),
     htmlHashes: hashesOf(row)?.[htmlKeyOf(row, path)],
     writtenFor: () => state.outputWrites.get(htmlKeyOf(row, path))?.rowId,
     html: async () => {
@@ -83,7 +116,17 @@ export function createExportfiles(rt: Runtime) {
   });
 
   const indexFiles = createIndexFiles(
-    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, search: { ...config.search, collections: searchCollections }, unlistedPaths: config.unlistedPaths, prefix: config.prefix, precompress: config.precompress, claimTtlMs },
+    {
+      siteUrl,
+      sitemap: config.sitemap,
+      robots,
+      llms: config.llms,
+      search: { ...config.search, collections: searchCollections },
+      unlistedPaths: config.unlistedPaths,
+      prefix: config.prefix,
+      precompress: config.precompress,
+      claimTtlMs,
+    },
     {
       content,
       blobs,
@@ -101,13 +144,18 @@ export function createExportfiles(rt: Runtime) {
         return async (type, visit) => {
           const waiting = await visitWaiting(type, visit);
           if (isErr(waiting)) return waiting;
-          return pagedRows({ type, state: { in: MARKABLE }, path: { ne: null }, locale: { in: deliveredLocales } }, async (rows) => {
-            const page: IndexCandidate[] = [];
-            for (const row of rows) if (row.path !== null && (row.state === "live" || row.state === "error")) page.push(candidateOf(row, row.path, row.state));
-            const visited = await visit(page);
-            if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
-            return ok();
-          });
+          return pagedRows(
+            { type, state: { in: MARKABLE }, path: { ne: null }, locale: { in: deliveredLocales } },
+            async (rows) => {
+              const page: IndexCandidate[] = [];
+              for (const row of rows)
+                if (row.path !== null && (row.state === "live" || row.state === "error"))
+                  page.push(candidateOf(row, row.path, row.state));
+              const visited = await visit(page);
+              if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
+              return ok();
+            },
+          );
         };
       },
       publishedExists: () => rt.orphans.publishedWithoutRow("withheld"),
@@ -117,11 +165,19 @@ export function createExportfiles(rt: Runtime) {
       interleave: () => rt.scheduler.runDueIndexes(),
       locales: deliveredLocales,
       searchRecords: fileRecords(SEARCH_FILE),
-      onSearchBehind: async () => logged("could not request a search index export after pages were taken out of it", {})(await rt.scheduler.requestSearchIndex()),
+      onSearchBehind: async () =>
+        logged(
+          "could not request a search index export after pages were taken out of it",
+          {},
+        )(await rt.scheduler.requestSearchIndex()),
     },
   );
 
-  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { [name: string]: unknown } => isRecord(value) && typeof value.at === "number" && typeof value.entries === "number" && (value.error === null || typeof value.error === "string");
+  const isOutcome = (value: unknown): value is Omit<ExportOutcome, "skipped"> & { [name: string]: unknown } =>
+    isRecord(value) &&
+    typeof value.at === "number" &&
+    typeof value.entries === "number" &&
+    (value.error === null || typeof value.error === "string");
 
   const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
@@ -134,7 +190,26 @@ export function createExportfiles(rt: Runtime) {
       const parsed: unknown = JSON.parse(raw);
       const wrote = isOutcome(parsed) && (parsed.wrote === true || (parsed.error === null && parsed.skipped !== true));
       const reason = isOutcome(parsed) ? deliveryReasonOf(parsed.reason) : null;
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error === null || typeof parsed.startedAt === "number" ? parsed.error : EARLIER_EXPORT_ERROR, ...(reason === null ? {} : { reason }), skipped: parsed.skipped === true, ms: typeof parsed.ms === "number" ? parsed.ms : 0, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote, recovered: typeof parsed.recovered === "boolean" ? parsed.recovered : wrote, pagesWithoutText: recordedWithoutText(parsed.pagesWithoutText) } : null);
+      return ok(
+        isOutcome(parsed)
+          ? {
+              at: parsed.at,
+              entries: parsed.entries,
+              error:
+                parsed.error === null || typeof parsed.startedAt === "number" ? parsed.error : EARLIER_EXPORT_ERROR,
+              ...(reason === null ? {} : { reason }),
+              skipped: parsed.skipped === true,
+              ms: typeof parsed.ms === "number" ? parsed.ms : 0,
+              startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0,
+              key: textOf(parsed.key),
+              seen: textOf(parsed.seen),
+              files: textOf(parsed.files),
+              wrote,
+              recovered: typeof parsed.recovered === "boolean" ? parsed.recovered : wrote,
+              pagesWithoutText: recordedWithoutText(parsed.pagesWithoutText),
+            }
+          : null,
+      );
     } catch {
       return ok(null);
     }
@@ -158,11 +233,23 @@ export function createExportfiles(rt: Runtime) {
     recovered = false;
     const last = await readRecorded(INDEXES_OUTCOME);
     if (isErr(last)) return last;
-    return last.value?.recovered === true ? writeState(INDEXES_OUTCOME, JSON.stringify({ ...last.value, pagesWithoutText: [], key: undefined, recovered: false })) : ok();
+    return last.value?.recovered === true
+      ? writeState(
+          INDEXES_OUTCOME,
+          JSON.stringify({ ...last.value, pagesWithoutText: [], key: undefined, recovered: false }),
+        )
+      : ok();
   };
 
   const awaitsFirstRender = async (): Promise<boolean> => {
-    const waiting = await db.count(STATUS, { type: { in: deliveredTypes }, state: { in: ["draft", "error"] }, path: null, pendingRemoval: null, staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } });
+    const waiting = await db.count(STATUS, {
+      type: { in: deliveredTypes },
+      state: { in: ["draft", "error"] },
+      path: null,
+      pendingRemoval: null,
+      staleToken: { ne: null },
+      staleAttempts: { lt: dependencies.maxAttempts },
+    });
     return isErr(waiting) || waiting.value > 0;
   };
 
@@ -170,8 +257,16 @@ export function createExportfiles(rt: Runtime) {
     const read = await readRecorded(id);
     if (isErr(read) || read.value === null) return isErr(read) ? read : ok(null);
     const { at, entries, error, reason, skipped } = read.value;
-    const withoutText = id === LLMS_FULL_OUTCOME && config.llms.full ? countWithoutText(read.value.pagesWithoutText) : 0;
-    return ok({ at, entries, error, ...(reason === undefined ? {} : { reason }), skipped, ...(withoutText === 0 ? {} : { withoutText }) });
+    const withoutText =
+      id === LLMS_FULL_OUTCOME && config.llms.full ? countWithoutText(read.value.pagesWithoutText) : 0;
+    return ok({
+      at,
+      entries,
+      error,
+      ...(reason === undefined ? {} : { reason }),
+      skipped,
+      ...(withoutText === 0 ? {} : { withoutText }),
+    });
   };
 
   const readWithoutText = async (type: string): Promise<Result<PagesWithoutText, DeliveryError>> => {
@@ -181,9 +276,33 @@ export function createExportfiles(rt: Runtime) {
 
   const unlisted = [...new Set(config.unlistedPaths)].sort();
   const turnedOff = (entry: OwnExport): OwnExport => (entry.on ? entry : { ...entry, options: "", unrecorded: "" });
-  const indexesExport: OwnExport = { id: INDEXES_OUTCOME, writes: "indexes", sees: "list", on: true, options: JSON.stringify({ unlisted }), unrecorded: JSON.stringify({ unlisted: [] }) };
-  const llmsFullExport = turnedOff({ ...indexesExport, id: LLMS_FULL_OUTCOME, writes: "llmsFull", sees: "html", on: config.llms.full });
-  const searchExport = turnedOff({ id: SEARCH_OUTCOME, writes: "search", sees: "html", on: config.search.enabled, options: JSON.stringify({ unlisted, maxTextChars: config.search.maxTextChars, ...(searchCollections.length === 0 ? {} : { collections: searchCollections }) }), unrecorded: "" });
+  const indexesExport: OwnExport = {
+    id: INDEXES_OUTCOME,
+    writes: "indexes",
+    sees: "list",
+    on: true,
+    options: JSON.stringify({ unlisted }),
+    unrecorded: JSON.stringify({ unlisted: [] }),
+  };
+  const llmsFullExport = turnedOff({
+    ...indexesExport,
+    id: LLMS_FULL_OUTCOME,
+    writes: "llmsFull",
+    sees: "html",
+    on: config.llms.full,
+  });
+  const searchExport = turnedOff({
+    id: SEARCH_OUTCOME,
+    writes: "search",
+    sees: "html",
+    on: config.search.enabled,
+    options: JSON.stringify({
+      unlisted,
+      maxTextChars: config.search.maxTextChars,
+      ...(searchCollections.length === 0 ? {} : { collections: searchCollections }),
+    }),
+    unrecorded: "",
+  });
   const ownExports = [indexesExport, llmsFullExport, searchExport];
 
   const isApplied = async ({ id, options, unrecorded }: OwnExport): Promise<Result<boolean, DeliveryError>> => {
@@ -199,7 +318,16 @@ export function createExportfiles(rt: Runtime) {
   };
 
   const llms = { ...config.llms, full: undefined };
-  const shaping = JSON.stringify({ siteUrl, sitemap: config.sitemap, robots, llms, types: config.types, locales: deliveredLocales, defaultLocale: model.defaultLocale, fallback: config.fallback });
+  const shaping = JSON.stringify({
+    siteUrl,
+    sitemap: config.sitemap,
+    robots,
+    llms,
+    types: config.types,
+    locales: deliveredLocales,
+    defaultLocale: model.defaultLocale,
+    fallback: config.fallback,
+  });
 
   const exportKeys = async (): Promise<Result<Record<OwnExport["writes"], string>, DeliveryError>> => {
     const requested = await db.findOne<StateRow>(STATE, { id: INDEXES_REQUESTED });
@@ -211,22 +339,47 @@ export function createExportfiles(rt: Runtime) {
     return ok({ indexes: headed, llmsFull: headed, search: sha256(JSON.stringify(asked)) });
   };
 
-  const recorded = (id: string, began: { startedAt: number; key?: string }) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
-    if (isErr(outcome) && state.stopping) return err(transientOnly(outcome.error, "index export"));
-    const ran = ownExports.find((candidate) => candidate.id === id && candidate.on);
-    if (ran !== undefined && !isErr(outcome) && outcome.value.skipped !== true) logged("could not record the options of an export, the next index export repeats it", { id })(await recordApplied(ran));
-    const entry: ExportOutcome = isErr(outcome) ? failedOutcome(now(), outcome.error) : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
-    const { seen, files, waiting = false } = isErr(outcome) ? {} : outcome.value;
-    const wrote = entry.error === null && !entry.skipped;
-    const isComplete = wrote && !waiting && (id !== INDEXES_OUTCOME || recovered || !(await awaitsFirstRender()));
-    const last = isComplete ? ok(null) : await readRecorded(id);
-    const before = isErr(last) ? null : last.value;
-    const pagesWithoutText = (isErr(outcome) ? before?.pagesWithoutText : outcome.value.withoutText) ?? [];
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files, wrote: wrote || before?.wrote === true, recovered: isComplete || before?.recovered === true, pagesWithoutText: [...pagesWithoutText] })));
-    return isErr(outcome) ? err(transientOnly(outcome.error, "index export")) : ok({ entries: outcome.value.entries });
-  };
+  const recorded =
+    (id: string, began: { startedAt: number; key?: string }) =>
+    async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
+      if (isErr(outcome) && state.stopping) return err(transientOnly(outcome.error, "index export"));
+      const ran = ownExports.find((candidate) => candidate.id === id && candidate.on);
+      if (ran !== undefined && !isErr(outcome) && outcome.value.skipped !== true)
+        logged("could not record the options of an export, the next index export repeats it", { id })(
+          await recordApplied(ran),
+        );
+      const entry: ExportOutcome = isErr(outcome)
+        ? failedOutcome(now(), outcome.error)
+        : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
+      const { seen, files, waiting = false } = isErr(outcome) ? {} : outcome.value;
+      const wrote = entry.error === null && !entry.skipped;
+      const isComplete = wrote && !waiting && (id !== INDEXES_OUTCOME || recovered || !(await awaitsFirstRender()));
+      const last = isComplete ? ok(null) : await readRecorded(id);
+      const before = isErr(last) ? null : last.value;
+      const pagesWithoutText = (isErr(outcome) ? before?.pagesWithoutText : outcome.value.withoutText) ?? [];
+      logged("could not record the outcome of an export", { id })(
+        await writeState(
+          id,
+          JSON.stringify({
+            ...entry,
+            ...began,
+            seen,
+            files,
+            wrote: wrote || before?.wrote === true,
+            recovered: isComplete || before?.recovered === true,
+            pagesWithoutText: [...pagesWithoutText],
+          }),
+        ),
+      );
+      return isErr(outcome)
+        ? err(transientOnly(outcome.error, "index export"))
+        : ok({ entries: outcome.value.entries });
+    };
 
-  const run = async ({ id, writes }: OwnExport, write: () => Promise<Result<ExportCount, KestrelError>>): Promise<Result<{ entries: number }, DeliveryError>> => {
+  const run = async (
+    { id, writes }: OwnExport,
+    write: () => Promise<Result<ExportCount, KestrelError>>,
+  ): Promise<Result<{ entries: number }, DeliveryError>> => {
     const startedAt = now();
     const keys = await exportKeys();
     await nextTurn();
@@ -242,8 +395,13 @@ export function createExportfiles(rt: Runtime) {
       const current = await isApplied(entry);
       if (!isErr(current) && current.value) continue;
       if (!isErr(current) && !entry.on && !indexesWritten) continue;
-      const write = (): Promise<Result<ExportCount, KestrelError>> => (entry.id === SEARCH_OUTCOME ? indexFiles.exportSearchIndex(true) : indexFiles.exportLlmsFull(true));
-      const exported: Result<unknown, DeliveryError> = isErr(current) ? current : entry.on ? await run(entry, write) : await recordApplied(entry);
+      const write = (): Promise<Result<ExportCount, KestrelError>> =>
+        entry.id === SEARCH_OUTCOME ? indexFiles.exportSearchIndex(true) : indexFiles.exportLlmsFull(true);
+      const exported: Result<unknown, DeliveryError> = isErr(current)
+        ? current
+        : entry.on
+          ? await run(entry, write)
+          : await recordApplied(entry);
       if (isErr(exported)) failed ??= exported.error;
     }
     return failed === null ? ok() : err(failed);
@@ -275,9 +433,11 @@ export function createExportfiles(rt: Runtime) {
 
   const exportLlmsFullNow: Delivery["exportLlmsFull"] = () => run(llmsFullExport, () => indexFiles.exportLlmsFull());
 
-  const exportSearchIndexNow: Delivery["exportSearchIndex"] = () => run(searchExport, () => indexFiles.exportSearchIndex());
+  const exportSearchIndexNow: Delivery["exportSearchIndex"] = () =>
+    run(searchExport, () => indexFiles.exportSearchIndex());
 
-  const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> => writeState(INDEXES_REQUESTED, randomUUID());
+  const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> =>
+    writeState(INDEXES_REQUESTED, randomUUID());
 
   const optionsChanged = async (): Promise<Result<boolean, DeliveryError>> => {
     for (const entry of ownExports) {
@@ -294,18 +454,34 @@ export function createExportfiles(rt: Runtime) {
     await nextTurn();
     const stored = await indexFiles.digests();
     if (isErr(stored)) return err(transientOnly(stored.error, "index export"));
-    return ok(ownExports.filter(({ on }) => on).map(({ id, writes, sees }) => ({ id, key: keys.value[writes], stored: stored.value[writes], seen: (pages) => pages[sees] })));
+    return ok(
+      ownExports
+        .filter(({ on }) => on)
+        .map(({ id, writes, sees }) => ({
+          id,
+          key: keys.value[writes],
+          stored: stored.value[writes],
+          seen: (pages) => pages[sees],
+        })),
+    );
   };
 
   const verified = new Map<string, { seen: string | null; at: number }>();
 
-  const changedPages = async (open: ReadonlyArray<{ id: string; last: RecordedOutcome; seen: (pages: SeenPages) => string }>, rowsRemoved: boolean): Promise<Result<string[], DeliveryError>> => {
+  const changedPages = async (
+    open: ReadonlyArray<{ id: string; last: RecordedOutcome; seen: (pages: SeenPages) => string }>,
+    rowsRemoved: boolean,
+  ): Promise<Result<string[], DeliveryError>> => {
     if (open.length === 0) return ok([]);
     const at = now();
     const settled = await hasRecovered();
     if (isErr(settled)) return settled;
     if (!rowsRemoved && settled.value) {
-      const since = Math.min(...open.map(({ id, last }) => Math.max(last.startedAt, verified.get(id)?.seen === last.seen ? (verified.get(id)?.at ?? 0) : 0)));
+      const since = Math.min(
+        ...open.map(({ id, last }) =>
+          Math.max(last.startedAt, verified.get(id)?.seen === last.seen ? (verified.get(id)?.at ?? 0) : 0),
+        ),
+      );
       const newer = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since - claimTtlMs } }, { limit: 1 });
       if (isErr(newer)) return err(dbFailure(newer.error));
       if (newer.value.items.length === 0) return ok([]);
@@ -331,7 +507,14 @@ export function createExportfiles(rt: Runtime) {
       await nextTurn();
       const last = await readRecorded(id);
       if (isErr(last)) return last;
-      if (last.value === null || last.value.error !== null || last.value.key !== key || last.value.files === null || last.value.files !== stored) due.add(id);
+      if (
+        last.value === null ||
+        last.value.error !== null ||
+        last.value.key !== key ||
+        last.value.files === null ||
+        last.value.files !== stored
+      )
+        due.add(id);
       else if (seen !== null) open.push({ id, last: last.value, seen });
     }
     const changed = await changedPages(open, rowsRemoved);
@@ -340,5 +523,23 @@ export function createExportfiles(rt: Runtime) {
     return ok(due);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, hasRecovered, forgetRecovered, readOutcome, readWithoutText, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, outdated };
+  return {
+    filterFor,
+    htmlKeyOf,
+    candidateOf,
+    indexFiles,
+    isOutcome,
+    readRecorded,
+    hasRecovered,
+    forgetRecovered,
+    readOutcome,
+    readWithoutText,
+    recorded,
+    exportIndexesNow,
+    exportLlmsFullNow,
+    exportSearchIndexNow,
+    recordIndexesRequest,
+    optionsChanged,
+    outdated,
+  };
 }

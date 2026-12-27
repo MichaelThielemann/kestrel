@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { RedirectRuleError as PublicError, type RedirectRuleDetails as PublicDetails, type RedirectRuleField as PublicField, type RedirectRuleReason as PublicReason } from "./impl.ts";
-import { compilePublishableRedirects, compileRedirects, MAX_FROM_LENGTH, MAX_RULES, MAX_WILDCARDS, normalizeTarget, patternToRegexSource, RedirectRuleError, type RedirectRuleDetails } from "./rules.ts";
+import {
+  RedirectRuleError as PublicError,
+  type RedirectRuleDetails as PublicDetails,
+  type RedirectRuleField as PublicField,
+  type RedirectRuleReason as PublicReason,
+} from "./impl.ts";
+import {
+  compilePublishableRedirects,
+  compileRedirects,
+  MAX_FROM_LENGTH,
+  MAX_RULES,
+  MAX_WILDCARDS,
+  normalizeTarget,
+  patternToRegexSource,
+  RedirectRuleError,
+  type RedirectRuleDetails,
+} from "./rules.ts";
 
 function rejection(work: () => unknown): RedirectRuleError {
   try {
@@ -31,7 +46,11 @@ const fromCases: Array<[string, unknown, RedirectRuleDetails]> = [
   ["more wildcards than the limit", manyWildcards, { row: 1, field: "from", reason: "too-many-wildcards" }],
   ["the reserved path itself", "/admin", { row: 1, field: "from", reason: "reserved-path", path: "/admin" }],
   ["a path below a reserved path", "/api/x/y", { row: 1, field: "from", reason: "reserved-path", path: "/api" }],
-  ["a wildcard that reaches a reserved path", "/*/login", { row: 1, field: "from", reason: "reserved-path", path: "/admin" }],
+  [
+    "a wildcard that reaches a reserved path",
+    "/*/login",
+    { row: 1, field: "from", reason: "reserved-path", path: "/admin" },
+  ],
 ];
 
 const toCases: Array<[string, string, unknown, RedirectRuleDetails]> = [
@@ -65,7 +84,16 @@ describe("redirect rule rejection reasons", () => {
   });
 
   it("reports the row of the failing entry", () => {
-    const error = rejection(() => compileRedirects([{ from: "/a", to: "/b" }, { from: "/c", to: "/d" }, { from: "/admin/x", to: "/e" }], { reservedPaths }));
+    const error = rejection(() =>
+      compileRedirects(
+        [
+          { from: "/a", to: "/b" },
+          { from: "/c", to: "/d" },
+          { from: "/admin/x", to: "/e" },
+        ],
+        { reservedPaths },
+      ),
+    );
     expect(error.toDetails()).toEqual({ row: 3, field: "from", reason: "reserved-path", path: "/admin" });
     expect(error.row).toBe(3);
     expect(error.message).toMatch(/^Row 3: /);
@@ -73,7 +101,11 @@ describe("redirect rule rejection reasons", () => {
 
   it("rejects a status that cannot be turned into text as an invalid status", () => {
     const rows: unknown = JSON.parse('[{"from":"/a","to":"/b","status":{"toString":1}}]');
-    expect(rejection(() => compileRedirects(rows)).toDetails()).toEqual({ row: 1, field: "status", reason: "invalid-status" });
+    expect(rejection(() => compileRedirects(rows)).toDetails()).toEqual({
+      row: 1,
+      field: "status",
+      reason: "invalid-status",
+    });
   });
 
   it("skips a row with such a status and keeps the others when publishing", () => {
@@ -90,17 +122,29 @@ describe("redirect rule rejection reasons", () => {
   });
 
   it("keeps the message text of every rejection", () => {
-    expect(rejection(() => compileRedirects([{ from: "/admin/x", to: "/t" }], { reservedPaths })).message).toBe('Row 1: "From" can match the reserved path /admin, which the application serves itself');
-    expect(rejection(() => compileRedirects([{ from: "/a", to: "/b", status: "303" }])).message).toBe("Row 1: Status must be one of 301, 302, 307, 308 (got 303)");
+    expect(rejection(() => compileRedirects([{ from: "/admin/x", to: "/t" }], { reservedPaths })).message).toBe(
+      'Row 1: "From" can match the reserved path /admin, which the application serves itself',
+    );
+    expect(rejection(() => compileRedirects([{ from: "/a", to: "/b", status: "303" }])).message).toBe(
+      "Row 1: Status must be one of 301, 302, 307, 308 (got 303)",
+    );
   });
 
   it("tags a source rejected outside a row context", () => {
-    expect(rejection(() => patternToRegexSource("/a?b")).toDetails()).toEqual({ field: "from", reason: "query-or-fragment" });
+    expect(rejection(() => patternToRegexSource("/a?b")).toDetails()).toEqual({
+      field: "from",
+      reason: "query-or-fragment",
+    });
     expect(rejection(() => normalizeTarget("//x")).toDetails()).toEqual({ field: "to", reason: "protocol-relative" });
   });
 
   it("describes every skipped row of a publishable list with the same structure", () => {
-    const rows = [{ from: "/a", to: "/b" }, { from: "/admin/login", to: "/c" }, { from: "/bad?x", to: "/c" }, { from: "/d", to: "/e", status: "303" }];
+    const rows = [
+      { from: "/a", to: "/b" },
+      { from: "/admin/login", to: "/c" },
+      { from: "/bad?x", to: "/c" },
+      { from: "/d", to: "/e", status: "303" },
+    ];
     const { skipped, skippedRules } = compilePublishableRedirects(rows, { reservedPaths });
     expect(skipped).toHaveLength(3);
     expect(skippedRules).toEqual([

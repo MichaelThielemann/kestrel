@@ -20,7 +20,11 @@ const anyNode = (): boolean => true;
 const isBlock = (node: Node): boolean => typeof node.type === "string";
 const isHidden = (node: Node): boolean => isBlock(node) && isHiddenBlock(node);
 
-function nodesIn(value: unknown, enters: (node: Node) => boolean = anyNode, descends: (node: Node) => boolean = anyNode): Node[] {
+function nodesIn(
+  value: unknown,
+  enters: (node: Node) => boolean = anyNode,
+  descends: (node: Node) => boolean = anyNode,
+): Node[] {
   const nodes: Node[] = [];
   const open: unknown[] = [value];
   while (open.length > 0) {
@@ -43,15 +47,27 @@ function hiddenAt(stored: unknown, place: Place): Node[] {
   return [...(marked === undefined ? [] : [marked]), ...nodesIn(valueAtPointer(stored, place.path)).filter(isHidden)];
 }
 
-function lostIn(completeness: UndeclaredSearch, target: string, field: string, stored: unknown, written: unknown): FieldLoss {
+function lostIn(
+  completeness: UndeclaredSearch,
+  target: string,
+  field: string,
+  stored: unknown,
+  written: unknown,
+): FieldLoss {
   const all = Number.MAX_SAFE_INTEGER;
   const before = completeness.undeclared(target, stored, all);
-  if ("unread" in before) return { parts: [{ path: pointerTo(field), kind: "value", name: field, cause: before.unread.cause }], hidden: nodesIn(stored).filter(isHidden) };
+  if ("unread" in before)
+    return {
+      parts: [{ path: pointerTo(field), kind: "value", name: field, cause: before.unread.cause }],
+      hidden: nodesIn(stored).filter(isHidden),
+    };
   if (before.total === 0) return { parts: [], hidden: [] };
   const after = written === null || written === undefined ? undefined : completeness.undeclared(target, written, all);
   const kept = new Map<string, number>();
-  const keyOf = (place: Place, root: unknown): string => JSON.stringify([place.kind, place.name, markedBlock(root, place)?.id]);
-  if (after !== undefined && "places" in after) for (const key of after.places.map((place) => keyOf(place, written))) kept.set(key, (kept.get(key) ?? 0) + 1);
+  const keyOf = (place: Place, root: unknown): string =>
+    JSON.stringify([place.kind, place.name, markedBlock(root, place)?.id]);
+  if (after !== undefined && "places" in after)
+    for (const key of after.places.map((place) => keyOf(place, written))) kept.set(key, (kept.get(key) ?? 0) + 1);
   const parts = before.places.flatMap((place): LostPart[] => {
     const key = keyOf(place, stored);
     const left = kept.get(key) ?? 0;
@@ -66,19 +82,29 @@ function lostIn(completeness: UndeclaredSearch, target: string, field: string, s
 
 function shownOf(hidden: ReadonlySet<Node>, stored: readonly unknown[], written: readonly unknown[]): number {
   if (hidden.size === 0) return 0;
-  const known = new Set(nodesIn(stored).filter(isBlock).map(({ id }) => id));
+  const known = new Set(
+    nodesIn(stored)
+      .filter(isBlock)
+      .map(({ id }) => id),
+  );
   const shown = nodesIn(written, (node) => !isHidden(node)).filter(isBlock);
   const ids = new Set(shown.map(({ id }) => id));
   const isShown = (node: Node): boolean => isBlock(node) && node.id !== undefined && ids.has(node.id);
   const unnamed = new Map<unknown, number>();
-  for (const { id, type } of shown) if (id === undefined || !known.has(id)) unnamed.set(type, (unnamed.get(type) ?? 0) + 1);
+  for (const { id, type } of shown)
+    if (id === undefined || !known.has(id)) unnamed.set(type, (unnamed.get(type) ?? 0) + 1);
   const returns = (block: Node): boolean => {
     if (isShown(block)) return true;
     const left = unnamed.get(block.type) ?? 0;
     unnamed.set(block.type, left - 1);
     return left > 0;
   };
-  const heldBy = (block: Node): number => nodesIn(Object.values(block), (node) => !hidden.has(node), (node) => !isShown(node)).filter(isShown).length;
+  const heldBy = (block: Node): number =>
+    nodesIn(
+      Object.values(block),
+      (node) => !hidden.has(node),
+      (node) => !isShown(node),
+    ).filter(isShown).length;
   return [...hidden].reduce((count, block) => count + (returns(block) ? 1 : heldBy(block)), 0);
 }
 
@@ -95,16 +121,27 @@ function shownOf(hidden: ReadonlySet<Node>, stored: readonly unknown[], written:
  * the `id` of another stored block, one lifted out of a hidden block without its `id`, and one lifted out beside the block
  * that held it are not recognised.
  */
-export function undeclaredLoss(completeness: UndeclaredSearch | undefined, type: string, stored: Readonly<Record<string, unknown>> | null, written: Readonly<Record<string, unknown>>): UndeclaredLoss | null {
+export function undeclaredLoss(
+  completeness: UndeclaredSearch | undefined,
+  type: string,
+  stored: Readonly<Record<string, unknown>> | null,
+  written: Readonly<Record<string, unknown>>,
+): UndeclaredLoss | null {
   if (completeness === undefined || stored === null) return null;
   const targets = new Set(completeness.targets());
   const changed = Object.entries(written).filter(([field, value]) => !deepEqual(stored[field] ?? null, value ?? null));
   const lost = changed.flatMap(([field, value]) => {
     const before = stored[field] ?? null;
-    return before === null || !targets.has(`${type}.${field}`) ? [] : [lostIn(completeness, `${type}.${field}`, field, before, value)];
+    return before === null || !targets.has(`${type}.${field}`)
+      ? []
+      : [lostIn(completeness, `${type}.${field}`, field, before, value)];
   });
   const parts = lost.flatMap((found) => found.parts);
   if (parts.length === 0) return null;
-  const unhidden = shownOf(new Set(lost.flatMap(({ hidden }) => hidden)), Object.values(stored), changed.map(([, value]) => value));
+  const unhidden = shownOf(
+    new Set(lost.flatMap(({ hidden }) => hidden)),
+    Object.values(stored),
+    changed.map(([, value]) => value),
+  );
   return { places: parts.slice(0, PLACES_NAMED), total: parts.length, unhidden };
 }

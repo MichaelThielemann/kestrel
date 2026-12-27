@@ -8,9 +8,15 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createAuthnMulti } from "./impl.ts";
 import module from "./module.ts";
 
-const config = { identifier: "username" as const, minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage" };
+const config = {
+  identifier: "username" as const,
+  minPasswordLength: 8,
+  sessionTtlSeconds: 3600,
+  adminPermission: "users.manage",
+};
 
-const guarded = (name: string, step: string) => definePipeline({ name, steps: ["authn.requireUser", "authn.requireRecentAuth:300", step] });
+const guarded = (name: string, step: string) =>
+  definePipeline({ name, steps: ["authn.requireUser", "authn.requireRecentAuth:300", step] });
 const login = definePipeline({ name: "login", steps: ["authn.login"] });
 const confirm = definePipeline({ name: "confirmPassword", steps: ["authn.requireUser", "authn.confirmPassword"] });
 const setPassword = definePipeline({ name: "setPassword", steps: ["authn.requireUser", "authn.setPassword"] });
@@ -23,14 +29,39 @@ async function setup() {
   const options = { modules: [{ module, instance }] };
   const loggedIn = await runPipeline(login, { body: { username: "admin", password: "long-enough" } }, options);
   const headers = { authorization: `Bearer ${boundaryCast<{ token: string }>(loggedIn.result, "json").token}` };
-  return { instance, admin, other, options, headers, advance: (ms: number) => { t += ms; } };
+  return {
+    instance,
+    admin,
+    other,
+    options,
+    headers,
+    advance: (ms: number) => {
+      t += ms;
+    },
+  };
 }
 
 describe("authn/multi recent authentication", () => {
-  const cases: Array<{ pipeline: string; step: string; input: (ids: { other: string }) => { body?: Record<string, unknown>; params?: Record<string, string> } }> = [
-    { pipeline: "createUser", step: "authn.createUser", input: () => ({ body: { username: `new-${Math.random().toString(36).slice(2)}`, password: "long-enough" } }) },
-    { pipeline: "updateUser", step: "authn.updateUser", input: ({ other }) => ({ params: { id: other }, body: { roles: ["editor"] } }) },
-    { pipeline: "setPassword", step: "authn.setPassword", input: ({ other }) => ({ params: { id: other }, body: { password: "another-one" } }) },
+  const cases: Array<{
+    pipeline: string;
+    step: string;
+    input: (ids: { other: string }) => { body?: Record<string, unknown>; params?: Record<string, string> };
+  }> = [
+    {
+      pipeline: "createUser",
+      step: "authn.createUser",
+      input: () => ({ body: { username: `new-${Math.random().toString(36).slice(2)}`, password: "long-enough" } }),
+    },
+    {
+      pipeline: "updateUser",
+      step: "authn.updateUser",
+      input: ({ other }) => ({ params: { id: other }, body: { roles: ["editor"] } }),
+    },
+    {
+      pipeline: "setPassword",
+      step: "authn.setPassword",
+      input: ({ other }) => ({ params: { id: other }, body: { password: "another-one" } }),
+    },
     { pipeline: "deactivateUser", step: "authn.deactivateUser", input: ({ other }) => ({ params: { id: other } }) },
     { pipeline: "deleteUser", step: "authn.deleteUser", input: ({ other }) => ({ params: { id: other }, body: {} }) },
   ];
@@ -52,7 +83,15 @@ describe("authn/multi recent authentication", () => {
   it("lets a fresh login through without asking again", async () => {
     const { other, options, headers, advance } = await setup();
     advance(299_000);
-    expect((await runPipeline(guarded("deactivateUser", "authn.deactivateUser"), { headers, params: { id: other.id } }, options)).status).toBe(200);
+    expect(
+      (
+        await runPipeline(
+          guarded("deactivateUser", "authn.deactivateUser"),
+          { headers, params: { id: other.id } },
+          options,
+        )
+      ).status,
+    ).toBe(200);
   });
 
   it("does not refresh the session on a wrong password", async () => {
@@ -60,12 +99,24 @@ describe("authn/multi recent authentication", () => {
     advance(301_000);
     const wrong = await runPipeline(confirm, { headers, body: { password: "not-the-password" } }, options);
     expect(wrong.status).toBe(400);
-    expect((await runPipeline(guarded("deactivateUser", "authn.deactivateUser"), { headers, params: { id: other.id } }, options)).code).toBe("REAUTH_REQUIRED");
+    expect(
+      (
+        await runPipeline(
+          guarded("deactivateUser", "authn.deactivateUser"),
+          { headers, params: { id: other.id } },
+          options,
+        )
+      ).code,
+    ).toBe("REAUTH_REQUIRED");
   });
 
   it("refuses setPassword on the caller's own account; changing one's own password needs the current one", async () => {
     const { admin, options, headers } = await setup();
-    const own = await runPipeline(setPassword, { headers, params: { id: admin.id }, body: { password: "another-one" } }, options);
+    const own = await runPipeline(
+      setPassword,
+      { headers, params: { id: admin.id }, body: { password: "another-one" } },
+      options,
+    );
     expect(own.status).toBe(400);
     expect(own.error).toMatch(/changePassword/);
   });
@@ -74,7 +125,8 @@ describe("authn/multi recent authentication", () => {
     const { instance } = await setup();
     const factory = module.steps!(instance).requireRecentAuth;
     if (!isStepFactory(factory)) throw new Error("requireRecentAuth is not a step factory");
-    for (const bad of ["0", "-5", "abc", "1.5"]) expect(() => factory(bad), bad).toThrow(/positive whole number of seconds/);
+    for (const bad of ["0", "-5", "abc", "1.5"])
+      expect(() => factory(bad), bad).toThrow(/positive whole number of seconds/);
   });
 });
 
@@ -102,14 +154,18 @@ describe("authn/multi ending a user's sessions and a second factor's code", () =
 
   it("login accepts a second factor's code in the body and leaves it to a later step", async () => {
     const { options } = await setup();
-    expect((await runPipeline(login, { body: { username: "admin", password: "long-enough", code: "123456" } }, options)).status).toBe(200);
+    expect(
+      (await runPipeline(login, { body: { username: "admin", password: "long-enough", code: "123456" } }, options))
+        .status,
+    ).toBe(200);
   });
 });
 
 describe("authn/multi one-time codes at sign-in", () => {
   it("takes 64 characters and refuses one more, counting one outside the first 65536 once", async () => {
     const { options } = await setup();
-    const sent = async (code: string) => (await runPipeline(login, { body: { username: "admin", password: "long-enough", code } }, options)).status;
+    const sent = async (code: string) =>
+      (await runPipeline(login, { body: { username: "admin", password: "long-enough", code } }, options)).status;
     expect(await sent("\u{1F600}".repeat(64))).toBe(200);
     expect(await sent("1".repeat(65))).toBe(400);
   });

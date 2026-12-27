@@ -24,4 +24,25 @@ import { stepEffectRule } from "./ruleStepEffect.ts";
  * carries `since` with the version that made it, so `--from` drops it for a project that already has the change.
  * A jump rule stays in this list for one major; the CLI of that major keeps it afterwards.
  */
-export const JUMP_RULES: readonly Rule[] = [cronSyntaxRule, localeCodeRule, reservedFieldNameRule, publicWriteRule, stepEffectRule, passwordHashRule, hashFormatRule, accountRightsRule, mfaCheckRule, identityReadOrderRule, auditRetentionRule, restoreChecksumRule, replicaSiteIdRule, persistenceV2Rule, rendererV2Rule, insightsV2Rule, schemaPatternRule, schemaMarkRule, rawHtmlRule, pageFallbackRule];
+export const JUMP_RULES: readonly Rule[] = [
+  cronSyntaxRule,
+  localeCodeRule,
+  reservedFieldNameRule,
+  publicWriteRule,
+  stepEffectRule,
+  passwordHashRule,
+  hashFormatRule,
+  accountRightsRule,
+  mfaCheckRule,
+  identityReadOrderRule,
+  auditRetentionRule,
+  restoreChecksumRule,
+  replicaSiteIdRule,
+  persistenceV2Rule,
+  rendererV2Rule,
+  insightsV2Rule,
+  schemaPatternRule,
+  schemaMarkRule,
+  rawHtmlRule,
+  pageFallbackRule,
+];

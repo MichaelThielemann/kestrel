@@ -9,7 +9,8 @@ export interface ReportedStart {
   undelivered: string[];
 }
 
-const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name) => typeof name === "string") : []);
+const names = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((name) => typeof name === "string") : [];
 
 function parsed(file: string): object {
   try {
@@ -26,7 +27,15 @@ export function reportedStart(file: string): ReportedStart {
   const named: unknown = Reflect.get(report, "namedTables");
   const tables = (Array.isArray(named) ? named : []).flatMap((item: unknown) => {
     const module: unknown = Reflect.get(Object(item), "module");
-    return typeof module === "string" ? [{ module, instanceState: names(Reflect.get(Object(item), "instanceState")), settled: names(Reflect.get(Object(item), "settled")) }] : [];
+    return typeof module === "string"
+      ? [
+          {
+            module,
+            instanceState: names(Reflect.get(Object(item), "instanceState")),
+            settled: names(Reflect.get(Object(item), "settled")),
+          },
+        ]
+      : [];
   });
   return { named: tables, undelivered: names(Reflect.get(report, "undelivered")) };
 }

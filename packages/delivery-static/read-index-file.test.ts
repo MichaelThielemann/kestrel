@@ -29,7 +29,14 @@ const model: ContentModel = {
   locales: ["de"],
   defaultLocale: "de",
   types: {
-    pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] } } },
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+      },
+    },
     settings: { kind: "single", fields: { title: { type: "text" }, description: { type: "text" } } },
   },
 };
@@ -45,7 +52,12 @@ const site: Site = {
 const renderer: Renderer = {
   formats: () => ["html"],
   async render(input) {
-    return ok({ kind: "rendered", data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`, contentType: "text/html", extension: "html" });
+    return ok({
+      kind: "rendered",
+      data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`,
+      contentType: "text/html",
+      extension: "html",
+    });
   },
 };
 
@@ -85,14 +97,26 @@ async function setUp(options: { blobs?: Blobstore; config?: Record<string, unkno
     root: process.cwd(),
     eventTriggers: [],
   };
-  const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, llms: { full: true }, ...options.config });
+  const config = configSchema.parse({
+    types: { pages: {} },
+    prefix: "site/",
+    siteUrl: "https://example.org",
+    robots: { policy: "allow" },
+    llms: { full: true },
+    ...options.config,
+  });
   const instance = boundaryCast<Delivery>(await module.setup(config, deps), "host");
   instances.push(instance);
   const publishPage = async (slug: string, title: string): Promise<void> => {
     const created = expectOk(await content.create("pages", { slug, title, status: "published" }));
     expectOk(await instance.publish("pages", created.id));
   };
-  const read = (name: string) => runPipeline(definePipeline({ name: "readIndexFile", steps: [`delivery.readIndexFile:${name}`] }), {}, { modules: [{ module, instance }] });
+  const read = (name: string) =>
+    runPipeline(
+      definePipeline({ name: "readIndexFile", steps: [`delivery.readIndexFile:${name}`] }),
+      {},
+      { modules: [{ module, instance }] },
+    );
   return { root, instance, publishPage, read };
 }
 
@@ -100,7 +124,12 @@ const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).d
 
 describe("delivery.exportSearchIndex and delivery.readSearchIndex", () => {
   const search = { search: { enabled: true } };
-  const run = (instance: Delivery, step: string, file?: string) => runPipeline(definePipeline({ name: "searchIndex", steps: [step] }), file === undefined ? {} : { params: { file } }, { modules: [{ module, instance }] });
+  const run = (instance: Delivery, step: string, file?: string) =>
+    runPipeline(
+      definePipeline({ name: "searchIndex", steps: [step] }),
+      file === undefined ? {} : { params: { file } },
+      { modules: [{ module, instance }] },
+    );
 
   it("exports the files and answers one with its exact bytes, type and caching headers", async () => {
     const s = await setUp({ config: search });
@@ -109,7 +138,11 @@ describe("delivery.exportSearchIndex and delivery.readSearchIndex", () => {
     const stored = await readFile(join(s.root, "site", "_search", "de.json"));
     const response = responseForRun(await run(s.instance, "delivery.readSearchIndex", "de.json"), []);
     expect(response.status).toBe(200);
-    expect(response.headers).toMatchObject({ "content-type": "application/json; charset=utf-8", etag: `"${sha256(stored)}"`, "cache-control": "no-cache" });
+    expect(response.headers).toMatchObject({
+      "content-type": "application/json; charset=utf-8",
+      etag: `"${sha256(stored)}"`,
+      "cache-control": "no-cache",
+    });
     expect(Buffer.from(response.body).equals(stored)).toBe(true);
   });
 
@@ -128,7 +161,13 @@ describe("delivery.exportSearchIndex and delivery.readSearchIndex", () => {
   });
 
   it("answers 503 when the store fails", async () => {
-    const failing: Blobstore = { put: async () => ok(), get: async () => err(failure("TRANSIENT", "store unavailable")), remove: async () => ok(), move: async () => ok(), list: async () => ok([]) };
+    const failing: Blobstore = {
+      put: async () => ok(),
+      get: async () => err(failure("TRANSIENT", "store unavailable")),
+      remove: async () => ok(),
+      move: async () => ok(),
+      list: async () => ok([]),
+    };
     const s = await setUp({ blobs: failing, config: search });
     expect((await run(s.instance, "delivery.readSearchIndex", "de.json")).status).toBe(503);
   });
@@ -206,7 +245,15 @@ describe("delivery.readIndexFile", () => {
 
   it("refuses any name outside the four index files when the pipeline is built", async () => {
     const s = await setUp();
-    for (const name of ["index.html", "redirects.json", "../robots.txt", "site/robots.txt", "Sitemap.xml", "robots.txt/", "llms.txt?x=1"]) {
+    for (const name of [
+      "index.html",
+      "redirects.json",
+      "../robots.txt",
+      "site/robots.txt",
+      "Sitemap.xml",
+      "robots.txt/",
+      "llms.txt?x=1",
+    ]) {
       let thrown: unknown;
       try {
         await s.read(name);
@@ -286,7 +333,10 @@ describe("delivery.readIndexFile", () => {
 
   it("is described as a public file read that needs no permission and writes nothing", async () => {
     const s = await setUp();
-    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(module.describe!(s.instance), "host");
+    const describeMap = boundaryCast<Record<string, StepDescription | ((arg: string) => StepDescription)>>(
+      module.describe!(s.instance),
+      "host",
+    );
     const entry = describeMap.readIndexFile;
     if (typeof entry !== "function") throw new Error("readIndexFile is not described per argument");
     const described = entry("sitemap.xml");

@@ -69,7 +69,17 @@ describe("SIGINT and SIGTERM", () => {
       h.app.run(`UPDATE pages SET "body" = 'kept' WHERE "id" = 'home'`);
       await h.app.sync();
       signalAfterStop(h, () => signals.emit("SIGTERM"));
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })], { signals });
+      const restored = await h.run(
+        [
+          "restore",
+          "--backup",
+          String(backup.json.id),
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+        ],
+        { signals },
+      );
       expect(restored.code).toBe(1);
       expect(restored.stderr).toContain("interrupted by SIGTERM");
       expect((await h.app.status()).state).toBe("started");
@@ -130,9 +140,16 @@ process.stdout.write(JSON.stringify({ code: frozen.code, stderr: frozen.stderr, 
 await h.dispose();
 `,
       );
-      const result = await new Promise<{ code: number | null; signal: string | null; stdout: string; stderr: string }>((done) => {
-        const child = execFile(process.execPath, ["--disable-warning=ExperimentalWarning", script], { cwd: dir, timeout: 60_000 }, (_error, stdout, stderr) => done({ code: child.exitCode, signal: child.signalCode, stdout, stderr }));
-      });
+      const result = await new Promise<{ code: number | null; signal: string | null; stdout: string; stderr: string }>(
+        (done) => {
+          const child = execFile(
+            process.execPath,
+            ["--disable-warning=ExperimentalWarning", script],
+            { cwd: dir, timeout: 60_000 },
+            (_error, stdout, stderr) => done({ code: child.exitCode, signal: child.signalCode, stdout, stderr }),
+          );
+        },
+      );
       expect(result.signal, result.stderr).toBeNull();
       expect(result.code, result.stderr).toBe(0);
       const report = boundaryCast<Record<string, unknown>>(JSON.parse(result.stdout), "json");
@@ -144,7 +161,11 @@ await h.dispose();
   }, 90_000);
 });
 
-function armedAfter(inner: ReturnType<typeof memoryStore>, trigger: RegExp, onTrigger: () => void): ReturnType<typeof memoryStore> {
+function armedAfter(
+  inner: ReturnType<typeof memoryStore>,
+  trigger: RegExp,
+  onTrigger: () => void,
+): ReturnType<typeof memoryStore> {
   return {
     ...inner,
     put: async (key, data, options) => {
@@ -155,10 +176,16 @@ function armedAfter(inner: ReturnType<typeof memoryStore>, trigger: RegExp, onTr
 }
 
 describe("a restore that stops after its pre-restore backup and before it wrote to the app's store", () => {
-  const scenario = async (name: string, arm: (h: Harness, signals: EventEmitter) => (() => void)) => {
+  const scenario = async (name: string, arm: (h: Harness, signals: EventEmitter) => () => void) => {
     const signals = new EventEmitter();
     let fire = (): void => undefined;
-    const h = createHarness({ store: armedAfter(memoryStore(new MemoryBucket(name)), /-pre-restore-[0-9a-f]{4}\/manifest\.json$|-backup-done\.json$/, () => fire()) });
+    const h = createHarness({
+      store: armedAfter(
+        memoryStore(new MemoryBucket(name)),
+        /-pre-restore-[0-9a-f]{4}\/manifest\.json$|-backup-done\.json$/,
+        () => fire(),
+      ),
+    });
     try {
       await h.app.start();
       await h.app.seed();
@@ -172,7 +199,17 @@ describe("a restore that stops after its pre-restore backup and before it wrote 
         seen += 1;
         if (seen === 2) fireOnce();
       };
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })], { signals });
+      const restored = await h.run(
+        [
+          "restore",
+          "--backup",
+          String(backup.json.id),
+          "--yes",
+          "--answers",
+          h.answers({ "access-changes": "accept" }),
+        ],
+        { signals },
+      );
       expect(restored.code).toBe(1);
       expect(restored.stderr).not.toContain("stays stopped");
       expect(restored.stderr).toContain("the restore stopped before it changed the store");
@@ -200,8 +237,19 @@ describe("a restore that stops after its pre-restore backup and before it wrote 
 
 describe("Ctrl-C that ends the program of the platform a step of backup or restore runs", () => {
   const ENDED = "cf curl ended by SIGINT";
-  const unchanged = ({ app }: Harness) => ({ status: app.status.bind(app), describe: app.describe.bind(app), stop: app.stop.bind(app), start: app.start.bind(app), waitReady: app.waitReady.bind(app) });
-  const outcome = async (name: string, method: "status" | "describe" | "stop" | "start" | "waitReady", nth: number, args: (h: Harness, backupId: string) => string[]): Promise<{ stderr: string; state: string; fired: boolean }> => {
+  const unchanged = ({ app }: Harness) => ({
+    status: app.status.bind(app),
+    describe: app.describe.bind(app),
+    stop: app.stop.bind(app),
+    start: app.start.bind(app),
+    waitReady: app.waitReady.bind(app),
+  });
+  const outcome = async (
+    name: string,
+    method: "status" | "describe" | "stop" | "start" | "waitReady",
+    nth: number,
+    args: (h: Harness, backupId: string) => string[],
+  ): Promise<{ stderr: string; state: string; fired: boolean }> => {
     const signals = new EventEmitter();
     const h = createHarness({ store: memoryStore(new MemoryBucket(name)) });
     try {
@@ -229,8 +277,22 @@ describe("Ctrl-C that ends the program of the platform a step of backup or resto
   const commands: Record<string, (h: Harness, backupId: string) => string[]> = {
     "backup create": () => ["backup", "create"],
     "backup create --freeze": () => ["backup", "create", "--freeze"],
-    restore: (h, backupId) => ["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" })],
-    "restore --at": (h) => ["restore", "--at", new Date().toISOString(), "--yes", "--answers", h.answers({ "access-changes": "accept" })],
+    restore: (h, backupId) => [
+      "restore",
+      "--backup",
+      backupId,
+      "--yes",
+      "--answers",
+      h.answers({ "access-changes": "accept" }),
+    ],
+    "restore --at": (h) => [
+      "restore",
+      "--at",
+      new Date().toISOString(),
+      "--yes",
+      "--answers",
+      h.answers({ "access-changes": "accept" }),
+    ],
   };
 
   for (const [name, args] of Object.entries(commands)) {
@@ -238,12 +300,20 @@ describe("Ctrl-C that ends the program of the platform a step of backup or resto
       let calls = 0;
       for (const method of ["status", "describe", "stop", "start", "waitReady"] as const) {
         for (let nth = 1; ; nth++) {
-          const { stderr, state, fired } = await outcome(`ctrl-c-${name.replaceAll(" ", "-")}-${method}-${nth}`, method, nth, args);
+          const { stderr, state, fired } = await outcome(
+            `ctrl-c-${name.replaceAll(" ", "-")}-${method}-${nth}`,
+            method,
+            nth,
+            args,
+          );
           if (!fired) break;
           calls += 1;
           const place = `${method} ${nth}: ${stderr}`;
           expect(stderr, place).toMatch(/^error: .*interrupted by SIGINT/m);
-          expect(stderr.split("\n").filter((line) => line.includes(ENDED)), place).toEqual([`warning: the running step failed after the signal: ${ENDED}`]);
+          expect(
+            stderr.split("\n").filter((line) => line.includes(ENDED)),
+            place,
+          ).toEqual([`warning: the running step failed after the signal: ${ENDED}`]);
           expect(stderr, place).not.toMatch(/cannot be read|--no-safety-backup/);
           if (method !== "start") expect(state, place).toBe("started");
         }

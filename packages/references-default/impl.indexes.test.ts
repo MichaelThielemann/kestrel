@@ -20,17 +20,24 @@ const docs: Record<string, Record<string, unknown>> = {
   p2: { id: "p2", type: "pages", title: "two", hero: "m1" },
 };
 
-const content = boundaryCast<Content>({
-  model: () => model,
-  get: async (_type: string, id: string) => ok(boundaryCast<ContentDocument | null>(docs[id] ?? null, "host")),
-}, "host");
+const content = boundaryCast<Content>(
+  {
+    model: () => model,
+    get: async (_type: string, id: string) => ok(boundaryCast<ContentDocument | null>(docs[id] ?? null, "host")),
+  },
+  "host",
+);
 
 let probe: PlanProbe;
 afterEach(() => probe.stop());
 
 async function indexedReferences(): Promise<References> {
   probe = probePlans();
-  const refs = createReferencesDefault({ targets: { media: { collection: "asset_rows" }, pages: { content: "pages" } } }, content, probe.db);
+  const refs = createReferencesDefault(
+    { targets: { media: { collection: "asset_rows" }, pages: { content: "pages" } } },
+    content,
+    probe.db,
+  );
   expectOk(await refs.index("pages", "p1"));
   expectOk(await refs.index("pages", "p2"));
   return refs;
@@ -40,18 +47,21 @@ describe("references/default indexes", () => {
   it("rewrites the entries of one document through the owner index", async () => {
     const refs = await indexedReferences();
     expectOk(await refs.index("pages", "p1"));
-    for (const statement of probe.serving(INDEX, "SELECT", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
+    for (const statement of probe.serving(INDEX, "SELECT", '"fromType" = ?', '"fromId" = ?'))
+      expect(statement.indexes).toContain(OWNER_INDEX);
   });
 
   it("drops the entries of one document through the owner index", async () => {
     const refs = await indexedReferences();
     expectOk(await refs.unindex("pages", "p1"));
-    for (const statement of probe.serving(INDEX, "DELETE", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
+    for (const statement of probe.serving(INDEX, "DELETE", '"fromType" = ?', '"fromId" = ?'))
+      expect(statement.indexes).toContain(OWNER_INDEX);
   });
 
   it("finds the referrers of a target through the target index", async () => {
     const refs = await indexedReferences();
     expect(expectOk(await refs.referrers("media", "m1"))).toHaveLength(2);
-    for (const statement of probe.serving(INDEX, '"toTarget" = ?', '"toId" = ?')) expect(statement.indexes).toContain(TARGET_INDEX);
+    for (const statement of probe.serving(INDEX, '"toTarget" = ?', '"toId" = ?'))
+      expect(statement.indexes).toContain(TARGET_INDEX);
   });
 });

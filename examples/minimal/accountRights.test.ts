@@ -36,7 +36,11 @@ const FIELDS = { probe: { users: ["id", "username"] }, halfSighted: { pages: ["i
 const ROUTES: Array<[string, string, PipelineDefinition["steps"]]> = [
   ["POST /login", "login", ["authn.login", "mfa.check"]],
   ["GET /me", "me", ["authn.requireUser", "authn.loadIdentity"]],
-  ["GET /pages/:id", "readPage", [...SIGNED, "authz.require:pages.read", "content.get:pages", "authz.fields:pages?shape=item"]],
+  [
+    "GET /pages/:id",
+    "readPage",
+    [...SIGNED, "authz.require:pages.read", "content.get:pages", "authz.fields:pages?shape=item"],
+  ],
   ["GET /roles", "listRoles", [...MAY, "authz.listRoles"]],
   ["GET /users", "listUsers", [...MAY, "authn.listUsers", "authz.fields:users?shape=array"]],
   ["GET /users/:id", "getUser", [...MAY, "authn.getUser", CUT]],
@@ -49,7 +53,11 @@ const ROUTES: Array<[string, string, PipelineDefinition["steps"]]> = [
   ["DELETE /users/:id/sessions", "endSessions", [...MAY, "authn.endSessions"]],
   ["DELETE /users/:id/factor", "resetFactor", [...MAY, "mfa.reset"]],
   ["POST /users/:id/factor/forget", "forgetFactor", [...MAY, "mfa.forget"]],
-  ["POST /users/:id/actor", "reassignActor", [...MAY, "authn.requireAbsentUser", "authn.verifyUser:reassignTo", "workflow.reassignActor"]],
+  [
+    "POST /users/:id/actor",
+    "reassignActor",
+    [...MAY, "authn.requireAbsentUser", "authn.verifyUser:reassignTo", "workflow.reassignActor"],
+  ],
   ["POST /import/users/:id", "importUser", [...KEEP, "authn.importUser", CUT]],
   ["POST /import/users/:id/plan", "planImport", [...KEEP, "authn.planImport"]],
   ["GET /sessions", "listSessions", [...SIGNED, "authn.listSessions"]],
@@ -73,7 +81,14 @@ const ids = new Map<string, string>();
 async function send(who: string | undefined, route: string, body?: Json): Promise<Answer> {
   const [method = "GET", path = "/"] = route.split(" ");
   const token = who === undefined ? undefined : tokens.get(who);
-  const response = await fetch(`${base}${path}`, { method, headers: { ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: {
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
   return { status: response.status, body: boundaryCast<Json>(await response.json(), "json") };
 }
 
@@ -81,7 +96,11 @@ const login = (username: string, password = PASSWORD) => send(undefined, "POST /
 
 async function account(role: string | undefined): Promise<{ id: string; username: string; token: string }> {
   const username = `${role ?? "nobody"}-${(names += 1)}`;
-  const created = await send("owner", "POST /users", { username, password: PASSWORD, roles: role === undefined ? [] : [role] });
+  const created = await send("owner", "POST /users", {
+    username,
+    password: PASSWORD,
+    roles: role === undefined ? [] : [role],
+  });
   expect(created.status, JSON.stringify(created.body)).toBe(200);
   const token = String((await login(username)).body.token);
   tokens.set(username, token);
@@ -92,14 +111,52 @@ async function account(role: string | undefined): Promise<{ id: string; username
 beforeAll(async () => {
   const modules: Array<[string, ModuleDefinition, Json]> = [
     ["store", persistence, { file: join(dir, "site.db") }],
-    ["content", content, { types: { pages: { kind: "multi", fields: { title: { type: "text" }, note: { type: "text" }, status: { type: "enum", options: ["draft", "published"] } } } }, locales: ["en"], defaultLocale: "en" }],
+    [
+      "content",
+      content,
+      {
+        types: {
+          pages: {
+            kind: "multi",
+            fields: {
+              title: { type: "text" },
+              note: { type: "text" },
+              status: { type: "enum", options: ["draft", "published"] },
+            },
+          },
+        },
+        locales: ["en"],
+        defaultLocale: "en",
+      },
+    ],
     ["workflow", workflow, { collections: { pages: "default" } }],
-    ["authz", authz, { roles: ROLES, fields: FIELDS, anonymousFields: { signUps: ["id"] }, publicWrites: ["login", "signUp"], permissionlessPipelines: ["me", "listSessions", "endSession"] }],
-    ["authn", authn, { adminPermission: "users.write", bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["owner"] } }],
+    [
+      "authz",
+      authz,
+      {
+        roles: ROLES,
+        fields: FIELDS,
+        anonymousFields: { signUps: ["id"] },
+        publicWrites: ["login", "signUp"],
+        permissionlessPipelines: ["me", "listSessions", "endSession"],
+      },
+    ],
+    [
+      "authn",
+      authn,
+      {
+        adminPermission: "users.write",
+        bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["owner"] },
+      },
+    ],
     ["mfa", mfa, { secretKey: "ab".repeat(32), enforce: "none" }],
   ];
   kestrel = await boot({
-    config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: ROUTES.map(([http, pipeline]) => ({ http, pipeline })), http: { port: 0, host: "127.0.0.1" } },
+    config: {
+      modules: modules.map(([use, , config]) => ({ use, config })),
+      triggers: ROUTES.map(([http, pipeline]) => ({ http, pipeline })),
+      http: { port: 0, host: "127.0.0.1" },
+    },
     modules: Object.fromEntries(modules.map(([use, module]) => [use, module])),
     pipelines: ROUTES.map(([, name, steps]) => definePipeline({ name, steps })),
     logger: silentLogger,
@@ -117,7 +174,10 @@ afterAll(async () => {
 });
 
 const BEYOND = { status: 403, body: { code: "FORBIDDEN", details: { reason: "account-beyond-rights" } } };
-const beyondRole = (...roles: string[]) => ({ status: 403, body: { code: "FORBIDDEN", details: { reason: "role-beyond-rights", roles } } });
+const beyondRole = (...roles: string[]) => ({
+  status: 403,
+  body: { code: "FORBIDDEN", details: { reason: "role-beyond-rights", roles } },
+});
 
 const CHANGES: Array<[string, (id: string) => string, (() => Json)?]> = [
   ["a password", (id) => `PUT /users/${id}/password`, () => ({ password: TAKEN_OVER })],
@@ -141,15 +201,18 @@ describe("an account that manages users", () => {
     expect((await login(owner.username)).status).toBe(200);
   });
 
-  it.each(CHANGES)("is refused %s of an account with rights it does not have, and tells nothing of them", async (_what, route, body) => {
-    const owner = await account("owner");
-    const before = await send("owner", `GET /users/${owner.id}`);
-    const answer = await send("manager", route(owner.id), body?.());
-    expect(answer).toMatchObject(BEYOND);
-    expect(JSON.stringify(answer.body)).not.toMatch(/owner|\*/);
-    expect(await send("owner", `GET /users/${owner.id}`)).toEqual(before);
-    expect((await send(owner.username, "GET /me")).status).toBe(200);
-  });
+  it.each(CHANGES)(
+    "is refused %s of an account with rights it does not have, and tells nothing of them",
+    async (_what, route, body) => {
+      const owner = await account("owner");
+      const before = await send("owner", `GET /users/${owner.id}`);
+      const answer = await send("manager", route(owner.id), body?.());
+      expect(answer).toMatchObject(BEYOND);
+      expect(JSON.stringify(answer.body)).not.toMatch(/owner|\*/);
+      expect(await send("owner", `GET /users/${owner.id}`)).toEqual(before);
+      expect((await send(owner.username, "GET /me")).status).toBe(200);
+    },
+  );
 
   it.each(CHANGES)("gives %s to an account whose rights it has, also by a wildcard", async (_what, route, body) => {
     for (const role of [undefined, "reader", "editor", "keeper"]) {
@@ -162,17 +225,27 @@ describe("an account that manages users", () => {
   it("needs the wildcard itself, not every right it stands for today", async () => {
     const editor = await account("editor");
     expect(await send("lookalike", `PUT /users/${editor.id}/password`, { password: TAKEN_OVER })).toMatchObject(BEYOND);
-    expect((await send("lookalike", `PUT /users/${(await account("reader")).id}/password`, { password: TAKEN_OVER })).status).toBe(200);
+    expect(
+      (await send("lookalike", `PUT /users/${(await account("reader")).id}/password`, { password: TAKEN_OVER })).status,
+    ).toBe(200);
   });
 
   it("needs to see the fields the account sees, but not of an entry the account does not reach", async () => {
-    expect(await send("halfSighted", `PUT /users/${(await account("editor")).id}/password`, { password: TAKEN_OVER })).toMatchObject(BEYOND);
-    expect((await send("halfSighted", `PUT /users/${(await account("halfSighted")).id}/password`, { password: TAKEN_OVER })).status).toBe(200);
-    expect((await send("probe", `PUT /users/${(await account(undefined)).id}/password`, { password: TAKEN_OVER })).status).toBe(200);
+    expect(
+      await send("halfSighted", `PUT /users/${(await account("editor")).id}/password`, { password: TAKEN_OVER }),
+    ).toMatchObject(BEYOND);
+    expect(
+      (await send("halfSighted", `PUT /users/${(await account("halfSighted")).id}/password`, { password: TAKEN_OVER }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await send("probe", `PUT /users/${(await account(undefined)).id}/password`, { password: TAKEN_OVER })).status,
+    ).toBe(200);
   });
 
   it("answers an unknown account as before", async () => {
-    for (const [, route, body] of CHANGES.slice(0, 2)) expect((await send("manager", route(randomUUID()), body?.())).status).toBe(404);
+    for (const [, route, body] of CHANGES.slice(0, 2))
+      expect((await send("manager", route(randomUUID()), body?.())).status).toBe(404);
   });
 
   it.each([
@@ -190,8 +263,12 @@ describe("an account that manages users", () => {
     const reader = await account("reader");
     expect(await send("keeper", `PATCH /users/${reader.id}`, { roles: ["owner"] })).toMatchObject(beyondRole("owner"));
     const keeper = await account("keeper");
-    expect(await send(keeper.username, `PATCH /users/${keeper.id}`, { roles: ["keeper", "owner"] })).toMatchObject(beyondRole("owner"));
-    expect((await send(keeper.username, `PATCH /users/${keeper.id}`, { username: `own-${randomUUID()}` })).status).toBe(200);
+    expect(await send(keeper.username, `PATCH /users/${keeper.id}`, { roles: ["keeper", "owner"] })).toMatchObject(
+      beyondRole("owner"),
+    );
+    expect((await send(keeper.username, `PATCH /users/${keeper.id}`, { username: `own-${randomUUID()}` })).status).toBe(
+      200,
+    );
   });
 
   it("sees and ends only sessions of its own", async () => {
@@ -215,13 +292,20 @@ describe("an account that manages users", () => {
     expect(listed.find((user) => user.id === owner.id)).toMatchObject({ _changeable: false });
     expect(listed.find((user) => user.id === editor.id)).toMatchObject({ _changeable: true });
     expect((await send("keeper", `GET /users/${owner.id}`)).body).toMatchObject({ _changeable: false });
-    expect((await send("keeper", "GET /roles")).body).toMatchObject({ roles: Object.keys(ROLES), grantableRoles: Object.keys(ROLES).filter((role) => role !== "owner") });
+    expect((await send("keeper", "GET /roles")).body).toMatchObject({
+      roles: Object.keys(ROLES),
+      grantableRoles: Object.keys(ROLES).filter((role) => role !== "owner"),
+    });
   });
 });
 
 describe("a caller without an identity", () => {
   it("creates an account without a role, and none with rights it does not have", async () => {
-    expect(await send(undefined, "POST /sign-up", { username: `new-${randomUUID()}`, password: PASSWORD, roles: ["owner"] })).toMatchObject(beyondRole("owner"));
-    expect((await send(undefined, "POST /sign-up", { username: `new-${randomUUID()}`, password: PASSWORD })).status).toBe(200);
+    expect(
+      await send(undefined, "POST /sign-up", { username: `new-${randomUUID()}`, password: PASSWORD, roles: ["owner"] }),
+    ).toMatchObject(beyondRole("owner"));
+    expect(
+      (await send(undefined, "POST /sign-up", { username: `new-${randomUUID()}`, password: PASSWORD })).status,
+    ).toBe(200);
   });
 });

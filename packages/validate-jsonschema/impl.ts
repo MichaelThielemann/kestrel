@@ -24,7 +24,14 @@ import { compileWithGaps, FILLED_KEYWORD, type CompiledWithGaps } from "./gaps.t
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
-import { cleanHtml, HtmlReading, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
+import {
+  cleanHtml,
+  HtmlReading,
+  sanitizeBySchema,
+  textsWithLoss,
+  type CleanedHtml,
+  type UncleanText,
+} from "./sanitize.ts";
 import { inspectRest, omissionsIn, type RestoredInspection, type StoredOrigin } from "./restored.ts";
 import { declaredPart, undeclaredParts, unreadOf } from "./undeclared.ts";
 import { mixedTexts } from "./unions.ts";
@@ -36,7 +43,14 @@ export { measure };
 
 export type { Problem, Validation };
 export type { UncleanText };
-export { fieldText, htmlFields, uncleanedWrites, type HtmlField, type UncleanedWrite, type WritingManifest } from "./writes.ts";
+export {
+  fieldText,
+  htmlFields,
+  uncleanedWrites,
+  type HtmlField,
+  type UncleanedWrite,
+  type WritingManifest,
+} from "./writes.ts";
 
 export { SIZE_LIMITS };
 
@@ -83,7 +97,12 @@ export interface Validator extends Validate, Completeness {
   /** What `sanitize` and `restoredInspector` would refuse of `value`, which an entry of the trash holds, so that the entry can come back without it: see `omissionsIn` of `./restored.ts`. A value over the size limits is not looked into. */
   omissions(target: string, value: unknown): RestoreOmission[];
   /** `value` cleaned where its schema marks HTML, see `sanitizeBySchema` of `./sanitize.ts`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does, and {@link ValueTooLarge} for a value it does not read. */
-  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, origin?: StoredOrigin): unknown;
+  sanitize(
+    target: string,
+    value: unknown,
+    onChange?: (path: ValuePath, cleaned: CleanedHtml) => void,
+    origin?: StoredOrigin,
+  ): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
   marksAddresses(target: string): boolean;
@@ -102,7 +121,11 @@ export class SchemaLoadError extends Error {}
 
 function inAlternative(root: unknown, schemaPath: string): boolean {
   let node = root;
-  const segments = schemaPath.replace(/^#\/?/, "").split("/").filter((segment) => segment !== "").map(unescapePointer);
+  const segments = schemaPath
+    .replace(/^#\/?/, "")
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map(unescapePointer);
   for (const segment of segments) {
     if (segment === "anyOf") return true;
     if (segment === "oneOf" && !(isNode(node) && node.discriminator !== undefined)) return true;
@@ -218,7 +241,17 @@ function isTimeZoneName(value: string): boolean {
 function newAjv(reading: HtmlReading, isNeeded: IsNeeded): Ajv2020 {
   const engine = (pattern: string) => ({ ...compilePattern(pattern), toString: () => pattern });
   const regExp = Object.assign(engine, { code: "compilePattern" });
-  const ajv = collectInLists(new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, verbose: true, code: { regExp, process: withErrorLists } }), isNeeded);
+  const ajv = collectInLists(
+    new Ajv2020({
+      allErrors: true,
+      strict: false,
+      allowUnionTypes: true,
+      discriminator: true,
+      verbose: true,
+      code: { regExp, process: withErrorLists },
+    }),
+    isNeeded,
+  );
   addFormats.default(ajv);
   ajv.addFormat("html", () => true);
   ajv.addFormat("timezone", isTimeZoneName);
@@ -245,7 +278,10 @@ function checkPatterns(schema: Record<string, unknown>): void {
     try {
       compilePattern(pattern);
     } catch (err) {
-      throw new Error(`the pattern at ${place} does not compile: ${err instanceof Error ? err.message : String(err)}; write it in RE2 syntax`, { cause: err });
+      throw new Error(
+        `the pattern at ${place} does not compile: ${err instanceof Error ? err.message : String(err)}; write it in RE2 syntax`,
+        { cause: err },
+      );
     }
   }
 }
@@ -260,8 +296,14 @@ function compileChecked(schema: Record<string, unknown>): CompiledWithGaps {
   } catch (err) {
     if (!(err instanceof PatternError)) throw err;
     const refs = unfollowedRefs(schema);
-    const place = refs.length === 0 ? "" : `; the $ref at ${refs.join(", ")} cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name`;
-    throw new Error(`the pattern ${JSON.stringify(err.pattern)} does not compile: ${err.message}; write it in RE2 syntax${place}`, { cause: err });
+    const place =
+      refs.length === 0
+        ? ""
+        : `; the $ref at ${refs.join(", ")} cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name`;
+    throw new Error(
+      `the pattern ${JSON.stringify(err.pattern)} does not compile: ${err.message}; write it in RE2 syntax${place}`,
+      { cause: err },
+    );
   }
 }
 
@@ -296,7 +338,9 @@ function accepts(compiled: CompiledWithGaps | null, value: unknown): boolean {
   }
 }
 
-function passes(build: (schema: Record<string, unknown>) => CompiledWithGaps | null): (schema: Record<string, unknown>, value: unknown) => boolean {
+function passes(
+  build: (schema: Record<string, unknown>) => CompiledWithGaps | null,
+): (schema: Record<string, unknown>, value: unknown) => boolean {
   const built = new WeakMap<Record<string, unknown>, CompiledWithGaps | null>();
   return (schema, value) => {
     const known = built.get(schema);
@@ -319,7 +363,9 @@ export function uncleanTexts(schema: Record<string, unknown>, value: unknown): U
 }
 
 function partCheckOf(schema: Record<string, unknown>): PartCheck {
-  const named = Object.fromEntries(["$defs", "definitions"].flatMap((keyword) => (Object.hasOwn(schema, keyword) ? [[keyword, schema[keyword]]] : [])));
+  const named = Object.fromEntries(
+    ["$defs", "definitions"].flatMap((keyword) => (Object.hasOwn(schema, keyword) ? [[keyword, schema[keyword]]] : [])),
+  );
   return (part) => {
     const compiled = compiledOrNull({ ...named, allOf: [part] });
     return compiled === null ? null : (value) => accepts(compiled, value);
@@ -328,14 +374,21 @@ function partCheckOf(schema: Record<string, unknown>): PartCheck {
 
 /** `value` as {@link Validator.withoutEmptyTexts} answers it for a target with this `schema`, which must not change any more. */
 export function withoutEmptyTexts(schema: Record<string, unknown>, value: unknown): unknown {
-  return nullForEmptyTexts(schema, value, (one) => isValid(schema, one), (one) => isRestorable(schema, one), partCheckOf(schema));
+  return nullForEmptyTexts(
+    schema,
+    value,
+    (one) => isValid(schema, one),
+    (one) => isRestorable(schema, one),
+    partCheckOf(schema),
+  );
 }
 
 async function loadSchema(path: string): Promise<Compiled> {
   return compileSchema(boundaryCast<Record<string, unknown>>(JSON.parse(await readFile(path, "utf8")), "json"));
 }
 
-const APART = "tell the branches of the union apart by a const or an enum under one property, such as type, that they require";
+const APART =
+  "tell the branches of the union apart by a const or an enum under one property, such as type, that they require";
 
 function mixedTextWarnings(target: string, schema: Record<string, unknown>): ModuleWarningInput[] {
   const { found, isComplete } = mixedTexts(schema);
@@ -345,7 +398,14 @@ function mixedTextWarnings(target: string, schema: Record<string, unknown>): Mod
     hint: `${APART}, or give the plain text a property of its own; where the text is HTML in both, mark it with format: "html" in both`,
   }));
   if (isComplete) return warnings;
-  return [...warnings, { check: "html-or-plain-text", message: `${target}: the check for plain text that is cleaned as HTML did not finish, because the unions of the schema have too many combinations of branches, so such a text can be missing here`, hint: APART }];
+  return [
+    ...warnings,
+    {
+      check: "html-or-plain-text",
+      message: `${target}: the check for plain text that is cleaned as HTML did not finish, because the unions of the schema have too many combinations of branches, so such a text can be missing here`,
+      hint: APART,
+    },
+  ];
 }
 
 const WATCH_DEBOUNCE_MS = 100;
@@ -375,10 +435,20 @@ function boundWarnings(target: string, schema: Record<string, unknown>): ModuleW
   ];
 }
 
-function checkRawHtml(rawHtml: Readonly<Record<string, string>>, schemas: Config["schemas"], fields: readonly HtmlField[]): void {
+function checkRawHtml(
+  rawHtml: Readonly<Record<string, string>>,
+  schemas: Config["schemas"],
+  fields: readonly HtmlField[],
+): void {
   for (const target of Object.keys(rawHtml)) {
-    if (!Object.hasOwn(schemas, target)) throw new SchemaLoadError(`validate/jsonschema: rawHtml names "${target}", for which schemas has no entry; correct the name or remove it`);
-    if (!fields.some((field) => field.target === target)) throw new SchemaLoadError(`validate/jsonschema: rawHtml names "${target}", whose schema marks nothing with ${HTML_MARK.name}, so there is nothing to state; remove it`);
+    if (!Object.hasOwn(schemas, target))
+      throw new SchemaLoadError(
+        `validate/jsonschema: rawHtml names "${target}", for which schemas has no entry; correct the name or remove it`,
+      );
+    if (!fields.some((field) => field.target === target))
+      throw new SchemaLoadError(
+        `validate/jsonschema: rawHtml names "${target}", whose schema marks nothing with ${HTML_MARK.name}, so there is nothing to state; remove it`,
+      );
   }
 }
 
@@ -387,12 +457,15 @@ export async function createValidator(config: Config, root: string, logger: Logg
   const paths = new Map<string, string>();
 
   for (const [target, source] of Object.entries(config.schemas)) {
-    if (!/^[a-z][a-z0-9_]*\.[a-z][A-Za-z0-9_]*$/.test(target)) throw new SchemaLoadError(`validate/jsonschema: target "${target}" must look like "<type>.<field>"`);
+    if (!/^[a-z][a-z0-9_]*\.[a-z][A-Za-z0-9_]*$/.test(target))
+      throw new SchemaLoadError(`validate/jsonschema: target "${target}" must look like "<type>.<field>"`);
     if (typeof source !== "string") {
       try {
         compiled.set(target, compileSchema(structuredClone(source)));
       } catch (err) {
-        throw new SchemaLoadError(`validate/jsonschema: invalid inline schema for ${target}: ${err instanceof Error ? err.message : String(err)}`);
+        throw new SchemaLoadError(
+          `validate/jsonschema: invalid inline schema for ${target}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       continue;
     }
@@ -402,8 +475,10 @@ export async function createValidator(config: Config, root: string, logger: Logg
       compiled.set(target, await loadSchema(path));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const isReadOrParseError = err instanceof SyntaxError || boundaryCast<NodeJS.ErrnoException>(err, "host").code !== undefined;
-      if (isReadOrParseError) throw new SchemaLoadError(`validate/jsonschema: cannot read schema for ${target} at ${path}: ${message}`);
+      const isReadOrParseError =
+        err instanceof SyntaxError || boundaryCast<NodeJS.ErrnoException>(err, "host").code !== undefined;
+      if (isReadOrParseError)
+        throw new SchemaLoadError(`validate/jsonschema: cannot read schema for ${target} at ${path}: ${message}`);
       throw new SchemaLoadError(`validate/jsonschema: invalid schema for ${target} at ${path}: ${message}`);
     }
   }
@@ -419,13 +494,16 @@ export async function createValidator(config: Config, root: string, logger: Logg
       compiled.set(target, await loadSchema(path));
       return;
       // eslint-disable-next-line no-empty -- a failed first read is retried below
-    } catch {
-    }
+    } catch {}
     await new Promise((r) => setTimeout(r, RELOAD_RETRY_DELAY_MS));
     try {
       compiled.set(target, await loadSchema(path));
     } catch (err) {
-      logger.error(`validate/jsonschema: failed to reload schema for ${target}, keeping previous schema`, { target, path, error: err instanceof Error ? err.message : String(err) });
+      logger.error(`validate/jsonschema: failed to reload schema for ${target}, keeping previous schema`, {
+        target,
+        path,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -464,11 +542,17 @@ export async function createValidator(config: Config, root: string, logger: Logg
           }
         });
         watcher.on("error", (err) => {
-          logger.error("validate/jsonschema: watch error", { path: dir, error: err instanceof Error ? err.message : String(err) });
+          logger.error("validate/jsonschema: watch error", {
+            path: dir,
+            error: err instanceof Error ? err.message : String(err),
+          });
         });
         dirWatchers.set(dir, watcher);
       } catch (err) {
-        logger.error("validate/jsonschema: could not watch directory", { path: dir, error: err instanceof Error ? err.message : String(err) });
+        logger.error("validate/jsonschema: could not watch directory", {
+          path: dir,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   }
@@ -481,23 +565,37 @@ export async function createValidator(config: Config, root: string, logger: Logg
 
   function tooLargeOf(value: unknown): string | undefined {
     const size = measure(value);
-    if (size.depth > config.maxDepth) return `nesting deeper than ${config.maxDepth}; take out lists and objects that only wrap others, or raise maxDepth`;
-    if (size.nodes > config.maxNodes) return `more than ${config.maxNodes} nodes; spread the content over several entries, or raise maxNodes`;
+    if (size.depth > config.maxDepth)
+      return `nesting deeper than ${config.maxDepth}; take out lists and objects that only wrap others, or raise maxDepth`;
+    if (size.nodes > config.maxNodes)
+      return `more than ${config.maxNodes} nodes; spread the content over several entries, or raise maxNodes`;
     const unread = unreadOf(size, config);
     return unread === undefined ? undefined : `${unread.cause}; ${unread.fix}`;
   }
 
   const isUnread = (value: unknown): boolean => unreadOf(measure(value), config) !== undefined;
 
-  function inspect(target: string, value: unknown, { judge, checked }: CompiledWithGaps = compiledFor(target), listed: number = LISTED, read: (errors: ErrorList) => void = () => {}): Inspection {
+  function inspect(
+    target: string,
+    value: unknown,
+    { judge, checked }: CompiledWithGaps = compiledFor(target),
+    listed: number = LISTED,
+    read: (errors: ErrorList) => void = () => {},
+  ): Inspection {
     const tooLarge = tooLargeOf(value);
-    if (tooLarge !== undefined) return { ok: false, problems: [{ path: "/", message: tooLarge }], unknownProperties: [] };
+    if (tooLarge !== undefined)
+      return { ok: false, problems: [{ path: "/", message: tooLarge }], unknownProperties: [] };
     let errors: ErrorList | undefined;
     try {
       errors = judge(value);
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
-      return { ok: false, problems: [{ path: thrown.path === "" ? "/" : thrown.path, message: thrown.message }], unknownProperties: [], refused: thrown };
+      return {
+        ok: false,
+        problems: [{ path: thrown.path === "" ? "/" : thrown.path, message: thrown.message }],
+        unknownProperties: [],
+        refused: thrown,
+      };
     }
     if (errors === undefined) return { ok: true, problems: [], unknownProperties: [] };
     read(errors);
@@ -515,9 +613,14 @@ export async function createValidator(config: Config, root: string, logger: Logg
     return stored.ok && unoffered.length > 0 ? { ...stored, unoffered } : stored;
   }
 
-  function restoredInspector(target: string, origin: StoredOrigin, listed: number = LISTED): (value: unknown) => RestoredInspection {
+  function restoredInspector(
+    target: string,
+    origin: StoredOrigin,
+    listed: number = LISTED,
+  ): (value: unknown) => RestoredInspection {
     if (origin === "trash") compiledFor(target).unbounded();
-    const judge = (value: unknown): Inspection => (origin === "trash" ? inspectTrashed(target, value, listed) : inspect(target, value, undefined, listed));
+    const judge = (value: unknown): Inspection =>
+      origin === "trash" ? inspectTrashed(target, value, listed) : inspect(target, value, undefined, listed);
     return (value) => {
       const judged = judge(value);
       if (judged.ok || unreadOf(measure(value), config) !== undefined) return judged;
@@ -538,29 +641,55 @@ export async function createValidator(config: Config, root: string, logger: Logg
       if (isUnread(value)) return { value, corrected: [] };
       return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value, isRestored);
     },
-    warnings: () => [...compiled].flatMap(([target, { schema }]) => [...mixedTextWarnings(target, schema), ...choiceWarnings(target, schema), ...boundWarnings(target, schema)]),
+    warnings: () =>
+      [...compiled].flatMap(([target, { schema }]) => [
+        ...mixedTextWarnings(target, schema),
+        ...choiceWarnings(target, schema),
+        ...boundWarnings(target, schema),
+      ]),
     htmlFields: fields,
     rawHtml,
     inspect: (target, value) => inspect(target, value),
     restoredInspector: (target, origin) => restoredInspector(target, origin),
     omissions(target, value) {
       if (unreadOf(measure(value), config) !== undefined) return [];
-      return omissionsIn(target.slice(target.indexOf(".") + 1), compiledFor(target).schema, value, restoredInspector(target, "trash", Number.POSITIVE_INFINITY));
+      return omissionsIn(
+        target.slice(target.indexOf(".") + 1),
+        compiledFor(target).schema,
+        value,
+        restoredInspector(target, "trash", Number.POSITIVE_INFINITY),
+      );
     },
     check(target, value) {
       const { ok, problems, total, atLeast } = inspect(target, value, compiledFor(target), Number.POSITIVE_INFINITY);
-      return { ok, problems: atLeast === true ? [...problems, { path: "/", message: `and more that were not read, at least ${String(total)} problems in all` }] : problems };
+      return {
+        ok,
+        problems:
+          atLeast === true
+            ? [
+                ...problems,
+                { path: "/", message: `and more that were not read, at least ${String(total)} problems in all` },
+              ]
+            : problems,
+      };
     },
     gaps(target, value, limit) {
       const { findGaps } = compiledFor(target);
-      if (!Number.isInteger(limit) || limit < 0) throw new Error(`validate/jsonschema: the limit of paths must be a whole number from 0, not ${limit}`);
+      if (!Number.isInteger(limit) || limit < 0)
+        throw new Error(`validate/jsonschema: the limit of paths must be a whole number from 0, not ${limit}`);
       if (findGaps === undefined || value === null || value === undefined) return { paths: [], total: 0 };
       return isUnread(value) ? { paths: [""].slice(0, limit), total: 1 } : findGaps(value, limit);
     },
     withoutEmptyTexts(target, value) {
       const { schema, ...compiled } = compiledFor(target);
       if (isUnread(value)) return value;
-      return nullForEmptyTexts(schema, value, (one) => accepts(compiled, one), (one) => accepts(compiled.unbounded(), one), partCheckOf(schema));
+      return nullForEmptyTexts(
+        schema,
+        value,
+        (one) => accepts(compiled, one),
+        (one) => accepts(compiled.unbounded(), one),
+        partCheckOf(schema),
+      );
     },
     withoutUndeclared(target, value) {
       const { schema, ...compiled } = compiledFor(target);

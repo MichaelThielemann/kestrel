@@ -12,10 +12,16 @@ import { correctFileName, nameFor } from "./names.ts";
 const bytes = new TextEncoder().encode("hello");
 
 function library() {
-  return createMediaDefault(configSchema.parse({ allowedTypes: ["*/*"] }), createFakeBlobstore(), createFakePersistence(), silentLogger);
+  return createMediaDefault(
+    configSchema.parse({ allowedTypes: ["*/*"] }),
+    createFakeBlobstore(),
+    createFakePersistence(),
+    silentLogger,
+  );
 }
 
-const upload = async (media: Awaited<ReturnType<typeof library>>, filename: string, contentType = "text/plain") => expectOk(await media.upload({ filename, contentType, data: bytes })).item;
+const upload = async (media: Awaited<ReturnType<typeof library>>, filename: string, contentType = "text/plain") =>
+  expectOk(await media.upload({ filename, contentType, data: bytes })).item;
 
 describe("a file name keeps what storage and address take", () => {
   it.each([
@@ -38,7 +44,11 @@ describe("a file name keeps what storage and address take", () => {
 
   it("cuts a name of many bytes between two characters, and says so", () => {
     const { value, changes } = correctFileName(`${"ф".repeat(150)}.txt`);
-    expect([value, new TextEncoder().encode(value).length, changes]).toEqual([`${"ф".repeat(98)}.txt`, 200, ["shortened"]]);
+    expect([value, new TextEncoder().encode(value).length, changes]).toEqual([
+      `${"ф".repeat(98)}.txt`,
+      200,
+      ["shortened"],
+    ]);
     expect(correctFileName(`a${"\u{20000}".repeat(60)}.txt`).value).toBe(`a${"\u{20000}".repeat(48)}.txt`);
   });
 
@@ -65,22 +75,55 @@ describe("a file name keeps what storage and address take", () => {
     expect(expectOk(await media.update(item.id, { filename: "b.txt " }))?.filename).toBe("b.txt");
   });
 
-  it.each(["report.v2.txt", "Über uns", "фото"])("keeps the name %j of a renamed item when the item is taken over under it", async (renamed) => {
-    const source = await library();
-    const item = await upload(source, "a.txt");
-    const { filename } = expectOk(await source.update(item.id, { filename: renamed }))!;
-    const target = await library();
-    const taken = expectOk(await target.uploadWithId(randomUUID(), { filename, contentType: "text/plain", data: bytes }, "", undefined, false, filename));
-    expect(taken.item.filename).toBe(filename);
-    expect(expectOk(await target.planImport(taken.item.id, { filename, contentType: "text/plain", data: bytes }, "", undefined, false, filename))).toMatchObject({ status: "unchanged" });
-  });
+  it.each(["report.v2.txt", "Über uns", "фото"])(
+    "keeps the name %j of a renamed item when the item is taken over under it",
+    async (renamed) => {
+      const source = await library();
+      const item = await upload(source, "a.txt");
+      const { filename } = expectOk(await source.update(item.id, { filename: renamed }))!;
+      const target = await library();
+      const taken = expectOk(
+        await target.uploadWithId(
+          randomUUID(),
+          { filename, contentType: "text/plain", data: bytes },
+          "",
+          undefined,
+          false,
+          filename,
+        ),
+      );
+      expect(taken.item.filename).toBe(filename);
+      expect(
+        expectOk(
+          await target.planImport(
+            taken.item.id,
+            { filename, contentType: "text/plain", data: bytes },
+            "",
+            undefined,
+            false,
+            filename,
+          ),
+        ),
+      ).toMatchObject({ status: "unchanged" });
+    },
+  );
 });
 
 describe("a name an item is taken over under", () => {
   it("is named at body.filename when it is corrected", async () => {
     const media = await library();
-    const ctx = createContext({ trigger: { kind: "http", name: "t" }, params: { id: randomUUID() }, payload: { filename: "a b.txt" }, files: [{ field: "file", filename: "a.txt", contentType: "text/plain", data: bytes }] });
+    const ctx = createContext({
+      trigger: { kind: "http", name: "t" },
+      params: { id: randomUUID() },
+      payload: { filename: "a b.txt" },
+      files: [{ field: "file", filename: "a.txt", contentType: "text/plain", data: bytes }],
+    });
     const answer = await module.steps!(media).uploadWithId(ctx);
-    expect(answer).toMatchObject({ ok: true, value: { result: { filename: "a-b.txt", _corrected: { corrections: [{ path: "/filename", written: "a-b.txt" }] } } } });
+    expect(answer).toMatchObject({
+      ok: true,
+      value: {
+        result: { filename: "a-b.txt", _corrected: { corrections: [{ path: "/filename", written: "a-b.txt" }] } },
+      },
+    });
   });
 });

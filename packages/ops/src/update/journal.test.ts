@@ -23,13 +23,20 @@ describe("update run journal", () => {
     let now = 1_000;
     const journal = journalOn(bucket, "run1", () => now);
     const states: string[] = [];
-    const step = async (name: string, state: "started" | "done" | "failed", data: Record<string, unknown> = {}): Promise<void> => {
+    const step = async (
+      name: string,
+      state: "started" | "done" | "failed",
+      data: Record<string, unknown> = {},
+    ): Promise<void> => {
       now += 1000;
       await journal.record(name, state, data);
       states.push((await readUpdateRun(ctxOf(bucket), "run1")).state);
     };
     await step(RUN_STEP, "started", { command: "update deploy", env: "prod", phase: "deploy" });
-    await step("gate", "done", { receipt: "abc/prep1", versions: { from: { "@michaelthielemann/kestrel": "5.8.1" }, to: { "@michaelthielemann/kestrel": "6.0.0" } } });
+    await step("gate", "done", {
+      receipt: "abc/prep1",
+      versions: { from: { "@michaelthielemann/kestrel": "5.8.1" }, to: { "@michaelthielemann/kestrel": "6.0.0" } },
+    });
     await step("stage", "done", { droplet: "new-droplet" });
     await step("configuration", "done", { droplet: "old-droplet" });
     await step("stop", "done", { stoppedAt: now });
@@ -38,9 +45,29 @@ describe("update run journal", () => {
     await step("start", "started", {});
     await step("start", "done", { ready: true });
     await step("verify", "done", { verdict: "passed" });
-    expect(states).toEqual(["deploying", "deploying", "deploying", "deploying", "down", "down", "down", "verifying", "verifying", "verified"]);
+    expect(states).toEqual([
+      "deploying",
+      "deploying",
+      "deploying",
+      "deploying",
+      "down",
+      "down",
+      "down",
+      "verifying",
+      "verifying",
+      "verified",
+    ]);
     const run = await readUpdateRun(ctxOf(bucket), "run1");
-    expect(run).toMatchObject({ env: "prod", receipt: "abc/prep1", stagedDroplet: "new-droplet", previousDroplet: "old-droplet", cutoverBackup: "prod-20261115T010000Z-cutover-ab12", promoted: { generation: "20261115T010100Z", nonce: "n1" }, lastDone: { phase: "deploy", step: "verify" }, lastSeq: 10 });
+    expect(run).toMatchObject({
+      env: "prod",
+      receipt: "abc/prep1",
+      stagedDroplet: "new-droplet",
+      previousDroplet: "old-droplet",
+      cutoverBackup: "prod-20261115T010000Z-cutover-ab12",
+      promoted: { generation: "20261115T010100Z", nonce: "n1" },
+      lastDone: { phase: "deploy", step: "verify" },
+      lastSeq: 10,
+    });
     expect(run.versions?.to).toEqual({ "@michaelthielemann/kestrel": "6.0.0" });
     expect(OPEN_STATES.has(run.state)).toBe(false);
   });
@@ -75,7 +102,10 @@ describe("update run journal", () => {
     await killed.record(RUN_STEP, "started", { command: "update deploy", env: "prod", phase: "deploy" });
     await killed.record("precopy", "done", { phase: "deploy" });
     await killed.record("stop", "started", { phase: "deploy" });
-    const later = continueJournal({ journal: journalOn(bucket, "other", () => 3) }, await readUpdateRun(ctxOf(bucket), "killed"));
+    const later = continueJournal(
+      { journal: journalOn(bucket, "other", () => 3) },
+      await readUpdateRun(ctxOf(bucket), "killed"),
+    );
     await later.record(RUN_STEP, "started", { command: "update resume", env: "prod", phase: "resume" });
     await later.record("resume", "started", { phase: "resume" });
     await later.finish(false, { message: "its stop began" });
@@ -86,7 +116,10 @@ describe("update run journal", () => {
     const early = journalOn(bucket, "early", () => 4);
     await early.record(RUN_STEP, "started", { command: "update deploy", env: "prod", phase: "deploy" });
     await early.record("precopy", "done", { phase: "deploy" });
-    const accept = continueJournal({ journal: journalOn(bucket, "other", () => 5) }, await readUpdateRun(ctxOf(bucket), "early"));
+    const accept = continueJournal(
+      { journal: journalOn(bucket, "other", () => 5) },
+      await readUpdateRun(ctxOf(bucket), "early"),
+    );
     await accept.record(RUN_STEP, "started", { command: "update accept", env: "prod", phase: "accept" });
     await accept.finish(false, { exitCode: 1 });
     expect((await readUpdateRun(ctxOf(bucket), "early")).state).toBe("deploying");
@@ -174,7 +207,12 @@ describe("update run journal", () => {
     await journal.record("promote", "failed", { phase: "deploy", error: "socket hang up" });
     await journal.finish(false, {});
     const run = await readUpdateRun(ctxOf(bucket), "flaky");
-    expect(run.records.map((r) => `${r.seq} ${r.step}:${r.state}`)).toEqual(["1 run:started", "2 promote:started", "3 promote:failed", "4 run-failed:failed"]);
+    expect(run.records.map((r) => `${r.seq} ${r.step}:${r.state}`)).toEqual([
+      "1 run:started",
+      "2 promote:started",
+      "3 promote:failed",
+      "4 run-failed:failed",
+    ]);
   });
 
   it("counts a record as written when its write reported a failure but the entry landed", async () => {
@@ -197,7 +235,11 @@ describe("update run journal", () => {
     await journal.record("stop", "done", { phase: "deploy" });
     await journal.record("seal", "started", { phase: "deploy" });
     const run = await readUpdateRun(ctxOf(bucket), "landed");
-    expect(run.records.map((r) => `${r.seq} ${r.step}:${r.state}`)).toEqual(["1 run:started", "2 stop:done", "3 seal:started"]);
+    expect(run.records.map((r) => `${r.seq} ${r.step}:${r.state}`)).toEqual([
+      "1 run:started",
+      "2 stop:done",
+      "3 seal:started",
+    ]);
   });
 
   it("continues a run through the store of the context's own journal, so a store that refuses after a signal does not leave a gap", async () => {
@@ -231,7 +273,11 @@ describe("update run journal", () => {
     await open("c", "update deploy", "dev");
     await open("d", "backup create", "prod");
     await open("e", "update deploy", "prod");
-    expect((await listUpdateRuns(ctxOf(bucket), "prod")).map((r) => `${r.runId} ${r.command}`)).toEqual(["a update prepare", "b update deploy", "e update deploy"]);
+    expect((await listUpdateRuns(ctxOf(bucket), "prod")).map((r) => `${r.runId} ${r.command}`)).toEqual([
+      "a update prepare",
+      "b update deploy",
+      "e update deploy",
+    ]);
     expect((await latestDeployRun(ctxOf(bucket), "prod"))?.runId).toBe("e");
     expect(await latestDeployRun(ctxOf(bucket), "staging")).toBeNull();
   });
@@ -251,7 +297,10 @@ describe("update run journal", () => {
       if (command.startsWith("update ") && env === "prod") expected.push(`${runId} ${command}`);
     }
     const counted = countingStore(memoryStore(bucket));
-    const listed = await listUpdateRuns({ backups: counted.store, location: LOCATION, poll: { delayMs: 1, attempts: 20 } }, "prod");
+    const listed = await listUpdateRuns(
+      { backups: counted.store, location: LOCATION, poll: { delayMs: 1, attempts: 20 } },
+      "prod",
+    );
     expect(listed.map((r) => `${r.runId} ${r.command}`)).toEqual(expected);
     expect(counted.counts.peakGets).toBeGreaterThan(1);
     expect(counted.counts.peakGets).toBeLessThanOrEqual(READ_GROUP_SIZE);
@@ -262,7 +311,12 @@ describe("update run journal", () => {
     const bucket = new MemoryBucket("journal");
     let now = 0;
     const journal = journalOn(bucket, "timed", () => now);
-    const at = async (ms: number, step: string, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => {
+    const at = async (
+      ms: number,
+      step: string,
+      state: "started" | "done",
+      data: Record<string, unknown> = {},
+    ): Promise<void> => {
       now = ms;
       await journal.record(step, state, data);
     };
@@ -289,7 +343,13 @@ describe("update run journal", () => {
   it("ends the downtime of a halted run once a later verification passed, and once a rollback verified the previous release", async () => {
     const bucket = new MemoryBucket("journal-verified");
     let now = 0;
-    const record = async (journal: Journal, ms: number, step: string, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => {
+    const record = async (
+      journal: Journal,
+      ms: number,
+      step: string,
+      state: "started" | "done",
+      data: Record<string, unknown> = {},
+    ): Promise<void> => {
       now = ms;
       await journal.record(step, state, data);
     };

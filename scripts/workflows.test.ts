@@ -92,7 +92,9 @@ describe("the release workflow", () => {
 
   it("installs no dependency in the publish job", () => {
     const publish = job(release, "publish");
-    expect(publish).not.toMatch(/pnpm (?:install|i|add)\b|npm (?:install|ci|i)\b|yarn install|pnpm run|pnpm (?:lint|test|build)/);
+    expect(publish).not.toMatch(
+      /pnpm (?:install|i|add)\b|npm (?:install|ci|i)\b|yarn install|pnpm run|pnpm (?:lint|test|build)/,
+    );
   });
 
   it("restores no package manager cache anywhere in the release path", () => {
@@ -101,7 +103,10 @@ describe("the release workflow", () => {
   });
 
   it("checks out without persisting the token", () => {
-    for (const name of jobs(release).keys()) expect(job(release, name), name).toMatch(/actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false/);
+    for (const name of jobs(release).keys())
+      expect(job(release, name), name).toMatch(
+        /actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false/,
+      );
   });
 });
 
@@ -114,7 +119,12 @@ describe("the ci workflow", () => {
   });
 
   it("runs on pushes to main and to release lines, on pull requests and on demand", () => {
-    expect(topLevel(ci, "on")).toEqual(["  push:", "    branches: [main, 'v[0-9]*', 'hotfix/**']", "  pull_request:", "  workflow_dispatch:"]);
+    expect(topLevel(ci, "on")).toEqual([
+      "  push:",
+      "    branches: [main, 'v[0-9]*', 'hotfix/**']",
+      "  pull_request:",
+      "  workflow_dispatch:",
+    ]);
   });
 
   it("runs the verify job on Node 22 and 24, each leg reporting on its own", () => {
@@ -124,7 +134,8 @@ describe("the ci workflow", () => {
   });
 
   it("checks out without persisting the token", () => {
-    for (const name of jobs(ci).keys()) expect(job(ci, name), name).toMatch(/actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false/);
+    for (const name of jobs(ci).keys())
+      expect(job(ci, name), name).toMatch(/actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false/);
   });
 
   it("runs the kestrel-ops tests on macOS from a frozen install", () => {
@@ -134,7 +145,9 @@ describe("the ci workflow", () => {
   });
 
   it("runs the Cloud Foundry target and the CLI's operations commands on macOS too", () => {
-    expect(job(ci, "ops-macos")).toMatch(/- run: pnpm vitest run packages\/ops packages\/target-cloudfoundry packages\/cli\/test\/ops\.test\.ts$/m);
+    expect(job(ci, "ops-macos")).toMatch(
+      /- run: pnpm vitest run packages\/ops packages\/target-cloudfoundry packages\/cli\/test\/ops\.test\.ts$/m,
+    );
   });
 
   it("boots the upgrade fixture on the published replication package of its release in a job of its own", () => {
@@ -145,7 +158,9 @@ describe("the ci workflow", () => {
 
   it("compares the public surface with the last tag in a job that checks out the full history after it stops persisting the token", () => {
     const surface = job(ci, "api-surface");
-    expect(surface).toMatch(/actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false\n\s+fetch-depth: 0\n/);
+    expect(surface).toMatch(
+      /actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false\n\s+fetch-depth: 0\n/,
+    );
     expect(surface).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm api:check$/m);
   });
 
@@ -163,20 +178,25 @@ describe("every workflow", () => {
 
   it("pins every action to a full commit sha", () => {
     for (const file of files) {
-      for (const match of workflow(file).matchAll(/uses:\s*(\S+)/g)) expect(match[1], `${file}: ${match[1]}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+      for (const match of workflow(file).matchAll(/uses:\s*(\S+)/g))
+        expect(match[1], `${file}: ${match[1]}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
     }
   });
 
   it("takes pnpm from the packageManager field, which pins the version and its hash", () => {
     const manifest: unknown = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-    const packageManager: unknown = typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "packageManager") : undefined;
+    const packageManager: unknown =
+      typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "packageManager") : undefined;
     expect(packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/);
     for (const file of files) {
       const lines = workflow(file).split("\n");
       lines.forEach((line, i) => {
         if (!line.includes("pnpm/action-setup@")) return;
         const next = lines[i + 1] ?? "";
-        expect(next.trim().startsWith("with:") && /version:/.test(lines[i + 2] ?? ""), `${file}: pnpm/action-setup sets a version`).toBe(false);
+        expect(
+          next.trim().startsWith("with:") && /version:/.test(lines[i + 2] ?? ""),
+          `${file}: pnpm/action-setup sets a version`,
+        ).toBe(false);
       });
     }
   });

@@ -49,15 +49,27 @@ describe("config/locale-code", () => {
   });
 
   it("reports a code in locales and one in defaultLocale, each with file, line and the key, without a fix", async () => {
-    const file = await write("kestrel.config.ts", config('{\n  locales: ["de.CH", "en", "fr CH"],\n  defaultLocale: "de:CH",\n}'));
+    const file = await write(
+      "kestrel.config.ts",
+      config('{\n  locales: ["de.CH", "en", "fr CH"],\n  defaultLocale: "de:CH",\n}'),
+    );
     const findings = await localeCodeRule.check(context());
     expect(findings.map((f) => [f.where.path, f.where.line])).toEqual([
       ["locales", 2],
       ["locales", 2],
       ["defaultLocale", 3],
     ]);
-    expect(findings.map((f) => f.message)).toEqual([expect.stringContaining('"de.CH"'), expect.stringContaining('"fr CH"'), expect.stringContaining('"de:CH"')]);
-    expect(findings.every((f) => f.rule === "config/locale-code" && f.severity === "error" && f.fix.kind === "manual" && f.where.file === file)).toBe(true);
+    expect(findings.map((f) => f.message)).toEqual([
+      expect.stringContaining('"de.CH"'),
+      expect.stringContaining('"fr CH"'),
+      expect.stringContaining('"de:CH"'),
+    ]);
+    expect(
+      findings.every(
+        (f) =>
+          f.rule === "config/locale-code" && f.severity === "error" && f.fix.kind === "manual" && f.where.file === file,
+      ),
+    ).toBe(true);
     expect(findings[0]?.docs).toBe(upgradingDocs("config-locale-code"));
     expect(new Set(findings.map((f) => f.id)).size).toBe(3);
   });
@@ -86,7 +98,11 @@ describe("config/locale-code on a 6.1 project", () => {
   it("is reported by check before the packages are updated, and dropped for a project that runs 7.0", async () => {
     const run = async (from: string): Promise<UpgradeReport> => {
       const lines: string[] = [];
-      await runCli(["check", "--root", FIXTURE, "--json", "--from", from], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+      await runCli(["check", "--root", FIXTURE, "--json", "--from", from], {
+        stdout: (line) => lines.push(line),
+        stderr: () => undefined,
+        forceInstalledMajor: ENGINE_MAJOR - 1,
+      });
       return boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     };
     const found = (await run("6.1.0")).findings.filter((f) => f.rule === "config/locale-code");

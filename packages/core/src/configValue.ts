@@ -11,8 +11,38 @@ const MAX_ITEMS = 20;
 const MAX_KEYS = 20;
 const MAX_DEPTH = 5;
 
-const SECRET_WORDS = new Set(["password", "passwords", "passwd", "pwd", "passphrase", "secret", "secrets", "token", "tokens", "credential", "credentials", "authorization", "auth", "dsn", "salt", "signature"]);
-const KEY_QUALIFIERS = new Set(["api", "access", "secret", "private", "signing", "encryption", "session", "auth", "master", "client", "service", "license"]);
+const SECRET_WORDS = new Set([
+  "password",
+  "passwords",
+  "passwd",
+  "pwd",
+  "passphrase",
+  "secret",
+  "secrets",
+  "token",
+  "tokens",
+  "credential",
+  "credentials",
+  "authorization",
+  "auth",
+  "dsn",
+  "salt",
+  "signature",
+]);
+const KEY_QUALIFIERS = new Set([
+  "api",
+  "access",
+  "secret",
+  "private",
+  "signing",
+  "encryption",
+  "session",
+  "auth",
+  "master",
+  "client",
+  "service",
+  "license",
+]);
 const CREDENTIALS_IN_URL = /^[a-z][a-z0-9+.-]*:\/\/[^/\s@:]*:[^/\s@]+@/i;
 
 function words(key: string): string[] {
@@ -70,17 +100,31 @@ function truncate(value: string): string {
 
 type KeysAreNames = (object: object) => boolean;
 
-function snapshotArray(value: readonly unknown[], depth: number, seen: WeakSet<object>, names: KeysAreNames): JsonValue {
+function snapshotArray(
+  value: readonly unknown[],
+  depth: number,
+  seen: WeakSet<object>,
+  names: KeysAreNames,
+): JsonValue {
   const out: JsonValue[] = value.slice(0, MAX_ITEMS).map((item) => snapshot(item, depth + 1, seen, names));
   if (value.length > MAX_ITEMS) out.push(`…[+${value.length - MAX_ITEMS} items]`);
   return out;
 }
 
-function snapshotObject(value: Record<string, unknown>, depth: number, seen: WeakSet<object>, names: KeysAreNames): JsonValue {
+function snapshotObject(
+  value: Record<string, unknown>,
+  depth: number,
+  seen: WeakSet<object>,
+  names: KeysAreNames,
+): JsonValue {
   const out: Record<string, JsonValue> = {};
   const keys = Object.keys(value);
   const byName = !names(value);
-  for (const key of keys.slice(0, MAX_KEYS)) out[key] = byName && isSecretName(key) && canHoldSecret(typeof value[key]) ? REDACTED : snapshot(value[key], depth + 1, seen, names);
+  for (const key of keys.slice(0, MAX_KEYS))
+    out[key] =
+      byName && isSecretName(key) && canHoldSecret(typeof value[key])
+        ? REDACTED
+        : snapshot(value[key], depth + 1, seen, names);
   if (keys.length > MAX_KEYS) out["…"] = `[+${keys.length - MAX_KEYS} keys]`;
   return out;
 }
@@ -114,7 +158,9 @@ function snapshot(value: unknown, depth: number, seen: WeakSet<object>, names: K
   if (depth > MAX_DEPTH) return array ? "[array]" : "[object]";
   if (seen.has(value)) return "[circular]";
   seen.add(value);
-  const out = array ? snapshotArray(boundaryCast<readonly unknown[]>(value, "host"), depth, seen, names) : snapshotObject(boundaryCast<Record<string, unknown>>(value, "host"), depth, seen, names);
+  const out = array
+    ? snapshotArray(boundaryCast<readonly unknown[]>(value, "host"), depth, seen, names)
+    : snapshotObject(boundaryCast<Record<string, unknown>>(value, "host"), depth, seen, names);
   seen.delete(value);
   return out;
 }

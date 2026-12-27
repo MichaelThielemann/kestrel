@@ -20,14 +20,24 @@ export async function readSchemaFile(key: string, path: string): Promise<SchemaS
     mtimeMs = (await stat(path)).mtimeMs;
     parsed = JSON.parse(await readFile(path, "utf8"));
   } catch (cause) {
-    throw new Error(`references/default: cannot read schema for "${key}" at ${path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    throw new Error(
+      `references/default: cannot read schema for "${key}" at ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
   }
-  if (!isRecord(parsed)) throw new Error(`references/default: cannot read schema for "${key}" at ${path}: not a JSON object`);
+  if (!isRecord(parsed))
+    throw new Error(`references/default: cannot read schema for "${key}" at ${path}: not a JSON object`);
   return { schema: parsed, file: { path, mtimeMs } };
 }
 
 /** The reader of `source`, which with `watch` follows a changed file and keeps the last schema without `problems`. */
-export function schemaReader(key: string, source: SchemaSource, watch: boolean, problems: (schema: Record<string, unknown>) => string[], warn: Warn): SchemaReader {
+export function schemaReader(
+  key: string,
+  source: SchemaSource,
+  watch: boolean,
+  problems: (schema: Record<string, unknown>) => string[],
+  warn: Warn,
+): SchemaReader {
   let cached = { schema: structuredClone(source.schema), mtimeMs: source.file?.mtimeMs };
   let refusedMtimeMs: number | undefined;
   const file = source.file;
@@ -42,7 +52,10 @@ export function schemaReader(key: string, source: SchemaSource, watch: boolean, 
         cached = { schema: next, mtimeMs };
       } else {
         refusedMtimeMs = mtimeMs;
-        warn(`references/default: schema "${key}" keeps its last good version: ${found.join("; ")}`, { schema: key, path: file.path });
+        warn(`references/default: schema "${key}" keeps its last good version: ${found.join("; ")}`, {
+          schema: key,
+          path: file.path,
+        });
       }
     } catch {
       return cached.schema;

@@ -5,10 +5,13 @@ export type StripResult = { kind: "stripped"; data: Uint8Array } | { kind: "unsu
 
 const MALFORMED: StripResult = { kind: "malformed" };
 const UNSUPPORTED: StripResult = { kind: "unsupported" };
-const ascii = (d: Uint8Array, at: number, length: number): string => String.fromCharCode(...d.subarray(at, at + length));
+const ascii = (d: Uint8Array, at: number, length: number): string =>
+  String.fromCharCode(...d.subarray(at, at + length));
 const u16be = (d: Uint8Array, at: number): number => ((d[at] ?? 0) << 8) | (d[at + 1] ?? 0);
-const u32be = (d: Uint8Array, at: number): number => (d[at] ?? 0) * 2 ** 24 + ((d[at + 1] ?? 0) << 16) + ((d[at + 2] ?? 0) << 8) + (d[at + 3] ?? 0);
-const u32le = (d: Uint8Array, at: number): number => (d[at] ?? 0) + ((d[at + 1] ?? 0) << 8) + ((d[at + 2] ?? 0) << 16) + (d[at + 3] ?? 0) * 2 ** 24;
+const u32be = (d: Uint8Array, at: number): number =>
+  (d[at] ?? 0) * 2 ** 24 + ((d[at + 1] ?? 0) << 16) + ((d[at + 2] ?? 0) << 8) + (d[at + 3] ?? 0);
+const u32le = (d: Uint8Array, at: number): number =>
+  (d[at] ?? 0) + ((d[at + 1] ?? 0) << 8) + ((d[at + 2] ?? 0) << 16) + (d[at + 3] ?? 0) * 2 ** 24;
 const be32 = (n: number): number[] => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
 const le32 = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
 
@@ -42,11 +45,39 @@ function tiffOrientation(d: Uint8Array): number | null {
 }
 
 function orientationTiff(orientation: number): Uint8Array {
-  return Uint8Array.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
+  return Uint8Array.from([
+    0x4d,
+    0x4d,
+    0,
+    0x2a,
+    0,
+    0,
+    0,
+    8,
+    0,
+    1,
+    0x01,
+    0x12,
+    0,
+    3,
+    0,
+    0,
+    0,
+    1,
+    0,
+    orientation,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+  ]);
 }
 
 const EXIF_PREFIX = "Exif\0\0";
-const tiffOf = (payload: Uint8Array): Uint8Array => (ascii(payload, 0, 6) === EXIF_PREFIX ? payload.subarray(6) : payload);
+const tiffOf = (payload: Uint8Array): Uint8Array =>
+  ascii(payload, 0, 6) === EXIF_PREFIX ? payload.subarray(6) : payload;
 
 function nextJpegMarker(d: Uint8Array, from: number): number {
   for (let i = from; i + 1 < d.length; i += 1) {
@@ -68,7 +99,8 @@ export function exifOrientation(d: Uint8Array): number | null {
       const marker = d[at + 1] ?? 0;
       if (marker === 0xda || marker === 0xd9) return null;
       const length = u16be(d, at + 2);
-      if (marker === 0xe1 && ascii(d, at + 4, 6) === EXIF_PREFIX) return tiffOrientation(d.subarray(at + 10, at + 2 + length));
+      if (marker === 0xe1 && ascii(d, at + 4, 6) === EXIF_PREFIX)
+        return tiffOrientation(d.subarray(at + 10, at + 2 + length));
       at += 2 + length;
     }
     return null;
@@ -115,13 +147,14 @@ function jpegSegmentKept(marker: number, segment: Uint8Array): Uint8Array | null
 
 function stripJpeg(d: Uint8Array): StripResult {
   const orientation = exifOrientation(d);
-  const orientationSegment = orientation === null
-    ? null
-    : (() => {
-        const tiff = orientationTiff(orientation);
-        const body = Uint8Array.from([...Buffer.from(EXIF_PREFIX, "latin1"), ...tiff]);
-        return Uint8Array.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body]);
-      })();
+  const orientationSegment =
+    orientation === null
+      ? null
+      : (() => {
+          const tiff = orientationTiff(orientation);
+          const body = Uint8Array.from([...Buffer.from(EXIF_PREFIX, "latin1"), ...tiff]);
+          return Uint8Array.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body]);
+        })();
   const parts: Uint8Array[] = [d.subarray(0, 2)];
   let pending = orientationSegment;
   const flushOrientation = (): void => {
@@ -179,7 +212,27 @@ function stripJpeg(d: Uint8Array): StripResult {
   return { kind: "stripped", data: concat(parts) };
 }
 
-const PNG_KEPT = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "bKGD", "hIST", "pHYs", "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT"]);
+const PNG_KEPT = new Set([
+  "IHDR",
+  "PLTE",
+  "IDAT",
+  "IEND",
+  "tRNS",
+  "gAMA",
+  "cHRM",
+  "sRGB",
+  "iCCP",
+  "sBIT",
+  "bKGD",
+  "hIST",
+  "pHYs",
+  "cICP",
+  "mDCV",
+  "cLLI",
+  "acTL",
+  "fcTL",
+  "fdAT",
+]);
 
 function pngChunk(type: string, data: Uint8Array): Uint8Array {
   const body = concat([Buffer.from(type, "latin1"), data]);
@@ -227,14 +280,23 @@ function stripWebp(d: Uint8Array): StripResult {
   const extended = chunks[0] !== undefined && ascii(chunks[0], 0, 4) === "VP8X";
   if (extended && chunks[0] !== undefined) {
     const flags = chunks[0][8] ?? 0;
-    chunks[0][8] = orientation === null ? flags & ~(WEBP_FLAG_EXIF | WEBP_FLAG_XMP) : (flags & ~WEBP_FLAG_XMP) | WEBP_FLAG_EXIF;
+    chunks[0][8] =
+      orientation === null ? flags & ~(WEBP_FLAG_EXIF | WEBP_FLAG_XMP) : (flags & ~WEBP_FLAG_XMP) | WEBP_FLAG_EXIF;
     if (orientation !== null) {
       const tiff = orientationTiff(orientation);
       chunks.push(Uint8Array.from([...Buffer.from("EXIF", "latin1"), ...le32(tiff.length), ...tiff]));
     }
   }
   const size = 4 + chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  return { kind: "stripped", data: concat([Buffer.from("RIFF", "latin1"), Uint8Array.from(le32(size)), Buffer.from("WEBP", "latin1"), ...chunks]) };
+  return {
+    kind: "stripped",
+    data: concat([
+      Buffer.from("RIFF", "latin1"),
+      Uint8Array.from(le32(size)),
+      Buffer.from("WEBP", "latin1"),
+      ...chunks,
+    ]),
+  };
 }
 
 function gifSubBlocksEnd(d: Uint8Array, at: number): number {

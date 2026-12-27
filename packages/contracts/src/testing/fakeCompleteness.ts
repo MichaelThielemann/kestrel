@@ -15,7 +15,12 @@ function sizeOf(value: unknown): number {
 }
 
 function asksForPlaces({ required = [], members = {}, entries, kinds = {} }: RequiredPlaces): boolean {
-  return required.length > 0 || Object.values(members).some(asksForPlaces) || Object.values(kinds).some(asksForPlaces) || (entries !== undefined && asksForPlaces(entries));
+  return (
+    required.length > 0 ||
+    Object.values(members).some(asksForPlaces) ||
+    Object.values(kinds).some(asksForPlaces) ||
+    (entries !== undefined && asksForPlaces(entries))
+  );
 }
 
 const GONE = Symbol("a part of a kind the field does not have");
@@ -34,14 +39,20 @@ function declaredPart(places: RequiredPlaces, value: unknown): unknown {
   }
   if (!isRecord(value)) return value;
   const kind = kindOf(places, value);
-  if (kind === GONE || (kind.known?.includes(HIDDEN_BLOCK_KEY) === false && isHiddenBlock(value) && typeof value.type === "string")) return GONE;
+  if (
+    kind === GONE ||
+    (kind.known?.includes(HIDDEN_BLOCK_KEY) === false && isHiddenBlock(value) && typeof value.type === "string")
+  )
+    return GONE;
   const members = Object.entries(value).flatMap(([name, member]): [string, unknown][] => {
     if (kind.known?.includes(name) === false) return [];
     const inside = kind.members !== undefined && Object.hasOwn(kind.members, name) ? kind.members[name] : undefined;
     const kept = inside === undefined ? member : declaredPart(inside, member);
     return kept === GONE ? [] : [[name, kept]];
   });
-  return members.length < Object.keys(value).length || members.some(([name, member]) => member !== value[name]) ? Object.fromEntries(members) : value;
+  return members.length < Object.keys(value).length || members.some(([name, member]) => member !== value[name])
+    ? Object.fromEntries(members)
+    : value;
 }
 
 interface FoundPart extends UndeclaredPart {
@@ -51,14 +62,24 @@ interface FoundPart extends UndeclaredPart {
 function undeclaredParts(places: RequiredPlaces, value: unknown, path = ""): FoundPart[] {
   if (Array.isArray(value)) {
     const { entries } = places;
-    return entries === undefined ? [] : value.flatMap((entry: unknown, index) => undeclaredParts(entries, entry, `${path}/${index}`));
+    return entries === undefined
+      ? []
+      : value.flatMap((entry: unknown, index) => undeclaredParts(entries, entry, `${path}/${index}`));
   }
   if (!isRecord(value)) return [];
   const kind = kindOf(places, value);
   if (kind === GONE) return [{ path, kind: "type", name: String(value.type), isHiddenMark: false }];
   return Object.entries(value).flatMap(([name, member]) => {
     const at = `${path}/${escaped(name)}`;
-    if (kind.known?.includes(name) === false) return [{ path: at, kind: "member" as const, name, isHiddenMark: name === HIDDEN_BLOCK_KEY && isHiddenBlock(value) && typeof value.type === "string" }];
+    if (kind.known?.includes(name) === false)
+      return [
+        {
+          path: at,
+          kind: "member" as const,
+          name,
+          isHiddenMark: name === HIDDEN_BLOCK_KEY && isHiddenBlock(value) && typeof value.type === "string",
+        },
+      ];
     const inside = kind.members !== undefined && Object.hasOwn(kind.members, name) ? kind.members[name] : undefined;
     return inside === undefined ? [] : undeclaredParts(inside, member, at);
   });
@@ -94,14 +115,18 @@ function replaceEmptyTexts(places: RequiredPlaces, value: unknown): unknown {
   if (!isRecord(value)) return value;
   const replaced = Object.entries(value).map(([name, member]): [string, unknown] => {
     if (member === "" && places.texts?.includes(name) === true) return [name, null];
-    const inside = places.members !== undefined && Object.hasOwn(places.members, name) ? places.members[name] : undefined;
+    const inside =
+      places.members !== undefined && Object.hasOwn(places.members, name) ? places.members[name] : undefined;
     return [name, inside === undefined ? member : replaceEmptyTexts(inside, member)];
   });
   return replaced.some(([name, member]) => member !== value[name]) ? Object.fromEntries(replaced) : value;
 }
 
 /** In-memory `completeness@1` for tests of packages that judge documents: it looks into exactly the given fields, `"<collection>.<field>"`, and knows as texts what `texts` names. */
-export function createFakeCompleteness(fields: Readonly<Record<string, RequiredPlaces>>, options: FakeCompletenessOptions = {}): Completeness {
+export function createFakeCompleteness(
+  fields: Readonly<Record<string, RequiredPlaces>>,
+  options: FakeCompletenessOptions = {},
+): Completeness {
   const placesOf = (target: string): RequiredPlaces => {
     const places = Object.hasOwn(fields, target) ? fields[target] : undefined;
     if (places === undefined) throw new Error(`no required places known for "${target}"`);
@@ -119,7 +144,9 @@ export function createFakeCompleteness(fields: Readonly<Record<string, RequiredP
     },
     withoutEmptyTexts(target, value) {
       const places = placesOf(target);
-      return options.maxNodes !== undefined && sizeOf(value) > options.maxNodes ? value : replaceEmptyTexts(places, value);
+      return options.maxNodes !== undefined && sizeOf(value) > options.maxNodes
+        ? value
+        : replaceEmptyTexts(places, value);
     },
     withoutUndeclared(target, value): Declared {
       const places = placesOf(target);
@@ -132,7 +159,11 @@ export function createFakeCompleteness(fields: Readonly<Record<string, RequiredP
       if (!Number.isInteger(limit) || limit < 0) throw new Error(`limit must be a whole number from 0, not ${limit}`);
       if (options.maxNodes !== undefined && sizeOf(value) > options.maxNodes) return tooLarge;
       const found = undeclaredParts(places, value);
-      return { places: found.slice(0, limit).map(({ path, kind, name }) => ({ path, kind, name })), total: found.length, unhidden: found.filter(({ isHiddenMark }) => isHiddenMark).length };
+      return {
+        places: found.slice(0, limit).map(({ path, kind, name }) => ({ path, kind, name })),
+        total: found.length,
+        unhidden: found.filter(({ isHiddenMark }) => isHiddenMark).length,
+      };
     },
   };
 }

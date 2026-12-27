@@ -45,7 +45,8 @@ export function createCopies(rt: Runtime) {
       const source = key.slice(0, -COPY_SUFFIX.length);
       if (!key.endsWith(COPY_SUFFIX) || !keys.has(source) || !COPY_SOURCE.test(source)) continue;
       const path = `/${source.slice(config.prefix.length)}`;
-      if (reservedMatch(path, config.reservedPaths) !== undefined || reservedMatch(path, otherSites) !== undefined) continue;
+      if (reservedMatch(path, config.reservedPaths) !== undefined || reservedMatch(path, otherSites) !== undefined)
+        continue;
       outdated.push(key);
     }
     const removed = await rt.removal.removeKeys(outdated);

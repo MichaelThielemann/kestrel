@@ -9,7 +9,15 @@ import { hex } from "../layout.ts";
 import { acquireLock, breakLocks, type Lock } from "../lock.ts";
 import { createOutput, printableLines, reportFailure } from "../output.ts";
 import { fixedText, literal, Redactor } from "../redact.ts";
-import { flagValue, openContext, parseArgs, selectEnvironment, type OpenedContext, type ParsedArgs, type RunOptions } from "../run.ts";
+import {
+  flagValue,
+  openContext,
+  parseArgs,
+  selectEnvironment,
+  type OpenedContext,
+  type ParsedArgs,
+  type RunOptions,
+} from "../run.ts";
 import { abort } from "./abort.ts";
 import { accept } from "./accept.ts";
 import { cleanup, type CleanupOptions } from "./cleanup.ts";
@@ -77,13 +85,15 @@ const COMMON_FLAGS = ["--env", "--json", "--yes", "--answers", "--keep", "--brea
 const VALUE_FLAGS = new Set(["--env", "--answers", "--run", "--out"]);
 const RUN_ID = /^[0-9a-z][0-9a-z_-]{0,63}$/;
 
-const isSubcommand = (word: string | undefined): word is UpdateSubcommand => word !== undefined && Object.hasOwn(UPDATE_SUBCOMMANDS, word);
+const isSubcommand = (word: string | undefined): word is UpdateSubcommand =>
+  word !== undefined && Object.hasOwn(UPDATE_SUBCOMMANDS, word);
 
 const usage = (message: string, element?: string): OpsError => new OpsError(message, 2, element);
 
 function readSubcommand(parsed: ParsedArgs): UpdateSubcommand {
   const [sub, ...rest] = parsed.positional;
-  if (!isSubcommand(sub)) throw usage(sub === undefined ? "no update command given" : `unknown update command ${sub}`, sub);
+  if (!isSubcommand(sub))
+    throw usage(sub === undefined ? "no update command given" : `unknown update command ${sub}`, sub);
   if (rest.length > 0) throw usage(`update ${sub} takes no argument ${rest.join(" ")}`, rest[0]);
   const allowed = new Set<string>([...COMMON_FLAGS, ...UPDATE_SUBCOMMANDS[sub]]);
   const foreign = [...parsed.flags.keys()].filter((flag) => !allowed.has(flag));
@@ -104,7 +114,8 @@ const PHASE: Record<Exclude<UpdateSubcommand, "status" | "bundle">, UpdatePhase>
   cleanup: "cleanup",
 };
 
-const placedAsRecorded = (environment: Environment, areas: SiteAreas): OpsEnvironment => withAreas(environment, { ...areas, foreign: [...new Set([...areas.foreign, ...environment.app.foreignPrefixes])] });
+const placedAsRecorded = (environment: Environment, areas: SiteAreas): OpsEnvironment =>
+  withAreas(environment, { ...areas, foreign: [...new Set([...areas.foreign, ...environment.app.foreignPrefixes])] });
 
 function formatMs(ms: number): string {
   const seconds = Math.round(ms / 1000);
@@ -113,17 +124,35 @@ function formatMs(ms: number): string {
 
 async function openRun(ctx: UpdateContext, requested: string | null): Promise<UpdateRun> {
   const run = requested === null ? await latestDeployRun(ctx, ctx.envName) : await readUpdateRun(ctx, requested);
-  if (run === null) throw new OpsError(fixedText`environment ${literal(ctx.envName)} has no update run to continue; a deploy starts one`, 1, "--run");
-  if (run.env !== ctx.envName) throw usage(fixedText`update run ${literal(run.runId)} belongs to environment ${literal(run.env)}, not ${literal(ctx.envName)}`, "--run");
+  if (run === null)
+    throw new OpsError(
+      fixedText`environment ${literal(ctx.envName)} has no update run to continue; a deploy starts one`,
+      1,
+      "--run",
+    );
+  if (run.env !== ctx.envName)
+    throw usage(
+      fixedText`update run ${literal(run.runId)} belongs to environment ${literal(run.env)}, not ${literal(ctx.envName)}`,
+      "--run",
+    );
   return run;
 }
 
 async function endedBy(ctx: UpdateContext, caught: unknown, journaled: boolean): Promise<unknown> {
   const error = await failureOf(ctx, caught);
-  if (!journaled || !(error instanceof Interrupted) || error.message !== new Interrupted(error.signal).message) return error;
+  if (!journaled || !(error instanceof Interrupted) || error.message !== new Interrupted(error.signal).message)
+    return error;
   const run = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
-  const next = run === null || (resumeAction(run) === null && !OPEN_STATES.has(run.state)) ? null : await nextCommandNow(ctx, run, "update deploy");
-  return run === null || next === null ? error : new Interrupted(error.signal, fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; ${next} goes on from there`);
+  const next =
+    run === null || (resumeAction(run) === null && !OPEN_STATES.has(run.state))
+      ? null
+      : await nextCommandNow(ctx, run, "update deploy");
+  return run === null || next === null
+    ? error
+    : new Interrupted(
+        error.signal,
+        fixedText`update run ${literal(run.runId)} is ${literal(run.state)}; ${next} goes on from there`,
+      );
 }
 
 /**
@@ -141,7 +170,19 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
   const out = createOutput(redactor, stdout, stderr, json);
   const uncheckedRebuilds: UncheckedRebuild[] = [];
   const emit = (schema: string, payload: Record<string, unknown>): void => {
-    if (json) stdout(printableLines(redactor.document({ schema: `kestrel-ops/${schema}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2)) + "\n");
+    if (json)
+      stdout(
+        printableLines(
+          redactor.document(
+            {
+              schema: `kestrel-ops/${schema}@1`,
+              ...payload,
+              ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}),
+            },
+            2,
+          ),
+        ) + "\n",
+      );
   };
   if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
     stdout(`${UPDATE_USAGE}\n`);
@@ -170,29 +211,64 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     if (sub === "bundle") {
       const outDir = resolve(root, flagValue(parsed, "--out") ?? ".");
       const bundle = writeBundle(root, outDir, options.host ?? {}, clock);
-      if (options.host?.blobAreasProblem !== undefined) out.warn(fixedText`the bundle lacks the places where modules of the project keep their files: ${options.host.blobAreasProblem}; a command run from it takes them from kestrel.environments.json, and files under none of them count as stored content`, { hint: AREAS_NOTICE_HINT });
+      if (options.host?.blobAreasProblem !== undefined)
+        out.warn(
+          fixedText`the bundle lacks the places where modules of the project keep their files: ${options.host.blobAreasProblem}; a command run from it takes them from kestrel.environments.json, and files under none of them count as stored content`,
+          { hint: AREAS_NOTICE_HINT },
+        );
       out.info(`wrote ${bundle.dir} with ${Object.keys(bundle.packages).length} package(s)`);
       emit(schema, { ok: true, exitCode: 0, dir: bundle.dir, packages: bundle.packages });
       return 0;
     }
     const { envName, environment } = selectEnvironment(root, flagValue(parsed, "--env"));
     const project = options.project ?? projectFacts(root);
-    opened = await openContext(options, { envName, environment, root, runId, writing: sub !== "status", areas: sub === "prepare" || sub === "deploy" ? "checked" : "settings", answersFile: flagValue(parsed, "--answers"), yes: parsed.flags.has("--yes"), keep: parsed.flags.has("--keep"), project, redactor, out, uncheckedRebuilds });
+    opened = await openContext(options, {
+      envName,
+      environment,
+      root,
+      runId,
+      writing: sub !== "status",
+      areas: sub === "prepare" || sub === "deploy" ? "checked" : "settings",
+      answersFile: flagValue(parsed, "--answers"),
+      yes: parsed.flags.has("--yes"),
+      keep: parsed.flags.has("--keep"),
+      project,
+      redactor,
+      out,
+      uncheckedRebuilds,
+    });
     const base = opened.ctx;
     const target = base.target;
-    if (!isUpdateTarget(target)) throw new OpsError(fixedText`the target adapter ${environment.target.adapter} of ${literal(envName)} cannot run an update: it does not stage, swap and verify a release`, 2, "target");
+    if (!isUpdateTarget(target))
+      throw new OpsError(
+        fixedText`the target adapter ${environment.target.adapter} of ${literal(envName)} cannot run an update: it does not stage, swap and verify a release`,
+        2,
+        "target",
+      );
     const update = updateSettings(environment);
-    if ((sub === "prepare" || sub === "deploy") && options.checkDatabase === undefined && update.localBoot === undefined) throw noLocalBoot(envName);
+    if (
+      (sub === "prepare" || sub === "deploy") &&
+      options.checkDatabase === undefined &&
+      update.localBoot === undefined
+    )
+      throw noLocalBoot(envName);
     ctx = {
       ...base,
       target,
       update,
-      release: { dir: resolve(options.releaseRoot ?? root, update.release.dir), projectDir: resolve(options.releaseRoot ?? root), versions: releaseVersions(project.versions), lockfileSha256: project.lockfileSha256 },
+      release: {
+        dir: resolve(options.releaseRoot ?? root, update.release.dir),
+        projectDir: resolve(options.releaseRoot ?? root),
+        versions: releaseVersions(project.versions),
+        lockfileSha256: project.lockfileSha256,
+      },
       host: options.host ?? {},
-      checkDatabase: options.checkDatabase ?? localBootCheck(() => {
-        if (ctx === null) throw new Error("the update context is not built yet");
-        return ctx;
-      }),
+      checkDatabase:
+        options.checkDatabase ??
+        localBootCheck(() => {
+          if (ctx === null) throw new Error("the update context is not built yet");
+          return ctx;
+        }),
       ...(options.reviewContent === undefined ? {} : { reviewContent: options.reviewContent }),
       run: { id: runId },
       steps: { ...defaultSteps(), ...options.updateSteps },
@@ -216,7 +292,12 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     const continued = fresh ? null : await openRun(ctx, flagValue(parsed, "--run"));
     if (continued !== null) {
       if (continued.areas === null && sub !== "accept") requirePlaces(ctx.env);
-      ctx = { ...ctx, journal: continueJournal(ctx, continued), run: { id: continued.runId }, ...(continued.areas === null ? {} : { env: placedAsRecorded(environment, continued.areas) }) };
+      ctx = {
+        ...ctx,
+        journal: continueJournal(ctx, continued),
+        run: { id: continued.runId },
+        ...(continued.areas === null ? {} : { env: placedAsRecorded(environment, continued.areas) }),
+      };
       await ctx.journal.record(RUN_STEP, "started", opening);
       journaled = true;
     }
@@ -234,24 +315,47 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
         outcome = await commands.deploy(ctx);
         break;
       case "cleanup":
-        outcome = await commands.cleanup(ctx, continued ?? (await openRun(ctx, null)), { dryRun: parsed.flags.has("--dry-run") });
+        outcome = await commands.cleanup(ctx, continued ?? (await openRun(ctx, null)), {
+          dryRun: parsed.flags.has("--dry-run"),
+        });
         break;
       default:
         outcome = await commands[sub](ctx, continued ?? (await openRun(ctx, null)));
     }
     const { notes, ...document } = outcome;
     if (outcome.message !== "") out.info(outcome.message, notes);
-    if (outcome.report.downtimeMs !== null && outcome.report.downtimeMs > 0) out.info(fixedText`downtime ${literal(formatMs(outcome.report.downtimeMs))}`);
+    if (outcome.report.downtimeMs !== null && outcome.report.downtimeMs > 0)
+      out.info(fixedText`downtime ${literal(formatMs(outcome.report.downtimeMs))}`);
     const done = outcome.exitCode === 0 || outcome.exitCode === 3;
-    await ctx.journal.finish(done, { exitCode: outcome.exitCode, state: outcome.state }).catch((cause: unknown) => out.warn(fixedText`the end entry of the journal could not be written, so the journal shows this command as unfinished: ${messageOf(cause)}`, notesOf(cause)));
+    await ctx.journal
+      .finish(done, { exitCode: outcome.exitCode, state: outcome.state })
+      .catch((cause: unknown) =>
+        out.warn(
+          fixedText`the end entry of the journal could not be written, so the journal shows this command as unfinished: ${messageOf(cause)}`,
+          notesOf(cause),
+        ),
+      );
     emit(schema, { ok: outcome.exitCode === 0, ...document, ...(receipt === null ? {} : { receipt }) });
     return outcome.exitCode;
   } catch (caught) {
     const error = ctx === null ? caught : await endedBy(ctx, caught, journaled);
     const { message, code, element, exitCode } = reportFailure(out, error, `update ${sub}`);
     if (ctx !== null && journaled) await ctx.journal.finish(false, { message }).catch(() => undefined);
-    const report = ctx !== null && journaled ? await readUpdateRun(ctx, ctx.run.id).then(reportOf).catch(() => null) : null;
-    emit(schema, { ok: false, exitCode, message, ...(code === undefined ? {} : { code }), element, runId: ctx?.run.id ?? null, ...(report === null ? {} : { report }) });
+    const report =
+      ctx !== null && journaled
+        ? await readUpdateRun(ctx, ctx.run.id)
+            .then(reportOf)
+            .catch(() => null)
+        : null;
+    emit(schema, {
+      ok: false,
+      exitCode,
+      message,
+      ...(code === undefined ? {} : { code }),
+      element,
+      runId: ctx?.run.id ?? null,
+      ...(report === null ? {} : { report }),
+    });
     return exitCode;
   } finally {
     await lock?.release().catch(() => undefined);

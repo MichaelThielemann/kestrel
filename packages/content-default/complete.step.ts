@@ -1,6 +1,10 @@
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
-import { incompleteCause, incompleteHint, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import {
+  incompleteCause,
+  incompleteHint,
+  type Incomplete,
+} from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { UNDECLARED_ANSWER, UNDECLARED_RESTORED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { REPLACED_ANSWER, REPLACED_CHOICES } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
@@ -13,7 +17,20 @@ import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
 import { tooDeepRefusal } from "./keeping.ts";
-import { addressOf, completeArgument, createJudge, judged, refusedEntry, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
+import {
+  addressOf,
+  completeArgument,
+  createJudge,
+  judged,
+  refusedEntry,
+  refuseArgument,
+  restoredAs,
+  type Judge,
+  type Judgement,
+  type JudgingInstance,
+  type Save,
+  type Status,
+} from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
 import { expectedOf, localeOf, writtenOf } from "./request.ts";
 
@@ -32,11 +49,17 @@ export const NOT_NAMED: Incomplete = { gaps: [], total: 0 };
 const ORIGINS = ["new", "trash", "revision", "import"] as const;
 const KEEPS_OFFLINE: readonly string[] = ["trash", "import"];
 
-function judgeImported(judge: Judge, status: Status | undefined, inFile: Save, { offline, fileState, keepsState }: { offline: boolean; fileState: unknown; keepsState: boolean }): Judgement | "offline" {
+function judgeImported(
+  judge: Judge,
+  status: Status | undefined,
+  inFile: Save,
+  { offline, fileState, keepsState }: { offline: boolean; fileState: unknown; keepsState: boolean },
+): Judgement | "offline" {
   if (status?.initial === undefined) return judge.judge(inFile);
   const { field, live, initial } = status;
   const before = inFile.stored?.(inFile.saved) ?? null;
-  const guarded = !keepsState && (before?.[field] ?? null) === null && inFile.given[field] === initial && fileState === live;
+  const guarded =
+    !keepsState && (before?.[field] ?? null) === null && inFile.given[field] === initial && fileState === live;
   const given = guarded ? { ...inFile.given, [field]: live } : inFile.given;
   const judged = judge.judge({ ...inFile, given });
   if ((judged.incomplete === null && !(offline && given[field] === live)) || judge.isLive(before)) return judged;
@@ -60,10 +83,28 @@ export function completeStep(content: JudgingInstance) {
   return stepFactory((arg: string) => {
     const { type, status, extra } = completeArgument(model, STEP, arg, ["origin", "address"]);
     const origin = ORIGINS.find((candidate) => candidate === extra.origin);
-    if (extra.origin !== undefined && origin === undefined) return refuseArgument(STEP, arg, `origin must be ${ORIGINS.slice(0, -1).join(", ")} or ${ORIGINS.slice(-1).join("")}`);
-    if (origin !== undefined && KEEPS_OFFLINE.includes(origin) && status !== undefined && status.initial === undefined) return refuseArgument(STEP, arg, `origin=${origin} needs initial, the state an entry with an empty required field comes in`);
-    if (extra.address !== undefined && origin !== "trash") return refuseArgument(STEP, arg, "address needs origin=trash; site.indexPath judges the address of every other write");
-    const address = extra.address === undefined ? undefined : addressOf(model, type, extra.address, (cause) => refuseArgument(STEP, arg, cause));
+    if (extra.origin !== undefined && origin === undefined)
+      return refuseArgument(
+        STEP,
+        arg,
+        `origin must be ${ORIGINS.slice(0, -1).join(", ")} or ${ORIGINS.slice(-1).join("")}`,
+      );
+    if (origin !== undefined && KEEPS_OFFLINE.includes(origin) && status !== undefined && status.initial === undefined)
+      return refuseArgument(
+        STEP,
+        arg,
+        `origin=${origin} needs initial, the state an entry with an empty required field comes in`,
+      );
+    if (extra.address !== undefined && origin !== "trash")
+      return refuseArgument(
+        STEP,
+        arg,
+        "address needs origin=trash; site.indexPath judges the address of every other write",
+      );
+    const address =
+      extra.address === undefined
+        ? undefined
+        : addressOf(model, type, extra.address, (cause) => refuseArgument(STEP, arg, cause));
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
 
     return async (ctx: Context) => {
@@ -75,23 +116,45 @@ export function completeStep(content: JudgingInstance) {
       const found = judge.single || id !== undefined ? await content.stored(type, id) : ok(null);
       if (isErr(found)) return ctx.fail(found.error);
       const stored = found.value;
-      if (stored === null && id !== undefined && (origin === undefined || !KEEPS_OFFLINE.includes(origin))) return ok(ctx);
+      if (stored === null && id !== undefined && (origin === undefined || !KEEPS_OFFLINE.includes(origin)))
+        return ok(ctx);
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
       const current = stored?.().updatedAt ?? NEVER_STORED;
-      if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
+      if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current)
+        return ok(ctx);
 
-      const save = { saved: saved.value, stored, given: given.value, keeps: origin === "import", keptFields: ctx.keptFields };
+      const save = {
+        saved: saved.value,
+        stored,
+        given: given.value,
+        keeps: origin === "import",
+        keptFields: ctx.keptFields,
+      };
       const tooDeep = tooDeepRefusal(type, save.given, ctx.keptFields, origin === "trash");
       if (tooDeep !== undefined) return ctx.fail(tooDeep);
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
       const unstated = status !== undefined && isKept(ctx.keptFields, status.field);
-      const imported = { offline: ctx.importedDocument?.offline === true, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" };
-      const judgement = judged(() => (origin === "import" ? judgeImported(judge, status, save, imported) : judge.judge(save)), { ...(origin === "trash" ? {} : { name, unstated }), keptFields: ctx.keptFields });
+      const imported = {
+        offline: ctx.importedDocument?.offline === true,
+        fileState: status === undefined ? undefined : ctx.body[status.field],
+        keepsState: ctx.transferJob?.mode === "migration",
+      };
+      const judgement = judged(
+        () => (origin === "import" ? judgeImported(judge, status, save, imported) : judge.judge(save)),
+        { ...(origin === "trash" ? {} : { name, unstated }), keptFields: ctx.keptFields },
+      );
       if (isErr(judgement)) return ctx.fail(judgement.error);
       if (judgement.value === "offline") {
         if (status?.initial === undefined) return ok(ctx);
-        ctx.transferJob?.report({ reason: "incomplete" satisfies ContentReason, document: id ?? stored?.().id ?? type, ...(saved.value === undefined ? {} : { locale: saved.value }), field: status.field, value: status.live, written: status.initial });
+        ctx.transferJob?.report({
+          reason: "incomplete" satisfies ContentReason,
+          document: id ?? stored?.().id ?? type,
+          ...(saved.value === undefined ? {} : { locale: saved.value }),
+          field: status.field,
+          value: status.live,
+          written: status.initial,
+        });
         return ok({ ...ctx, payload: { ...ctx.payload, [status.field]: status.initial } });
       }
       const { incomplete, shown, hidden, kept } = judgement.value;
@@ -99,10 +162,24 @@ export function completeStep(content: JudgingInstance) {
 
       if (origin === "trash") {
         const state = restoredAs(status, stored);
-        return ok({ ...ctx, ...(status === undefined || state === undefined ? {} : { payload: { ...ctx.payload, [status.field]: state } }), incompleteRestore: shown ?? NOT_NAMED });
+        return ok({
+          ...ctx,
+          ...(status === undefined || state === undefined
+            ? {}
+            : { payload: { ...ctx.payload, [status.field]: state } }),
+          incompleteRestore: shown ?? NOT_NAMED,
+        });
       }
-      const outcome = origin === "import" ? "; the entry was not imported" : origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
-      if (shown === null || hidden.length > 0) return ctx.fail(keptFailure("kept-required", `content/default: ${refusedEntry(name, unstated)}`, hidden, { outcome }));
+      const outcome =
+        origin === "import"
+          ? "; the entry was not imported"
+          : origin === "revision" && ctx.revisionParent !== undefined
+            ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history`
+            : "";
+      if (shown === null || hidden.length > 0)
+        return ctx.fail(
+          keptFailure("kept-required", `content/default: ${refusedEntry(name, unstated)}`, hidden, { outcome }),
+        );
       return ctx.fail(
         failure("VALIDATION", `content/default: ${refusedEntry(name, unstated)}: ${incompleteCause(shown)}${outcome}`, {
           details: { reason: "incomplete" satisfies ContentReason, ...shown },
@@ -118,16 +195,52 @@ export const LEFT_ANSWER = "_translationsInTrash";
 
 const GAPS_SCHEMA: JsonSchema = {
   type: "array",
-  items: { type: "object", properties: { locale: { type: "string" }, paths: { type: "array", items: { type: "string" }, description: "JSON Pointers into the document, such as /title or /body/2/props/title" }, total: { type: "number" } }, required: ["paths", "total"] },
+  items: {
+    type: "object",
+    properties: {
+      locale: { type: "string" },
+      paths: {
+        type: "array",
+        items: { type: "string" },
+        description: "JSON Pointers into the document, such as /title or /body/2/props/title",
+      },
+      total: { type: "number" },
+    },
+    required: ["paths", "total"],
+  },
 };
 const GAP_LIST_SCHEMA = { locale: { type: "string" }, gaps: GAPS_SCHEMA, total: { type: "number" } };
 /** What `content.dropTrash` adds to the answer for an entry that came back with empty required fields, with values its choices do not offer, with another choice than it had or with parts the site no longer declares. */
 export const INCOMPLETE_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
-    [LEFT_ANSWER]: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "the trash entry" }, locale: { type: ["string", "null"] }, expiresAt: { type: "number", description: "when it is removed for good" } }, required: ["id", "locale", "expiresAt"] }, description: "the translations of the restored document that are still in the trash; missing when there is none" },
-    _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
-    _unoffered: { type: "object", description: "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
+    [LEFT_ANSWER]: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "the trash entry" },
+          locale: { type: ["string", "null"] },
+          expiresAt: { type: "number", description: "when it is removed for good" },
+        },
+        required: ["id", "locale", "expiresAt"],
+      },
+      description: "the translations of the restored document that are still in the trash; missing when there is none",
+    },
+    _incomplete: {
+      type: "object",
+      description:
+        "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see",
+      properties: GAP_LIST_SCHEMA,
+      required: ["gaps", "total"],
+    },
+    _unoffered: {
+      type: "object",
+      description:
+        "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none",
+      properties: GAP_LIST_SCHEMA,
+      required: ["gaps", "total"],
+    },
     [REPLACED_ANSWER]: REPLACED_CHOICES,
     [UNDECLARED_ANSWER]: UNDECLARED_RESTORED,
   },

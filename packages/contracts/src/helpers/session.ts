@@ -33,7 +33,10 @@ export interface RequestToken {
 const BEARER = /^bearer /i;
 
 /** The session token of a request: a bearer token wins over the session cookie named `cookieName`; `undefined` when there is neither. */
-export function requestToken(headers: Record<string, string>, cookieName: string = SECURE_SESSION_COOKIE): RequestToken | undefined {
+export function requestToken(
+  headers: Record<string, string>,
+  cookieName: string = SECURE_SESSION_COOKIE,
+): RequestToken | undefined {
   const auth = headers.authorization;
   if (auth && BEARER.test(auth)) return { token: auth.slice(7).trim(), source: "bearer" };
   for (const pair of (headers.cookie ?? "").split(";")) {
@@ -85,12 +88,20 @@ export function crossOriginRefusal(trigger: Trigger, headers: Record<string, str
   const method = trigger.name.split(" ")[0]?.toUpperCase() ?? "";
   if (SAFE_METHODS.has(method)) return undefined;
   const site = headers["sec-fetch-site"]?.trim().toLowerCase();
-  if (site !== undefined && site !== "") return site === "same-origin" ? undefined : `a ${method} authenticated by the session cookie must come from the same origin (sec-fetch-site: ${site})`;
+  if (site !== undefined && site !== "")
+    return site === "same-origin"
+      ? undefined
+      : `a ${method} authenticated by the session cookie must come from the same origin (sec-fetch-site: ${site})`;
   const origin = headers.origin;
-  if (origin === undefined || origin === "") return `a ${method} authenticated by the session cookie needs a same-origin Origin or Sec-Fetch-Site header, or a bearer token`;
+  if (origin === undefined || origin === "")
+    return `a ${method} authenticated by the session cookie needs a same-origin Origin or Sec-Fetch-Site header, or a bearer token`;
   const host = originHost(origin);
-  const candidates = [headers.host, headers["x-forwarded-host"]?.split(",")[0]].filter((h): h is string => h !== undefined && h !== "").map((h) => h.trim().toLowerCase());
-  return host !== undefined && candidates.includes(host) ? undefined : `a ${method} authenticated by the session cookie must come from the same origin (origin: ${origin})`;
+  const candidates = [headers.host, headers["x-forwarded-host"]?.split(",")[0]]
+    .filter((h): h is string => h !== undefined && h !== "")
+    .map((h) => h.trim().toLowerCase());
+  return host !== undefined && candidates.includes(host)
+    ? undefined
+    : `a ${method} authenticated by the session cookie must come from the same origin (origin: ${origin})`;
 }
 
 /** Whether the request carries `BACKGROUND_HEADER` with a value that is not empty. */
@@ -156,7 +167,13 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
     if (isErr(found)) return found;
     if (!found.value) return unauthenticated();
     if (!namesAccount(account, found.value.id)) {
-      return err(failure("CONFLICT", "authn: request refused, the session belongs to another account than the one the page was loaded for", { details: { reason: OTHER_ACCOUNT_REASON }, hint: "reload the page" }));
+      return err(
+        failure(
+          "CONFLICT",
+          "authn: request refused, the session belongs to another account than the one the page was loaded for",
+          { details: { reason: OTHER_ACCOUNT_REASON }, hint: "reload the page" },
+        ),
+      );
     }
     if (background || authn.resolveWithoutActivity === undefined) return found;
     const counted = await authn.resolve(token);
@@ -165,7 +182,8 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
   return {
     identifyUser: async (ctx: Context) => {
       const found = tokenOf(ctx);
-      if (!found) return expectedAccount(ctx.headers) === undefined ? ok(ctx) : ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
+      if (!found)
+        return expectedAccount(ctx.headers) === undefined ? ok(ctx) : ctx.fail("UNAUTHENTICATED", NOT_AUTHENTICATED);
       if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
       const identity = await sessionOf(ctx, found.token);
       if (isErr(identity)) return ctx.fail(identity.error);
@@ -193,14 +211,50 @@ export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOpt
   };
 }
 
-const IDENTITY_SCHEMA = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] };
+const IDENTITY_SCHEMA = {
+  type: "object",
+  properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } },
+  required: ["id", "claims"],
+};
 const CROSS_ORIGIN = "a state-changing request authenticated by the session cookie is not from the same origin";
 const OTHER_ACCOUNT = "the session belongs to another account than the one the request names";
 
 /** The `describe` entries of the steps `sessionSteps` builds. */
 export const sessionStepDescriptions: Readonly<Record<keyof SessionSteps, StepDescription>> = {
-  identifyUser: { effect: "read", summary: `Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with ${ACCOUNT_HEADER} a session of that account`, reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 401: `no valid session, although the request names an account with ${ACCOUNT_HEADER}`, 403: CROSS_ORIGIN, 409: OTHER_ACCOUNT } },
-  requireUser: { effect: "read", summary: `Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with ${ACCOUNT_HEADER} a session of that account`, reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: CROSS_ORIGIN, 409: OTHER_ACCOUNT } },
-  loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_SCHEMA, errors: { 401: "not authenticated" } },
-  logout: { effect: "write", summary: "End the current session and remove the session cookie", reads: ["token"], writes: ["responseHeaders", "result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 401: "not authenticated" } },
+  identifyUser: {
+    effect: "read",
+    summary: `Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with ${ACCOUNT_HEADER} a session of that account`,
+    reads: [],
+    writes: ["token?", "identity?"],
+    security: "optional",
+    errors: {
+      401: `no valid session, although the request names an account with ${ACCOUNT_HEADER}`,
+      403: CROSS_ORIGIN,
+      409: OTHER_ACCOUNT,
+    },
+  },
+  requireUser: {
+    effect: "read",
+    summary: `Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with ${ACCOUNT_HEADER} a session of that account`,
+    reads: [],
+    writes: ["token", "identity"],
+    security: "required",
+    errors: { 401: "not authenticated", 403: CROSS_ORIGIN, 409: OTHER_ACCOUNT },
+  },
+  loadIdentity: {
+    effect: "none",
+    summary: "Current identity",
+    reads: ["identity"],
+    writes: ["result"],
+    output: IDENTITY_SCHEMA,
+    errors: { 401: "not authenticated" },
+  },
+  logout: {
+    effect: "write",
+    summary: "End the current session and remove the session cookie",
+    reads: ["token"],
+    writes: ["responseHeaders", "result"],
+    output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+    errors: { 401: "not authenticated" },
+  },
 };

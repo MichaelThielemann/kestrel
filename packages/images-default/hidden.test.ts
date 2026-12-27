@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
-import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import {
+  createFakePersistence,
+  type FakePersistence,
+} from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Introspection, Manifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -13,7 +16,21 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import module from "./module.ts";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Hidden, type Images, type Variant } from "./impl.ts";
+import {
+  DEFAULT_DECODE_ONCE_MAX_BYTES,
+  DEFAULT_LIMIT_INPUT_PIXELS,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  HIDDEN,
+  RETIRED,
+  VARIANTS,
+  createImages,
+  whenIdle,
+  type Config,
+  type Hidden,
+  type Images,
+  type Variant,
+} from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
@@ -24,11 +41,27 @@ function memoryBlobs(): MemoryBlobs {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
     blobs,
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
@@ -36,8 +69,12 @@ function recordingEvents(): Events & { emitted: string[] } {
   const emitted: string[] = [];
   return {
     emitted,
-    async emit(name) { emitted.push(name); },
-    on() { return () => {}; },
+    async emit(name) {
+      emitted.push(name);
+    },
+    on() {
+      return () => {};
+    },
   };
 }
 
@@ -45,19 +82,53 @@ const quiet: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
 const WIDE: Size = { name: "wide", width: 40, fit: "inside", format: "webp", quality: 82 };
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: DEFAULT_RENDER_CONCURRENCY };
+const CONFIG: Config = {
+  prefix: "media-variants/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  chunk: 5,
+  staleAfterMs: 60000,
+  maxAttempts: 2,
+  renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS,
+  limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS,
+  decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES,
+  renderConcurrency: DEFAULT_RENDER_CONCURRENCY,
+};
 const RENDERED = new Uint8Array([7, 7, 7]);
-const renderer: Renderer = async (_data, _size, planned) => ({ data: RENDERED, width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
+const renderer: Renderer = async (_data, _size, planned) => ({
+  data: RENDERED,
+  width: planned.width,
+  height: planned.height,
+  format: planned.format,
+  ext: planned.format,
+  contentType: `image/${planned.format}`,
+});
 const serving: Manifest = {
   core: { version: "0.0.0" },
   contracts: [],
   modules: [],
   steps: [],
-  pipelines: [{ name: "serveImageVariant", steps: [{ spec: "images.serve", name: "images.serve", module: "images/default", description: { summary: "", reads: [], writes: [] } }] }],
+  pipelines: [
+    {
+      name: "serveImageVariant",
+      steps: [
+        {
+          spec: "images.serve",
+          name: "images.serve",
+          module: "images/default",
+          description: { summary: "", reads: [], writes: [] },
+        },
+      ],
+    },
+  ],
   triggers: { http: [], events: [], crons: [] },
   warnings: [],
 };
-const introspection: Introspection = { describe: () => serving, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+const introspection: Introspection = {
+  describe: () => serving,
+  observe: () => () => {},
+  health: () => ({ ok: true, restartRequired: false, modules: [] }),
+};
 
 interface World {
   blobs: MemoryBlobs;
@@ -73,15 +144,21 @@ async function world(): Promise<World> {
   const db = createFakePersistence();
   const media = createFakeMedia();
   const events = recordingEvents();
-  const original = new Uint8Array(await sharp({ create: { width: 64, height: 48, channels: 3, background: "#557799" } }).jpeg().toBuffer());
-  for (const id of ["a", "b"]) media.add({ id, contentType: "image/jpeg", data: original, filename: `${id}.jpg`, createdAt: 1000 });
+  const original = new Uint8Array(
+    await sharp({ create: { width: 64, height: 48, channels: 3, background: "#557799" } })
+      .jpeg()
+      .toBuffer(),
+  );
+  for (const id of ["a", "b"])
+    media.add({ id, contentType: "image/jpeg", data: original, filename: `${id}.jpg`, createdAt: 1000 });
   return {
     blobs,
     db,
     media,
     events,
     original,
-    open: (sizes = [THUMB, HERO], render = renderer) => createImages({ ...CONFIG, sizes }, { blobs, db, media, logger: quiet, render, events }, () => 1000),
+    open: (sizes = [THUMB, HERO], render = renderer) =>
+      createImages({ ...CONFIG, sizes }, { blobs, db, media, logger: quiet, render, events }, () => 1000),
   };
 }
 
@@ -97,7 +174,12 @@ function recordCopyPuts(blobs: MemoryBlobs, mediaId: string): { from(): void; ke
     if (recording && key.startsWith(`site/media/${mediaId}/variants/`)) keys.push(key);
     return put(key, data, options);
   };
-  return { from: () => { recording = true; }, keys };
+  return {
+    from: () => {
+      recording = true;
+    },
+    keys,
+  };
 }
 
 async function rendered(w: World, sizes?: Size[]): Promise<Images> {
@@ -129,8 +211,11 @@ describe("images/default hidden items", () => {
     const images = await rendered(w);
     expectOk(await images.hide(["b"]));
     const updateMany = w.db.updateMany.bind(w.db);
-    w.db.updateMany = async (collection, filter, patch) => (collection === HIDDEN ? ok(0) : updateMany(collection, filter, patch));
-    expect(expectErr(await images.show(["b"]), "TRANSIENT").message).toBe("images: media/b could not be marked as shown, because other calls changed its mark at the same time");
+    w.db.updateMany = async (collection, filter, patch) =>
+      collection === HIDDEN ? ok(0) : updateMany(collection, filter, patch);
+    expect(expectErr(await images.show(["b"]), "TRANSIENT").message).toBe(
+      "images: media/b could not be marked as shown, because other calls changed its mark at the same time",
+    );
     await images.close();
   });
 
@@ -142,9 +227,12 @@ describe("images/default hidden items", () => {
     w.blobs.blobs.delete("site/media/a/variants/thumb.webp");
     const count = w.db.count.bind(w.db);
     let asked = 0;
-    w.db.count = async (collection, filter) => (collection === HIDDEN ? ok((asked += 1) % 2 === 0 ? 1 : 0) : count(collection, filter));
+    w.db.count = async (collection, filter) =>
+      collection === HIDDEN ? ok((asked += 1) % 2 === 0 ? 1 : 0) : count(collection, filter);
     const failed = expectErr(await images.syncPublic(), "TRANSIENT");
-    expect(failed.message).toBe("images: media/a was hidden during each of 3 attempts to write its copy thumb.webp, so the copy was removed");
+    expect(failed.message).toBe(
+      "images: media/a was hidden during each of 3 attempts to write its copy thumb.webp, so the copy was removed",
+    );
     expect(copiesOf(w.blobs, "a")).toEqual([]);
     await images.close();
   });
@@ -219,9 +307,13 @@ describe("images/default hidden items", () => {
   it("a render that ends after the item was hidden writes no public copy", async () => {
     const w = await world();
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let started!: () => void;
-    const running = new Promise<void>((resolve) => { started = resolve; });
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const slow: Renderer = async (data, size, planned, options) => {
       started();
       await gate;
@@ -242,7 +334,10 @@ describe("images/default hidden items", () => {
 
     expect(puts.keys).toEqual([]);
     expect(copiesOf(w.blobs, "a")).toEqual([]);
-    expect(expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: "a" })).items.map((row) => row.state)).toEqual(["done", "done"]);
+    expect(expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: "a" })).items.map((row) => row.state)).toEqual([
+      "done",
+      "done",
+    ]);
     await images.close();
   });
 
@@ -258,7 +353,10 @@ describe("images/default hidden items", () => {
 
     expect(puts.keys).toEqual([]);
     expect(copiesOf(w.blobs, "a")).toEqual([]);
-    expect(expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: "a" })).items.map((row) => row.state)).toEqual(["done", "done"]);
+    expect(expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: "a" })).items.map((row) => row.state)).toEqual([
+      "done",
+      "done",
+    ]);
     expectOk(await images.show(["a"]));
     expect(copiesOf(w.blobs, "a")).toHaveLength(2);
     await images.close();
@@ -275,7 +373,10 @@ describe("images/default hidden items", () => {
     const wider = await w.open([THUMB, WIDE]);
     expectOk(await wider.plan(["a"]));
     const rows = expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: "a" })).items;
-    expect(rows.map((row) => [row.size, row.state]).sort()).toEqual([["thumb", "pending"], ["wide", "pending"]]);
+    expect(rows.map((row) => [row.size, row.state]).sort()).toEqual([
+      ["thumb", "pending"],
+      ["wide", "pending"],
+    ]);
     expect(copiesOf(w.blobs, "a")).toEqual([]);
     expect(copiesOf(w.blobs, "b")).toEqual([]);
 
@@ -322,7 +423,11 @@ describe("images/default hidden items", () => {
 
     expectOk(await reformatted.show(["a"]));
     expect(w.blobs.blobs.get("site/media/a/variants/hero.jpg")?.data).toEqual(w.original);
-    expect(copiesOf(w.blobs, "a")).toEqual(["site/media/a/variants/hero.jpg", "site/media/a/variants/hero.webp", "site/media/a/variants/thumb.webp"]);
+    expect(copiesOf(w.blobs, "a")).toEqual([
+      "site/media/a/variants/hero.jpg",
+      "site/media/a/variants/hero.webp",
+      "site/media/a/variants/thumb.webp",
+    ]);
     await reformatted.close();
   });
 
@@ -479,9 +584,24 @@ describe("images/default hideMany, showMany and attach steps", () => {
     const single = expectOk(await steps.attach(ctxWith({ id: "a", contentType: "image/jpeg" })));
     expect(single.result).toMatchObject({ id: "a", available: false, variants: [], variantCounts: { done: 2 } });
 
-    const list = expectOk(await steps.attach(ctxWith({ items: [{ id: "a", contentType: "image/jpeg" }, { id: "b", contentType: "image/jpeg" }] })));
-    const items = boundaryCast<{ items: Array<{ id: string; available: boolean; variants: unknown[] }> }>(list.result, "host").items;
-    expect(items.map((item) => [item.id, item.available, item.variants.length])).toEqual([["a", false, 0], ["b", true, 2]]);
+    const list = expectOk(
+      await steps.attach(
+        ctxWith({
+          items: [
+            { id: "a", contentType: "image/jpeg" },
+            { id: "b", contentType: "image/jpeg" },
+          ],
+        }),
+      ),
+    );
+    const items = boundaryCast<{ items: Array<{ id: string; available: boolean; variants: unknown[] }> }>(
+      list.result,
+      "host",
+    ).items;
+    expect(items.map((item) => [item.id, item.available, item.variants.length])).toEqual([
+      ["a", false, 0],
+      ["b", true, 2],
+    ]);
     await images.close();
   });
 });

@@ -19,14 +19,18 @@ interface OverLimit {
 /** The corrected `username` when an account cannot be given it for its length; `held`, the name it is stored under, stays once it is corrected. */
 export function longName(username: string, held?: string): OverLimit | undefined {
   const limit = LENGTH_LIMITS.accountName;
-  return isLongerThan(username, limit) && (held === undefined || correctName(held).value !== username) ? { field: "username", text: username, limit } : undefined;
+  return isLongerThan(username, limit) && (held === undefined || correctName(held).value !== username)
+    ? { field: "username", text: username, limit }
+    : undefined;
 }
 
 /** The first of the corrected `roles` that an account cannot be given for its length; one of `held`, the roles it is stored with, stays once it is corrected. */
 export function longRole(roles: readonly string[], held: readonly string[] = []): OverLimit | undefined {
   const limit = LENGTH_LIMITS.roleName;
   const kept = correctNames(held);
-  return roles.map((text, i) => ({ field: `roles.${i}`, text, limit })).find(({ text }) => isLongerThan(text, limit) && !kept.includes(text));
+  return roles
+    .map((text, i) => ({ field: `roles.${i}`, text, limit }))
+    .find(({ text }) => isLongerThan(text, limit) && !kept.includes(text));
 }
 
 function notOver(long: OverLimit | undefined): Result<void, KestrelError<"VALIDATION">> {
@@ -35,12 +39,19 @@ function notOver(long: OverLimit | undefined): Result<void, KestrelError<"VALIDA
 
 /** Refuses a corrected name no account can be given: an empty one, or one over its limit that is not the name `held` of the account. */
 export function checkUsername(username: string, held?: string): Result<void, KestrelError<"VALIDATION">> {
-  return username === "" ? err(failure("VALIDATION", "authn/multi: username must not be empty")) : notOver(longName(username, held));
+  return username === ""
+    ? err(failure("VALIDATION", "authn/multi: username must not be empty"))
+    : notOver(longName(username, held));
 }
 
 /** Refuses corrected `roles` of which one is blank, or over its limit and not among the roles the account holds. */
-export function checkRoles(roles: readonly string[], held?: readonly string[]): Result<void, KestrelError<"VALIDATION">> {
-  return roles.some((role) => role.trim() === "") ? err(failure("VALIDATION", "authn/multi: a role must not be empty")) : notOver(longRole(roles, held));
+export function checkRoles(
+  roles: readonly string[],
+  held?: readonly string[],
+): Result<void, KestrelError<"VALIDATION">> {
+  return roles.some((role) => role.trim() === "")
+    ? err(failure("VALIDATION", "authn/multi: a role must not be empty"))
+    : notOver(longRole(roles, held));
 }
 
 export function isNameConflict(error: KestrelError): boolean {

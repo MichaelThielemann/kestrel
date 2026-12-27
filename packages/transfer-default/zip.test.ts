@@ -28,7 +28,10 @@ interface RawEntry {
   localMethod?: number;
 }
 
-function rawZip(entries: readonly RawEntry[], options: { eocdEntries?: number; zip64Locator?: boolean; trailing?: Uint8Array } = {}): Uint8Array {
+function rawZip(
+  entries: readonly RawEntry[],
+  options: { eocdEntries?: number; zip64Locator?: boolean; trailing?: Uint8Array } = {},
+): Uint8Array {
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
   let offset = 0;
@@ -138,7 +141,8 @@ describe("member names", () => {
   });
 
   it("accepts the names of the format", () => {
-    for (const name of ["manifest.json", "content/pages.jsonl", "media.jsonl", "users.jsonl", "files/0", "files/12"]) expect(nameProblem(name)).toBeNull();
+    for (const name of ["manifest.json", "content/pages.jsonl", "media.jsonl", "users.jsonl", "files/0", "files/12"])
+      expect(nameProblem(name)).toBeNull();
   });
 });
 
@@ -146,7 +150,10 @@ describe("reading a ZIP archive", () => {
   it("reads stored and deflated members written by fflate", async () => {
     const archive = zipSync({ "a.txt": [text("hello"), { level: 0 }], "b.txt": text("world ".repeat(20)) });
     const read = await inflateAll(archive);
-    expect("data" in read && read.data.map((bytes) => new TextDecoder().decode(bytes))).toEqual(["hello", "world ".repeat(20)]);
+    expect("data" in read && read.data.map((bytes) => new TextDecoder().decode(bytes))).toEqual([
+      "hello",
+      "world ".repeat(20),
+    ]);
   });
 
   it("refuses traversal names before any byte is inflated", async () => {
@@ -154,16 +161,29 @@ describe("reading a ZIP archive", () => {
   });
 
   it("refuses duplicate names, also when only the letter case differs", async () => {
-    expect(await refusalOf(rawZip([{ name: "users.jsonl", data: text("a") }, { name: "users.jsonl", data: text("b") }]))).toContain("occurs twice");
+    expect(
+      await refusalOf(
+        rawZip([
+          { name: "users.jsonl", data: text("a") },
+          { name: "users.jsonl", data: text("b") },
+        ]),
+      ),
+    ).toContain("occurs twice");
     expect(await refusalOf(zipSync({ "users.jsonl": text("a"), "USERS.jsonl": text("b") }))).toContain("occurs twice");
   });
 
   it("refuses a name that is not valid UTF-8", async () => {
-    expect(await refusalOf(rawZip([{ name: Uint8Array.from([0x66, 0xff, 0x66]), data: text("x") }]))).toContain("UTF-8");
+    expect(await refusalOf(rawZip([{ name: Uint8Array.from([0x66, 0xff, 0x66]), data: text("x") }]))).toContain(
+      "UTF-8",
+    );
   });
 
   it("refuses a symbolic link", async () => {
-    expect(await refusalOf(rawZip([{ name: "link", data: text("/etc/passwd"), madeBy: (3 << 8) | 20, external: (0o120777 << 16) >>> 0 }]))).toContain("symbolic link");
+    expect(
+      await refusalOf(
+        rawZip([{ name: "link", data: text("/etc/passwd"), madeBy: (3 << 8) | 20, external: (0o120777 << 16) >>> 0 }]),
+      ),
+    ).toContain("symbolic link");
   });
 
   it("refuses encrypted members and unknown compression methods", async () => {
@@ -181,11 +201,15 @@ describe("reading a ZIP archive", () => {
 
   it("refuses a local header that disagrees with the central directory", async () => {
     expect(await refusalOf(rawZip([{ name: "a.txt", data: text("x"), localName: "b.txt" }]))).toContain("disagrees");
-    expect(await refusalOf(rawZip([{ name: "a.txt", data: text("x"), method: 8, localMethod: 0 }]))).toContain("disagrees");
+    expect(await refusalOf(rawZip([{ name: "a.txt", data: text("x"), method: 8, localMethod: 0 }]))).toContain(
+      "disagrees",
+    );
   });
 
   it("refuses more members than maxEntries", async () => {
-    expect(await refusalOf(zipSync({ a: text("1"), b: text("2"), c: text("3") }), { ...LIMITS, maxEntries: 2 })).toContain("at most 2");
+    expect(
+      await refusalOf(zipSync({ a: text("1"), b: text("2"), c: text("3") }), { ...LIMITS, maxEntries: 2 }),
+    ).toContain("at most 2");
   });
 
   it("refuses data after the end record and a truncated archive", async () => {
@@ -201,12 +225,19 @@ describe("reading a ZIP archive", () => {
   });
 
   it("refuses a declared ratio above 100", async () => {
-    expect(await refusalOf(rawZip([{ name: "bomb", data: new Uint8Array(500_000), method: 8 }]))).toContain("ratio above 100");
+    expect(await refusalOf(rawZip([{ name: "bomb", data: new Uint8Array(500_000), method: 8 }]))).toContain(
+      "ratio above 100",
+    );
   });
 
   it("refuses an archive that inflates past maxUncompressedBytes in total", async () => {
-    const archive = zipSync({ a: [new Uint8Array(3000).fill(65), { level: 0 }], b: [new Uint8Array(3000).fill(66), { level: 0 }] });
-    expect(refusedText(await inflateAll(archive, { ...LIMITS, maxUncompressedBytes: 5000 }))).toBe("the archive unpacks to more than 5000 bytes");
+    const archive = zipSync({
+      a: [new Uint8Array(3000).fill(65), { level: 0 }],
+      b: [new Uint8Array(3000).fill(66), { level: 0 }],
+    });
+    expect(refusedText(await inflateAll(archive, { ...LIMITS, maxUncompressedBytes: 5000 }))).toBe(
+      "the archive unpacks to more than 5000 bytes",
+    );
   });
 
   it("refuses a central directory larger than its entries can need before reading it, and long names or extra fields", async () => {
@@ -219,16 +250,23 @@ describe("reading a ZIP archive", () => {
     const padded = Uint8Array.from([...new Uint8Array(100_000), ...copy]);
     expect(await refusalOf(padded)).toContain("central directory is larger");
     expect(await refusalOf(rawZip([{ name: "n".repeat(256), data: text("x") }]))).toContain("longer than 255");
-    expect(await refusalOf(rawZip([{ name: "a", data: text("x"), extra: new Uint8Array(300) }]))).toContain("extra fields");
+    expect(await refusalOf(rawZip([{ name: "a", data: text("x"), extra: new Uint8Array(300) }]))).toContain(
+      "extra fields",
+    );
   });
 
   it("refuses a member whose CRC32 differs and one shorter than declared", async () => {
     expect(refusedText(await inflateAll(rawZip([{ name: "a", data: text("hello"), crc: 1 }])))).toContain("CRC32");
-    expect(refusedText(await inflateAll(rawZip([{ name: "a", data: text("hello"), method: 8, size: 6 }])))).toContain("shorter");
+    expect(refusedText(await inflateAll(rawZip([{ name: "a", data: text("hello"), method: 8, size: 6 }])))).toContain(
+      "shorter",
+    );
   });
 
   it("refuses members that overlap", async () => {
-    const archive = rawZip([{ name: "a", data: text("hello") }, { name: "b", data: text("world") }]);
+    const archive = rawZip([
+      { name: "a", data: text("hello") },
+      { name: "b", data: text("world") },
+    ]);
     const copy = archive.slice();
     const view = new DataView(copy.buffer);
     const second = copy.length - 22 - (46 + 1);
@@ -240,8 +278,20 @@ describe("reading a ZIP archive", () => {
   it("refuses deflate data that is cut off", async () => {
     const data = text("some text that deflates ".repeat(50));
     const compressed = deflateSync(data);
-    const member: Member = { name: "cut", method: 8, crc: crc32(0, data), compressedSize: compressed.length - 5, size: data.length, dataStart: 0 };
-    const failed = await inflateMember(memory(compressed.slice(0, compressed.length - 5)), member, { total: 1e6, remaining: 1e6 }, async () => null);
+    const member: Member = {
+      name: "cut",
+      method: 8,
+      crc: crc32(0, data),
+      compressedSize: compressed.length - 5,
+      size: data.length,
+      dataStart: 0,
+    };
+    const failed = await inflateMember(
+      memory(compressed.slice(0, compressed.length - 5)),
+      member,
+      { total: 1e6, remaining: 1e6 },
+      async () => null,
+    );
     expect(failed && "refused" in failed && failed.refused).toMatch(/not valid deflate|shorter|truncated/);
   });
 });

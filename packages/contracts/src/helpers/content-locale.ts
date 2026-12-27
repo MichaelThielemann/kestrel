@@ -29,14 +29,24 @@ export function localizedColumn(field: string, locale: string): string {
  * fields is simply unserved, not an error) or when `filter` has no entries to fail — an empty
  * filter is always satisfied.
  */
-export async function satisfiesFilter(content: Content, type: string, id: string | undefined, locale: string | undefined, filter: Filter): Promise<Result<boolean, ContentError>> {
+export async function satisfiesFilter(
+  content: Content,
+  type: string,
+  id: string | undefined,
+  locale: string | undefined,
+  filter: Filter,
+): Promise<Result<boolean, ContentError>> {
   if (Object.keys(filter).length === 0) return ok(true);
   const definition = content.model().types[type];
   const single = definition?.kind === "single";
   if (!single && id === undefined) return ok(false);
   const fields = definition?.fields ?? {};
   if (!Object.keys(filter).every((f) => RESERVED_FIELDS.has(f) || f in fields)) return ok(false);
-  const page = await content.list(type, { ...filter, ...(single ? {} : { id }) }, { ...(locale === undefined ? {} : { locale }), limit: 2 });
+  const page = await content.list(
+    type,
+    { ...filter, ...(single ? {} : { id }) },
+    { ...(locale === undefined ? {} : { locale }), limit: 2 },
+  );
   if (isErr(page)) return page;
   return ok(page.value.total > 0);
 }
@@ -59,7 +69,14 @@ export interface PublishedLocaleOptions {
  * (there is no other locale to inherit a field from, but `content@1` still names each field's own
  * locale in `_locales`, and a caller asking for `fallback: true` gets that back either way).
  */
-export async function publishedLocale(content: Content, type: string, id: string | undefined, locale: string | undefined, filter: Filter, options: PublishedLocaleOptions): Promise<Result<ContentDocument | null, ContentError>> {
+export async function publishedLocale(
+  content: Content,
+  type: string,
+  id: string | undefined,
+  locale: string | undefined,
+  filter: Filter,
+  options: PublishedLocaleOptions,
+): Promise<Result<ContentDocument | null, ContentError>> {
   const model = content.model();
   const effective = locale ?? model.defaultLocale;
 
@@ -123,7 +140,13 @@ function chunk<T>(values: T[], size: number): T[][] {
  * each locale's membership the same way `satisfiesFilter` does, `Condition` entries included. A
  * no-op when `filter` is empty, the model has no other locale, or no item carries `_translations`.
  */
-export async function narrowListTranslations(content: Content, type: string, items: ContentDocument[], filter: Filter, requestedLocale: string | undefined): Promise<Result<ContentDocument[], ContentError>> {
+export async function narrowListTranslations(
+  content: Content,
+  type: string,
+  items: ContentDocument[],
+  filter: Filter,
+  requestedLocale: string | undefined,
+): Promise<Result<ContentDocument[], ContentError>> {
   if (Object.keys(filter).length === 0 || items.length === 0 || !items.some((d) => d._translations)) return ok(items);
   const model = content.model();
   const effective = requestedLocale ?? model.defaultLocale;
@@ -149,7 +172,8 @@ export async function narrowListTranslations(content: Content, type: string, ite
     items.map((doc) => {
       if (!doc._translations) return doc;
       const translations: Record<string, boolean> = {};
-      for (const [l, complete] of Object.entries(doc._translations)) translations[l] = l === effective ? complete : complete && (passing.get(l)?.has(doc.id) ?? false);
+      for (const [l, complete] of Object.entries(doc._translations))
+        translations[l] = l === effective ? complete : complete && (passing.get(l)?.has(doc.id) ?? false);
       return { ...doc, _translations: translations };
     }),
   );

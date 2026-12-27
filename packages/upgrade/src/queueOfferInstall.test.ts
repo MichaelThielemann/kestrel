@@ -108,7 +108,12 @@ export default definePipeline({
   await symlink(resolve(HERE, "..", "..", "..", "node_modules", "zod"), join(nodeModules, "zod"), "dir");
 }
 
-async function runInCleanProcess(root: string, argv: string[], answers: Record<string, string> | undefined, forceInstalledMajor: number | undefined): Promise<{ code: number; lines: string[] }> {
+async function runInCleanProcess(
+  root: string,
+  argv: string[],
+  answers: Record<string, string> | undefined,
+  forceInstalledMajor: number | undefined,
+): Promise<{ code: number; lines: string[] }> {
   const scriptFile = join(root, "__run.mjs");
   const resultFile = join(root, "__result.json");
   const cliRunModule = join(PACKAGES_DIR, "upgrade", "src", "cli-run.ts");
@@ -129,12 +134,17 @@ await writeFile(${JSON.stringify(resultFile)}, JSON.stringify({ code, lines }));
 `,
   );
   await new Promise<void>((resolvePromise, reject) => {
-    const child = spawn(process.execPath, [scriptFile], { env: { ...process.env, NODE_PATH: "" }, stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(process.execPath, [scriptFile], {
+      env: { ...process.env, NODE_PATH: "" },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
     let stderr = "";
     child.stderr.on("data", (d: Buffer) => {
       stderr += d.toString();
     });
-    child.on("exit", (code) => (code === 0 ? resolvePromise() : reject(new Error(`child exited ${String(code)}: ${stderr}`))));
+    child.on("exit", (code) =>
+      code === 0 ? resolvePromise() : reject(new Error(`child exited ${String(code)}: ${stderr}`)),
+    );
   });
   return boundaryCast<{ code: number; lines: string[] }>(JSON.parse(await readFile(resultFile, "utf8")), "json");
 }
@@ -149,7 +159,9 @@ describe("offer/event-queue when events-queue is not installed", () => {
     dir = tempDir("kestrel-upgrade-queue-offer-missing-");
     await buildDirectProject(dir, false);
     const { lines } = await runInCleanProcess(dir, ["check", "--root", dir, "--json"], undefined, 6);
-    const report = boundaryCast<{ findings: Array<{ rule: string; fix: { kind: string; prompt?: string; defaultValue?: string } }> }>(JSON.parse(lines.join("\n")), "json");
+    const report = boundaryCast<{
+      findings: Array<{ rule: string; fix: { kind: string; prompt?: string; defaultValue?: string } }>;
+    }>(JSON.parse(lines.join("\n")), "json");
     const offer = report.findings.find((f) => f.rule === "offer/event-queue");
     expect(offer?.fix.kind).toBe("ask");
     expect(offer?.fix.defaultValue).toBeUndefined();
@@ -170,9 +182,16 @@ describe("offer/event-queue when events-queue is not installed", () => {
   it("reports manual, could-not-verify instead of writing, even when yes is answered explicitly", async () => {
     dir = tempDir("kestrel-upgrade-queue-offer-missing-explicit-");
     await buildDirectProject(dir, false);
-    const { lines } = await runInCleanProcess(dir, ["fix", "--root", dir, "--json"], { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }, 6);
+    const { lines } = await runInCleanProcess(
+      dir,
+      ["fix", "--root", dir, "--json"],
+      { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" },
+      6,
+    );
     const reportLine = lines.find((l) => l.startsWith("{"));
-    const report = boundaryCast<{ findings: Array<{ rule: string; message: string; suggestion: string; fix: { kind: string } }> }>(JSON.parse(reportLine ?? "{}"), "json");
+    const report = boundaryCast<{
+      findings: Array<{ rule: string; message: string; suggestion: string; fix: { kind: string } }>;
+    }>(JSON.parse(reportLine ?? "{}"), "json");
     const offer = report.findings.find((f) => f.rule === "offer/event-queue");
     expect(offer?.fix.kind).toBe("manual");
     expect(offer?.message).toContain("could not verify");
@@ -190,7 +209,9 @@ describe("offer/event-queue when events-queue is installed", () => {
     dir = tempDir("kestrel-upgrade-queue-offer-present-");
     await buildDirectProject(dir, true);
     const { lines } = await runInCleanProcess(dir, ["check", "--root", dir, "--json"], undefined, 6);
-    const report = boundaryCast<{ findings: Array<{ rule: string; fix: { kind: string; prompt?: string; defaultValue?: string } }> }>(JSON.parse(lines.join("\n")), "json");
+    const report = boundaryCast<{
+      findings: Array<{ rule: string; fix: { kind: string; prompt?: string; defaultValue?: string } }>;
+    }>(JSON.parse(lines.join("\n")), "json");
     const offer = report.findings.find((f) => f.rule === "offer/event-queue");
     expect(offer?.fix.kind).toBe("ask");
     expect(offer?.fix.defaultValue).toBe("no");
@@ -200,7 +221,12 @@ describe("offer/event-queue when events-queue is installed", () => {
   it("writes the switch once every question is answered yes", async () => {
     dir = tempDir("kestrel-upgrade-queue-offer-present-write-");
     await buildDirectProject(dir, true);
-    await runInCleanProcess(dir, ["fix", "--root", dir, "--write", "--yes"], { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }, 6);
+    await runInCleanProcess(
+      dir,
+      ["fix", "--root", dir, "--write", "--yes"],
+      { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" },
+      6,
+    );
     const configText = await readFile(join(dir, "kestrel.config.ts"), "utf8");
     expect(configText).toContain("@michaelthielemann/kestrel-events-queue");
     expect(configText).not.toContain("@michaelthielemann/kestrel-events-direct");
@@ -216,9 +242,16 @@ describe("offer/event-queue when kestrel itself is not yet on 6 (no boot tier at
   it("reports manual, could-not-verify on an explicit yes, naming the kestrel upgrade first", async () => {
     dir = tempDir("kestrel-upgrade-queue-offer-no-boot-tier-");
     await buildDirectProject(dir, true);
-    const { lines } = await runInCleanProcess(dir, ["fix", "--root", dir, "--json"], { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" }, 5);
+    const { lines } = await runInCleanProcess(
+      dir,
+      ["fix", "--root", dir, "--json"],
+      { "switch-to-queue": "yes", "idempotent:onNoteCreated": "yes", "relay-pipelines": "" },
+      5,
+    );
     const reportLine = lines.find((l) => l.startsWith("{"));
-    const report = boundaryCast<{ findings: Array<{ rule: string; message: string; suggestion: string; fix: { kind: string } }> }>(JSON.parse(reportLine ?? "{}"), "json");
+    const report = boundaryCast<{
+      findings: Array<{ rule: string; message: string; suggestion: string; fix: { kind: string } }>;
+    }>(JSON.parse(reportLine ?? "{}"), "json");
     const offer = report.findings.find((f) => f.rule === "offer/event-queue");
     expect(offer?.fix.kind).toBe("manual");
     expect(offer?.message).toContain("could not verify");

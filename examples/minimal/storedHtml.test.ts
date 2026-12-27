@@ -28,16 +28,45 @@ interface Form {
 const BLOCKS = Array.from({ length: 60 }, (_, index) => `block${index}`);
 const block = (kind: string, index: number): Schema => ({
   type: "object",
-  properties: { kind: { const: kind }, text: index % 2 === 0 ? html : text, children: { type: "array", items: { oneOf: BLOCKS.map((name) => ({ $ref: `#/$defs/${name}` })) } } },
+  properties: {
+    kind: { const: kind },
+    text: index % 2 === 0 ? html : text,
+    children: { type: "array", items: { oneOf: BLOCKS.map((name) => ({ $ref: `#/$defs/${name}` })) } },
+  },
   required: ["kind"],
 });
 
 const FORMS: Record<string, Form> = {
-  allOf: { form: "a member of allOf", schema: { allOf: [{ type: "object" }, { properties: { text: html } }] }, sent: { text: EVIL }, stored: { text: CLEAN } },
-  allOfText: { form: "allOf at the text itself", schema: { type: "string", allOf: [{ format: "html" }] }, sent: EVIL, stored: CLEAN },
-  prefixItems: { form: "prefixItems", schema: { type: "array", prefixItems: [text, html] }, sent: [PLAIN, EVIL], stored: [PLAIN, CLEAN] },
-  restItems: { form: "items behind prefixItems, which leave the first entry plain", schema: { type: "array", prefixItems: [text], items: html }, sent: [PLAIN, EVIL, EVIL], stored: [PLAIN, CLEAN, CLEAN] },
-  patterned: { form: "patternProperties", schema: { type: "object", patternProperties: { "^text_[a-z]+$": html } }, sent: { text_a: EVIL, note: PLAIN }, stored: { text_a: CLEAN, note: PLAIN } },
+  allOf: {
+    form: "a member of allOf",
+    schema: { allOf: [{ type: "object" }, { properties: { text: html } }] },
+    sent: { text: EVIL },
+    stored: { text: CLEAN },
+  },
+  allOfText: {
+    form: "allOf at the text itself",
+    schema: { type: "string", allOf: [{ format: "html" }] },
+    sent: EVIL,
+    stored: CLEAN,
+  },
+  prefixItems: {
+    form: "prefixItems",
+    schema: { type: "array", prefixItems: [text, html] },
+    sent: [PLAIN, EVIL],
+    stored: [PLAIN, CLEAN],
+  },
+  restItems: {
+    form: "items behind prefixItems, which leave the first entry plain",
+    schema: { type: "array", prefixItems: [text], items: html },
+    sent: [PLAIN, EVIL, EVIL],
+    stored: [PLAIN, CLEAN, CLEAN],
+  },
+  patterned: {
+    form: "patternProperties",
+    schema: { type: "object", patternProperties: { "^text_[a-z]+$": html } },
+    sent: { text_a: EVIL, note: PLAIN },
+    stored: { text_a: CLEAN, note: PLAIN },
+  },
   patternedRest: {
     form: "additionalProperties beside patternProperties, whose members stay plain",
     schema: { type: "object", patternProperties: { "^plain_": text }, additionalProperties: html },
@@ -50,21 +79,45 @@ const FORMS: Record<string, Form> = {
     sent: { constructor: EVIL, toString: EVIL },
     stored: { constructor: CLEAN, toString: CLEAN },
   },
-  secondText: { form: "the second branch for a text", schema: { anyOf: [{ type: "string", maxLength: 3 }, html] }, sent: EVIL, stored: CLEAN },
+  secondText: {
+    form: "the second branch for a text",
+    schema: { anyOf: [{ type: "string", maxLength: 3 }, html] },
+    sent: EVIL,
+    stored: CLEAN,
+  },
   secondObject: {
     form: "the second branch for an object",
-    schema: { oneOf: [{ type: "object", properties: { title: text }, required: ["title"] }, { type: "object", properties: { text: html }, required: ["text"] }] },
+    schema: {
+      oneOf: [
+        { type: "object", properties: { title: text }, required: ["title"] },
+        { type: "object", properties: { text: html }, required: ["text"] },
+      ],
+    },
     sent: { text: EVIL },
     stored: { text: CLEAN },
   },
-  nestedUnion: { form: "a union in a branch that names no type", schema: { anyOf: [{ anyOf: [html, { type: "number" }] }, { type: "null" }] }, sent: EVIL, stored: CLEAN },
+  nestedUnion: {
+    form: "a union in a branch that names no type",
+    schema: { anyOf: [{ anyOf: [html, { type: "number" }] }, { type: "null" }] },
+    sent: EVIL,
+    stored: CLEAN,
+  },
   besideUnion: {
     form: "properties beside a union",
-    schema: { type: "object", properties: { text: html, title: text }, anyOf: [{ required: ["text"] }, { required: ["title"] }] },
+    schema: {
+      type: "object",
+      properties: { text: html, title: text },
+      anyOf: [{ required: ["text"] }, { required: ["title"] }],
+    },
     sent: { text: EVIL },
     stored: { text: CLEAN },
   },
-  bothUnions: { form: "anyOf beside oneOf", schema: { type: "object", oneOf: [{ type: "object" }], anyOf: [{ properties: { text: html } }] }, sent: { text: EVIL }, stored: { text: CLEAN } },
+  bothUnions: {
+    form: "anyOf beside oneOf",
+    schema: { type: "object", oneOf: [{ type: "object" }], anyOf: [{ properties: { text: html } }] },
+    sent: { text: EVIL },
+    stored: { text: CLEAN },
+  },
   untaggedValue: {
     form: "a union by type for a value that names no type",
     schema: { oneOf: [{ type: "object", properties: { type: { const: "text" }, html } }, { type: "string" }] },
@@ -79,7 +132,11 @@ const FORMS: Record<string, Form> = {
   },
   besideRef: {
     form: "the target of a $ref that has properties beside it",
-    schema: { $ref: "#/$defs/base", properties: { title: text }, $defs: { base: { type: "object", properties: { text: html } } } },
+    schema: {
+      $ref: "#/$defs/base",
+      properties: { title: text },
+      $defs: { base: { type: "object", properties: { text: html } } },
+    },
     sent: { text: EVIL },
     stored: { text: CLEAN },
   },
@@ -91,7 +148,10 @@ const FORMS: Record<string, Form> = {
   },
   listRef: {
     form: "a $ref through a list",
-    schema: { type: "object", properties: { a: { anyOf: [html, { type: "null" }] }, b: { $ref: "#/properties/a/anyOf/0" } } },
+    schema: {
+      type: "object",
+      properties: { a: { anyOf: [html, { type: "null" }] }, b: { $ref: "#/properties/a/anyOf/0" } },
+    },
     sent: { b: EVIL },
     stored: { b: CLEAN },
   },
@@ -106,7 +166,15 @@ const FORMS: Record<string, Form> = {
     schema: {
       type: "object",
       properties: { card: { $ref: "#/$defs/card" } },
-      $defs: { note: text, card: { $id: "https://example.org/embedded.json", type: "object", properties: { text: { $ref: "#/$defs/note" } }, $defs: { note: html } } },
+      $defs: {
+        note: text,
+        card: {
+          $id: "https://example.org/embedded.json",
+          type: "object",
+          properties: { text: { $ref: "#/$defs/note" } },
+          $defs: { note: html },
+        },
+      },
     },
     sent: { card: { text: EVIL } },
     stored: { card: { text: CLEAN } },
@@ -119,21 +187,39 @@ const FORMS: Record<string, Form> = {
   },
   markedTag: {
     form: "a branch the value only matches once its marked type is cleaned",
-    schema: { type: "object", anyOf: [{ properties: { type: { const: "text" }, text: html } }, { properties: { type: { ...html, minLength: 9 }, text } }] },
+    schema: {
+      type: "object",
+      anyOf: [
+        { properties: { type: { const: "text" }, text: html } },
+        { properties: { type: { ...html, minLength: 9 }, text } },
+      ],
+    },
     sent: { type: "te<script></script>xt", text: EVIL },
     stored: { type: "text", text: CLEAN },
   },
   taggedText: {
     form: "the plain text of a branch told apart by an enum",
-    schema: { type: "object", oneOf: [{ properties: { kind: { enum: ["rich"] }, text: html }, required: ["kind"] }, { properties: { kind: { enum: ["plain"] }, text }, required: ["kind"] }] },
+    schema: {
+      type: "object",
+      oneOf: [
+        { properties: { kind: { enum: ["rich"] }, text: html }, required: ["kind"] },
+        { properties: { kind: { enum: ["plain"] }, text }, required: ["kind"] },
+      ],
+    },
     sent: { kind: "plain", text: PLAIN },
     stored: { kind: "plain", text: PLAIN },
   },
   nestedBlocks: {
     form: "60 kinds of blocks that hold each other",
-    schema: { $ref: "#/$defs/block0", $defs: Object.fromEntries(BLOCKS.map((kind, index) => [kind, block(kind, index)])) },
+    schema: {
+      $ref: "#/$defs/block0",
+      $defs: Object.fromEntries(BLOCKS.map((kind, index) => [kind, block(kind, index)])),
+    },
     sent: { kind: "block0", children: [{ kind: "block1", text: PLAIN, children: [{ kind: "block2", text: EVIL }] }] },
-    stored: { kind: "block0", children: [{ kind: "block1", text: PLAIN, children: [{ kind: "block2", text: CLEAN }] }] },
+    stored: {
+      kind: "block0",
+      children: [{ kind: "block1", text: PLAIN, children: [{ kind: "block2", text: CLEAN }] }],
+    },
   },
 };
 
@@ -157,12 +243,23 @@ const REFUSED: Record<string, Schema> = {
   "#/$defs/enum/properties/text/$ref": {
     type: "object",
     properties: { card: { $ref: "#/$defs/enum" } },
-    $defs: { note: html, enum: { $id: "https://example.org/enum.json", type: "object", properties: { text: { $ref: "#/$defs/note" } }, $defs: { note: text } } },
+    $defs: {
+      note: html,
+      enum: {
+        $id: "https://example.org/enum.json",
+        type: "object",
+        properties: { text: { $ref: "#/$defs/note" } },
+        $defs: { note: text },
+      },
+    },
   },
 };
 
 const schemas = Object.fromEntries(Object.entries(FORMS).map(([field, { schema }]) => [`notes.${field}`, schema]));
-const cleaned = Object.keys(FORMS).flatMap((field) => [`validate.sanitize:notes.${field}`, `validate.check:notes.${field}`]);
+const cleaned = Object.keys(FORMS).flatMap((field) => [
+  `validate.sanitize:notes.${field}`,
+  `validate.check:notes.${field}`,
+]);
 const pipelines = [
   definePipeline({ name: "createNote", steps: [...cleaned, "content.validate:notes", "content.create:notes"] }),
   definePipeline({ name: "getNote", steps: ["content.get:notes"] }),
@@ -173,7 +270,14 @@ async function bootWith(own: Record<string, Schema>): Promise<Kestrel> {
     http: { port: 0, host: "127.0.0.1" },
     modules: [
       { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
-      { use: "@michaelthielemann/kestrel-content-default", config: { types: { notes: { kind: "multi", fields: Object.fromEntries(Object.keys(FORMS).map((field) => [field, "json"])) } } } },
+      {
+        use: "@michaelthielemann/kestrel-content-default",
+        config: {
+          types: {
+            notes: { kind: "multi", fields: Object.fromEntries(Object.keys(FORMS).map((field) => [field, "json"])) },
+          },
+        },
+      },
       { use: "@michaelthielemann/kestrel-validate-jsonschema", config: { schemas: { ...schemas, ...own } } },
     ],
     triggers: [
@@ -199,26 +303,39 @@ describe("HTML in a composed schema, sent to a running server", () => {
 
   for (const [field, { form, sent, stored }] of Object.entries(FORMS)) {
     it(`stores no script and no event attribute at ${form}`, async () => {
-      const answer = await fetch(`${base}/notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [field]: sent }) });
+      const answer = await fetch(`${base}/notes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ [field]: sent }),
+      });
       const created = boundaryCast<{ id: string }>(await answer.json(), "json");
       expect(answer.status, JSON.stringify(created)).toBe(200);
-      const read = boundaryCast<Record<string, unknown>>(await (await fetch(`${base}/notes/${created.id}`)).json(), "json");
+      const read = boundaryCast<Record<string, unknown>>(
+        await (await fetch(`${base}/notes/${created.id}`)).json(),
+        "json",
+      );
       expect(JSON.stringify(read[field])).toBe(JSON.stringify(stored));
     });
   }
 });
 
 describe("a union that takes the same text as HTML and as plain text", () => {
-  it("is a finding of the boot that names the field and both places, and no other form is", async () => {
-    const kestrel = await bootWith({});
-    await kestrel.stop();
-    const found = kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" && warning.check === "html-or-plain-text" ? [warning] : []));
-    expect(found.map(({ message }) => message)).toEqual([
-      'notes.secondText: a text that can match two branches of the union at # is HTML at #/anyOf/1 and plain text at #/anyOf/0, so it is cleaned as HTML, which changes plain text such as "a <b"',
-      'notes.markedTag: a text that can match two branches of the union at # is HTML at #/anyOf/0/properties/text and plain text at #/anyOf/1/properties/text, so it is cleaned as HTML, which changes plain text such as "a <b"',
-    ]);
-    expect(found[0]?.hint).toContain("by a const or an enum under one property, such as type, that they require");
-  }, BOOT_MS);
+  it(
+    "is a finding of the boot that names the field and both places, and no other form is",
+    async () => {
+      const kestrel = await bootWith({});
+      await kestrel.stop();
+      const found = kestrel.warnings.flatMap((warning) =>
+        warning.code === "module-warning" && warning.check === "html-or-plain-text" ? [warning] : [],
+      );
+      expect(found.map(({ message }) => message)).toEqual([
+        'notes.secondText: a text that can match two branches of the union at # is HTML at #/anyOf/1 and plain text at #/anyOf/0, so it is cleaned as HTML, which changes plain text such as "a <b"',
+        'notes.markedTag: a text that can match two branches of the union at # is HTML at #/anyOf/0/properties/text and plain text at #/anyOf/1/properties/text, so it is cleaned as HTML, which changes plain text such as "a <b"',
+      ]);
+      expect(found[0]?.hint).toContain("by a const or an enum under one property, such as type, that they require");
+    },
+    BOOT_MS,
+  );
 });
 
 describe("HTML at a place of a schema the server does not clean", () => {

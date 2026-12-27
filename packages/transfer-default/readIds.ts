@@ -14,9 +14,14 @@ const LOOKED_UP = 100;
 const HELD = "held";
 
 /** Visits the ids the store holds of what `task` reads, in their order. */
-export async function eachHeldId({ content, media }: { content?: Content | undefined; media?: MediaFiles | undefined }, task: ExportTask, visit: (ids: string[]) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>> {
+export async function eachHeldId(
+  { content, media }: { content?: Content | undefined; media?: MediaFiles | undefined },
+  task: ExportTask,
+  visit: (ids: string[]) => Promise<Result<void, KestrelError>>,
+): Promise<Result<void, KestrelError>> {
   const pace = createPacer();
-  if (task.area === "content" && task.collection !== null && content !== undefined) return eachEntryPage(content, task.collection, { pace }, (entries) => visit(entries.map(({ id }) => id)));
+  if (task.area === "content" && task.collection !== null && content !== undefined)
+    return eachEntryPage(content, task.collection, { pace }, (entries) => visit(entries.map(({ id }) => id)));
   if (task.area !== "media" || media === undefined) return ok();
   let after: string | null = null;
   do {
@@ -31,24 +36,58 @@ export async function eachHeldId({ content, media }: { content?: Content | undef
 }
 
 /** Keeps which ids the store held before an export read a member, and which ones its reads answered, in rows of the job that belong to no entry. */
-export function createReadIds(deps: { db: Persistence; content?: Content | undefined; media?: MediaFiles | undefined; now: () => number }) {
+export function createReadIds(deps: {
+  db: Persistence;
+  content?: Content | undefined;
+  media?: MediaFiles | undefined;
+  now: () => number;
+}) {
   const { db, content, media, now } = deps;
   const markOf = (task: ExportTask): string => `read:${task.locale ?? ""}`;
 
-  const note = async (jobId: string, task: ExportTask, mark: string, ids: readonly string[]): Promise<Result<void, KestrelError>> => {
+  const note = async (
+    jobId: string,
+    task: ExportTask,
+    mark: string,
+    ids: readonly string[],
+  ): Promise<Result<void, KestrelError>> => {
     if (ids.length === 0) return ok();
-    const row: Omit<EntryRow, "id"> = { jobId, n: 0, area: "ids", collection: task.collection, locale: null, sourceId: mark, file: null, data: { ids }, state: "settled", ...UNSCHEDULED, passes: [], updatedAt: now() };
+    const row: Omit<EntryRow, "id"> = {
+      jobId,
+      n: 0,
+      area: "ids",
+      collection: task.collection,
+      locale: null,
+      sourceId: mark,
+      file: null,
+      data: { ids },
+      state: "settled",
+      ...UNSCHEDULED,
+      passes: [],
+      updatedAt: now(),
+    };
     const created = await db.createOne<EntryRow>(ENTRIES, row);
     return isErr(created) ? created : ok();
   };
 
-  const eachNoted = (jobId: string, task: ExportTask, mark: string, visit: (id: string) => void): Promise<Result<void, KestrelError>> => {
+  const eachNoted = (
+    jobId: string,
+    task: ExportTask,
+    mark: string,
+    visit: (id: string) => void,
+  ): Promise<Result<void, KestrelError>> => {
     const pace = createPacer();
-    return eachPage<EntryRow, KestrelError>(db, ENTRIES, { filter: { jobId, collection: task.collection, sourceId: mark, area: "ids" }, pageSize: ROWS_PER_PAGE }, async (rows) => {
-      for (const { data } of rows) if (Array.isArray(data.ids)) for (const id of data.ids) if (typeof id === "string") visit(id);
-      await pace();
-      return ok();
-    });
+    return eachPage<EntryRow, KestrelError>(
+      db,
+      ENTRIES,
+      { filter: { jobId, collection: task.collection, sourceId: mark, area: "ids" }, pageSize: ROWS_PER_PAGE },
+      async (rows) => {
+        for (const { data } of rows)
+          if (Array.isArray(data.ids)) for (const id of data.ids) if (typeof id === "string") visit(id);
+        await pace();
+        return ok();
+      },
+    );
   };
 
   const storedOf = async (task: ExportTask, ids: readonly string[]): Promise<Result<Set<string>, KestrelError>> => {
@@ -72,7 +111,11 @@ export function createReadIds(deps: { db: Persistence; content?: Content | undef
 
   return {
     /** Notes the ids the store holds of what `task` reads, handing each page of them to `visit` too. */
-    async noteHeld(jobId: string, task: ExportTask, visit: (ids: string[]) => void): Promise<Result<void, KestrelError>> {
+    async noteHeld(
+      jobId: string,
+      task: ExportTask,
+      visit: (ids: string[]) => void,
+    ): Promise<Result<void, KestrelError>> {
       let waiting: string[] = [];
       const walked = await eachHeldId({ content, media }, task, async (ids) => {
         visit(ids);
@@ -91,7 +134,10 @@ export function createReadIds(deps: { db: Persistence; content?: Content | undef
      * What the reads of `tasks` in all rounds make of the ids of a member. `isWhole`: each task answered every id the
      * store held before the first round and holds now. `partial`: the other ids that some tasks answered and some did not.
      */
-    async judge(jobId: string, tasks: readonly ExportTask[]): Promise<Result<{ isWhole: boolean; partial: string[] }, KestrelError>> {
+    async judge(
+      jobId: string,
+      tasks: readonly ExportTask[],
+    ): Promise<Result<{ isWhole: boolean; partial: string[] }, KestrelError>> {
       const [first] = tasks;
       if (first === undefined) return ok({ isWhole: true, partial: [] });
       const held = new Set<string>();
@@ -105,15 +151,26 @@ export function createReadIds(deps: { db: Persistence; content?: Content | undef
         for (const id of answered) answers.set(id, (answers.get(id) ?? 0) + 1);
       }
       const open = [...new Set([...held, ...answers.keys()])].filter((id) => (answers.get(id) ?? 0) < tasks.length);
-      const kept = await storedOf(first, open.filter((id) => held.has(id)));
+      const kept = await storedOf(
+        first,
+        open.filter((id) => held.has(id)),
+      );
       if (isErr(kept)) return kept;
-      return ok({ isWhole: kept.value.size === 0, partial: open.filter((id) => answers.has(id) && !kept.value.has(id)) });
+      return ok({
+        isWhole: kept.value.size === 0,
+        partial: open.filter((id) => answers.has(id) && !kept.value.has(id)),
+      });
     },
 
     /** Takes the entries `ids` out of what the export has read. */
     async drop(jobId: string, task: ExportTask, ids: readonly string[]): Promise<Result<void, KestrelError>> {
       for (let at = 0; at < ids.length; at += LOOKED_UP) {
-        const dropped = await db.deleteMany(ENTRIES, { jobId, area: task.area, collection: task.collection, sourceId: { in: ids.slice(at, at + LOOKED_UP) } });
+        const dropped = await db.deleteMany(ENTRIES, {
+          jobId,
+          area: task.area,
+          collection: task.collection,
+          sourceId: { in: ids.slice(at, at + LOOKED_UP) },
+        });
         if (isErr(dropped)) return dropped;
       }
       return ok();

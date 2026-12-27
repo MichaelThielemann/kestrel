@@ -52,11 +52,18 @@ async function settledIn(task: Promise<unknown>, ms: number): Promise<boolean> {
 }
 
 /** A {@link ListingCache} over `store` for the replica under `prefix`; `list` lists it through the returned `blobs`. */
-export function createListingCache(store: Blobstore, prefix: string, now: () => number, list: (blobs: Blobstore) => Promise<Result<ReplicaListing, BlobstoreError>>): ListingCache {
+export function createListingCache(
+  store: Blobstore,
+  prefix: string,
+  now: () => number,
+  list: (blobs: Blobstore) => Promise<Result<ReplicaListing, BlobstoreError>>,
+): ListingCache {
   let writes = 0;
   let listed: { points: Point[]; at: number; writes: number } | null = null;
   const counted = async <T>(keys: string[], write: () => Promise<T>): Promise<T> => {
-    const touched = keys.filter((key) => key.startsWith(`${prefix}gen/`) && POINT_NAME.test(key.slice(prefix.length + 4))).length;
+    const touched = keys.filter(
+      (key) => key.startsWith(`${prefix}gen/`) && POINT_NAME.test(key.slice(prefix.length + 4)),
+    ).length;
     writes += touched;
     try {
       return await write();
@@ -94,7 +101,8 @@ export function createListingCache(store: Blobstore, prefix: string, now: () => 
     },
     points: async () => {
       const reusable = listed;
-      if (reusable !== null && reusable.writes === writes && now() - reusable.at <= LISTING_REUSE_MS) return ok([...reusable.points]);
+      if (reusable !== null && reusable.writes === writes && now() - reusable.at <= LISTING_REUSE_MS)
+        return ok([...reusable.points]);
       return listNow();
     },
     seen,

@@ -9,7 +9,12 @@ mediaContractTests(async () => {
     media,
     seed: {
       async add(file) {
-        return media.add({ filename: file.filename, contentType: file.contentType, data: file.data, ...(file.folder === undefined ? {} : { folder: file.folder }) }).id;
+        return media.add({
+          filename: file.filename,
+          contentType: file.contentType,
+          data: file.data,
+          ...(file.folder === undefined ? {} : { folder: file.folder }),
+        }).id;
       },
       async pending(file) {
         return media.addPending({ filename: file.filename, contentType: file.contentType, data: file.data });
@@ -37,7 +42,9 @@ describe("fakeMedia", () => {
 
   it("refuses a type that is not exactly one media type and an id used before", () => {
     const media = createFakeMedia();
-    expect(() => media.add({ contentType: "image/png, text/html", data: new Uint8Array([1]) })).toThrow(/not exactly one media type/);
+    expect(() => media.add({ contentType: "image/png, text/html", data: new Uint8Array([1]) })).toThrow(
+      /not exactly one media type/,
+    );
     media.add({ id: "a", contentType: "image/png", data: new Uint8Array([1]) });
     media.remove("a");
     expect(() => media.add({ id: "a", contentType: "image/png", data: new Uint8Array([1]) })).toThrow(/already used/);

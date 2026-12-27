@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { mediaEntrySchema, parseManifest, userEntrySchema } from "./format.ts";
 
-const ENTRY = { id: "0e0e0e0e-0000-4000-8000-00000000000e", file: "files/0", filename: "garden.png", folder: "photos", contentType: "image/png", checksum: "a".repeat(64), provenance: null };
+const ENTRY = {
+  id: "0e0e0e0e-0000-4000-8000-00000000000e",
+  file: "files/0",
+  filename: "garden.png",
+  folder: "photos",
+  contentType: "image/png",
+  checksum: "a".repeat(64),
+  provenance: null,
+};
 const ORIGIN = { kind: "ai", tool: "Caption helper", model: "vision-small-2" };
 
 function entryWith(locales: Record<string, unknown>): unknown {
@@ -11,11 +19,23 @@ function entryWith(locales: Record<string, unknown>): unknown {
 describe("transfer/default media entries", () => {
   it("accept texts with and without an origin per text field", () => {
     expect(mediaEntrySchema.safeParse(entryWith({ de: { alt: "Garten" } })).success).toBe(true);
-    expect(mediaEntrySchema.safeParse(entryWith({ de: { alt: "Garten", title: "Beet", textOrigin: { alt: ORIGIN, title: { ...ORIGIN, kind: "mixed" } } } })).success).toBe(true);
+    expect(
+      mediaEntrySchema.safeParse(
+        entryWith({
+          de: { alt: "Garten", title: "Beet", textOrigin: { alt: ORIGIN, title: { ...ORIGIN, kind: "mixed" } } },
+        }),
+      ).success,
+    ).toBe(true);
   });
 
   it("accept a tool and a model as they were typed, over several lines and with control characters", () => {
-    expect(mediaEntrySchema.safeParse(entryWith({ de: { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: "two\nlines", model: "\tM \u0007" } } } })).success).toBe(true);
+    expect(
+      mediaEntrySchema.safeParse(
+        entryWith({
+          de: { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: "two\nlines", model: "\tM \u0007" } } },
+        }),
+      ).success,
+    ).toBe(true);
   });
 
   it("refuse an origin of the wrong shape or without its text", () => {
@@ -32,7 +52,8 @@ describe("transfer/default media entries", () => {
       { alt: "", textOrigin: { alt: ORIGIN } },
       { alt: "Garten", textOrigin: { title: ORIGIN } },
     ];
-    for (const texts of refused) expect(mediaEntrySchema.safeParse(entryWith({ de: texts })).success, JSON.stringify(texts)).toBe(false);
+    for (const texts of refused)
+      expect(mediaEntrySchema.safeParse(entryWith({ de: texts })).success, JSON.stringify(texts)).toBe(false);
   });
 });
 
@@ -47,7 +68,10 @@ describe("transfer/default limits of an entry", () => {
     const user = (name: string) => ({ id: ENTRY.id, username: name, roles: [name], active: true });
     expect(issues(userEntrySchema, user(EMOJI.repeat(200)))).toEqual([]);
     expect(issues(userEntrySchema, user(` ${EMOJI.repeat(200)}\n`))).toEqual([]);
-    expect(issues(userEntrySchema, user(EMOJI.repeat(201)))).toEqual(["username: has 201 characters, more than the 200 allowed", "roles.0: has 201 characters, more than the 200 allowed"]);
+    expect(issues(userEntrySchema, user(EMOJI.repeat(201)))).toEqual([
+      "username: has 201 characters, more than the 200 allowed",
+      "roles.0: has 201 characters, more than the 200 allowed",
+    ]);
   });
 
   it("takes the longest folder and AI tool a site stores and refuses one character more, and a file name of any length", () => {
@@ -56,7 +80,12 @@ describe("transfer/default limits of an entry", () => {
       folder: `/ ${EMOJI.repeat(1024 + over)} /`,
       filename: "n".repeat(5000),
       provenance: { origin: "ai", tool: EMOJI.repeat(200 + over), model: EMOJI.repeat(200 + over) },
-      locales: { de: { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: EMOJI.repeat(200 + over), model: EMOJI.repeat(200 + over) } } } },
+      locales: {
+        de: {
+          alt: "Garten",
+          textOrigin: { alt: { ...ORIGIN, tool: EMOJI.repeat(200 + over), model: EMOJI.repeat(200 + over) } },
+        },
+      },
     });
     expect(issues(mediaEntrySchema, media(0))).toEqual([]);
     expect(issues(mediaEntrySchema, media(1)).sort()).toEqual([
@@ -75,12 +104,25 @@ describe("transfer/default manifest", () => {
     formatVersion: 1,
     kestrelVersion: "6.1.0",
     createdAt: "2026-01-01T00:00:00.000Z",
-    areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", body: "json", aside: "json" }, count: 1, ...pages } } },
+    areas: {
+      content: {
+        pages: {
+          kind: "multi",
+          locales: ["de"],
+          fields: { title: "text", body: "json", aside: "json" },
+          count: 1,
+          ...pages,
+        },
+      },
+    },
   });
 
   it("accepts a collection marked as lacking the hidden blocks of its json fields", () => {
     const read = parseManifest(manifest({ hiddenBlocksOmitted: ["body", "aside"] }));
-    expect(read).toMatchObject({ ok: true, manifest: { areas: { content: { pages: { hiddenBlocksOmitted: ["body", "aside"] } } } } });
+    expect(read).toMatchObject({
+      ok: true,
+      manifest: { areas: { content: { pages: { hiddenBlocksOmitted: ["body", "aside"] } } } },
+    });
     expect(parseManifest(manifest({}))).toMatchObject({ ok: true });
   });
 
@@ -88,7 +130,10 @@ describe("transfer/default manifest", () => {
     const refused: Array<[unknown, RegExp]> = [
       [[], /hiddenBlocksOmitted/],
       [["body", "body"], /names "body" twice/],
-      [["footer"], /hiddenBlocksOmitted\.0: must name a json field of the collection, and "footer" is not one of its fields/],
+      [
+        ["footer"],
+        /hiddenBlocksOmitted\.0: must name a json field of the collection, and "footer" is not one of its fields/,
+      ],
       [["title"], /"title" is a text field/],
       ["body", /hiddenBlocksOmitted/],
     ];

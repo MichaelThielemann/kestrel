@@ -28,7 +28,7 @@ export const sizeSchema = z
   })
   .superRefine((size, ctx) => {
     if (size.fit === "cover" && size.height === undefined) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "height is required for fit \"cover\"", path: ["height"] });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'height is required for fit "cover"', path: ["height"] });
     }
   });
 
@@ -45,7 +45,11 @@ export function extOf(size: Size, originalFormat: string): string {
   return EXT_ALIASES[originalFormat] ?? originalFormat;
 }
 
-export function mergeSizes(base: Size[], baseSource: "default" | "config", registered: Size[]): Result<SizeRow[], KestrelError<"CONFLICT">> {
+export function mergeSizes(
+  base: Size[],
+  baseSource: "default" | "config",
+  registered: Size[],
+): Result<SizeRow[], KestrelError<"CONFLICT">> {
   const now = Date.now();
   const rows = new Map<string, SizeRow>();
   for (const size of base) rows.set(size.name, { ...size, source: baseSource, updatedAt: now });

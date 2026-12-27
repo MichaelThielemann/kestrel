@@ -12,10 +12,24 @@ import { sha256File, tables } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import type { ObjectStore } from "../store.ts";
 import type { Target } from "../target.ts";
-import { createUpdateHarness, type ContextOptions, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
+import {
+  createUpdateHarness,
+  type ContextOptions,
+  type UpdateHarness,
+  type UpdateHarnessOptions,
+} from "./harness.fixture.ts";
 import { readUpdateRun, RUN_STEP } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
-import { DEPLOY_STEPS, UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdateRun, type UpdateRunState, type VerifyVerdict } from "./types.ts";
+import {
+  DEPLOY_STEPS,
+  UPDATE_EXIT,
+  type DeployStep,
+  type UpdateContext,
+  type UpdateOutcome,
+  type UpdateRun,
+  type UpdateRunState,
+  type VerifyVerdict,
+} from "./types.ts";
 
 /** The table the stand-in storage migration adds to the converted copy. */
 export const CONVERTED_TABLE = "stand_in_storage_versions";
@@ -88,7 +102,10 @@ async function migrateCopy(ctx: UpdateContext, cutover: string, file: string): P
   const db = new DatabaseSync(file);
   try {
     db.exec("PRAGMA synchronous = OFF");
-    const rows = boundaryCast<Array<{ id: string; key: string; filename: string }>>(db.prepare(`SELECT "id", "key", "filename" FROM media_items ORDER BY "id"`).all(), "host");
+    const rows = boundaryCast<Array<{ id: string; key: string; filename: string }>>(
+      db.prepare(`SELECT "id", "key", "filename" FROM media_items ORDER BY "id"`).all(),
+      "host",
+    );
     for (const row of rows) {
       const to = `${CONVERTED_PREFIX}${row.id}/${row.filename}`;
       const bytes = await ctx.app.get(row.key);
@@ -102,7 +119,13 @@ async function migrateCopy(ctx: UpdateContext, cutover: string, file: string): P
   }
 }
 
-async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun | null, until: DeployStep, before: (step: DeployStep, ctx: UpdateContext) => void = () => undefined): Promise<StepEnd> {
+async function runSteps(
+  ctx: UpdateContext,
+  scenario: Scenario,
+  run: UpdateRun | null,
+  until: DeployStep,
+  before: (step: DeployStep, ctx: UpdateContext) => void = () => undefined,
+): Promise<StepEnd> {
   const state = run === null ? { from: 0, stoppedAt: null } : stateOf(run);
   let stoppedAt = state.stoppedAt;
   let staged = run?.stagedDroplet ?? null;
@@ -113,7 +136,12 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
   const deploy = { phase: "deploy" };
   const end: StepEnd = { last: null, failure: null, verdict: null };
   const steps: Record<DeployStep, () => Promise<void>> = {
-    gate: () => ctx.journal.record("gate", "done", { ...deploy, receipt: null, versions: { from: null, to: ctx.release.versions } }),
+    gate: () =>
+      ctx.journal.record("gate", "done", {
+        ...deploy,
+        receipt: null,
+        versions: { from: null, to: ctx.release.versions },
+      }),
     stage: async () => {
       staged = (await ctx.target.stage({ dir: ctx.release.dir })).droplet;
       await ctx.journal.record("stage", "done", { ...deploy, droplet: staged });
@@ -121,7 +149,8 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
     configuration: async () => {
       const recorded = await ctx.target.readConfiguration(scenario.secretNames);
       const key = ctx.location + updateKeys.configuration(ctx.envName, ctx.run.id);
-      if ((await ctx.backups.head(key)) === null) await ctx.backups.put(key, jsonBytes(recorded), { contentType: "application/json" });
+      if ((await ctx.backups.head(key)) === null)
+        await ctx.backups.put(key, jsonBytes(recorded), { contentType: "application/json" });
       await ctx.journal.record("configuration", "done", { ...deploy, droplet: recorded.droplet });
     },
     precopy: async () => {
@@ -139,7 +168,13 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
     "cutover-backup": async () => {
       const seal = await ctx.steps.waitForSeal(ctx, stoppedAt ?? ctx.clock());
       await acceptSeal(ctx, seal, stoppedAt ?? ctx.clock());
-      cutover = (await createBackup(ctx, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: stoppedAt ?? ctx.clock() }, pinFor: UPDATE_PIN_PREFIX + ctx.run.id })).id;
+      cutover = (
+        await createBackup(ctx, {
+          kind: "cutover",
+          mode: { kind: "stopped", seal, stoppedAt: stoppedAt ?? ctx.clock() },
+          pinFor: UPDATE_PIN_PREFIX + ctx.run.id,
+        })
+      ).id;
       await ctx.journal.record("cutover-backup", "done", { ...deploy, backupId: cutover });
     },
     "database-check": async () => {
@@ -153,7 +188,17 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
     promote: async () => {
       if (cutover === null) throw new Error("no cutover backup to promote");
       const clock = await appClock(ctx);
-      const done = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: migrated, origin: { kind: "upgrade", source: cutover }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
+      const done = await promote({
+        store: ctx.app,
+        prefix: ctx.env.app.replicaPrefix,
+        target: ctx.target,
+        database: migrated,
+        origin: { kind: "upgrade", source: cutover },
+        serverNow: clock.now,
+        skewMs: clock.skewMs,
+        clock: ctx.clock,
+        poll: ctx.poll,
+      });
       promoted = { generation: done.generation, nonce: done.nonce };
       await ctx.journal.record("promote", "done", { ...deploy, generation: done.generation, nonce: done.nonce });
     },
@@ -171,12 +216,22 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
     verify: async () => {
       const probe = await ctx.target.probeReady();
       const crashes = await ctx.target.crashEvents(startedAt);
-      end.verdict = crashes.length > 0 || probe.outcome === "not-ready" ? "failed" : probe.outcome === "unverifiable" || probe.outcome === "starting" ? "unverifiable" : "passed";
+      end.verdict =
+        crashes.length > 0 || probe.outcome === "not-ready"
+          ? "failed"
+          : probe.outcome === "unverifiable" || probe.outcome === "starting"
+            ? "unverifiable"
+            : "passed";
       await ctx.journal.record("verify", "done", { ...deploy, verdict: end.verdict, promoted });
     },
     retire: async () => {
       const result = await ctx.steps.retire(ctx, await readUpdateRun(ctx, ctx.run.id));
-      await ctx.journal.record("retire", "done", { ...deploy, droplets: result.droplets, revisions: result.revisions, savedDroplet: result.savedDroplet });
+      await ctx.journal.record("retire", "done", {
+        ...deploy,
+        droplets: result.droplets,
+        revisions: result.revisions,
+        savedDroplet: result.savedDroplet,
+      });
     },
   };
   for (const step of DEPLOY_STEPS.slice(state.from, stepIndex(until) + 1)) {
@@ -197,8 +252,17 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
  * Starts a deploy run in a new process context and runs it up to and including `until`, or to the step that throws;
  * `before` sees each step and the context just before the step runs.
  */
-export async function deployUntil(scenario: Scenario, until: DeployStep, options: ContextOptions = {}, before?: (step: DeployStep, ctx: UpdateContext) => void): Promise<ScenarioRun> {
-  const ctx = await scenario.h.context({ command: "update deploy", answers: { "unsealed-stop": "accept" }, ...options });
+export async function deployUntil(
+  scenario: Scenario,
+  until: DeployStep,
+  options: ContextOptions = {},
+  before?: (step: DeployStep, ctx: UpdateContext) => void,
+): Promise<ScenarioRun> {
+  const ctx = await scenario.h.context({
+    command: "update deploy",
+    answers: { "unsealed-stop": "accept" },
+    ...options,
+  });
   const end = await runSteps(ctx, scenario, null, until, before);
   return { runId: ctx.run.id, ctx, end };
 }
@@ -212,14 +276,24 @@ export function runOf(scenario: Scenario, runId: string): Promise<UpdateRun> {
  * A context of a later command that continues run `runId` in a new process, after its opening `run` record, and the
  * run as the journal showed it before that record.
  */
-export async function continueRun(scenario: Scenario, runId: string, command: string, options: Omit<ContextOptions, "run" | "command"> = {}): Promise<{ ctx: UpdateContext; run: UpdateRun }> {
+export async function continueRun(
+  scenario: Scenario,
+  runId: string,
+  command: string,
+  options: Omit<ContextOptions, "run" | "command"> = {},
+): Promise<{ ctx: UpdateContext; run: UpdateRun }> {
   const run = await runOf(scenario, runId);
   const ctx = await scenario.h.context({ answers: { "unsealed-stop": "accept" }, ...options, run });
-  await ctx.journal.record(RUN_STEP, "started", { command, env: ctx.envName, phase: command.split(" ")[1] ?? "deploy" });
+  await ctx.journal.record(RUN_STEP, "started", {
+    command,
+    env: ctx.envName,
+    phase: command.split(" ")[1] ?? "deploy",
+  });
   return { ctx, run };
 }
 
-const outcomeState = async (ctx: UpdateContext): Promise<UpdateRunState> => (await readUpdateRun(ctx, ctx.run.id)).state;
+const outcomeState = async (ctx: UpdateContext): Promise<UpdateRunState> =>
+  (await readUpdateRun(ctx, ctx.run.id)).state;
 
 /**
  * A stand-in for `continueDeploy`: runs the remaining deploy steps of `run` after its last done one, migrating again
@@ -229,10 +303,33 @@ export function scenarioContinue(scenario: Scenario): (ctx: UpdateContext, run: 
   return async (ctx, run) => {
     const end = await runSteps(ctx, scenario, run, "retire");
     const report = { runId: run.runId, steps: [], downtimeMs: null };
-    if (end.failure === null && end.verdict === "passed") return { exitCode: UPDATE_EXIT.done, runId: run.runId, state: await outcomeState(ctx), message: "verified", report };
-    if (end.verdict === "unverifiable") return { exitCode: UPDATE_EXIT.refused, runId: run.runId, state: await outcomeState(ctx), message: "halted", report };
-    await ctx.steps.rollback(ctx, await readUpdateRun(ctx, run.runId), { kind: "automatic", failure: end.failure?.message ?? "verification failed" });
-    return { exitCode: UPDATE_EXIT.rolledBack, runId: run.runId, state: await outcomeState(ctx), message: "rolled back", report };
+    if (end.failure === null && end.verdict === "passed")
+      return {
+        exitCode: UPDATE_EXIT.done,
+        runId: run.runId,
+        state: await outcomeState(ctx),
+        message: "verified",
+        report,
+      };
+    if (end.verdict === "unverifiable")
+      return {
+        exitCode: UPDATE_EXIT.refused,
+        runId: run.runId,
+        state: await outcomeState(ctx),
+        message: "halted",
+        report,
+      };
+    await ctx.steps.rollback(ctx, await readUpdateRun(ctx, run.runId), {
+      kind: "automatic",
+      failure: end.failure?.message ?? "verification failed",
+    });
+    return {
+      exitCode: UPDATE_EXIT.rolledBack,
+      runId: run.runId,
+      state: await outcomeState(ctx),
+      message: "rolled back",
+      report,
+    };
   };
 }
 
@@ -246,8 +343,11 @@ export async function acceptRun(scenario: Scenario, runId: string): Promise<void
 export function rowsOf(file: string): Record<string, unknown[]> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const order = (table: string): string => (db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = 'id'`).get(table) === undefined ? "rowid" : `"id"`);
-    return Object.fromEntries(tables(db).map((table) => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY ${order(table)}`).all()]));
+    const order = (table: string): string =>
+      db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = 'id'`).get(table) === undefined ? "rowid" : `"id"`;
+    return Object.fromEntries(
+      tables(db).map((table) => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY ${order(table)}`).all()]),
+    );
   } finally {
     db.close();
   }
@@ -255,7 +355,10 @@ export function rowsOf(file: string): Record<string, unknown[]> {
 
 /** The originals `blobs.jsonl` of a backup lists. */
 export async function blobsOf(store: ObjectStore, backupId: string): Promise<BlobEntry[]> {
-  return boundaryCast<BlobEntry[]>(fromJsonl((await store.get(LOCATION + keys.blobs(backupId))) ?? new Uint8Array()), "json");
+  return boundaryCast<BlobEntry[]>(
+    fromJsonl((await store.get(LOCATION + keys.blobs(backupId))) ?? new Uint8Array()),
+    "json",
+  );
 }
 
 /** The `origin.json` of the newest replica generation, or null when it has none. */
@@ -278,7 +381,8 @@ export function guardStarts(scenario: Scenario): string[] {
   const start = target.start.bind(target);
   target.start = async () => {
     const origin = await newestOrigin(scenario.h.store);
-    if (origin?.kind === "upgrade" && target.release.runtime !== deployed?.runtime) violations.push(`runtime ${target.release.runtime} started on promoted generation ${origin.generation}`);
+    if (origin?.kind === "upgrade" && target.release.runtime !== deployed?.runtime)
+      violations.push(`runtime ${target.release.runtime} started on promoted generation ${origin.generation}`);
     return start();
   };
   return violations;
@@ -292,13 +396,17 @@ export const STORE_CLOCKS = [
 ] as const;
 
 /** An in-memory store whose clock is `ahead` ms ahead of this machine's. */
-export const storeAhead = (ahead: number): ObjectStore => memoryStore(new MemoryBucket("kestrel-test", { clock: () => Date.now() + ahead }));
+export const storeAhead = (ahead: number): ObjectStore =>
+  memoryStore(new MemoryBucket("kestrel-test", { clock: () => Date.now() + ahead }));
 
 /**
  * Wraps the target's `start` and collects, for every start, the milliseconds since the time that names the newest
  * generation, by the earlier of this machine's clock and that of a store `ahead` ms ahead of it.
  */
-export function startsAfterNewest({ target, store }: { target: Pick<Target, "start">; store: ObjectStore }, ahead: number): number[] {
+export function startsAfterNewest(
+  { target, store }: { target: Pick<Target, "start">; store: ObjectStore },
+  ahead: number,
+): number[] {
   const after: number[] = [];
   const start = target.start.bind(target);
   target.start = async () => {

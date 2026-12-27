@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stamp, unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { restoreFromBlobs } from "@michaelthielemann/kestrel-replication-sqlite/impl";
-import { blobstoreOf, buildDatabase, listGenerations, promote, stableGenerations, type PromoteInput } from "./replica.ts";
+import {
+  blobstoreOf,
+  buildDatabase,
+  listGenerations,
+  promote,
+  stableGenerations,
+  type PromoteInput,
+} from "./replica.ts";
 import { serverClock } from "./serverTime.ts";
 import { sha256File, vacuumInto } from "./sqlite.ts";
 import type * as Sqlite from "./sqlite.ts";
@@ -70,8 +77,12 @@ describe("promote", () => {
   });
 
   it("refuses unless the target is stopped with no running instance", async () => {
-    await expect(promote(input(new MemoryBucket("a"), { target: target({ state: "started", instances: 1 }) }))).rejects.toThrow(/must be stopped/);
-    await expect(promote(input(new MemoryBucket("b"), { target: target({ state: "stopped", instances: 1 }) }))).rejects.toThrow(/1 running instance/);
+    await expect(
+      promote(input(new MemoryBucket("a"), { target: target({ state: "started", instances: 1 }) })),
+    ).rejects.toThrow(/must be stopped/);
+    await expect(
+      promote(input(new MemoryBucket("b"), { target: target({ state: "stopped", instances: 1 }) })),
+    ).rejects.toThrow(/1 running instance/);
   });
 
   it("refuses a marker of another site and an unreadable one before it writes, and passes an absent marker", async () => {
@@ -96,8 +107,14 @@ describe("promote", () => {
     const bucket = new MemoryBucket("e");
     const promoted = await promote(input(bucket));
     expect(promoted.generation).toBe("20261114T120001Z");
-    const origin = JSON.parse(new TextDecoder().decode(bucket.objects.get(`database/gen/${promoted.generation}/origin.json`)?.data)) as unknown;
-    expect(origin).toMatchObject({ kind: "restore", source: "prod-20261101T000000Z-manual-abcd", nonce: promoted.nonce });
+    const origin = JSON.parse(
+      new TextDecoder().decode(bucket.objects.get(`database/gen/${promoted.generation}/origin.json`)?.data),
+    ) as unknown;
+    expect(origin).toMatchObject({
+      kind: "restore",
+      source: "prod-20261101T000000Z-manual-abcd",
+      nonce: promoted.nonce,
+    });
     expect(promoted.nonce).toMatch(/^[0-9a-f]{32}$/);
   });
 
@@ -105,7 +122,11 @@ describe("promote", () => {
     const bucket = new MemoryBucket("order");
     const promoted = await promote(input(bucket));
     const base = `database/gen/${promoted.generation}/`;
-    expect(bucket.writes.filter((w) => w.key.startsWith(base)).map((w) => w.key.slice(base.length))).toEqual(["snapshot.db.sha256", "snapshot.db", "origin.json"]);
+    expect(bucket.writes.filter((w) => w.key.startsWith(base)).map((w) => w.key.slice(base.length))).toEqual([
+      "snapshot.db.sha256",
+      "snapshot.db",
+      "origin.json",
+    ]);
     const origin: unknown = JSON.parse(new TextDecoder().decode(bucket.objects.get(`${base}origin.json`)?.data));
     expect(Reflect.get(Object(origin), "requestedAt")).toBe("2026-11-14T12:00:00.250Z");
   });
@@ -114,8 +135,16 @@ describe("promote", () => {
     const bucket = new MemoryBucket("checksum");
     const promoted = await promote(input(bucket));
     const key = `database/gen/${promoted.generation}/snapshot.db`;
-    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get(`${key}.sha256`)?.data))).toEqual({ sha256: promoted.sha256, size: promoted.bytes });
-    const restored = await restoreFromBlobs(blobstoreOf(memoryStore(bucket)), "database/", {}, join(dir, "restored.db"));
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get(`${key}.sha256`)?.data))).toEqual({
+      sha256: promoted.sha256,
+      size: promoted.bytes,
+    });
+    const restored = await restoreFromBlobs(
+      blobstoreOf(memoryStore(bucket)),
+      "database/",
+      {},
+      join(dir, "restored.db"),
+    );
     expect(restored.ok && restored.value.unverified).toEqual([]);
     bucket.objects.set(key, { ...bucket.objects.get(key)!, data: new Uint8Array(promoted.bytes) });
     const refused = await restoreFromBlobs(blobstoreOf(memoryStore(bucket)), "database/", {}, join(dir, "refused.db"));
@@ -125,7 +154,11 @@ describe("promote", () => {
   it("leaves no origin.json behind when the snapshot upload fails", async () => {
     const bucket = new MemoryBucket("failing-snapshot");
     const store = memoryStore(bucket);
-    const failing = { ...store, put: async (key: string, data: Uint8Array, options?: { contentType?: string }) => (key.endsWith("/snapshot.db") ? Promise.reject(new Error("network down")) : store.put(key, data, options)) };
+    const failing = {
+      ...store,
+      put: async (key: string, data: Uint8Array, options?: { contentType?: string }) =>
+        key.endsWith("/snapshot.db") ? Promise.reject(new Error("network down")) : store.put(key, data, options),
+    };
     await expect(promote({ ...input(bucket), store: failing })).rejects.toThrow("network down");
     expect([...bucket.objects.keys()].filter((k) => k.endsWith("/origin.json"))).toEqual([]);
   });
@@ -147,7 +180,9 @@ describe("promote", () => {
     const future = stamp(Date.parse("2026-11-14T12:10:00Z"));
     await store.put(`database/gen/${future}/snapshot.db`, new Uint8Array([1]));
     const writes = bucket.writes.length;
-    await expect(promote(input(bucket))).rejects.toThrow(`generation ${future} is stamped 600 s after the store's time`);
+    await expect(promote(input(bucket))).rejects.toThrow(
+      `generation ${future} is stamped 600 s after the store's time`,
+    );
     expect(bucket.writes.length).toBe(writes);
   });
 
@@ -176,7 +211,9 @@ describe("promote", () => {
     const promoted = await promote(input(bucket, { database: vacuumed, verifiedSha256: sha256 }));
     expect(vacuums.sources).toEqual([]);
     expect(promoted.sha256).toBe(sha256);
-    expect(bucket.objects.get(`database/gen/${promoted.generation}/snapshot.db`)?.data).toEqual(new Uint8Array(readFileSync(vacuumed)));
+    expect(bucket.objects.get(`database/gen/${promoted.generation}/snapshot.db`)?.data).toEqual(
+      new Uint8Array(readFileSync(vacuumed)),
+    );
   });
 
   it("copies the file with VACUUM INTO when it hashes to another value than verifiedSha256, or without it", async () => {
@@ -197,7 +234,9 @@ describe("promote", () => {
     const page = new Uint8Array(readFileSync(broken));
     page.fill(0xff, 100, page.byteLength);
     writeFileSync(broken, page);
-    await expect(promote(input(new MemoryBucket("y"), { database: broken, verifiedSha256: sha256File(broken) }))).rejects.toThrow(/read back from the store, fails integrity_check, so it is damaged/);
+    await expect(
+      promote(input(new MemoryBucket("y"), { database: broken, verifiedSha256: sha256File(broken) })),
+    ).rejects.toThrow(/read back from the store, fails integrity_check, so it is damaged/);
   });
 
   it("waits until a lagging listing shows the promoted generation as the newest", async () => {
@@ -210,11 +249,27 @@ describe("promote", () => {
     const bucket = new MemoryBucket("s");
     await promote(input(bucket, { signingKey: SIGNING_KEY }));
     const signing = { key: SIGNING_KEY, prefix: "database/" };
-    const restored = await restoreFromBlobs(blobstoreOf(memoryStore(bucket)), "database/", {}, join(dir, "restored.db"), undefined, undefined, { signing });
+    const restored = await restoreFromBlobs(
+      blobstoreOf(memoryStore(bucket)),
+      "database/",
+      {},
+      join(dir, "restored.db"),
+      undefined,
+      undefined,
+      { signing },
+    );
     expect(restored.ok && restored.value.unsigned).toEqual([]);
     const unsigned = new MemoryBucket("u");
     await promote(input(unsigned));
-    const refused = await restoreFromBlobs(blobstoreOf(memoryStore(unsigned)), "database/", {}, join(dir, "refused.db"), undefined, undefined, { signing });
+    const refused = await restoreFromBlobs(
+      blobstoreOf(memoryStore(unsigned)),
+      "database/",
+      {},
+      join(dir, "refused.db"),
+      undefined,
+      undefined,
+      { signing },
+    );
     expect(!refused.ok && refused.error.details?.signature).toBe("missing");
   });
 
@@ -224,13 +279,17 @@ describe("promote", () => {
     const store = memoryStore(signed);
     const generation = (await listGenerations(store, "database/")).at(-1);
     if (generation === undefined) throw new Error("no generation");
-    expect((await buildDatabase(store, "database/", generation, join(dir, "built.db"), undefined, SIGNING_KEY)).unverified).toBe(0);
+    expect(
+      (await buildDatabase(store, "database/", generation, join(dir, "built.db"), undefined, SIGNING_KEY)).unverified,
+    ).toBe(0);
     const unsigned = new MemoryBucket("bu");
     await promote(input(unsigned));
     const plain = memoryStore(unsigned);
     const plainGeneration = (await listGenerations(plain, "database/")).at(-1);
     if (plainGeneration === undefined) throw new Error("no generation");
-    await expect(buildDatabase(plain, "database/", plainGeneration, join(dir, "refused.db"), undefined, SIGNING_KEY)).rejects.toThrow(/carries no signature/);
+    await expect(
+      buildDatabase(plain, "database/", plainGeneration, join(dir, "refused.db"), undefined, SIGNING_KEY),
+    ).rejects.toThrow(/carries no signature/);
     await buildDatabase(plain, "database/", plainGeneration, join(dir, "plain.db"));
   });
 });

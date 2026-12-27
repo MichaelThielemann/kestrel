@@ -12,8 +12,36 @@ const SINCE_START = 360;
 const LOOP_TIMER_MS = 50;
 
 type Field = keyof LoadSample;
-const FIELDS = ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare", "timedOutCalls", "abortedGroups"] as const satisfies readonly Field[];
-const DECIMALS: Readonly<Record<Field, number>> = { at: 0, ms: 0, rssBytes: 0, heapUsedBytes: 0, externalBytes: 0, cpuShare: 4, loopShare: 4, loopDelayP99Ms: 2, loopDelayMaxMs: 2, groupShare: 4, busyShare: 4, timedOutCalls: 0, abortedGroups: 0 };
+const FIELDS = [
+  "at",
+  "ms",
+  "rssBytes",
+  "heapUsedBytes",
+  "externalBytes",
+  "cpuShare",
+  "loopShare",
+  "loopDelayP99Ms",
+  "loopDelayMaxMs",
+  "groupShare",
+  "busyShare",
+  "timedOutCalls",
+  "abortedGroups",
+] as const satisfies readonly Field[];
+const DECIMALS: Readonly<Record<Field, number>> = {
+  at: 0,
+  ms: 0,
+  rssBytes: 0,
+  heapUsedBytes: 0,
+  externalBytes: 0,
+  cpuShare: 4,
+  loopShare: 4,
+  loopDelayP99Ms: 2,
+  loopDelayMaxMs: 2,
+  groupShare: 4,
+  busyShare: 4,
+  timedOutCalls: 0,
+  abortedGroups: 0,
+};
 const SUMMED: ReadonlySet<Field> = new Set<Field>(["ms", "timedOutCalls", "abortedGroups"]);
 
 function sampleOf(value: (field: Field) => number): LoadSample {
@@ -112,7 +140,8 @@ export class LoadHistory {
 
   private halve(): void {
     this.length = SINCE_START / 2;
-    for (let i = 0; i < this.length; i++) this.series.write(i, merged(this.series.read(2 * i), this.series.read(2 * i + 1)));
+    for (let i = 0; i < this.length; i++)
+      this.series.write(i, merged(this.series.read(2 * i), this.series.read(2 * i + 1)));
     this.samplesPerEntry *= 2;
   }
 }
@@ -147,7 +176,8 @@ function watchLoopDelay(): LoopDelayWatch {
   const late = (ns: number): number => Math.max(0, ns / 1e6 - LOOP_TIMER_MS);
   return {
     read() {
-      const read = delay.count === 0 ? { p99Ms: 0, maxMs: 0 } : { p99Ms: late(delay.percentile(99)), maxMs: late(delay.max) };
+      const read =
+        delay.count === 0 ? { p99Ms: 0, maxMs: 0 } : { p99Ms: late(delay.percentile(99)), maxMs: late(delay.max) };
       delay.reset();
       return read;
     },
@@ -247,7 +277,8 @@ export class LoadMonitor {
       last = this.attempt(() => this.counters());
       const to = last;
       const late = this.attempt(() => delay.read());
-      if (from !== undefined && to !== undefined && late !== undefined) this.attempt(() => this.addSample(from, to, late, heldMs));
+      if (from !== undefined && to !== undefined && late !== undefined)
+        this.attempt(() => this.addSample(from, to, late, heldMs));
     }, SAMPLE_MS);
     timer.unref();
     return () => {
@@ -260,7 +291,14 @@ export class LoadMonitor {
 
   load(): Load {
     this.attempt(() => this.readUsage());
-    return { limitBytes: this.limitBytes, peakRssBytes: this.peakRssBytes, waits: totalOf(this.waits.values()), groupShareOver50: this.groupShareOver50, recent: this.history.recent(), sinceStart: this.history.sinceStart() };
+    return {
+      limitBytes: this.limitBytes,
+      peakRssBytes: this.peakRssBytes,
+      waits: totalOf(this.waits.values()),
+      groupShareOver50: this.groupShareOver50,
+      recent: this.history.recent(),
+      sinceStart: this.history.sinceStart(),
+    };
   }
 
   private attempt<T>(work: () => T): T | undefined {
@@ -271,8 +309,24 @@ export class LoadMonitor {
       if (!this.logged.has(data.error)) {
         this.logged.add(data.error);
         const code = errorCodeOf(error);
-        if (code === "EMFILE" || code === "ENFILE") logWarn(this.logger, "insights/default: a minute is missing in the load, because the process has no file descriptor left to read its memory with", { hint: "raise the limit of open files (ulimit -n), or find what keeps so many open; the next minute is measured again, and this line comes once", ...data });
-        else logWarn(this.logger, "insights/default: a minute is missing in the load, because the process could not be measured", { hint: "the cause is in error and stack; the next minute is measured again, and this line comes once per cause", ...data });
+        if (code === "EMFILE" || code === "ENFILE")
+          logWarn(
+            this.logger,
+            "insights/default: a minute is missing in the load, because the process has no file descriptor left to read its memory with",
+            {
+              hint: "raise the limit of open files (ulimit -n), or find what keeps so many open; the next minute is measured again, and this line comes once",
+              ...data,
+            },
+          );
+        else
+          logWarn(
+            this.logger,
+            "insights/default: a minute is missing in the load, because the process could not be measured",
+            {
+              hint: "the cause is in error and stack; the next minute is measured again, and this line comes once per cause",
+              ...data,
+            },
+          );
       }
       return undefined;
     }
@@ -294,7 +348,12 @@ export class LoadMonitor {
   }
 
   private counters(): Counters {
-    return { ms: this.readings.now(), cpuMs: this.readings.cpuMs(), loopActiveMs: this.readings.loopActiveMs(), busyMs: this.readUsage() };
+    return {
+      ms: this.readings.now(),
+      cpuMs: this.readings.cpuMs(),
+      loopActiveMs: this.readings.loopActiveMs(),
+      busyMs: this.readUsage(),
+    };
   }
 
   private addSample(from: Counters, to: Counters, late: { p99Ms: number; maxMs: number }, heldMs: number): void {
@@ -303,7 +362,21 @@ export class LoadMonitor {
     const { rss, heapUsed, external } = this.readMemory();
     const groupShare = heldMs / ms;
     if (groupShare > 0.5) this.groupShareOver50 += 1;
-    this.history.add({ at: this.now(), ms, rssBytes: rss, heapUsedBytes: heapUsed, externalBytes: external, cpuShare: (to.cpuMs - from.cpuMs) / ms, loopShare: (to.loopActiveMs - from.loopActiveMs) / ms, loopDelayP99Ms: late.p99Ms, loopDelayMaxMs: late.maxMs, groupShare, busyShare: busyBetween(from, to) / ms, timedOutCalls: this.timedOutCalls, abortedGroups: this.abortedGroups });
+    this.history.add({
+      at: this.now(),
+      ms,
+      rssBytes: rss,
+      heapUsedBytes: heapUsed,
+      externalBytes: external,
+      cpuShare: (to.cpuMs - from.cpuMs) / ms,
+      loopShare: (to.loopActiveMs - from.loopActiveMs) / ms,
+      loopDelayP99Ms: late.p99Ms,
+      loopDelayMaxMs: late.maxMs,
+      groupShare,
+      busyShare: busyBetween(from, to) / ms,
+      timedOutCalls: this.timedOutCalls,
+      abortedGroups: this.abortedGroups,
+    });
     this.timedOutCalls = 0;
     this.abortedGroups = 0;
   }

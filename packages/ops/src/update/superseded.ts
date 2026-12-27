@@ -16,5 +16,10 @@ export async function laterDeploys(ctx: UpdateContext, run: UpdateRun): Promise<
 
 /** Records in each of `later`, the {@link laterDeploys} of `run`, that the rollback of `run` supersedes it, so it reads `rolled-back`. */
 export async function recordSuperseded(ctx: UpdateContext, run: UpdateRun, later: readonly UpdateRun[]): Promise<void> {
-  for (const other of later) await continueJournal(ctx, other).record("superseded", "done", { phase: "rollback", by: run.runId, cutoverBackup: run.cutoverBackup });
+  for (const other of later)
+    await continueJournal(ctx, other).record("superseded", "done", {
+      phase: "rollback",
+      by: run.runId,
+      cutoverBackup: run.cutoverBackup,
+    });
 }

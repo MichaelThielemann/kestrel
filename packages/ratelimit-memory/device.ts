@@ -32,8 +32,15 @@ const NONCE = /^[A-Za-z0-9_-]{22}$/;
 const LABEL = "ratelimit-memory device cookie";
 
 function keyOf(secretKey: string): Buffer {
-  const key = /^[0-9a-fA-F]{64}$/.test(secretKey) ? Buffer.from(secretKey, "hex") : /^[A-Za-z0-9_-]{43}=?$/.test(secretKey) ? Buffer.from(secretKey, "base64url") : undefined;
-  if (key === undefined || key.length !== 32) throw new Error("ratelimit/memory: deviceCookies.secretKey must be 32 bytes, as 64 hex digits or 43 base64url characters");
+  const key = /^[0-9a-fA-F]{64}$/.test(secretKey)
+    ? Buffer.from(secretKey, "hex")
+    : /^[A-Za-z0-9_-]{43}=?$/.test(secretKey)
+      ? Buffer.from(secretKey, "base64url")
+      : undefined;
+  if (key === undefined || key.length !== 32)
+    throw new Error(
+      "ratelimit/memory: deviceCookies.secretKey must be 32 bytes, as 64 hex digits or 43 base64url characters",
+    );
   return createHmac("sha256", key).update(LABEL).digest();
 }
 
@@ -61,7 +68,8 @@ export function createDeviceCookies(config: DeviceCookieConfig, now: () => numbe
 
   const valid = (value: string, account: string): string | undefined => {
     const [expires, nonce, signature, extra] = value.split(".");
-    if (expires === undefined || nonce === undefined || signature === undefined || extra !== undefined) return undefined;
+    if (expires === undefined || nonce === undefined || signature === undefined || extra !== undefined)
+      return undefined;
     if (!/^\d{1,12}$/.test(expires) || Number(expires) * 1000 <= now() || !NONCE.test(nonce)) return undefined;
     const given = Buffer.from(signature);
     return keys.some((k) => {

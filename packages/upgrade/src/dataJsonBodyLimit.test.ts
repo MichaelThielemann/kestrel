@@ -25,11 +25,18 @@ async function contentProjectRoot(config: Record<string, unknown>, http?: Record
   const root = tempDir(".tmp-json-body-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-  await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: []${http === undefined ? "" : `, http: ${JSON.stringify(http)}`} };\n`);
+  await writeFile(
+    join(root, "kestrel.config.ts"),
+    `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: []${http === undefined ? "" : `, http: ${JSON.stringify(http)}`} };\n`,
+  );
   return root;
 }
 
-const PAGES = { types: { pages: { kind: "multi", fields: { title: { type: "text" }, body: { type: "richtext" }, blocks: { type: "json" } } } } };
+const PAGES = {
+  types: {
+    pages: { kind: "multi", fields: { title: { type: "text" }, body: { type: "richtext" }, blocks: { type: "json" } } },
+  },
+};
 
 async function storePages(file: string, rows: Array<{ id: string; title: string; body: string }>): Promise<void> {
   const db = createPersistenceSqlite({ file });
@@ -54,14 +61,17 @@ describe("data/json-body-limit", () => {
     expect(found[0]?.fix).toEqual({ kind: "none" });
     expect(found[0]?.where).toEqual({ path: "pages" });
     expect(found[0]?.docs).toBe(upgradingDocs("data-json-body-limit"));
-    expect(found[0]?.message).toContain("1 stored document(s) of \"pages\"");
+    expect(found[0]?.message).toContain('1 stored document(s) of "pages"');
     expect(found[0]?.message).toContain("over (");
     expect(found[0]?.message).not.toContain("under (");
     expect(result.exitCode).toBe(0);
   });
 
   it("counts every column of the document, localized ones and json included", async () => {
-    const root = await contentProjectRoot({ locales: ["de", "en"], types: { pages: { kind: "multi", fields: { body: { type: "text", localized: true } } } } });
+    const root = await contentProjectRoot({
+      locales: ["de", "en"],
+      types: { pages: { kind: "multi", fields: { body: { type: "text", localized: true } } } },
+    });
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("pages", { body__de: "string", body__en: "string" });
@@ -78,7 +88,11 @@ describe("data/json-body-limit", () => {
   it("lists the largest documents first and names at most ten", async () => {
     const root = await contentProjectRoot(PAGES);
     const file = join(dir, "kestrel.db");
-    const rows = Array.from({ length: 12 }, (_, i) => ({ id: `d${String(i).padStart(2, "0")}`, title: "t", body: "z".repeat(DEFAULT_MAX_JSON_BODY_BYTES + i * 10) }));
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      id: `d${String(i).padStart(2, "0")}`,
+      title: "t",
+      body: "z".repeat(DEFAULT_MAX_JSON_BODY_BYTES + i * 10),
+    }));
     await storePages(file, rows);
     const result = await runDataStep(file, root);
     const message = result.report?.findings.find((f) => f.rule === "data/json-body-limit")?.message ?? "";
@@ -92,7 +106,9 @@ describe("data/json-body-limit", () => {
     const root = await contentProjectRoot(PAGES);
     const file = join(dir, "kestrel.db");
     await storePages(file, [{ id: "small", title: "t", body: "x" }]);
-    expect((await runDataStep(file, root)).report?.findings.filter((f) => f.rule === "data/json-body-limit")).toEqual([]);
+    expect((await runDataStep(file, root)).report?.findings.filter((f) => f.rule === "data/json-body-limit")).toEqual(
+      [],
+    );
     expect(jsonBodyLimitFindings(file, undefined)).toEqual([]);
   });
 
@@ -108,10 +124,16 @@ describe("data/json-body-limit", () => {
   it("measures against the project's own http.maxJsonBodyBytes", async () => {
     const file = join(dir, "kestrel.db");
     await storePages(file, [{ id: "two-mib", title: "t", body: "x".repeat(2 * 1024 * 1024) }]);
-    const raised = await contentProjectRoot(PAGES, { maxJsonBodyBytes: 4 * 1024 * 1024, maxBodyBytes: 8 * 1024 * 1024 });
-    expect((await runDataStep(file, raised)).report?.findings.filter((f) => f.rule === "data/json-body-limit")).toEqual([]);
+    const raised = await contentProjectRoot(PAGES, {
+      maxJsonBodyBytes: 4 * 1024 * 1024,
+      maxBodyBytes: 8 * 1024 * 1024,
+    });
+    expect((await runDataStep(file, raised)).report?.findings.filter((f) => f.rule === "data/json-body-limit")).toEqual(
+      [],
+    );
     const lowered = await contentProjectRoot(PAGES, { maxJsonBodyBytes: 1024 * 1024 });
-    const found = (await runDataStep(file, lowered)).report?.findings.filter((f) => f.rule === "data/json-body-limit") ?? [];
+    const found =
+      (await runDataStep(file, lowered)).report?.findings.filter((f) => f.rule === "data/json-body-limit") ?? [];
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toContain("larger than 1048576 bytes,");
     expect(found[0]?.message).not.toContain("no kestrel.config.ts was loaded");
@@ -121,7 +143,8 @@ describe("data/json-body-limit", () => {
     const file = join(dir, "kestrel.db");
     await storePages(file, [{ id: "two-mib", title: "t", body: "x".repeat(2 * 1024 * 1024) }]);
     const root = await contentProjectRoot(PAGES, { maxJsonBodyBytes: 4 * 1024 * 1024, maxBodyBytes: 1024 * 1024 });
-    const found = (await runDataStep(file, root)).report?.findings.filter((f) => f.rule === "data/json-body-limit") ?? [];
+    const found =
+      (await runDataStep(file, root)).report?.findings.filter((f) => f.rule === "data/json-body-limit") ?? [];
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toContain("larger than 1048576 bytes");
   });

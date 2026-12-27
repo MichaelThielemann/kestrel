@@ -55,7 +55,8 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
       return ok();
     },
     move: () => Promise.reject(new Error("n/a")),
-    list: async (prefix) => ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...files].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   const state = { held: undefined as Promise<void> | undefined, renders: 0, down: false, offset: 0 };
   const renderer: Renderer = {
@@ -64,38 +65,70 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
       state.renders += 1;
       if (state.held !== undefined) await state.held;
       if (state.down) return err(renderFailed("renderer unavailable"));
-      return ok({ kind: "rendered", data: `<main><h1>${String(document.title)}</h1><p>Text von ${String(document.title)}</p></main>`, contentType: "text/html", extension: "html" });
+      return ok({
+        kind: "rendered",
+        data: `<main><h1>${String(document.title)}</h1><p>Text von ${String(document.title)}</p></main>`,
+        contentType: "text/html",
+        extension: "html",
+      });
     },
   };
   const flat = createSiteDefault(content);
-  const paths: Site = { ...flat, pathOf: (type, document, rules) => flat.pathOf(type, document, rules)?.replace("-unter-", "/") ?? null };
+  const paths: Site = {
+    ...flat,
+    pathOf: (type, document, rules) => flat.pathOf(type, document, rules)?.replace("-unter-", "/") ?? null,
+  };
   const emitted: string[] = [];
   const puts: string[] = [];
   const warnings: Array<{ message: string; data?: unknown }> = [];
-  const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, data) => void warnings.push({ message, data }) };
+  const logger: Logger = {
+    step() {},
+    info() {},
+    error() {},
+    warn: (message, data) => void warnings.push({ message, data }),
+  };
   const start = async (unlistedPaths: string[], more: Record<string, unknown> = {}): Promise<Delivery> => {
-    const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, unlistedPaths, dependencies: { render: options.render ?? "events" }, ...options.config, ...more });
-    const delivery = await createDeliveryStatic(config, {
-      content,
-      site: paths,
-      renderer,
-      blobs,
-      db,
-      logger,
-      events: {
-        async emit(name) {
-          emitted.push(name);
+    const config = configSchema.parse({
+      types: { pages: {} },
+      prefix: "site/",
+      siteUrl: "https://example.org",
+      robots: { policy: "allow" },
+      precompress: true,
+      llms: { full: true },
+      search: { enabled: true },
+      unlistedPaths,
+      dependencies: { render: options.render ?? "events" },
+      ...options.config,
+      ...more,
+    });
+    const delivery = await createDeliveryStatic(
+      config,
+      {
+        content,
+        site: paths,
+        renderer,
+        blobs,
+        db,
+        logger,
+        events: {
+          async emit(name) {
+            emitted.push(name);
+          },
+          on: () => () => {},
         },
-        on: () => () => {},
       },
-    }, () => Date.now() + state.offset);
+      () => Date.now() + state.offset,
+    );
     instances.push(delivery);
     return delivery;
   };
   const first = await start([]);
   const page = async (slug: string, title: string, en?: string): Promise<string> => {
     const id = expectOk(await content.create("pages", { slug, title, status: "published" }, { locale: "de" })).id;
-    if (en !== undefined) expectOk(await content.update("pages", id, { slug: en, title: `${title} EN`, status: "published" }, { locale: "en" }));
+    if (en !== undefined)
+      expectOk(
+        await content.update("pages", id, { slug: en, title: `${title} EN`, status: "published" }, { locale: "en" }),
+      );
     expectOk(await first.publish("pages", id));
     return id;
   };
@@ -103,7 +136,8 @@ async function site(options: { config?: Record<string, unknown>; render?: "event
     const data = files.get(`site/${name}`);
     return data === undefined ? "" : new TextDecoder().decode(name.endsWith(".gz") ? gunzipSync(data) : data);
   };
-  const naming = (word: string): string[] => FILES.flatMap((file) => [file, `${file}.gz`]).filter((file) => text(file).includes(word));
+  const naming = (word: string): string[] =>
+    FILES.flatMap((file) => [file, `${file}.gz`]).filter((file) => text(file).includes(word));
   return { db, files, failPut, state, emitted, puts, warnings, content, start, first, page, text, naming };
 }
 
@@ -123,7 +157,8 @@ describe("unlistedPaths", () => {
     await s.page("internet", "Glasfaser");
     const listed = await s.start(["/intern"]);
     await exportAll(listed);
-    for (const word of ["Belegschaft", "Lohnzettel", "/intern/", "/intern<", '/intern"', "/intern)"]) expect(s.naming(word), word).toEqual([]);
+    for (const word of ["Belegschaft", "Lohnzettel", "/intern/", "/intern<", '/intern"', "/intern)"])
+      expect(s.naming(word), word).toEqual([]);
     expect(s.naming("/internet")).toEqual(EVERY);
     expect(s.text("intern/gehalt/index.html")).toContain("Lohnzettel");
     expect(s.text("intern/index.html")).toContain("Belegschaft");
@@ -195,19 +230,27 @@ describe("unlistedPaths", () => {
   });
 
   it("does so in the background loop while a render backlog waits", async () => {
-    const s = await site({ render: "background", config: { dependencies: { render: "background", indexesDelayMs: 0 } } });
+    const s = await site({
+      render: "background",
+      config: { dependencies: { render: "background", indexesDelayMs: 0 } },
+    });
     await s.page("intern", "Belegschaft");
     for (let i = 0; i < 8; i++) await s.page(`seite-${i}`, `Seite ${i}`);
     await exportAll(s.first);
     await s.first.close();
-    for (const [unlisted, expected] of [[["/intern"], []], [[], EVERY]] as const) {
+    for (const [unlisted, expected] of [
+      [["/intern"], []],
+      [[], EVERY],
+    ] as const) {
       const next = await s.start([...unlisted]);
       let open = (): void => {};
       s.state.held = new Promise<void>((resolve) => (open = resolve));
       expectOk(await next.requestIndexes());
       expectOk(await next.markAll("pages"));
       const deadline = Date.now() + 5000;
-      const done = async (): Promise<boolean> => s.naming("/intern").length === expected.length && expectOk(await next.readStaleStatus()).exports.indexes !== null;
+      const done = async (): Promise<boolean> =>
+        s.naming("/intern").length === expected.length &&
+        expectOk(await next.readStaleStatus()).exports.indexes !== null;
       while (!(await done()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
       expect(s.naming("/intern")).toEqual(expected);
       expect(expectOk(await next.readStaleStatus()).stale).toBeGreaterThan(8);
@@ -231,7 +274,8 @@ describe("unlistedPaths", () => {
     const next = await s.start(["/intern"]);
     next.exportChangedOptions();
     const deadline = Date.now() + 4000;
-    while (s.naming("/intern").length > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    while (s.naming("/intern").length > 0 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
     expect(s.naming("/intern")).toEqual([]);
   });
 
@@ -241,7 +285,10 @@ describe("unlistedPaths", () => {
     s.state.offset = 3_600_000;
     await exportAll(s.first);
     s.state.offset = 7_200_000;
-    for (const [list, expected] of [[[], false], [["/intern"], true]] as const) {
+    for (const [list, expected] of [
+      [[], false],
+      [["/intern"], true],
+    ] as const) {
       const next = await s.start([...list]);
       s.emitted.length = 0;
       expectOk(await next.resumeStale());
@@ -253,8 +300,12 @@ describe("unlistedPaths", () => {
     const s = await site();
     await s.page("offen", "Rathaus");
     await exportAll(s.first);
-    s.files.set("site/llms-full.txt", new TextEncoder().encode("### Belegschaft\n\nSource: https://example.org/intern"));
-    for (const collection of ["delivery_publish_status", "delivery_state"]) expectOk(await s.db.deleteMany(collection, {}));
+    s.files.set(
+      "site/llms-full.txt",
+      new TextEncoder().encode("### Belegschaft\n\nSource: https://example.org/intern"),
+    );
+    for (const collection of ["delivery_publish_status", "delivery_state"])
+      expectOk(await s.db.deleteMany(collection, {}));
     const next = await s.start(["/intern"]);
     await exportAll(next);
     expect(s.naming("/intern")).toEqual([]);
@@ -292,7 +343,8 @@ describe("unlistedPaths", () => {
     const s = await site();
     await s.page("intern", "Belegschaft");
     const next = await s.start(["/intern", "/Intern", "/intren"]);
-    const named = (): unknown[] => s.warnings.filter(({ message }) => message.includes("unlistedPaths")).map(({ data }) => data);
+    const named = (): unknown[] =>
+      s.warnings.filter(({ message }) => message.includes("unlistedPaths")).map(({ data }) => data);
     expectOk(await next.exportIndexes());
     expectOk(await next.exportIndexes());
     expect(named()).toEqual([{ unlistedPaths: ["/Intern", "/intren"] }]);
@@ -308,8 +360,12 @@ describe("unlistedPaths", () => {
       await s.start([entry], { siteUrl, prefixPrimary: true });
       return s.warnings.map(({ message }) => message).filter((message) => message.includes("unlistedPaths"));
     };
-    expect(await warned("https://example.org/verein/", "/verein/intern")).toEqual([expect.stringContaining('write "/intern"')]);
-    expect(await warned("https://example.org/verein", "/verein")).toEqual([expect.stringContaining('write "/<folder>"')]);
+    expect(await warned("https://example.org/verein/", "/verein/intern")).toEqual([
+      expect.stringContaining('write "/intern"'),
+    ]);
+    expect(await warned("https://example.org/verein", "/verein")).toEqual([
+      expect.stringContaining('write "/<folder>"'),
+    ]);
     expect(await warned("https://example.org/verein", "/vereinsheim")).toEqual([]);
     expect(await warned("https://example.org", "/verein")).toEqual([]);
 
@@ -330,7 +386,10 @@ describe("unlistedPaths", () => {
       expectOk(await next.resumeStale());
       return s.emitted.includes(INDEXES_STALE);
     };
-    const rows = async (): Promise<string[]> => expectOk(await s.db.findMany("delivery_state", { id: { like: "applied:%" } })).items.map((row) => row.id).sort();
+    const rows = async (): Promise<string[]> =>
+      expectOk(await s.db.findMany("delivery_state", { id: { like: "applied:%" } }))
+        .items.map((row) => row.id)
+        .sort();
     expect(await asked()).toBe(true);
     expectOk(await next.exportIndexes());
     expect(await rows()).toEqual(["applied:export:indexes", "applied:export:llmsFull", "applied:export:search"]);

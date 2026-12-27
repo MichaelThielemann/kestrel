@@ -17,7 +17,8 @@ describe("setDependencyRange", () => {
   });
 
   it("matches a deeper indentation unit than 2 spaces just as well", () => {
-    const source = '{\n    "name": "app",\n    "dependencies": {\n        "@michaelthielemann/kestrel": "^6.0.0"\n    }\n}\n';
+    const source =
+      '{\n    "name": "app",\n    "dependencies": {\n        "@michaelthielemann/kestrel": "^6.0.0"\n    }\n}\n';
     const edit = setDependencyRange(FILE, source, "dependencies", "@michaelthielemann/kestrel-events-direct", "^6.0.0");
     const { text } = applyEdits(source, [edit]);
     expect(text).toContain('\n        "@michaelthielemann/kestrel-events-direct": "^6.0.0"');
@@ -49,17 +50,28 @@ describe("setDependencyRange", () => {
 
 describe("replaceDependency", () => {
   it("swaps a dependency in place without disturbing the block's own indentation", () => {
-    const source = '{\n  "dependencies": {\n    "@michaelthielemann/kestrel-events-direct": "^6.0.0",\n    "@michaelthielemann/kestrel": "^6.0.0"\n  }\n}\n';
-    const edits = replaceDependency(FILE, source, "dependencies", "@michaelthielemann/kestrel-events-direct", "@michaelthielemann/kestrel-events-queue", "^6.0.0");
+    const source =
+      '{\n  "dependencies": {\n    "@michaelthielemann/kestrel-events-direct": "^6.0.0",\n    "@michaelthielemann/kestrel": "^6.0.0"\n  }\n}\n';
+    const edits = replaceDependency(
+      FILE,
+      source,
+      "dependencies",
+      "@michaelthielemann/kestrel-events-direct",
+      "@michaelthielemann/kestrel-events-queue",
+      "^6.0.0",
+    );
     const { text } = applyEdits(source, edits);
-    expect(JSON.parse(text)).toEqual({ dependencies: { "@michaelthielemann/kestrel-events-queue": "^6.0.0", "@michaelthielemann/kestrel": "^6.0.0" } });
+    expect(JSON.parse(text)).toEqual({
+      dependencies: { "@michaelthielemann/kestrel-events-queue": "^6.0.0", "@michaelthielemann/kestrel": "^6.0.0" },
+    });
     expect(text).toContain('\n    "@michaelthielemann/kestrel-events-queue": "^6.0.0",');
   });
 });
 
 describe("removeDependency", () => {
   it("removes an entry and its own trailing comma, keeping the rest untouched", () => {
-    const source = '{\n  "dependencies": {\n    "@michaelthielemann/kestrel-events-direct": "^6.0.0",\n    "@michaelthielemann/kestrel": "^6.0.0"\n  }\n}\n';
+    const source =
+      '{\n  "dependencies": {\n    "@michaelthielemann/kestrel-events-direct": "^6.0.0",\n    "@michaelthielemann/kestrel": "^6.0.0"\n  }\n}\n';
     const edit = removeDependency(FILE, source, "dependencies", "@michaelthielemann/kestrel-events-direct");
     const { text } = applyEdits(source, edit ? [edit] : []);
     expect(JSON.parse(text)).toEqual({ dependencies: { "@michaelthielemann/kestrel": "^6.0.0" } });

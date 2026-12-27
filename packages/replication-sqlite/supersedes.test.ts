@@ -30,13 +30,17 @@ function memoryStore() {
       blobs.set(key, new Uint8Array(data));
       return ok();
     },
-    get: async (key) => (unreadable !== "" && key.endsWith(unreadable) ? err(failure("TRANSIENT", "store answered 503 Slow Down")) : ok(blobs.get(key) ?? null)),
+    get: async (key) =>
+      unreadable !== "" && key.endsWith(unreadable)
+        ? err(failure("TRANSIENT", "store answered 503 Slow Down"))
+        : ok(blobs.get(key) ?? null),
     async remove(key) {
       blobs.delete(key);
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
+    list: async (prefix) =>
+      ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))),
   };
   return { store, blobs, refuseToRead: (suffix: string) => void (unreadable = suffix) };
 }
@@ -47,7 +51,20 @@ function server(shared: Shared, clock: { at: number }, name: string, snapshotSec
   const file = join(tempDir("kestrel-repl-supersedes-"), "live.db");
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-  const repl = createReplicationSqlite({ file, prefix: PREFIX, checkpointBytes: 64 * 1024 * 1024, checkpointSeconds: 7 * 86_400, snapshotSeconds, retentionSeconds: 172_800, restoreOnStart: true }, shared.store, () => clock.at, { checkIntervalMs: 60_000 });
+  const repl = createReplicationSqlite(
+    {
+      file,
+      prefix: PREFIX,
+      checkpointBytes: 64 * 1024 * 1024,
+      checkpointSeconds: 7 * 86_400,
+      snapshotSeconds,
+      retentionSeconds: 172_800,
+      restoreOnStart: true,
+    },
+    shared.store,
+    () => clock.at,
+    { checkIntervalMs: 60_000 },
+  );
   open.push(app, repl);
   return {
     save: () => void app.prepare("INSERT INTO t (v) VALUES (?)").run(name),
@@ -63,7 +80,10 @@ function server(shared: Shared, clock: { at: number }, name: string, snapshotSec
 function savedIn(file: string): unknown[] {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    return db.prepare("SELECT v, count(*) AS n FROM t GROUP BY v").all().map((row) => ({ ...row }));
+    return db
+      .prepare("SELECT v, count(*) AS n FROM t GROUP BY v")
+      .all()
+      .map((row) => ({ ...row }));
   } finally {
     db.close();
   }
@@ -85,7 +105,10 @@ async function startOnEmptyDisk(shared: Shared) {
     root,
     eventTriggers: [],
   };
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), deps), "host");
+  const instance = boundaryCast<Replication>(
+    await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), deps),
+    "host",
+  );
   open.push(instance);
   return { file, instance, warnings: lines.filter((line) => line.level === "warn") };
 }
@@ -124,7 +147,13 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     const facts = { generation, supersededGeneration: wantedGeneration, sealedAt, keptUntil: kept };
     const situation = `replication/sqlite: the missing database file ${file} was restored from generation ${generation}, whose process had written a snapshot over generation ${wantedGeneration} of another process with the configuration of this site, after that one had ended at ${new Date(sealedAt).toISOString()}; what only the ended process saved is not in this database, and the retention keeps that generation at least until ${new Date(kept).toISOString()}`;
     const hint = `if it holds the wanted data, run kestrel restore --generation ${wantedGeneration} of kestrel-ops, or call replication.prepareRestore with that generation and restart on this disk`;
-    expect(instance.notes()).toEqual([{ code: "superseded-generation", ...facts, text: `${situation}; ${hint}. This note goes away with the next start` }]);
+    expect(instance.notes()).toEqual([
+      {
+        code: "superseded-generation",
+        ...facts,
+        text: `${situation}; ${hint}. This note goes away with the next start`,
+      },
+    ]);
     expect(instance.health()).toMatchObject({ ok: true, note: expect.stringContaining(wantedGeneration) as unknown });
     expect(warnings).toContainEqual({ level: "warn", message: situation, data: { file, ...facts, hint } });
 
@@ -139,7 +168,14 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     expect(taken).not.toContain(generation);
     const { file, instance } = await startOnEmptyDisk(shared);
     expect(savedIn(file)).toEqual([{ v: "second server", n: 1 }]);
-    expect(instance.notes()).toEqual([expect.objectContaining({ code: "superseded-generation", generation, supersededGeneration: wantedGeneration, sealedAt })]);
+    expect(instance.notes()).toEqual([
+      expect.objectContaining({
+        code: "superseded-generation",
+        generation,
+        supersededGeneration: wantedGeneration,
+        sealedAt,
+      }),
+    ]);
 
     const own = [expectOk(await instance.sync()).generation, expectOk(await instance.snapshot()).generation];
     expect(own.filter((name) => shared.blobs.has(`${PREFIX}gen/${name}/supersedes.json`))).toEqual([]);
@@ -150,26 +186,49 @@ describe("a start on an empty disk after a second server wrote its snapshot over
     const { shared, wantedGeneration, sealedAt, generation } = await wantedAppStoppedBesideSecondServer(80, 300);
     const { file, instance } = await startOnEmptyDisk(shared);
     expect(savedIn(file)).toEqual([{ v: "second server", n: 1 }]);
-    expect(instance.notes()).toEqual([expect.objectContaining({ code: "superseded-generation", generation, supersededGeneration: wantedGeneration, sealedAt })]);
+    expect(instance.notes()).toEqual([
+      expect.objectContaining({
+        code: "superseded-generation",
+        generation,
+        supersededGeneration: wantedGeneration,
+        sealedAt,
+      }),
+    ]);
   });
 
   it("says so when the replica no longer holds the generation of the stopped app", async () => {
     const { shared, wantedGeneration } = await wantedAppStoppedBesideSecondServer();
     for (const key of [...shared.blobs.keys()]) if (key.includes(wantedGeneration)) shared.blobs.delete(key);
     const { instance } = await startOnEmptyDisk(shared);
-    expect(instance.notes()).toEqual([expect.objectContaining({ code: "superseded-generation", keptUntil: null, text: expect.stringMatching(/the replica no longer holds that generation\. This note/) as unknown })]);
+    expect(instance.notes()).toEqual([
+      expect.objectContaining({
+        code: "superseded-generation",
+        keptUntil: null,
+        text: expect.stringMatching(/the replica no longer holds that generation\. This note/) as unknown,
+      }),
+    ]);
   });
 
   it.each([
     ["cannot be read", (shared: Shared) => shared.refuseToRead("/supersedes.json")],
-    ["is no JSON", (shared: Shared) => { for (const key of shared.blobs.keys()) if (key.endsWith("/supersedes.json")) shared.blobs.set(key, new Uint8Array([1])); }],
+    [
+      "is no JSON",
+      (shared: Shared) => {
+        for (const key of shared.blobs.keys())
+          if (key.endsWith("/supersedes.json")) shared.blobs.set(key, new Uint8Array([1]));
+      },
+    ],
   ])("starts with a warning when supersedes.json %s", async (_case, spoil) => {
     const { shared, generation } = await wantedAppStoppedBesideSecondServer();
     spoil(shared);
     const { file, instance, warnings } = await startOnEmptyDisk(shared);
     expect(savedIn(file)).toEqual([{ v: "second server", n: 1 }]);
     expect(instance.notes()).toEqual([]);
-    expect(warnings).toContainEqual({ level: "warn", message: expect.stringContaining("the supersedes.json, which names that one, could not be read") as unknown, data: expect.objectContaining({ generation, hint: expect.any(String) as unknown }) as unknown });
+    expect(warnings).toContainEqual({
+      level: "warn",
+      message: expect.stringContaining("the supersedes.json, which names that one, could not be read") as unknown,
+      data: expect.objectContaining({ generation, hint: expect.any(String) as unknown }) as unknown,
+    });
   });
 
   it("says nothing after a start from any other generation", async () => {
@@ -186,7 +245,12 @@ describe("a start on an empty disk after a second server wrote its snapshot over
 
 describe("how long the retention keeps a generation", () => {
   const at = Date.UTC(2026, 0, 1);
-  const point = (generation: string, kind: "snapshot" | "wal", time: number) => ({ generation, kind, at: time, key: `${generation}/${kind}` });
+  const point = (generation: string, kind: "snapshot" | "wal", time: number) => ({
+    generation,
+    kind,
+    at: time,
+    key: `${generation}/${kind}`,
+  });
   const listing = (points: ReplicaListing["points"]): ReplicaListing => ({ points, markers: new Map() });
 
   it("counts from its last segment or from the generation after it, whichever is later", () => {

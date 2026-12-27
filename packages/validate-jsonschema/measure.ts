@@ -45,8 +45,10 @@ export function measure(value: unknown): { depth: number; nodes: number; pathCha
   for (let node = open.pop(); node !== undefined; node = open.pop()) {
     const level = (levels.pop() ?? 0) + 1;
     const length = (lengths.pop() ?? 0) + 1;
-    if (Array.isArray(node)) for (let index = 0; index < node.length; index++) count(node[index], level, length + digits(index));
-    else for (const key in node) if (Object.hasOwn(node, key)) count(Reflect.get(node, key), level, length + key.length);
+    if (Array.isArray(node))
+      for (let index = 0; index < node.length; index++) count(node[index], level, length + digits(index));
+    else
+      for (const key in node) if (Object.hasOwn(node, key)) count(Reflect.get(node, key), level, length + key.length);
   }
   return { depth, nodes, pathCharacters };
 }

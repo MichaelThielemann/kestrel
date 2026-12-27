@@ -5,21 +5,58 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, entryFromModuleEvent, securityThrottle, securityEntry, type Audit, type AuditEntry, type AuditQuery } from "./impl.ts";
+import {
+  createAuditPersistence,
+  DEFAULT_FAILED_STEPS,
+  entryFromEventData,
+  entryFromModuleEvent,
+  securityThrottle,
+  securityEntry,
+  type Audit,
+  type AuditEntry,
+  type AuditQuery,
+} from "./impl.ts";
 
 /** How many days an audit entry is kept when the config sets no `retentionDays`. */
 export const DEFAULT_RETENTION_DAYS = 90;
 
 export const configSchema = z
   .object({
-    retentionDays: z.number().int().positive().optional().describe(`How long an entry is kept, in days; \`audit.prune\` removes every older entry. Default ${DEFAULT_RETENTION_DAYS}`),
-    securityEvents: z.boolean().default(true).describe("Record failed sign-ins and password checks, 403 and 429 answers of HTTP runs as entries"),
-    recordAttemptedUsername: z.boolean().default(true).describe("Keep the username a failed sign-in tried as `params.username`; with `false` the entry carries pipeline, step, code, address and time but no name"),
-    failedSteps: z.array(z.string().min(1)).default([...DEFAULT_FAILED_STEPS]).describe("The steps whose failure is recorded as `auth.failed`, or as `auth.secondFactorRequested` when it only asks for a second factor"),
+    retentionDays: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        `How long an entry is kept, in days; \`audit.prune\` removes every older entry. Default ${DEFAULT_RETENTION_DAYS}`,
+      ),
+    securityEvents: z
+      .boolean()
+      .default(true)
+      .describe("Record failed sign-ins and password checks, 403 and 429 answers of HTTP runs as entries"),
+    recordAttemptedUsername: z
+      .boolean()
+      .default(true)
+      .describe(
+        "Keep the username a failed sign-in tried as `params.username`; with `false` the entry carries pipeline, step, code, address and time but no name",
+      ),
+    failedSteps: z
+      .array(z.string().min(1))
+      .default([...DEFAULT_FAILED_STEPS])
+      .describe(
+        "The steps whose failure is recorded as `auth.failed`, or as `auth.secondFactorRequested` when it only asks for a second factor",
+      ),
   })
   .strict();
 
-type Instance = Audit & { retentionDays: number; overdue: number; securityEvents: boolean; recordAttemptedUsername: boolean; failedSteps: readonly string[]; logger: Logger };
+type Instance = Audit & {
+  retentionDays: number;
+  overdue: number;
+  securityEvents: boolean;
+  recordAttemptedUsername: boolean;
+  failedSteps: readonly string[];
+  logger: Logger;
+};
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,7 +93,11 @@ function logEntry(logger: Logger, entry: AuditEntry, category: Category): void {
   });
 }
 
-async function recordAndLog(audit: Instance, entry: AuditEntry, category: Category = categoryOf(entry.event)): Promise<Result<void, PersistenceError>> {
+async function recordAndLog(
+  audit: Instance,
+  entry: AuditEntry,
+  category: Category = categoryOf(entry.event),
+): Promise<Result<void, PersistenceError>> {
   const recorded = await audit.recordOnce(entry);
   if (isErr(recorded)) return recorded;
   if (recorded.value.created) logEntry(audit.logger, entry, category);
@@ -117,16 +158,37 @@ export default defineModule({
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(maskedPersistence(deps.get(PERSISTENCE)));
     const counted = config.retentionDays === undefined ? await audit.countOlderThan(DEFAULT_RETENTION_DAYS) : null;
-    if (counted !== null && isErr(counted)) deps.logger.error(`audit/persistence: could not count the entries older than ${DEFAULT_RETENTION_DAYS} days; the retention warning is skipped`, errorData(counted.error));
-    return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, retentionDays: config.retentionDays ?? DEFAULT_RETENTION_DAYS, overdue: counted === null || isErr(counted) ? 0 : counted.value };
+    if (counted !== null && isErr(counted))
+      deps.logger.error(
+        `audit/persistence: could not count the entries older than ${DEFAULT_RETENTION_DAYS} days; the retention warning is skipped`,
+        errorData(counted.error),
+      );
+    return {
+      ...audit,
+      securityEvents: config.securityEvents,
+      recordAttemptedUsername: config.recordAttemptedUsername,
+      failedSteps: config.failedSteps,
+      logger: deps.logger,
+      retentionDays: config.retentionDays ?? DEFAULT_RETENTION_DAYS,
+      overdue: counted === null || isErr(counted) ? 0 : counted.value,
+    };
   },
 
   attach(audit, kestrel) {
     const manifest = kestrel.describe();
     const declared = new Set(manifest.modules.flatMap((mod) => mod.emits));
-    const recording = new Set(manifest.pipelines.filter((pipeline) => pipeline.steps.some((step) => step.name === "audit.recordModuleEvent")).map((pipeline) => pipeline.name));
-    const undeclared = manifest.triggers.events.filter((trigger) => recording.has(trigger.pipeline) && !declared.has(trigger.event));
-    if (undeclared.length > 0) throw new Error(`audit/persistence: audit.recordModuleEvent records only events a module declares in its emits, and ${undeclared.map((trigger) => `${trigger.event} (pipeline ${trigger.pipeline})`).join(", ")} is none; record a pipeline's event with audit.record`);
+    const recording = new Set(
+      manifest.pipelines
+        .filter((pipeline) => pipeline.steps.some((step) => step.name === "audit.recordModuleEvent"))
+        .map((pipeline) => pipeline.name),
+    );
+    const undeclared = manifest.triggers.events.filter(
+      (trigger) => recording.has(trigger.pipeline) && !declared.has(trigger.event),
+    );
+    if (undeclared.length > 0)
+      throw new Error(
+        `audit/persistence: audit.recordModuleEvent records only events a module declares in its emits, and ${undeclared.map((trigger) => `${trigger.event} (pipeline ${trigger.pipeline})`).join(", ")} is none; record a pipeline's event with audit.record`,
+      );
     const pruned = manifest.pipelines.some((pipeline) => pipeline.steps.some((step) => step.name === "audit.prune"));
     if (audit.overdue > 0 && pruned) {
       const message = `audit/persistence: retentionDays is not set, so the default of ${DEFAULT_RETENTION_DAYS} days applies, and ${audit.overdue} audit entr${audit.overdue === 1 ? "y is" : "ies are"} older than that; audit.prune removes ${audit.overdue === 1 ? "it" : "them"} at its next run`;
@@ -138,11 +200,18 @@ export default defineModule({
     const keep = securityThrottle();
     return kestrel.observe({
       runEnd(event) {
-        const entry = securityEntry(event, audit.failedSteps, { recordAttemptedUsername: audit.recordAttemptedUsername });
+        const entry = securityEntry(event, audit.failedSteps, {
+          recordAttemptedUsername: audit.recordAttemptedUsername,
+        });
         if (entry === null || !keep(entry)) return;
         const { runId, requestId } = event;
         const notRecorded = (cause: unknown): void => {
-          audit.logger.error(`audit/persistence: the security entry ${entry.event} was not recorded`, { event: entry.event, runId, ...(requestId === undefined ? {} : { requestId }), ...errorData(cause) });
+          audit.logger.error(`audit/persistence: the security entry ${entry.event} was not recorded`, {
+            event: entry.event,
+            runId,
+            ...(requestId === undefined ? {} : { requestId }),
+            ...errorData(cause),
+          });
         };
         void recordAndLog(audit, entry, "security").then((recorded) => {
           if (isErr(recorded)) notRecorded(recorded.error);
@@ -158,7 +227,8 @@ export default defineModule({
       return ok(ctx);
     },
     recordAs: stepFactory((category: string) => {
-      if (!isCategory(category)) throw new Error(`audit.recordAs: the category must be ${CATEGORIES.join(" or ")}, not "${category}"`);
+      if (!isCategory(category))
+        throw new Error(`audit.recordAs: the category must be ${CATEGORIES.join(" or ")}, not "${category}"`);
       return async (ctx: Context) => {
         const recorded = await recordAndLog(audit, entryFromEventData(ctx.payload), category);
         if (isErr(recorded)) return ctx.fail(recorded.error);
@@ -171,12 +241,19 @@ export default defineModule({
       return ok(ctx);
     },
     recordModuleEvent: stepFactory((userMember: string) => {
-      if (!MEMBER.test(userMember)) throw new Error(`audit.recordModuleEvent: the argument names the member of the event data that holds the acting user's id, e.g. userId, not "${userMember}"`);
+      if (!MEMBER.test(userMember))
+        throw new Error(
+          `audit.recordModuleEvent: the argument names the member of the event data that holds the acting user's id, e.g. userId, not "${userMember}"`,
+        );
       return async (ctx: Context) => {
-        if (ctx.trigger.kind !== "event") return ctx.fail("VALIDATION", "audit.recordModuleEvent: records only in a run an event started");
+        if (ctx.trigger.kind !== "event")
+          return ctx.fail("VALIDATION", "audit.recordModuleEvent: records only in a run an event started");
         const entry = entryFromModuleEvent(ctx.trigger.name, ctx.payload, userMember, Date.now());
         if (typeof entry === "string") return ctx.fail("VALIDATION", `audit.recordModuleEvent: ${entry}`);
-        const recorded = await recordAndLog(audit, ctx.trigger.deliveryId === undefined ? entry : { ...entry, eventId: ctx.trigger.deliveryId });
+        const recorded = await recordAndLog(
+          audit,
+          ctx.trigger.deliveryId === undefined ? entry : { ...entry, eventId: ctx.trigger.deliveryId },
+        );
         if (isErr(recorded)) return ctx.fail(recorded.error);
         return ok(ctx);
       };
@@ -204,20 +281,43 @@ export default defineModule({
   }),
 
   describe: () => ({
-    record: { effect: "write", summary: "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
-    recordAs: (category: string) => ({ effect: "write" as const, summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`, reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } }),
-    recordActor: { effect: "write", summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
+    record: {
+      effect: "write",
+      summary:
+        "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other",
+      reads: ["payload"],
+      writes: [],
+      input: { type: "object", additionalProperties: true },
+    },
+    recordAs: (category: string) => ({
+      effect: "write" as const,
+      summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`,
+      reads: ["payload"],
+      writes: [],
+      input: { type: "object", additionalProperties: true },
+    }),
+    recordActor: {
+      effect: "write",
+      summary:
+        "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about",
+      reads: ["payload"],
+      writes: [],
+      input: { type: "object", additionalProperties: true },
+    },
     recordModuleEvent: (userMember: string) => ({
       effect: "write" as const,
       summary: `Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the trigger's deliveryId as eventId when the event bus gives one (a redelivery records nothing), the time of recording, the acting user from ${userMember}, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record`,
       reads: ["payload"],
       writes: [],
       input: { type: "object", additionalProperties: true },
-      errors: { 400: `a run no event started, event data with the envelope of an events.emit step (its identity), or without a user id in ${userMember}` },
+      errors: {
+        400: `a run no event started, event data with the envelope of an events.emit step (its identity), or without a user id in ${userMember}`,
+      },
     }),
     anonymize: {
       effect: "write",
-      summary: "Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay",
+      summary:
+        "Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay",
       reads: ["params.id", "payload"],
       writes: ["result"],
       input: { type: "object", additionalProperties: true },
@@ -226,7 +326,8 @@ export default defineModule({
     },
     list: {
       effect: "read",
-      summary: "List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included",
+      summary:
+        "List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included",
       reads: ["payload"],
       writes: ["result"],
       query: {
@@ -260,7 +361,9 @@ export default defineModule({
         },
         required: ["items", "total"],
       },
-      errors: { 400: `a limit outside 1–${LIST_MAX}, a negative or fractional offset, from or to that is no time in milliseconds, from after to` },
+      errors: {
+        400: `a limit outside 1–${LIST_MAX}, a negative or fractional offset, from or to that is no time in milliseconds, from after to`,
+      },
     },
     prune: {
       effect: "write",

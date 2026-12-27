@@ -20,7 +20,9 @@ const RANGE_LIKE_NAME = /^[vx](?:[0-9.x]|$)/;
 
 function distTagName(value) {
   if (value === undefined || !DIST_TAG_NAME.test(value) || RANGE_LIKE_NAME.test(value)) {
-    fail(`"${value ?? ""}" is not usable as a dist-tag: it must start with a lowercase letter, contain only lowercase letters, digits, "." and "-", and must not read as a version or a version range`);
+    fail(
+      `"${value ?? ""}" is not usable as a dist-tag: it must start with a lowercase letter, contain only lowercase letters, digits, "." and "-", and must not read as a version or a version range`,
+    );
   }
   return value;
 }
@@ -70,7 +72,9 @@ function sha512Hex(file) {
 }
 
 async function publishedIntegrity(name, version) {
-  const response = await fetch(`${REGISTRY}/${name.replace("/", "%2f")}/${encodeURIComponent(version)}`, { signal: globalThis.AbortSignal.timeout(30000) });
+  const response = await fetch(`${REGISTRY}/${name.replace("/", "%2f")}/${encodeURIComponent(version)}`, {
+    signal: globalThis.AbortSignal.timeout(30000),
+  });
   if (response.status === 404) return null;
   if (!response.ok) fail(`the registry answered ${response.status} for ${name}@${version}`);
   const body = await response.json();
@@ -82,7 +86,10 @@ function plan(options) {
   const version = versionOf(options.tag);
   const packages = publishablePackages(root);
   const mismatched = packages.filter((pkg) => pkg.version !== version);
-  if (mismatched.length > 0) fail(`every published package must carry the tag version ${version}: ${mismatched.map((pkg) => `${pkg.name}@${pkg.version}`).join(", ")}`);
+  if (mismatched.length > 0)
+    fail(
+      `every published package must carry the tag version ${version}: ${mismatched.map((pkg) => `${pkg.name}@${pkg.version}`).join(", ")}`,
+    );
   if (packages.length === 0) fail("no publishable package found");
   const dir = resolve(options.dir ?? "release-artifacts");
   mkdirSync(dir, { recursive: true });
@@ -94,14 +101,20 @@ function plan(options) {
     entries.push({ name: pkg.name, version: pkg.version, file, integrity: integrityOf(join(dir, file)) });
   }
   writeFileSync(join(dir, PLAN), `${JSON.stringify({ tag: options.tag, packages: entries }, null, 2)}\n`);
-  writeFileSync(join(dir, SUMS), entries.map((entry) => `${sha512Hex(join(dir, entry.file))}  ${entry.file}\n`).join(""));
+  writeFileSync(
+    join(dir, SUMS),
+    entries.map((entry) => `${sha512Hex(join(dir, entry.file))}  ${entry.file}\n`).join(""),
+  );
   for (const entry of entries) process.stdout.write(`packed  ${entry.name}@${entry.version}\n`);
 }
 
 function parseVersion(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
   if (match === null) return null;
-  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4] === undefined ? null : match[4].split(".") };
+  return {
+    core: [Number(match[1]), Number(match[2]), Number(match[3])],
+    pre: match[4] === undefined ? null : match[4].split("."),
+  };
 }
 
 function compareVersions(a, b) {
@@ -140,12 +153,16 @@ async function chooseDistTag(version, release, tagsOf) {
     const latest = (await tagsOf(entry.name))?.latest;
     if (typeof latest !== "string") continue;
     const parsed = parseVersion(latest);
-    if (parsed === null) fail(`the registry lists "${latest}" as the latest version of ${entry.name}, which is not a version`);
-    if (reference === null || compareVersions(parsed, reference.parsed) > 0) reference = { name: entry.name, latest, parsed };
+    if (parsed === null)
+      fail(`the registry lists "${latest}" as the latest version of ${entry.name}, which is not a version`);
+    if (reference === null || compareVersions(parsed, reference.parsed) > 0)
+      reference = { name: entry.name, latest, parsed };
   }
   if (reference === null || compareVersions(own, reference.parsed) >= 0) return "latest";
   if (own.core[0] < reference.parsed.core[0]) return `release-${own.core[0]}.x`;
-  return fail(`${version} is below ${reference.latest}, the published latest of ${reference.name}, in the same major; pass --dist-tag <name> to publish it under another dist-tag`);
+  return fail(
+    `${version} is below ${reference.latest}, the published latest of ${reference.name}, in the same major; pass --dist-tag <name> to publish it under another dist-tag`,
+  );
 }
 
 function cachedTags() {
@@ -157,15 +174,18 @@ function cachedTags() {
 }
 
 async function distTagFor(version, release, override, pending, tagsOf) {
-  const tag = override ?? await chooseDistTag(version, release, tagsOf);
+  const tag = override ?? (await chooseDistTag(version, release, tagsOf));
   if (tag === "latest") return tag;
   for (const entry of pending) {
     const current = (await tagsOf(entry.name))?.[tag];
     if (typeof current !== "string") continue;
     const parsed = parseVersion(current);
-    if (parsed === null) fail(`the registry lists "${current}" under the dist-tag ${tag} of ${entry.name}, which is not a version`);
+    if (parsed === null)
+      fail(`the registry lists "${current}" under the dist-tag ${tag} of ${entry.name}, which is not a version`);
     if (compareVersions(parseVersion(entry.version), parsed) < 0) {
-      fail(`${entry.name}@${entry.version} is below ${current}, which the dist-tag ${tag} points to; pass --dist-tag <name> to publish it under another dist-tag`);
+      fail(
+        `${entry.name}@${entry.version} is below ${current}, which the dist-tag ${tag} points to; pass --dist-tag <name> to publish it under another dist-tag`,
+      );
     }
   }
   return tag;
@@ -176,14 +196,20 @@ async function publish(options) {
   const version = versionOf(options.tag);
   const release = JSON.parse(readFileSync(join(dir, PLAN), "utf8"));
   if (release.tag !== options.tag) fail(`the artifacts were built for ${release.tag}, not ${options.tag}`);
-  const sums = new Map(readFileSync(join(dir, SUMS), "utf8").trim().split("\n").map((line) => {
-    const [hash, file] = line.split(/\s+/);
-    return [file, hash];
-  }));
+  const sums = new Map(
+    readFileSync(join(dir, SUMS), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [hash, file] = line.split(/\s+/);
+        return [file, hash];
+      }),
+  );
   for (const entry of release.packages) {
     if (entry.version !== version) fail(`${entry.name}@${entry.version} does not carry the tag version ${version}`);
     const file = join(dir, entry.file);
-    if (sums.get(entry.file) !== sha512Hex(file) || integrityOf(file) !== entry.integrity) fail(`${entry.file} does not match its recorded checksum`);
+    if (sums.get(entry.file) !== sha512Hex(file) || integrityOf(file) !== entry.integrity)
+      fail(`${entry.file} does not match its recorded checksum`);
   }
   const decisions = [];
   for (const entry of release.packages) {
@@ -192,14 +218,21 @@ async function publish(options) {
     else if (published === entry.integrity) decisions.push({ entry, action: "done" });
     else decisions.push({ entry, action: "conflict" });
   }
-  const conflicts = decisions.filter((decision) => decision.action === "conflict").map((decision) => `${decision.entry.name}@${decision.entry.version}`);
-  if (conflicts.length > 0) fail(`already on the registry with different content: ${conflicts.join(", ")}; nothing of this release is published`);
+  const conflicts = decisions
+    .filter((decision) => decision.action === "conflict")
+    .map((decision) => `${decision.entry.name}@${decision.entry.version}`);
+  if (conflicts.length > 0)
+    fail(
+      `already on the registry with different content: ${conflicts.join(", ")}; nothing of this release is published`,
+    );
   const pending = decisions.filter((decision) => decision.action === "publish").map((decision) => decision.entry);
   const tagsOf = cachedTags();
   const unknown = [];
   for (const entry of pending) if ((await tagsOf(entry.name)) === null) unknown.push(entry.name);
   if (unknown.length > 0) {
-    fail(`not on the registry yet: ${unknown.join(", ")}; a package that does not exist there cannot have a trusted publisher, so publish a placeholder of each and trust the workflow first (see RELEASING.md); nothing of this release is published`);
+    fail(
+      `not on the registry yet: ${unknown.join(", ")}; a package that does not exist there cannot have a trusted publisher, so publish a placeholder of each and trust the workflow first (see RELEASING.md); nothing of this release is published`,
+    );
   }
   const distTag = pending.length > 0 ? await distTagFor(version, release, options.distTag, pending, tagsOf) : "latest";
   for (const { entry, action } of decisions) {
@@ -209,11 +242,18 @@ async function publish(options) {
     }
     process.stdout.write(`publish ${entry.name}@${entry.version} (dist-tag ${distTag})\n`);
     if (options.dryRun) continue;
-    execFileSync("pnpm", ["publish", join(dir, entry.file), "--access", "public", "--provenance", "--no-git-checks", "--tag", distTag], { cwd: dir, stdio: "inherit" });
+    execFileSync(
+      "pnpm",
+      ["publish", join(dir, entry.file), "--access", "public", "--provenance", "--no-git-checks", "--tag", distTag],
+      { cwd: dir, stdio: "inherit" },
+    );
   }
 }
 
 const options = args(process.argv.slice(2));
 if (options.command === "plan") plan(options);
 else if (options.command === "publish") await publish(options);
-else fail("usage: release.mjs plan --tag v<version> [--dir <dir>] | publish --tag v<version> [--dir <dir>] [--dist-tag <name>] [--dry-run]");
+else
+  fail(
+    "usage: release.mjs plan --tag v<version> [--dir <dir>] | publish --tag v<version> [--dir <dir>] [--dist-tag <name>] [--dry-run]",
+  );

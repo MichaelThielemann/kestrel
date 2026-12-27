@@ -16,7 +16,12 @@ export type AtomicVerdict = "commit" | "rollback";
  */
 export type AtomicOutcome =
   | { kind: "settled"; verdict: AtomicVerdict }
-  | { kind: "failed"; phase: "begin" | "commit" | "rollback" | "timeout"; error: KestrelError; original?: KestrelError };
+  | {
+      kind: "failed";
+      phase: "begin" | "commit" | "rollback" | "timeout";
+      error: KestrelError;
+      original?: KestrelError;
+    };
 
 /**
  * Runs `body` inside one all-or-nothing scope of the provider's store.

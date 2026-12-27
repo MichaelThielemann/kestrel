@@ -8,23 +8,31 @@ import module, { configSchema } from "./module.ts";
 
 const listPipeline = definePipeline({ name: "listSessions", steps: ["authn.requireUser", "authn.listSessions"] });
 const endPipeline = definePipeline({ name: "endSession", steps: ["authn.requireUser", "authn.endSession"] });
-const endOthersPipeline = definePipeline({ name: "endOtherSessions", steps: ["authn.requireUser", "authn.endOtherSessions"] });
+const endOthersPipeline = definePipeline({
+  name: "endOtherSessions",
+  steps: ["authn.requireUser", "authn.endOtherSessions"],
+});
 const loginPipeline = definePipeline({ name: "login", steps: ["authn.login"] });
 const createUserPipeline = definePipeline({ name: "createUser", steps: ["authn.createUser"] });
 
 async function setup(idleTimeoutSeconds?: number) {
   const clock = { t: 1_000_000 };
   const db = createFakePersistence();
-  const config = configSchema.parse({ minPasswordLength: 8, ...(idleTimeoutSeconds === undefined ? {} : { idleTimeoutSeconds }) });
+  const config = configSchema.parse({
+    minPasswordLength: 8,
+    ...(idleTimeoutSeconds === undefined ? {} : { idleTimeoutSeconds }),
+  });
   const instance: AuthnMulti = await createAuthnMulti(config, db, () => clock.t);
   const modules = [{ module, instance }];
-  for (const username of ["bob", "carol"]) await runPipeline(createUserPipeline, { body: { username, password: "long-enough" } }, { modules });
+  for (const username of ["bob", "carol"])
+    await runPipeline(createUserPipeline, { body: { username, password: "long-enough" } }, { modules });
   const signIn = async (username: string): Promise<string> => {
     const res = await runPipeline(loginPipeline, { body: { username, password: "long-enough" } }, { modules });
     return boundaryCast<{ token: string }>(res.result, "json").token;
   };
   const as = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
-  const list = async (token: string): Promise<OwnSession[]> => boundaryCast<OwnSession[]>((await runPipeline(listPipeline, as(token), { modules })).result, "json");
+  const list = async (token: string): Promise<OwnSession[]> =>
+    boundaryCast<OwnSession[]>((await runPipeline(listPipeline, as(token), { modules })).result, "json");
   return { clock, db, instance, modules, signIn, as, list };
 }
 
@@ -99,19 +107,24 @@ describe("authn/multi own sessions", () => {
     expect((await list(keep)).map((session) => session.id)).toEqual([sessionId(keep)]);
     expect((await runPipeline(listPipeline, as(gone), { modules })).status).toBe(401);
     expect((await list(theirs)).length).toBe(1);
-    expect(((await runPipeline(endOthersPipeline, as(keep), { modules })).result)).toEqual({ ok: true, ended: 0 });
+    expect((await runPipeline(endOthersPipeline, as(keep), { modules })).result).toEqual({ ok: true, ended: 0 });
   });
 
   it("refuses all three steps without a session", async () => {
     const { modules } = await setup();
-    for (const pipeline of [listPipeline, endPipeline, endOthersPipeline]) expect((await runPipeline(pipeline, { params: { id: "x" } }, { modules })).status).toBe(401);
+    for (const pipeline of [listPipeline, endPipeline, endOthersPipeline])
+      expect((await runPipeline(pipeline, { params: { id: "x" } }, { modules })).status).toBe(401);
   });
 
   it("never reports a start later than now when the lifetime was shortened after the session began", async () => {
     const { clock, db, signIn } = await setup();
     const token = await signIn("bob");
-    const shorter = await createAuthnMulti(configSchema.parse({ minPasswordLength: 8, sessionTtlSeconds: 3600 }), db, () => clock.t);
-    const user = (await shorter.listUsers());
+    const shorter = await createAuthnMulti(
+      configSchema.parse({ minPasswordLength: 8, sessionTtlSeconds: 3600 }),
+      db,
+      () => clock.t,
+    );
+    const user = await shorter.listUsers();
     const id = user.ok ? (user.value.find((u) => u.username === "bob")?.id ?? "") : "";
     const listed = await shorter.listSessions(id, token);
     expect(listed.ok ? listed.value.map((session) => session.createdAt) : []).toEqual([clock.t]);

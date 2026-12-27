@@ -11,7 +11,11 @@ export interface StrictArgs {
 export type ParseResult = { ok: true; args: StrictArgs } | { ok: false; error: string };
 
 /** Parses argv against a fixed flag table: an unknown flag, a missing value or too many positionals is an error. */
-export function parseStrict(argv: readonly string[], flags: Readonly<Record<string, FlagKind>>, maxPositionals: number): ParseResult {
+export function parseStrict(
+  argv: readonly string[],
+  flags: Readonly<Record<string, FlagKind>>,
+  maxPositionals: number,
+): ParseResult {
   const args: StrictArgs = { strings: new Map(), booleans: new Set(), repeated: new Map(), positionals: [] };
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
@@ -34,7 +38,8 @@ export function parseStrict(argv: readonly string[], flags: Readonly<Record<stri
     if (eq !== -1) value = token.slice(eq + 1);
     else {
       value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) return { ok: false, error: `option "--${name}" needs a value` };
+      if (value === undefined || value.startsWith("--"))
+        return { ok: false, error: `option "--${name}" needs a value` };
       i++;
     }
     if (kind === "repeat") args.repeated.set(name, [...(args.repeated.get(name) ?? []), value]);

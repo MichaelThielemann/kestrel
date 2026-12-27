@@ -21,12 +21,19 @@ function quoted(column: string): string {
 function oversizedDocuments(file: string, table: string, limit: number): Oversized[] {
   const columns = existingColumns(file, table);
   if (columns === undefined || !columns.has("id")) return [];
-  const sizes = [...columns].filter((column) => column !== "id").map((column) => `coalesce(length(cast(${quoted(column)} as blob)), 0)`);
+  const sizes = [...columns]
+    .filter((column) => column !== "id")
+    .map((column) => `coalesce(length(cast(${quoted(column)} as blob)), 0)`);
   if (sizes.length === 0) return [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = db.prepare(`SELECT id, ${sizes.join(" + ")} AS bytes FROM ${quoted(table)} WHERE bytes > ? ORDER BY bytes DESC, id`).all(limit);
-    return boundaryCast<Array<{ id: unknown; bytes: number }>>(rows, "host").map((row) => ({ id: String(row.id), bytes: row.bytes }));
+    const rows = db
+      .prepare(`SELECT id, ${sizes.join(" + ")} AS bytes FROM ${quoted(table)} WHERE bytes > ? ORDER BY bytes DESC, id`)
+      .all(limit);
+    return boundaryCast<Array<{ id: unknown; bytes: number }>>(rows, "host").map((row) => ({
+      id: String(row.id),
+      bytes: row.bytes,
+    }));
   } finally {
     db.close();
   }
@@ -40,7 +47,11 @@ function oversizedDocuments(file: string, table: string, limit: number): Oversiz
  * column sizes is close to the size of that body, not equal to it. One finding per collection, naming the largest
  * documents. Without `bodyLimits`, no project config was loaded and the default limit applies; the message says so.
  */
-export function jsonBodyLimitFindings(file: string, model: DataContentModel | undefined, bodyLimits?: BodyLimits): Finding[] {
+export function jsonBodyLimitFindings(
+  file: string,
+  model: DataContentModel | undefined,
+  bodyLimits?: BodyLimits,
+): Finding[] {
   if (model === undefined) return [];
   const limit = jsonBodyLimit(bodyLimits?.maxBodyBytes, bodyLimits?.maxJsonBodyBytes);
   const assumed = bodyLimits === undefined;

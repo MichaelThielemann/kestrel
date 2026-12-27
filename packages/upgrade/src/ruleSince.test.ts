@@ -23,11 +23,20 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function run(argv: readonly string[], plugins: readonly UpgradePlugin[] = []): Promise<{ code: number; report?: UpgradeReport; stderr: string[] }> {
+async function run(
+  argv: readonly string[],
+  plugins: readonly UpgradePlugin[] = [],
+): Promise<{ code: number; report?: UpgradeReport; stderr: string[] }> {
   const lines: string[] = [];
   const stderr: string[] = [];
-  const code = await runCli([argv[0]!, "--root", dir, "--json", ...argv.slice(1)], { stdout: (line) => lines.push(line), stderr: (line) => stderr.push(line), plugins });
-  return lines.length === 0 ? { code, stderr } : { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json"), stderr };
+  const code = await runCli([argv[0]!, "--root", dir, "--json", ...argv.slice(1)], {
+    stdout: (line) => lines.push(line),
+    stderr: (line) => stderr.push(line),
+    plugins,
+  });
+  return lines.length === 0
+    ? { code, stderr }
+    : { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json"), stderr };
 }
 
 function rulesOf(report: UpgradeReport | undefined): string[] {
@@ -35,13 +44,25 @@ function rulesOf(report: UpgradeReport | undefined): string[] {
 }
 
 async function projectWithDescribeBeforeStrict(): Promise<void> {
-  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE } }));
-  await writeFile(join(dir, "schema.ts"), 'import { z } from "zod";\nexport const note = z.object({ title: z.string() }).describe("A note").strict();\n');
+  await writeFile(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE } }),
+  );
+  await writeFile(
+    join(dir, "schema.ts"),
+    'import { z } from "zod";\nexport const note = z.object({ title: z.string() }).describe("A note").strict();\n',
+  );
 }
 
 function hostProject(): LoadResult {
   return {
-    project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
+    project: {
+      input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] },
+      kind: "host",
+      configFile: join(dir, "host.config.ts"),
+      moduleFiles: new Map(),
+      pipelineFiles: [],
+    },
     issues: [],
   };
 }
@@ -51,7 +72,19 @@ function hostRule(id: string, since?: string): SourceRule {
     id,
     needs: "source",
     ...(since === undefined ? {} : { since }),
-    check: () => [{ id, rule: id, severity: "info", tier: "source", where: {}, message: id, suggestion: "n/a", fix: { kind: "none" }, docs: "n/a" }],
+    check: () => [
+      {
+        id,
+        rule: id,
+        severity: "info",
+        tier: "source",
+        where: {},
+        message: id,
+        suggestion: "n/a",
+        fix: { kind: "none" },
+        docs: "n/a",
+      },
+    ],
   };
 }
 
@@ -62,25 +95,36 @@ function hostPlugin(rules: readonly Rule[]): UpgradePlugin {
 describe("since on the built-in rules", () => {
   const jump = hostRule("jump/next", NEXT);
   const standing = hostRule("standing/any");
-  const idsFrom = (from: string | undefined): string[] => mergeRules([standing, jump], undefined, from === undefined ? {} : { from }).rules.map((r) => r.id);
+  const idsFrom = (from: string | undefined): string[] =>
+    mergeRules([standing, jump], undefined, from === undefined ? {} : { from }).rules.map((r) => r.id);
 
   it("runs a rule with since without --from, or when --from is below it", () => {
     expect(idsFrom(undefined)).toEqual(["standing/any", "jump/next"]);
-    for (const from of [`${SOURCE_MAJOR}.0.1`, `${SOURCE_MAJOR + 1}.0.0-rc.1`]) expect(idsFrom(from), from).toContain("jump/next");
+    for (const from of [`${SOURCE_MAJOR}.0.1`, `${SOURCE_MAJOR + 1}.0.0-rc.1`])
+      expect(idsFrom(from), from).toContain("jump/next");
   });
 
   it("skips a rule with since when --from is at or above it, and keeps the rules without since", () => {
-    for (const from of [NEXT, `${SOURCE_MAJOR + 1}.0.1`, `${SOURCE_MAJOR + 1}.1.0-rc.1`]) expect(idsFrom(from), from).toEqual(["standing/any"]);
+    for (const from of [NEXT, `${SOURCE_MAJOR + 1}.0.1`, `${SOURCE_MAJOR + 1}.1.0-rc.1`])
+      expect(idsFrom(from), from).toEqual(["standing/any"]);
   });
 
   it("keeps a standing rule under --from in a run of check and fix", async () => {
     await projectWithDescribeBeforeStrict();
-    for (const command of ["check", "fix"]) expect(rulesOf((await run([command, "--from", `${SOURCE_MAJOR}.0.1`])).report), command).toContain("zod/describe-order");
+    for (const command of ["check", "fix"])
+      expect(rulesOf((await run([command, "--from", `${SOURCE_MAJOR}.0.1`])).report), command).toContain(
+        "zod/describe-order",
+      );
   });
 
   it("refuses a --from that is not a version", async () => {
     await projectWithDescribeBeforeStrict();
-    for (const argv of [["check", "--from", "six"], ["check", "--from"], ["fix", "--from", "6.1"], ["check", "--from-host", "latest"]]) {
+    for (const argv of [
+      ["check", "--from", "six"],
+      ["check", "--from"],
+      ["fix", "--from", "6.1"],
+      ["check", "--from-host", "latest"],
+    ]) {
       const { code, report, stderr } = await run(argv);
       expect(code).toBe(2);
       expect(report).toBeUndefined();
@@ -100,7 +144,9 @@ describe("since on the built-in rules", () => {
   it("warns about a --from-host when no host plugin owns the project", async () => {
     await projectWithDescribeBeforeStrict();
     const { report } = await run(["check", "--from-host", "3.0.1"]);
-    expect(report?.findings.find((f) => f.rule === "upgrade/from")?.message).toContain("no host plugin owns this project");
+    expect(report?.findings.find((f) => f.rule === "upgrade/from")?.message).toContain(
+      "no host plugin owns this project",
+    );
     expect(rulesOf(report)).toContain("zod/describe-order");
   });
 });
@@ -130,7 +176,10 @@ describe("the built-in rule lists", () => {
 describe("since on a plugin's rules", () => {
   it("runs every plugin rule without --from-host, even under --from", async () => {
     await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
-    const { report } = await run(["check", "--from", `${SOURCE_MAJOR}.0.1`], [hostPlugin([hostRule("host/old", "3.0.0"), hostRule("host/any")])]);
+    const { report } = await run(
+      ["check", "--from", `${SOURCE_MAJOR}.0.1`],
+      [hostPlugin([hostRule("host/old", "3.0.0"), hostRule("host/any")])],
+    );
     expect(rulesOf(report)).toEqual(expect.arrayContaining(["host/old", "host/any"]));
   });
 
@@ -168,15 +217,24 @@ describe("a project below the source major", () => {
   }
 
   it("is refused by every command when its package.json declares an older major and nothing is installed", async () => {
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": `^${SOURCE_MAJOR - 1}.8.1` } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": `^${SOURCE_MAJOR - 1}.8.1` } }),
+    );
     for (const name of ["check", "fix", "data", "migrate"]) await expectRefused([name], SOURCE_MAJOR - 1);
   });
 
   it("is refused when the installed core is an older major, whatever the declared range says", async () => {
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE } }),
+    );
     const installed = join(dir, "node_modules", "@michaelthielemann", "kestrel");
     await mkdir(installed, { recursive: true });
-    await writeFile(join(installed, "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel", version: `${SOURCE_MAJOR - 1}.8.1` }));
+    await writeFile(
+      join(installed, "package.json"),
+      JSON.stringify({ name: "@michaelthielemann/kestrel", version: `${SOURCE_MAJOR - 1}.8.1` }),
+    );
     await expectRefused(["check"], SOURCE_MAJOR - 1);
   });
 
@@ -187,7 +245,8 @@ describe("a project below the source major", () => {
 
   it("is not refused from the source major on", async () => {
     await projectWithDescribeBeforeStrict();
-    for (const argv of [["check"], ["check", "--from", `${SOURCE_MAJOR}.0.0`]]) expect((await run(argv)).code, argv.join(" ")).not.toBe(2);
+    for (const argv of [["check"], ["check", "--from", `${SOURCE_MAJOR}.0.0`]])
+      expect((await run(argv)).code, argv.join(" ")).not.toBe(2);
   });
 });
 

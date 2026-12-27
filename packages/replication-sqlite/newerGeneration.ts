@@ -5,12 +5,24 @@ import type { OtherWriters } from "./otherWriters.ts";
 
 /** The generation a start takes that rebuilds a missing file, and a restore that names none: of those with a snapshot in `points`, taken at or before `until` when that is given, the one whose name sorts last. Null without one. */
 export function newestGeneration(points: readonly Point[], until = Number.POSITIVE_INFINITY): string | null {
-  return points.filter((point) => point.kind === "snapshot" && point.at <= until).map((point) => point.generation).sort().at(-1) ?? null;
+  return (
+    points
+      .filter((point) => point.kind === "snapshot" && point.at <= until)
+      .map((point) => point.generation)
+      .sort()
+      .at(-1) ?? null
+  );
 }
 
 /** The generations named by their time alone that `listing` shows with `origin.json` but without a snapshot, and that sort after `newest`, its {@link newestGeneration}. A start lists again until the snapshot shows, and refuses to start without it. */
 export function placedWithoutSnapshot(listing: ReplicaListing, newest: string | null): string[] {
-  return [...listing.markers].filter(([generation, markers]) => namedByTimeAlone(generation) && markers.has("origin") && (newest === null || generation > newest)).map(([generation]) => generation).sort();
+  return [...listing.markers]
+    .filter(
+      ([generation, markers]) =>
+        namedByTimeAlone(generation) && markers.has("origin") && (newest === null || generation > newest),
+    )
+    .map(([generation]) => generation)
+    .sort();
 }
 
 /** A start on an empty disk takes `generation`. A snapshot of this process then takes its place, and a start no longer uses it. Times are epoch milliseconds. */
@@ -55,20 +67,37 @@ export const NEWER_GENERATION_SCHEMA = {
   oneOf: [
     checked({ type: "string" }, { at: TIME, origin: { type: "string", enum: ["other-process", "placed-restore"] } }),
     checked({ type: "null" }),
-    { type: "object", properties: { replicaChecked: { type: "boolean", enum: [false] }, reason: { type: "string", enum: ["listing-failed", "listing-slow", "local-start"] } }, required: ["replicaChecked", "reason"] },
+    {
+      type: "object",
+      properties: {
+        replicaChecked: { type: "boolean", enum: [false] },
+        reason: { type: "string", enum: ["listing-failed", "listing-slow", "local-start"] },
+      },
+      required: ["replicaChecked", "reason"],
+    },
   ],
 };
 
 /** Reads the {@link NewerGeneration} from `latest`, compared with what this process wrote or was restored from, which `others` knows. A snapshot of this process counts once the store has acknowledged it. */
-export function newerGenerationIn(latest: LatestListing, others: Pick<OtherWriters, "isNewer" | "isOwn">): NewerGeneration {
+export function newerGenerationIn(
+  latest: LatestListing,
+  others: Pick<OtherWriters, "isNewer" | "isOwn">,
+): NewerGeneration {
   if (typeof latest === "string") return { replicaChecked: false, reason: latest };
   const { listing, at: listedAt } = latest;
   const newest = newestGeneration(listing.points.filter((point) => !others.isOwn(point.generation)));
   const generation = placedWithoutSnapshot(listing, newest).at(-1) ?? newest;
   const points = listing.points.filter((point) => point.generation === generation);
-  if (generation === null || !others.isNewer(generation, points.find((point) => point.kind === "snapshot")?.key)) return { replicaChecked: true, listedAt, generation: null };
+  if (generation === null || !others.isNewer(generation, points.find((point) => point.kind === "snapshot")?.key))
+    return { replicaChecked: true, listedAt, generation: null };
   const placed = namedByTimeAlone(generation) && listing.markers.get(generation)?.has("origin") === true;
-  return { replicaChecked: true, listedAt, generation, at: Math.max(snapshotTime(generation), ...points.map((point) => point.at)), origin: placed ? "placed-restore" : "other-process" };
+  return {
+    replicaChecked: true,
+    listedAt,
+    generation,
+    at: Math.max(snapshotTime(generation), ...points.map((point) => point.at)),
+    origin: placed ? "placed-restore" : "other-process",
+  };
 }
 
 /** What a caller of `replication.snapshot` can say. */
@@ -89,8 +118,13 @@ export function unexpectedGeneration(found: NewerGeneration, expected: string | 
   if (!found.replicaChecked || found.generation === null || found.generation === expected) return null;
   const { generation, at, origin } = found;
   const whose = origin === "placed-restore" ? "a placed restore" : "a generation of another process";
-  return customFailure("NEWER_GENERATION", 409, `replication/sqlite: no snapshot was taken, because the replica holds ${generation}, ${whose} that is newer than the newest one of this process and that the caller did not name; a start on an empty disk restores it, and a snapshot would have taken its place`, {
-    details: { generation, at, origin },
-    hint: `decide which data is to go on; to go on with that of this process, call replication.snapshot again with expectedNewerGeneration ${JSON.stringify(generation)}: a start then no longer restores ${generation}, and what only that one holds is not in this database, but stays restorable by its name until the retention removes it`,
-  });
+  return customFailure(
+    "NEWER_GENERATION",
+    409,
+    `replication/sqlite: no snapshot was taken, because the replica holds ${generation}, ${whose} that is newer than the newest one of this process and that the caller did not name; a start on an empty disk restores it, and a snapshot would have taken its place`,
+    {
+      details: { generation, at, origin },
+      hint: `decide which data is to go on; to go on with that of this process, call replication.snapshot again with expectedNewerGeneration ${JSON.stringify(generation)}: a start then no longer restores ${generation}, and what only that one holds is not in this database, but stays restorable by its name until the retention removes it`,
+    },
+  );
 }

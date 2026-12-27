@@ -16,11 +16,27 @@ import type { Media } from "./impl.ts";
 function memoryBlobs(): Blobstore {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
   return {
-    async put(key, data, options) { blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" }); return ok(); },
-    async get(key) { return ok(blobs.get(key)?.data ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (!b) return err(failure("NOT_FOUND", `${from} not found`)); blobs.set(to, b); blobs.delete(from); return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength }))); },
+    async put(key, data, options) {
+      blobs.set(key, { data, contentType: options?.contentType ?? "application/octet-stream" });
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key)?.data ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (!b) return err(failure("NOT_FOUND", `${from} not found`));
+      blobs.set(to, b);
+      blobs.delete(from);
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.data.byteLength })));
+    },
   };
 }
 
@@ -47,11 +63,21 @@ async function instance(overrides: Record<string, unknown> = {}): Promise<Media>
 }
 
 async function put(media: Media, filename: string, folder = ""): Promise<string> {
-  return expectOk(await media.upload({ filename, contentType: "image/png", data: new Uint8Array([filename.length, 1]) }, folder)).item.id;
+  return expectOk(
+    await media.upload({ filename, contentType: "image/png", data: new Uint8Array([filename.length, 1]) }, folder),
+  ).item.id;
 }
 
-function run(media: Media, steps: string[], input: Parameters<typeof runPipeline>[1] = {}, extra: Record<string, (ctx: Context) => Promise<ReturnType<typeof ok<Context>>>> = {}) {
-  return runPipeline(definePipeline({ name: "test", steps }), input, { modules: [{ module, instance: media }], steps: extra });
+function run(
+  media: Media,
+  steps: string[],
+  input: Parameters<typeof runPipeline>[1] = {},
+  extra: Record<string, (ctx: Context) => Promise<ReturnType<typeof ok<Context>>>> = {},
+) {
+  return runPipeline(definePipeline({ name: "test", steps }), input, {
+    modules: [{ module, instance: media }],
+    steps: extra,
+  });
 }
 
 const tooMany = Array.from({ length: 201 }, (_, i) => `id-${i}`);
@@ -71,7 +97,12 @@ describe("media/default trash steps", () => {
     const id = await put(media, "a.png");
     const res = await run(media, ["media.trash"], { body: { ids: [id, "no-such-id"] } });
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ ids: [id], unchanged: [], skipped: [{ id: "no-such-id", reason: "not_found" }], trashVersions: { [id]: 1 } });
+    expect(res.result).toEqual({
+      ids: [id],
+      unchanged: [],
+      skipped: [{ id: "no-such-id", reason: "not_found" }],
+      trashVersions: { [id]: 1 },
+    });
     expect(expectOk(await media.get(id))).toBeNull();
     const again = await run(media, ["media.trash"], { body: { ids: [id] } });
     expect(again.result).toEqual({ ids: [id], unchanged: [id], skipped: [], trashVersions: { [id]: 1 } });
@@ -103,7 +134,13 @@ describe("media/default trash steps", () => {
     await put(media, "a.png");
     const res = await run(media, ["media.restore"], { body: { ids: [id] } });
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ ids: [id], unchanged: [], skipped: [], renamed: [{ id, from: "a.png", to: "a-2.png" }], trashVersions: { [id]: 2 } });
+    expect(res.result).toEqual({
+      ids: [id],
+      unchanged: [],
+      skipped: [],
+      renamed: [{ id, from: "a.png", to: "a-2.png" }],
+      trashVersions: { [id]: 2 },
+    });
   });
 
   it("media.listTrash pages the trash with trashedAt and expiresAt and no public path", async () => {
@@ -149,10 +186,16 @@ describe("media/default purge steps", () => {
     const gone = await put(media, "gone.png");
     const kept = await put(media, "kept.png");
     expectOk(await media.trash([gone, kept]));
-    const filtered = { "filter.drop": async (ctx: Context) => ok({ ...ctx, result: { ids: [gone, ...tooMany], skipped: [{ id: kept, reason: "referenced" }] } }) };
+    const filtered = {
+      "filter.drop": async (ctx: Context) =>
+        ok({ ...ctx, result: { ids: [gone, ...tooMany], skipped: [{ id: kept, reason: "referenced" }] } }),
+    };
     const purged = await run(media, ["filter.drop", "media.purge"], {}, filtered);
     expect(purged.status).toBe(200);
-    const result = boundaryCast<{ ids: string[]; skipped: Array<{ id: string; reason: string }> }>(purged.result, "host");
+    const result = boundaryCast<{ ids: string[]; skipped: Array<{ id: string; reason: string }> }>(
+      purged.result,
+      "host",
+    );
     expect(result.ids).toEqual([gone]);
     expect(result.skipped[0]).toEqual({ id: kept, reason: "referenced" });
     expect(result.skipped).toHaveLength(202);
@@ -184,7 +227,12 @@ describe("media/default media.removeTrashed", () => {
   it("refuses an item that is not in the trash with a reason of its own and leaves it as it is", async () => {
     const media = await instance();
     const id = await put(media, "a.png");
-    expect(await remove(media, id)).toMatchObject({ status: 409, code: "CONFLICT", step: "media.removeTrashed", details: { reason: "not-trashed" } });
+    expect(await remove(media, id)).toMatchObject({
+      status: 409,
+      code: "CONFLICT",
+      step: "media.removeTrashed",
+      details: { reason: "not-trashed" },
+    });
     expect(expectOk(await media.get(id))).toMatchObject({ filename: "a.png" });
   });
 
@@ -203,8 +251,13 @@ describe("media/default media.removeTrashed", () => {
 
 describe("media/default describe: remove stays the final delete", () => {
   it("keeps the summaries of remove and removeFolder", () => {
-    const described = module.describe!({ publicCopyEnabled: () => false, listLimits: () => ({ max: 200, fallback: 200 }) });
-    expect(described.remove?.summary).toBe("Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep");
+    const described = module.describe!({
+      publicCopyEnabled: () => false,
+      listLimits: () => ({ max: 200, fallback: 200 }),
+    });
+    expect(described.remove?.summary).toBe(
+      "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep",
+    );
     expect(described.removeFolder?.summary).toBe("Delete a folder and everything in it (each item as media.remove)");
   });
 });

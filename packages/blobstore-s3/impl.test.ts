@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { describe, it, expect, vi } from "vitest";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { blobstoreContractTests } from "@michaelthielemann/kestrel-contracts/blobstore.contract.test";
@@ -13,7 +20,10 @@ function fakeS3(): S3Like & { objects: Map<string, { data: Uint8Array; contentTy
     objects,
     async send(command) {
       if (command instanceof PutObjectCommand) {
-        objects.set(command.input.Key ?? "", { data: new Uint8Array(boundaryCast<Uint8Array>(command.input.Body, "host")), contentType: command.input.ContentType ?? "" });
+        objects.set(command.input.Key ?? "", {
+          data: new Uint8Array(boundaryCast<Uint8Array>(command.input.Body, "host")),
+          contentType: command.input.ContentType ?? "",
+        });
         return {};
       }
       if (command instanceof GetObjectCommand) {
@@ -27,13 +37,21 @@ function fakeS3(): S3Like & { objects: Map<string, { data: Uint8Array; contentTy
       }
       if (command instanceof ListObjectsV2Command) {
         const prefix = command.input.Prefix ?? "";
-        return { Contents: [...objects].filter(([k]) => k.startsWith(prefix)).map(([Key, v]) => ({ Key, Size: v.data.byteLength })) };
+        return {
+          Contents: [...objects]
+            .filter(([k]) => k.startsWith(prefix))
+            .map(([Key, v]) => ({ Key, Size: v.data.byteLength })),
+        };
       }
       if (command instanceof CopyObjectCommand) {
         const [, path = ""] = (command.input.CopySource ?? "").split(/\/(.*)/s);
-        const source = path.split("/").map((segment) => decodeURIComponent(segment)).join("/");
+        const source = path
+          .split("/")
+          .map((segment) => decodeURIComponent(segment))
+          .join("/");
         const obj = objects.get(source);
-        if (!obj) throw Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey", $metadata: { httpStatusCode: 404 } });
+        if (!obj)
+          throw Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey", $metadata: { httpStatusCode: 404 } });
         objects.set(command.input.Key ?? "", { ...obj });
         return {};
       }
@@ -43,14 +61,21 @@ function fakeS3(): S3Like & { objects: Map<string, { data: Uint8Array; contentTy
 }
 
 function failingS3(error: unknown): S3Like {
-  return { async send() { throw error; } };
+  return {
+    async send() {
+      throw error;
+    },
+  };
 }
 
 const withFake = async () => createBlobstoreS3({ bucket: "b", prefix: "site/" }, fakeS3());
 
-const s3Error = (name: string, status: number): Error => Object.assign(new Error("boom"), { name, $metadata: { httpStatusCode: status } });
+const s3Error = (name: string, status: number): Error =>
+  Object.assign(new Error("boom"), { name, $metadata: { httpStatusCode: status } });
 
-blobstoreContractTests(withFake, async () => createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(s3Error("AccessDenied", 403))));
+blobstoreContractTests(withFake, async () =>
+  createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(s3Error("AccessDenied", 403))),
+);
 
 describe("blobstore/s3", () => {
   it("prefixes every key", async () => {
@@ -77,7 +102,10 @@ describe("blobstore/s3", () => {
   });
 
   it("reports a copy that 404s as NOT_FOUND, however the SDK names it", async () => {
-    const missing = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("boom"), { name: "NotFound", $metadata: { httpStatusCode: 404 } })));
+    const missing = createBlobstoreS3(
+      { bucket: "b", prefix: "" },
+      failingS3(Object.assign(new Error("boom"), { name: "NotFound", $metadata: { httpStatusCode: 404 } })),
+    );
     expect(expectErr(await missing.move("a.png", "b.png"), "NOT_FOUND").message).toMatch(/not found/);
   });
 
@@ -89,28 +117,46 @@ describe("blobstore/s3", () => {
     ["InvalidRequest", 400, "storage-unknown", "cause unknown"],
     ["PermanentRedirect", 301, "storage-misconfigured", "wrong region, endpoint or TLS setup"],
     ["NotImplemented", 501, "storage-unsupported", "operation not supported by the storage"],
-  ])("answers %s as a TRANSIENT Err that is not retryable, with the reason in the text and the call in the cause", async (name, status, reason, text) => {
-    const cause = s3Error(name, status);
-    const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(cause));
-    const answers = [
-      ["could not write the file", 'PutObject "site/k"', await store.put("k", new Uint8Array([1]))],
-      ["could not read the file", 'GetObject "site/k"', await store.get("k")],
-      ["could not remove the file", 'DeleteObject "site/k"', await store.remove("k")],
-      ["could not move the file", 'CopyObject "site/k" to "site/to"', await store.move("k", "to")],
-      ["could not list the files", 'ListObjectsV2 "site/k/"', await store.list("k/")],
-    ] as const;
-    for (const [what, call, answer] of answers) {
-      const error = expectErr<unknown, BlobstoreError>(answer, "TRANSIENT");
-      expect(error).toMatchObject({ message: `blobstore/s3: ${what}: ${text}`, status: 503, retryable: false, details: { reason } });
-      expect(error.cause).toMatchObject({ message: call, cause });
-    }
-  });
+  ])(
+    "answers %s as a TRANSIENT Err that is not retryable, with the reason in the text and the call in the cause",
+    async (name, status, reason, text) => {
+      const cause = s3Error(name, status);
+      const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, failingS3(cause));
+      const answers = [
+        ["could not write the file", 'PutObject "site/k"', await store.put("k", new Uint8Array([1]))],
+        ["could not read the file", 'GetObject "site/k"', await store.get("k")],
+        ["could not remove the file", 'DeleteObject "site/k"', await store.remove("k")],
+        ["could not move the file", 'CopyObject "site/k" to "site/to"', await store.move("k", "to")],
+        ["could not list the files", 'ListObjectsV2 "site/k/"', await store.list("k/")],
+      ] as const;
+      for (const [what, call, answer] of answers) {
+        const error = expectErr<unknown, BlobstoreError>(answer, "TRANSIENT");
+        expect(error).toMatchObject({
+          message: `blobstore/s3: ${what}: ${text}`,
+          status: 503,
+          retryable: false,
+          details: { reason },
+        });
+        expect(error.cause).toMatchObject({ message: call, cause });
+      }
+    },
+  );
 
   it("says that the copy stays when only the delete of a move is refused", async () => {
     const s3 = fakeS3();
-    const store = createBlobstoreS3({ bucket: "b", prefix: "" }, { send: (command) => (command instanceof DeleteObjectCommand ? Promise.reject(s3Error("AccessDenied", 403)) : s3.send(command)) });
+    const store = createBlobstoreS3(
+      { bucket: "b", prefix: "" },
+      {
+        send: (command) =>
+          command instanceof DeleteObjectCommand ? Promise.reject(s3Error("AccessDenied", 403)) : s3.send(command),
+      },
+    );
     expectOk(await store.put("a", new Uint8Array([1])));
-    expect(expectErr(await store.move("a", "b"), "TRANSIENT")).toMatchObject({ message: "blobstore/s3: copied the file, could not remove the original: access denied", retryable: false, cause: { message: 'DeleteObject "a", copied to "b"' } });
+    expect(expectErr(await store.move("a", "b"), "TRANSIENT")).toMatchObject({
+      message: "blobstore/s3: copied the file, could not remove the original: access denied",
+      retryable: false,
+      cause: { message: 'DeleteObject "a", copied to "b"' },
+    });
   });
 
   it("rejects empty and absolute keys", async () => {
@@ -123,15 +169,25 @@ describe("blobstore/s3", () => {
   });
 
   it("sets a connect timeout, an idle socket timeout and a retry limit on the client", () => {
-    expect(clientOptions({ bucket: "b", prefix: "", timeoutMs: 1234, maxAttempts: 7 })).toMatchObject({ maxAttempts: 7, requestHandler: { connectionTimeout: 1234, socketTimeout: 1234 } });
+    expect(clientOptions({ bucket: "b", prefix: "", timeoutMs: 1234, maxAttempts: 7 })).toMatchObject({
+      maxAttempts: 7,
+      requestHandler: { connectionTimeout: 1234, socketTimeout: 1234 },
+    });
     expect(clientOptions({ bucket: "b", prefix: "" }).requestHandler).not.toHaveProperty("requestTimeout");
-    expect(clientOptions({ bucket: "b", prefix: "" })).toMatchObject({ maxAttempts: DEFAULT_MAX_ATTEMPTS, requestHandler: { connectionTimeout: DEFAULT_TIMEOUT_MS, socketTimeout: DEFAULT_TIMEOUT_MS } });
+    expect(clientOptions({ bucket: "b", prefix: "" })).toMatchObject({
+      maxAttempts: DEFAULT_MAX_ATTEMPTS,
+      requestHandler: { connectionTimeout: DEFAULT_TIMEOUT_MS, socketTimeout: DEFAULT_TIMEOUT_MS },
+    });
   });
 
   it("leaves the SDK's request checksum behaviour alone unless asked", () => {
     expect(clientOptions({ bucket: "b", prefix: "" })).not.toHaveProperty("requestChecksumCalculation");
-    expect(clientOptions({ bucket: "b", prefix: "", requestChecksumCalculation: "WHEN_REQUIRED" })).toMatchObject({ requestChecksumCalculation: "WHEN_REQUIRED" });
-    expect(clientOptions({ bucket: "b", prefix: "", requestChecksumCalculation: "WHEN_SUPPORTED" })).toMatchObject({ requestChecksumCalculation: "WHEN_SUPPORTED" });
+    expect(clientOptions({ bucket: "b", prefix: "", requestChecksumCalculation: "WHEN_REQUIRED" })).toMatchObject({
+      requestChecksumCalculation: "WHEN_REQUIRED",
+    });
+    expect(clientOptions({ bucket: "b", prefix: "", requestChecksumCalculation: "WHEN_SUPPORTED" })).toMatchObject({
+      requestChecksumCalculation: "WHEN_SUPPORTED",
+    });
   });
 
   it("close() destroys a real S3Client, and is a no-op for a stub client", () => {
@@ -159,8 +215,13 @@ describe("blobstore/s3", () => {
 
     for (const [label, shape] of cases) {
       it(`put/get/remove/list answer TRANSIENT on ${label}`, async () => {
-        const store = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("boom"), shape)));
-        expect(expectErr(await store.put("k", new Uint8Array(), { contentType: "text/plain" }), "TRANSIENT").retryable).toBe(true);
+        const store = createBlobstoreS3(
+          { bucket: "b", prefix: "" },
+          failingS3(Object.assign(new Error("boom"), shape)),
+        );
+        expect(
+          expectErr(await store.put("k", new Uint8Array(), { contentType: "text/plain" }), "TRANSIENT").retryable,
+        ).toBe(true);
         expectErr(await store.get("k"), "TRANSIENT");
         expectErr(await store.remove("k"), "TRANSIENT");
         expectErr(await store.list(""), "TRANSIENT");
@@ -168,7 +229,10 @@ describe("blobstore/s3", () => {
     }
 
     it("move answers TRANSIENT when the copy step fails transiently", async () => {
-      const store = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("boom"), { $metadata: { httpStatusCode: 503 } })));
+      const store = createBlobstoreS3(
+        { bucket: "b", prefix: "" },
+        failingS3(Object.assign(new Error("boom"), { $metadata: { httpStatusCode: 503 } })),
+      );
       expectErr(await store.move("a", "b"), "TRANSIENT");
     });
 
@@ -178,7 +242,8 @@ describe("blobstore/s3", () => {
       expectOk(await store.put("a", new Uint8Array([1]), { contentType: "text/plain" }));
       const original = s3.send.bind(s3);
       s3.send = async (command) => {
-        if (command instanceof DeleteObjectCommand) throw Object.assign(new Error("boom"), { $metadata: { httpStatusCode: 500 } });
+        if (command instanceof DeleteObjectCommand)
+          throw Object.assign(new Error("boom"), { $metadata: { httpStatusCode: 500 } });
         return original(command);
       };
       expectErr(await store.move("a", "b"), "TRANSIENT");
@@ -186,13 +251,25 @@ describe("blobstore/s3", () => {
   });
 
   it("remove treats NoSuchKey as done, and a missing bucket as a failure", async () => {
-    const answering = (name: string) => createBlobstoreS3({ bucket: "b", prefix: "p/" }, { send: async () => Promise.reject(Object.assign(new Error(name), { name, $metadata: { httpStatusCode: 404 } })) });
+    const answering = (name: string) =>
+      createBlobstoreS3(
+        { bucket: "b", prefix: "p/" },
+        {
+          send: async () =>
+            Promise.reject(Object.assign(new Error(name), { name, $metadata: { httpStatusCode: 404 } })),
+        },
+      );
     expectOk(await answering("NoSuchKey").remove("a"));
-    expect(expectErr(await answering("NoSuchBucket").remove("a"), "TRANSIENT").details).toEqual({ reason: "storage-missing" });
+    expect(expectErr(await answering("NoSuchBucket").remove("a"), "TRANSIENT").details).toEqual({
+      reason: "storage-missing",
+    });
   });
 
   it("get treats NoSuchKey as Ok(null) rather than TRANSIENT", async () => {
-    const store = createBlobstoreS3({ bucket: "b", prefix: "" }, failingS3(Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" })));
+    const store = createBlobstoreS3(
+      { bucket: "b", prefix: "" },
+      failingS3(Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" })),
+    );
     expect(expectOk(await store.get("missing"))).toBeNull();
   });
 });
@@ -263,7 +340,10 @@ describe("blobstore/s3: a store that calls a too long part of a key an invalid n
   it("answers the reason of a too long name for a key with a part above 255 bytes", async () => {
     const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, refusing());
     const key = `${"a".repeat(256)}/index.html`;
-    expect(expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT")).toMatchObject({ retryable: false, details: { reason: "storage-name-too-long" } });
+    expect(expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT")).toMatchObject({
+      retryable: false,
+      details: { reason: "storage-name-too-long" },
+    });
     expect(expectOk(await store.get(key))).toBeNull();
     expectOk(await store.remove(key));
   });
@@ -271,7 +351,9 @@ describe("blobstore/s3: a store that calls a too long part of a key an invalid n
   it("does not call another invalid name too long", async () => {
     const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, refusing());
     const key = `${"a".repeat(255)}//index.html`;
-    expect(expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT").details).toEqual({ reason: "storage-unknown" });
+    expect(expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT").details).toEqual({
+      reason: "storage-unknown",
+    });
     expectErr(await store.get(key), "TRANSIENT");
     expectErr(await store.remove(key), "TRANSIENT");
   });

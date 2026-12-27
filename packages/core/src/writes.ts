@@ -11,7 +11,18 @@ export function writeRoot(path: string): string {
 }
 
 /** The context keys `createContext` always sets, whatever the trigger; a step may read one of them, or a dotted child, with no earlier writer. */
-export const CONTEXT_KEYS = ["payload", "headers", "files", "ip", "params", "body", "query", "requestId", "runId", "trigger"] as const;
+export const CONTEXT_KEYS = [
+  "payload",
+  "headers",
+  "files",
+  "ip",
+  "params",
+  "body",
+  "query",
+  "requestId",
+  "runId",
+  "trigger",
+] as const;
 
 export function overlaps(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);

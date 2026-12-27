@@ -19,11 +19,12 @@ export class Interrupted extends Error {
 
   readonly signal: "SIGINT" | "SIGTERM";
 
-  constructor(
-    signal: "SIGINT" | "SIGTERM",
-    detail?: string,
-  ) {
-    super(detail === undefined ? fixedText`interrupted by ${literal(signal)}` : fixedText`interrupted by ${literal(signal)}; ${detail}`);
+  constructor(signal: "SIGINT" | "SIGTERM", detail?: string) {
+    super(
+      detail === undefined
+        ? fixedText`interrupted by ${literal(signal)}`
+        : fixedText`interrupted by ${literal(signal)}; ${detail}`,
+    );
     this.signal = signal;
   }
 }
@@ -79,10 +80,14 @@ export class Interrupt {
     if (!this.signal.aborted) {
       await new Promise<void>((done) => {
         const timer = setTimeout(done, ARRIVAL_MS);
-        this.signal.addEventListener("abort", () => {
-          clearTimeout(timer);
-          done();
-        }, { once: true });
+        this.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            done();
+          },
+          { once: true },
+        );
       });
     }
     return this.#raise();
@@ -136,7 +141,8 @@ export class Interrupt {
 /** `store` with {@link Interrupt.check} before every operation. */
 export function interruptible(store: ObjectStore, interrupt: Interrupt): ObjectStore {
   const serverTime = store.serverTime?.bind(store);
-  const guarded = <A extends unknown[], R>(op: (...args: A) => Promise<R>) =>
+  const guarded =
+    <A extends unknown[], R>(op: (...args: A) => Promise<R>) =>
     async (...args: A): Promise<R> => {
       interrupt.check();
       return op(...args);
@@ -149,7 +155,9 @@ export function interruptible(store: ObjectStore, interrupt: Interrupt): ObjectS
     get: guarded((key: string) => store.get(key)),
     read: guarded((key: string, options?: { ifMatch?: string }) => store.read(key, options)),
     put: guarded((key: string, data: Uint8Array, options?: { contentType?: string }) => store.put(key, data, options)),
-    copy: guarded((sourceKey: string, key: string, options?: Parameters<ObjectStore["copy"]>[2]) => store.copy(sourceKey, key, options)),
+    copy: guarded((sourceKey: string, key: string, options?: Parameters<ObjectStore["copy"]>[2]) =>
+      store.copy(sourceKey, key, options),
+    ),
     delete: guarded((key: string) => store.delete(key)),
     ...(serverTime === undefined ? {} : { serverTime: guarded(serverTime) }),
   };

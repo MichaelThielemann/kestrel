@@ -10,7 +10,9 @@ const MISSING = `
   SELECT id FROM pages
   WHERE NOT EXISTS (SELECT 1 FROM references_index WHERE fromId = pages.id AND field = 'parent' AND toId = pages.parent)
 `;
-const MODEL: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", parent: { type: "ref", to: "pages" }, body: "json" } } } };
+const MODEL: ContentModel = {
+  types: { pages: { kind: "multi", fields: { title: "text", parent: { type: "ref", to: "pages" }, body: "json" } } },
+};
 const IMAGE = { plain: { type: "string" }, marked: { type: "string", "x-kestrel-ref": "files" } };
 
 function need<T>(result: Result<T, unknown>): T {
@@ -22,7 +24,11 @@ const [file = "", name = "", peers = "", image = "plain"] = process.argv.slice(2
 const db = createPersistenceSqlite({ file });
 const content = await createContentDefault(MODEL, db);
 const schema = { type: "object", properties: { image: image === "marked" ? IMAGE.marked : IMAGE.plain } };
-const refs = createReferencesDefault({ targets: { pages: { content: "pages" }, files: { collection: "files" } }, schemas: { "pages.body": { schema } } }, content, db);
+const refs = createReferencesDefault(
+  { targets: { pages: { content: "pages" }, files: { collection: "files" } }, schemas: { "pages.body": { schema } } },
+  content,
+  db,
+);
 need(await refs.reconcile());
 const ids = need(await content.list("pages", {}, { sort: { id: "asc" } })).items.map(({ id }) => id);
 

@@ -28,7 +28,13 @@ function memoryContent(model: ContentModel, now: () => number): Content {
     }
     stored.updatedAt = now();
   };
-  const view = (stored: Stored, locale: string): ContentDocument => ({ id: stored.id, createdAt: stored.createdAt, updatedAt: stored.updatedAt, ...stored.shared, ...stored.byLocale[locale] });
+  const view = (stored: Stored, locale: string): ContentDocument => ({
+    id: stored.id,
+    createdAt: stored.createdAt,
+    updatedAt: stored.updatedAt,
+    ...stored.shared,
+    ...stored.byLocale[locale],
+  });
   const unsupported = () => err(failure("VALIDATION", "not supported by this test double"));
 
   return {
@@ -75,7 +81,12 @@ describe("fakeWorkflow", () => {
   it("runs a schedule as the configured marker", async () => {
     let clock = 1_000;
     const content = memoryContent(WORKFLOW_TEST_MODEL, () => clock);
-    const fake = createFakeWorkflow({ content, definitions: WORKFLOW_TEST_DEFINITIONS, now: () => clock, scheduleMarker: "timer" });
+    const fake = createFakeWorkflow({
+      content,
+      definitions: WORKFLOW_TEST_DEFINITIONS,
+      now: () => clock,
+      scheduleMarker: "timer",
+    });
     const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
     const target = { collection: "notes", documentId: doc.id, locale: "de" };
     expectOk(await fake.workflow.schedule(target, "publish", 2_000, { id: "u1", name: "Ann" }));

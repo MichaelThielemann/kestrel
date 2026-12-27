@@ -3,7 +3,13 @@ import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { canonicalJson, normalizeReads } from "./dependencies.ts";
 
 const self = { type: "pages", docId: "p1" };
-const rules = { home: "home", slugField: "slug", prefixPrimary: false, fallback: true, filter: { status: "published" } };
+const rules = {
+  home: "home",
+  slugField: "slug",
+  prefixPrimary: false,
+  fallback: true,
+  filter: { status: "published" },
+};
 
 describe("delivery/static normalizeReads", () => {
   it("drops reads of the published document itself: its own writes publish it", () => {
@@ -12,7 +18,9 @@ describe("delivery/static normalizeReads", () => {
       { kind: "path", type: "pages", id: "p1", locale: "de", rules, path: "/" },
       { kind: "document", type: "pages", id: "p2", locale: "de" },
     ];
-    expect(normalizeReads(reads, self, 1000)).toEqual([{ kind: "document", depType: "pages", depId: "p2", depLocale: "de", filter: null, rules: null, path: null }]);
+    expect(normalizeReads(reads, self, 1000)).toEqual([
+      { kind: "document", depType: "pages", depId: "p2", depLocale: "de", filter: null, rules: null, path: null },
+    ]);
   });
 
   it("deduplicates: one document row per document whatever the locale, one query row per filter and locale", () => {

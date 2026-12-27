@@ -13,7 +13,15 @@ import { previousReleaseStart, startedPrevious } from "./previousStart.ts";
 import { replicaLag } from "./replicaLag.ts";
 import { endedOnlyBy, EndedOnlyByError } from "./startedByHand.ts";
 import { stoppedAfterRollback } from "./status.ts";
-import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePhase, type UpdateRun, type VerifyResult } from "./types.ts";
+import {
+  UPDATE_EXIT,
+  type RollbackResult,
+  type UpdateContext,
+  type UpdateOutcome,
+  type UpdatePhase,
+  type UpdateRun,
+  type VerifyResult,
+} from "./types.ts";
 import { rowsOf, type Written } from "./written.ts";
 
 /** Why an automatic rollback holds its run instead of going back. */
@@ -26,15 +34,26 @@ export interface RollbackHold {
 
 const UNTOUCHED = fixedText`nothing was rolled back automatically: the release was not stopped and nothing was changed`;
 
-const discards = (ctx: UpdateContext): string => fixedText`update rollback ${scopeOf(ctx)} reports what it discards, asks and takes a safety backup before it rolls back`;
+const discards = (ctx: UpdateContext): string =>
+  fixedText`update rollback ${scopeOf(ctx)} reports what it discards, asks and takes a safety backup before it rolls back`;
 
-const keeps = (ctx: UpdateContext): string => fixedText`update resume ${scopeOf(ctx)} verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
+const keeps = (ctx: UpdateContext): string =>
+  fixedText`update resume ${scopeOf(ctx)} verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
 
-const unprovenNext = (ctx: UpdateContext): string => fixedText`anything saved after that time and before the stop is lost either way; update rollback ${scopeOf(ctx)} asks before it discards what was written since, also "unsealed-stop" when its stop leaves no seal again, and takes a safety backup before it rolls back; update resume ${scopeOf(ctx)} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
+const unprovenNext = (ctx: UpdateContext): string =>
+  fixedText`anything saved after that time and before the stop is lost either way; update rollback ${scopeOf(ctx)} asks before it discards what was written since, also "unsealed-stop" when its stop leaves no seal again, and takes a safety backup before it rolls back; update resume ${scopeOf(ctx)} helps when the release starts now and stays up: it verifies the release again, and once that passes, update accept ${scopeOf(ctx)} keeps what it wrote`;
 
 function blocked(ctx: UpdateContext, cause: unknown): RollbackHold {
   const scope = scopeOf(ctx);
-  return { reason: new OpsError(fixedText` and the automatic rollback did not begin: ${describeFailure(cause)}; nothing was stopped or changed; once the cause is gone, update resume ${scope} verifies the release again and rolls it back when that fails and it wrote nothing, and update rollback ${scope} rolls it back without that verification`, 1, undefined, { cause }), resumable: true };
+  return {
+    reason: new OpsError(
+      fixedText` and the automatic rollback did not begin: ${describeFailure(cause)}; nothing was stopped or changed; once the cause is gone, update resume ${scope} verifies the release again and rolls it back when that fails and it wrote nothing, and update rollback ${scope} rolls it back without that verification`,
+      1,
+      undefined,
+      { cause },
+    ),
+    resumable: true,
+  };
 }
 
 type Unread = "newest" | "promoted" | "lag";
@@ -44,8 +63,15 @@ function unread(ctx: UpdateContext, cause: unknown, running: boolean | null, wha
   const resumable = running !== false;
   const damaged = what === "newest" && cause instanceof OpsError;
   const lasting = what === "lag" || (cause instanceof OpsError && !leavesReplicaOpen(cause));
-  const first = !lasting ? literal("once the replica can be read, ") : what === "promoted" ? literal("") : literal("after a new snapshot of the running app with replication.snapshot, ");
-  const unknown = running === null ? literal("whether an instance of the release runs could not be read; while one runs, ") : literal("");
+  const first = !lasting
+    ? literal("once the replica can be read, ")
+    : what === "promoted"
+      ? literal("")
+      : literal("after a new snapshot of the running app with replication.snapshot, ");
+  const unknown =
+    running === null
+      ? literal("whether an instance of the release runs could not be read; while one runs, ")
+      : literal("");
   const rollback = damaged
     ? fixedText`update rollback ${scope} asks before it goes back; while the replica cannot be read, it cannot list what is lost, and its safety backup holds no database`
     : what === "lag"
@@ -55,15 +81,30 @@ function unread(ctx: UpdateContext, cause: unknown, running: boolean | null, wha
   return { reason: new OpsError(message, 1, undefined, lasting ? {} : { cause }), resumable };
 }
 
-async function writtenNow(ctx: UpdateContext, start: { generation: string; since: number }, instanceState: readonly string[]): Promise<{ hold: RollbackHold } | { hold: null; running: boolean }> {
+async function writtenNow(
+  ctx: UpdateContext,
+  start: { generation: string; since: number },
+  instanceState: readonly string[],
+): Promise<{ hold: RollbackHold } | { hold: null; running: boolean }> {
   let replica: ReplicaCheck;
   try {
     replica = await readReplica(ctx, "rollback", { replaces: true });
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
-    return { hold: unread(ctx, cause, await ctx.target.status().then((status) => status.instances > 0, () => null), "newest") };
+    return {
+      hold: unread(
+        ctx,
+        cause,
+        await ctx.target.status().then(
+          (status) => status.instances > 0,
+          () => null,
+        ),
+        "newest",
+      ),
+    };
   }
-  if (replica.unreadable !== null) return { hold: unread(ctx, replica.unreadable.cause, replica.unreadable.running, "newest") };
+  if (replica.unreadable !== null)
+    return { hold: unread(ctx, replica.unreadable.cause, replica.unreadable.running, "newest") };
   const { running } = replica;
   let written: Written;
   try {
@@ -73,7 +114,14 @@ async function writtenNow(ctx: UpdateContext, start: { generation: string; since
     return { hold: unread(ctx, cause, running, "promoted") };
   }
   if (written.content.length === 0) return { hold: null, running };
-  return { hold: { reason: new OpsError(fixedText`, but the new release wrote since its start: ${rowsOf(written.loss, written.content)}; ${UNTOUCHED}; ${running ? literal("") : literal("once an instance of the release runs again, ")}${keeps(ctx)}; ${discards(ctx)}`), resumable: true } };
+  return {
+    hold: {
+      reason: new OpsError(
+        fixedText`, but the new release wrote since its start: ${rowsOf(written.loss, written.content)}; ${UNTOUCHED}; ${running ? literal("") : literal("once an instance of the release runs again, ")}${keeps(ctx)}; ${discards(ctx)}`,
+      ),
+      resumable: true,
+    },
+  };
 }
 
 /**
@@ -91,7 +139,12 @@ export async function automaticRollbackHold(ctx: UpdateContext, run: UpdateRun):
   if (run.cutoverBackup !== null) {
     try {
       const manifest = await readManifest(ctx, run.cutoverBackup);
-      if (manifest === null) throw new OpsError(fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete`, 1, run.cutoverBackup);
+      if (manifest === null)
+        throw new OpsError(
+          fixedText`the cutover backup ${literal(run.cutoverBackup)} does not exist or is incomplete`,
+          1,
+          run.cutoverBackup,
+        );
       await checkCutover(ctx, run, manifest);
     } catch (cause) {
       if (cause instanceof Interrupted) throw cause;
@@ -125,7 +178,12 @@ export interface FailedRun {
 
 /** The verdict of a verification that a failed start or a failed step stands in for. */
 export function failedStart(failure: string): VerifyResult {
-  return { verdict: "failed", checks: [{ name: "instance", hard: true, ok: false, detail: failure }], ready: { outcome: "not-ready", status: 0 }, ownGeneration: null };
+  return {
+    verdict: "failed",
+    checks: [{ name: "instance", hard: true, ok: false, detail: failure }],
+    ready: { outcome: "not-ready", status: 0 },
+    ownGeneration: null,
+  };
 }
 
 function neverSynced(backupId: string): string {
@@ -142,16 +200,38 @@ async function heldOrNull(ctx: UpdateContext, failed: FailedRun): Promise<Rollba
     if (interrupted) throw interrupted;
     return hold;
   } catch (error) {
-    if (error instanceof Interrupted) throw new Interrupted(error.signal, fixedText`${failed.what}; nothing was rolled back yet${literal(release)}; update resume ${scopeOf(ctx)} continues the run`);
+    if (error instanceof Interrupted)
+      throw new Interrupted(
+        error.signal,
+        fixedText`${failed.what}; nothing was rolled back yet${literal(release)}; update resume ${scopeOf(ctx)} continues the run`,
+      );
     throw error;
   }
 }
 
-async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun, cause: unknown, held: string): Promise<UpdateOutcome> {
+async function unfinished(
+  ctx: UpdateContext,
+  failed: FailedRun,
+  run: UpdateRun,
+  cause: unknown,
+  held: string,
+): Promise<UpdateOutcome> {
   const scope = scopeOf(ctx);
   const lost = literal("once the run goes on, it asks before it discards what the app saves after a start by hand");
-  if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${failed.what}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${lost}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${run.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}${held}`, cause);
-  if (cause instanceof EndedOnlyByError) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${failed.what}, and the automatic rollback stopped the app and did not finish: ${messageOf(cause)}${held}`, cause);
+  if (isClockRefusal(cause))
+    return outcomeOf(
+      ctx,
+      UPDATE_EXIT.refused,
+      fixedText`${failed.what}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${lost}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${run.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}${held}`,
+      cause,
+    );
+  if (cause instanceof EndedOnlyByError)
+    return outcomeOf(
+      ctx,
+      UPDATE_EXIT.refused,
+      fixedText`${failed.what}, and the automatic rollback stopped the app and did not finish: ${messageOf(cause)}${held}`,
+      cause,
+    );
   const attempt = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
   const reached = attempt === null ? "none" : previousReleaseStart(attempt);
   const state =
@@ -160,7 +240,12 @@ async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun,
       : reached === "starting"
         ? fixedText`it was starting the previous release, so the app may run or be stopped (the status of the target shows which); update resume ${scope} continues the rollback: it verifies that release while it runs, and otherwise runs the rollback again`
         : fixedText`the app stays stopped, and ${lost}; update resume ${scope} runs the rollback again`;
-  return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${failed.what}, and the automatic rollback did not finish: ${messageOf(cause)}; ${state}${held}`, cause);
+  return outcomeOf(
+    ctx,
+    UPDATE_EXIT.refused,
+    fixedText`${failed.what}, and the automatic rollback did not finish: ${messageOf(cause)}; ${state}${held}`,
+    cause,
+  );
 }
 
 /**
@@ -175,12 +260,20 @@ async function unfinished(ctx: UpdateContext, failed: FailedRun, run: UpdateRun,
 export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRun): Promise<UpdateOutcome> {
   const { what, phase } = failed;
   const verdict = failed.verdict ?? failedStart(failed.failure);
-  const record = (hold: Pick<RollbackHold, "resumable"> | null): Promise<void> => ctx.journal.record("verify", "done", { phase, verdict: verdict.verdict, checks: verdict.checks, ownGeneration: verdict.ownGeneration, ...(hold === null ? {} : { held: true, ...(hold.resumable ? { resumable: true } : {}) }) });
+  const record = (hold: Pick<RollbackHold, "resumable"> | null): Promise<void> =>
+    ctx.journal.record("verify", "done", {
+      phase,
+      verdict: verdict.verdict,
+      checks: verdict.checks,
+      ownGeneration: verdict.ownGeneration,
+      ...(hold === null ? {} : { held: true, ...(hold.resumable ? { resumable: true } : {}) }),
+    });
   const hold = await heldOrNull(ctx, failed);
   if (hold !== null || failed.verdict !== null) await record(hold);
   if (hold !== null) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what}${hold.reason.message}`, hold.reason);
   const run = failed.known(await readUpdateRun(ctx, ctx.run.id));
-  const manifest = run.cutoverBackup === null || newReleaseStart(run) === null ? null : await readManifest(ctx, run.cutoverBackup);
+  const manifest =
+    run.cutoverBackup === null || newReleaseStart(run) === null ? null : await readManifest(ctx, run.cutoverBackup);
   let kept = "";
   let held = "";
   if (manifest !== null) {
@@ -196,7 +289,12 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
         : unproven
           ? unprovenNext(ctx)
           : fixedText`${guard.wrote ? keeps(ctx) : fixedText`update resume ${scope} verifies the release again and rolls it back when that fails and it wrote nothing`}; ${discards(ctx)}`;
-      return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what} and the automatic rollback did not begin: ${guard.message}; ${next}`, guard.cause);
+      return outcomeOf(
+        ctx,
+        UPDATE_EXIT.refused,
+        fixedText`${what} and the automatic rollback did not begin: ${guard.message}; ${next}`,
+        guard.cause,
+      );
     }
     ({ discarded: kept, held } = guard);
     if (guard.backupId !== null && guard.neverSynced) kept = held = neverSynced(guard.backupId);
@@ -204,11 +302,27 @@ export async function rollBackAutomatically(ctx: UpdateContext, failed: FailedRu
   let ended: RollbackResult["ended"];
   try {
     const ends = await endedOnlyBy(ctx, run);
-    if (ends !== null) return await outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${what}, and the automatic rollback did not begin: ${ends.text}`);
+    if (ends !== null)
+      return await outcomeOf(
+        ctx,
+        UPDATE_EXIT.refused,
+        fixedText`${what}, and the automatic rollback did not begin: ${ends.text}`,
+      );
     ended = (await ctx.steps.rollback(ctx, run, { kind: "automatic", failure: failed.failure })).ended;
   } catch (caught) {
     return unfinished(ctx, failed, run, await failureOf(ctx, caught), held);
   }
-  if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`${stoppedAfterRollback(ctx, what, run.versions?.from ?? null)}${kept}`);
-  return outcomeOf(ctx, UPDATE_EXIT.rolledBack, run.cutoverBackup === null ? fixedText`${what} before its cutover backup; nothing was promoted, and the previous release runs again on the unchanged replica` : fixedText`${what}; rolled back to the cutover state${kept}`);
+  if (ended === "stopped")
+    return outcomeOf(
+      ctx,
+      UPDATE_EXIT.refused,
+      fixedText`${stoppedAfterRollback(ctx, what, run.versions?.from ?? null)}${kept}`,
+    );
+  return outcomeOf(
+    ctx,
+    UPDATE_EXIT.rolledBack,
+    run.cutoverBackup === null
+      ? fixedText`${what} before its cutover backup; nothing was promoted, and the previous release runs again on the unchanged replica`
+      : fixedText`${what}; rolled back to the cutover state${kept}`,
+  );
 }

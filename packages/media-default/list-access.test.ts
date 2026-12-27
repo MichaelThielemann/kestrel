@@ -15,11 +15,28 @@ import module, { configSchema } from "./module.ts";
 function blobstore(): Blobstore {
   const blobs = new Map<string, Uint8Array>();
   return {
-    async put(key, data) { blobs.set(key, data); return ok(); },
-    async get(key) { return ok(blobs.get(key) ?? null); },
-    async remove(key) { blobs.delete(key); return ok(); },
-    async move(from, to) { const b = blobs.get(from); if (b) { blobs.set(to, b); blobs.delete(from); } return ok(); },
-    async list(prefix) { return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength }))); },
+    async put(key, data) {
+      blobs.set(key, data);
+      return ok();
+    },
+    async get(key) {
+      return ok(blobs.get(key) ?? null);
+    },
+    async remove(key) {
+      blobs.delete(key);
+      return ok();
+    },
+    async move(from, to) {
+      const b = blobs.get(from);
+      if (b) {
+        blobs.set(to, b);
+        blobs.delete(from);
+      }
+      return ok();
+    },
+    async list(prefix) {
+      return ok([...blobs].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.byteLength })));
+    },
   };
 }
 
@@ -31,12 +48,17 @@ const rolesAuthz: Authz = {
 };
 
 async function steps(withAuthz: boolean) {
-  const providers = new Map<string, unknown>([[BLOBSTORE.name, blobstore()], [PERSISTENCE.name, createFakePersistence()], ...(withAuthz ? [[AUTHZ.name, rolesAuthz] as [string, unknown]] : [])]);
+  const providers = new Map<string, unknown>([
+    [BLOBSTORE.name, blobstore()],
+    [PERSISTENCE.name, createFakePersistence()],
+    ...(withAuthz ? [[AUTHZ.name, rolesAuthz] as [string, unknown]] : []),
+  ]);
   const instance = await module.setup(configSchema.parse({}), {
     get<T>(contract: Contract<T>): T {
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined =>
+      boundaryCast<T | undefined>(providers.get(contract.name), "host"),
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -55,7 +77,11 @@ const EDITOR: Identity = { id: "ed", claims: { roles: ["editor"] } };
 describe("media/default listing the library", () => {
   it("refuses an account without the list permission with 403, for the library and its folders", async () => {
     const s = await steps(true);
-    for (const step of [s.list, s.listFolders]) expect(expectErr(await step(as(ROLELESS)), "FORBIDDEN")).toMatchObject({ status: 403, message: "media/default: listing the library needs the permission media.list" });
+    for (const step of [s.list, s.listFolders])
+      expect(expectErr(await step(as(ROLELESS)), "FORBIDDEN")).toMatchObject({
+        status: 403,
+        message: "media/default: listing the library needs the permission media.list",
+      });
   });
 
   it("lists for an account holding the permission", async () => {

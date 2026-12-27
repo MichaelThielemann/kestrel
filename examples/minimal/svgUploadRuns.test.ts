@@ -79,7 +79,11 @@ const blobstore = (blobs: Map<string, Stored>, hooks: Booted["hooks"]) =>
           return ok();
         },
         async list(prefix) {
-          return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, blob]) => ({ key, size: blob.data.byteLength })));
+          return ok(
+            [...blobs]
+              .filter(([key]) => key.startsWith(prefix))
+              .map(([key, blob]) => ({ key, size: blob.data.byteLength })),
+          );
         },
       };
     },
@@ -106,13 +110,28 @@ const importer = defineModule({
   steps: () => ({
     fileFromEvent: async (ctx: Context) => {
       const { svg, filename } = boundaryCast<{ svg: string; filename: string }>(ctx.payload, "json");
-      return ok({ ...ctx, body: {}, files: [{ field: "file", filename, contentType: "image/svg+xml", data: new TextEncoder().encode(svg) }] });
+      return ok({
+        ...ctx,
+        body: {},
+        files: [{ field: "file", filename, contentType: "image/svg+xml", data: new TextEncoder().encode(svg) }],
+      });
     },
   }),
-  describe: () => ({ fileFromEvent: { summary: "Turn the event's SVG into the uploaded file", reads: ["payload"], writes: ["files", "body"] } }),
+  describe: () => ({
+    fileFromEvent: {
+      summary: "Turn the event's SVG into the uploaded file",
+      reads: ["payload"],
+      writes: ["files", "body"],
+    },
+  }),
 });
 
-async function bootMedia(options: { delivery: "direct" | "queue"; publicCopy: boolean; pipelines: PipelineDefinition[]; triggers?: KestrelConfigInput["triggers"] }): Promise<Booted> {
+async function bootMedia(options: {
+  delivery: "direct" | "queue";
+  publicCopy: boolean;
+  pipelines: PipelineDefinition[];
+  triggers?: KestrelConfigInput["triggers"];
+}): Promise<Booted> {
   const blobs = new Map<string, Stored>();
   const hooks: Booted["hooks"] = { beforePut: async () => null };
   let captured: Media | undefined;
@@ -124,7 +143,10 @@ async function bootMedia(options: { delivery: "direct" | "queue"; publicCopy: bo
       return instance;
     },
   });
-  const delivery = options.delivery === "direct" ? { use: "@michaelthielemann/kestrel-events-direct", config: {} } : { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0 } };
+  const delivery =
+    options.delivery === "direct"
+      ? { use: "@michaelthielemann/kestrel-events-direct", config: {} }
+      : { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0 } };
   const kestrel = await boot({
     config: {
       modules: [
@@ -133,7 +155,14 @@ async function bootMedia(options: { delivery: "direct" | "queue"; publicCopy: bo
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
         delivery,
         { use: "@michaelthielemann/kestrel-sanitize-svg", config: {} },
-        { use: "@michaelthielemann/kestrel-media-default", config: { allowedTypes: ["image/*"], deniedTypes: [], ...(options.publicCopy ? { publicCopy: { prefix: "site/" } } : {}) } },
+        {
+          use: "@michaelthielemann/kestrel-media-default",
+          config: {
+            allowedTypes: ["image/*"],
+            deniedTypes: [],
+            ...(options.publicCopy ? { publicCopy: { prefix: "site/" } } : {}),
+          },
+        },
         { use: "./importer.ts", config: {} },
       ],
       triggers: options.triggers ?? [],
@@ -185,7 +214,11 @@ const importMedia = definePipeline({ name: "importMedia", steps: ["media.upload"
 
 describe("media.upload marks an SVG as sanitised for its own run only", () => {
   it("forgets a run once its media.upload ends, whether it succeeds, answers an Err, throws or has its input refused", async () => {
-    const { kestrel, media, hooks } = await bootMedia({ delivery: "direct", publicCopy: false, pipelines: [uploadMedia] });
+    const { kestrel, media, hooks } = await bootMedia({
+      delivery: "direct",
+      publicCopy: false,
+      pipelines: [uploadMedia],
+    });
     const started: string[] = [];
     kestrel.observe({
       stepStart: (event) => {
@@ -214,9 +247,17 @@ describe("media.upload marks an SVG as sanitised for its own run only", () => {
 
   for (const delivery of ["direct", "queue"] as const) {
     it(`marks an SVG uploaded by a pipeline an event starts through events-${delivery}, and publishes it as image/svg+xml`, async () => {
-      const importOnEvent = definePipeline({ name: "importOnEvent", steps: ["probe.fileFromEvent", "sanitize.svg", "media.upload"] });
+      const importOnEvent = definePipeline({
+        name: "importOnEvent",
+        steps: ["probe.fileFromEvent", "sanitize.svg", "media.upload"],
+      });
       const serve = definePipeline({ name: "serveMediaFile", steps: ["media.serve"] });
-      const { kestrel, media, blobs } = await bootMedia({ delivery, publicCopy: true, pipelines: [importOnEvent, serve], triggers: [{ event: "svg.import.requested", pipeline: "importOnEvent" }] });
+      const { kestrel, media, blobs } = await bootMedia({
+        delivery,
+        publicCopy: true,
+        pipelines: [importOnEvent, serve],
+        triggers: [{ event: "svg.import.requested", pipeline: "importOnEvent" }],
+      });
       await kestrel.start();
       const triggers: string[] = [];
       kestrel.observe({
@@ -237,7 +278,11 @@ describe("media.upload marks an SVG as sanitised for its own run only", () => {
   }
 
   it("keeps a sanitising and a non-sanitising upload running at the same time apart, in both orders", async () => {
-    const { kestrel, hooks } = await bootMedia({ delivery: "direct", publicCopy: false, pipelines: [uploadMedia, importMedia] });
+    const { kestrel, hooks } = await bootMedia({
+      delivery: "direct",
+      publicCopy: false,
+      pipelines: [uploadMedia, importMedia],
+    });
     const gates = new Map<string, { reached: Deferred; open: Deferred }>();
     const gate = (marker: string): { reached: Deferred; open: Deferred } => {
       const created = { reached: deferred(), open: deferred() };
@@ -255,7 +300,10 @@ describe("media.upload marks an SVG as sanitised for its own run only", () => {
 
     const plainHeld = gate("/held-plain-1");
     const cleanHeld = gate("/held-clean-1");
-    const plain = kestrel.run("importMedia", { trigger: http, files: [svgFile("held-plain-1.svg"), svgFile("plain-2.svg")] });
+    const plain = kestrel.run("importMedia", {
+      trigger: http,
+      files: [svgFile("held-plain-1.svg"), svgFile("plain-2.svg")],
+    });
     await plainHeld.reached.promise;
     const clean = kestrel.run("uploadMedia", { trigger: http, files: [svgFile("held-clean-1.svg")] });
     await cleanHeld.reached.promise;
@@ -267,7 +315,10 @@ describe("media.upload marks an SVG as sanitised for its own run only", () => {
     expect(namesOf(cleanDone.result)).toEqual(["held-clean-1.svg"]);
 
     const cleanFirst = gate("/held-clean-2");
-    const clean2 = kestrel.run("uploadMedia", { trigger: http, files: [svgFile("held-clean-2.svg"), svgFile("clean-3.svg")] });
+    const clean2 = kestrel.run("uploadMedia", {
+      trigger: http,
+      files: [svgFile("held-clean-2.svg"), svgFile("clean-3.svg")],
+    });
     await cleanFirst.reached.promise;
     const plain2Done = await kestrel.run("importMedia", { trigger: http, files: [svgFile("plain-4.svg")] });
     cleanFirst.open.resolve();

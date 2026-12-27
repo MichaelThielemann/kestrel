@@ -32,7 +32,10 @@ function table(columns: string): void {
   db.close();
 }
 
-function model(fields: Record<string, { type?: FieldType; localized?: boolean }>, locales?: string[]): DataContentModel {
+function model(
+  fields: Record<string, { type?: FieldType; localized?: boolean }>,
+  locales?: string[],
+): DataContentModel {
   return { types: { pages: { fields } }, ...(locales === undefined ? {} : { locales }) };
 }
 
@@ -56,14 +59,27 @@ describe("data/column-type", () => {
 
   it("finds a text field stored as a number and a boolean stored as text", () => {
     table('"title" REAL, "flag" VARCHAR(10), "note" INTEGER');
-    const found = columnTypeFindings(file, model({ title: { type: "string" }, flag: { type: "boolean" }, note: { type: "json" } }));
+    const found = columnTypeFindings(
+      file,
+      model({ title: { type: "string" }, flag: { type: "boolean" }, note: { type: "json" } }),
+    );
     expect(found.map((f) => f.where.path)).toEqual(["pages.title", "pages.flag", "pages.note"]);
     expect(found[1]?.message).toContain("declared as boolean (INTEGER) but its column is stored as VARCHAR(10)");
   });
 
   it("leaves a column of the same kind, an untyped column and an orphan column alone", () => {
     table('"price" INTEGER, "open" REAL, "title" TEXT, "bare", "gone" TEXT');
-    expect(columnTypeFindings(file, model({ price: { type: "number" }, open: { type: "boolean" }, title: { type: "string" }, bare: { type: "number" } }))).toEqual([]);
+    expect(
+      columnTypeFindings(
+        file,
+        model({
+          price: { type: "number" },
+          open: { type: "boolean" },
+          title: { type: "string" },
+          bare: { type: "number" },
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it("reads one column per locale of a localized field and names the locale", () => {
@@ -119,12 +135,17 @@ describe("data/column-type in the data command", () => {
     const root = tempDir(".tmp-column-type-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-    await writeFile(join(root, "kestrel.config.ts"), `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`);
+    await writeFile(
+      join(root, "kestrel.config.ts"),
+      `export default { modules: [{ use: "@michaelthielemann/kestrel-content-default", config: ${JSON.stringify(config)} }], triggers: [] };\n`,
+    );
     return root;
   }
 
   it("reports a field of the content model whose column holds the other kind, and not the same model with matching columns", async () => {
-    const root = await projectRoot({ types: { pages: { kind: "multi", fields: { title: "text", price: { type: "number" }, views: "number" } } } });
+    const root = await projectRoot({
+      types: { pages: { kind: "multi", fields: { title: "text", price: { type: "number" }, views: "number" } } },
+    });
     table('"title" TEXT, "price" TEXT, "views" INTEGER');
     const result = await runDataStep(file, root);
     const found = result.report?.findings.filter((f) => f.rule === "data/column-type") ?? [];

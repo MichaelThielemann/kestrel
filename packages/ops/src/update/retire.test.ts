@@ -18,7 +18,10 @@ afterEach(async () => {
 
 const refusingDeletes = (store: ObjectStore): ObjectStore => ({
   ...store,
-  delete: (key) => (key.startsWith(`${LOCATION}updates/`) ? Promise.reject(new Error(`AccessDenied: no delete on ${key}`)) : store.delete(key)),
+  delete: (key) =>
+    key.startsWith(`${LOCATION}updates/`)
+      ? Promise.reject(new Error(`AccessDenied: no delete on ${key}`))
+      : store.delete(key),
 });
 
 const withoutDeleteRights = (ctx: UpdateContext): UpdateContext => ({ ...ctx, backups: refusingDeletes(ctx.backups) });
@@ -48,7 +51,12 @@ describe("retiring the previous releases after an update", () => {
     const s = await scenario();
     const older = randomUUID();
     s.h.target.droplets.set(older, { release: fakeRelease({ runtime: "5.7.0" }), createdAt: Date.now() - 86_400_000 });
-    s.h.target.revisions.unshift({ guid: randomUUID(), version: 0, droplet: older, createdAt: Date.now() - 86_400_000 });
+    s.h.target.revisions.unshift({
+      guid: randomUUID(),
+      version: 0,
+      droplet: older,
+      createdAt: Date.now() - 86_400_000,
+    });
     const deployed = await deployUntil(s, "verify");
     expect(deployed.end.verdict).toBe("passed");
     const key = LOCATION + updateKeys.droplet("prod", deployed.runId, s.previousDroplet);
@@ -65,9 +73,16 @@ describe("retiring the previous releases after an update", () => {
     expect(result.savedDroplet).toBe(updateKeys.droplet("prod", deployed.runId, s.previousDroplet));
     expect(savedFirst).toEqual([true, true]);
     expect((await target.listDroplets()).map((d) => d.guid)).toEqual([target.current]);
-    expect(result.revisions.sort()).toEqual(target.revisions.filter((r) => r.droplet === older || r.droplet === s.previousDroplet).map((r) => r.guid).sort());
+    expect(result.revisions.sort()).toEqual(
+      target.revisions
+        .filter((r) => r.droplet === older || r.droplet === s.previousDroplet)
+        .map((r) => r.guid)
+        .sort(),
+    );
     expect(result.revisions).toHaveLength(2);
-    expect(JSON.parse(new TextDecoder().decode((await s.h.store.get(key)) ?? new Uint8Array()))).toMatchObject({ runtime: "6.0.0" });
+    expect(JSON.parse(new TextDecoder().decode((await s.h.store.get(key)) ?? new Uint8Array()))).toMatchObject({
+      runtime: "6.0.0",
+    });
   });
 
   it("still deletes the old droplets when the target hands out no bits, and says that a later rollback cannot start them", async () => {
@@ -161,7 +176,9 @@ describe("retiring the previous releases after an update", () => {
     const warnings = s.h.output.warn.slice(warned);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`AccessDenied: no delete on ${LOCATION}${bits}`);
-    expect(warnings[0]).toContain(`kestrel backup prune --env prod removes it with credentials that may delete under ${LOCATION}updates/ once it is a day old: ${LOCATION}${bits}, ${configuration}`);
+    expect(warnings[0]).toContain(
+      `kestrel backup prune --env prod removes it with credentials that may delete under ${LOCATION}updates/ once it is a day old: ${LOCATION}${bits}, ${configuration}`,
+    );
     expect(await s.h.store.head(LOCATION + bits)).not.toBeNull();
     expect(await s.h.store.head(configuration)).not.toBeNull();
     expect((await obsoleteSavedCode(second.ctx)).map((info) => info.key)).toEqual([]);
@@ -173,7 +190,14 @@ describe("retiring the previous releases after an update", () => {
     await releaseUpdatePin(first.ctx, (await runOf(s, first.runId)).cutoverBackup ?? "", first.runId);
     const second = await deployUntil(s, "verify");
     const configuration = LOCATION + updateKeys.configuration("prod", first.runId);
-    const failingList = { ...second.ctx, backups: { ...second.ctx.backups, list: (prefix: string) => (prefix.includes("/droplet-") ? Promise.reject(new Error("listing failed")) : second.ctx.backups.list(prefix)) } };
+    const failingList = {
+      ...second.ctx,
+      backups: {
+        ...second.ctx.backups,
+        list: (prefix: string) =>
+          prefix.includes("/droplet-") ? Promise.reject(new Error("listing failed")) : second.ctx.backups.list(prefix),
+      },
+    };
     const result = await retire(failingList, await runOf(s, second.runId));
     expect(result.leftovers).toEqual([`${LOCATION}${updateKeys.droplets("prod", first.runId)}*`]);
     expect(await s.h.store.head(configuration)).toBeNull();
@@ -185,7 +209,9 @@ describe("retiring the previous releases after an update", () => {
     s.h.target.deleteDroplet = async () => {
       throw new Error("CF-NotAuthorized: you may not delete droplets");
     };
-    await expect(retire(withoutDeleteRights(deployed.ctx), await runOf(s, deployed.runId))).rejects.toThrow("CF-NotAuthorized");
+    await expect(retire(withoutDeleteRights(deployed.ctx), await runOf(s, deployed.runId))).rejects.toThrow(
+      "CF-NotAuthorized",
+    );
     expect(s.h.target.droplets.has(s.previousDroplet)).toBe(true);
   });
 });
@@ -204,7 +230,9 @@ describe("the droplet bits no rollback needs any more", () => {
     const result = await retire(withoutDeleteRights(retired.ctx), await runOf(s, second.runId));
     await retired.ctx.journal.record("retire", "done", { phase: "deploy", leftovers: result.leftovers });
     expect((await obsoleteSavedCode(retired.ctx)).map((info) => info.key)).toEqual([firstConfiguration, firstBits]);
-    const secondBits = (await s.h.store.list(LOCATION + updateKeys.droplets("prod", second.runId))).map((info) => info.key);
+    const secondBits = (await s.h.store.list(LOCATION + updateKeys.droplets("prod", second.runId))).map(
+      (info) => info.key,
+    );
     expect(secondBits).toHaveLength(1);
     await first.ctx.journal.finish(true, {});
     await retired.ctx.journal.finish(true, {});

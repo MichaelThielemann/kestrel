@@ -21,7 +21,9 @@ function databaseWithNulls(count: number): string {
   db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
   for (let i = 0; i < count; i++) db.exec("INSERT INTO notes (body) VALUES (NULL)");
   db.exec("PRAGMA writable_schema = ON");
-  db.exec("UPDATE sqlite_schema SET sql = 'CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)' WHERE name = 'notes'");
+  db.exec(
+    "UPDATE sqlite_schema SET sql = 'CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)' WHERE name = 'notes'",
+  );
   db.close();
   return file;
 }
@@ -33,7 +35,11 @@ describe("quickCheck", () => {
 
   it("names the first rows quick_check answers, and how many more there are", () => {
     const row = "NULL value in notes.body";
-    expect(quickCheck(databaseWithNulls(5))).toEqual({ ok: false, unreadable: false, reason: `${row}; ${row}; ${row} and 2 more` });
+    expect(quickCheck(databaseWithNulls(5))).toEqual({
+      ok: false,
+      unreadable: false,
+      reason: `${row}; ${row}; ${row} and 2 more`,
+    });
   });
 
   it("names why a file is no database", () => {
@@ -47,9 +53,19 @@ describe("quickCheck", () => {
   });
 
   it.each([
-    ["a full disk", Object.assign(new Error("ENOSPC: no space left on device, open"), { code: "ENOSPC" }), true, "ENOSPC: no space left on device, open"],
+    [
+      "a full disk",
+      Object.assign(new Error("ENOSPC: no space left on device, open"), { code: "ENOSPC" }),
+      true,
+      "ENOSPC: no space left on device, open",
+    ],
     ["an exhausted quota", quotaError("UNKNOWN", "open"), true, "no space left (UNKNOWN: unknown error, open)"],
-    ["an exhausted quota in SQLite", Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 778 }), true, "disk I/O error"],
+    [
+      "an exhausted quota in SQLite",
+      Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 778 }),
+      true,
+      "disk I/O error",
+    ],
     ["any other error", new Error("boom"), false, "boom"],
   ])("judges %s while it reads the file", (_name, thrown, unreadable, reason) => {
     const file = databaseWithNulls(0);

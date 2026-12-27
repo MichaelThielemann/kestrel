@@ -26,7 +26,8 @@ export const MARKUP_FORMATTING_LIMIT = 20_000;
 export const MARKUP_REASONS = {
   "markup-too-deep": "a text or a file has more elements inside each other than are read",
   "frames-too-complex": "the texts of a field have more iframe elements, and pieces of text in them, than are read",
-  "formatting-too-complex": "the texts of a field have formatting, such as bold or a link, around more paragraphs and other blocks than are read",
+  "formatting-too-complex":
+    "the texts of a field have formatting, such as bold or a link, around more paragraphs and other blocks than are read",
 } as const;
 
 export type MarkupReason = keyof typeof MARKUP_REASONS;
@@ -119,7 +120,21 @@ export function countFormatting(read: CleaningCount, elements: number): void {
   if (elements > 0 && read.formatting > MARKUP_FORMATTING_LIMIT) throw new MarkupRefused("formatting-too-complex");
 }
 
-const FORMATTING: ReadonlySet<string> = new Set(["b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"]);
+const FORMATTING: ReadonlySet<string> = new Set([
+  "b",
+  "big",
+  "code",
+  "em",
+  "font",
+  "i",
+  "nobr",
+  "s",
+  "small",
+  "strike",
+  "strong",
+  "tt",
+  "u",
+]);
 const WITHIN_A_LINE: ReadonlySet<string> = new Set(["br", "img", "mark", "span", "sub", "sup", "wbr"]);
 const MOST_ALIKE = 3;
 
@@ -220,9 +235,19 @@ export const MARKUP_FIXES: Readonly<Record<MarkupReason, string>> = {
  * not stored": `details` has the `reason`, the `field` of the body or the form, the `path` to the text or the file, the `locale` where one is given, the
  * `limit`, and with `markup-too-deep` as `depth` the first level that was not read any more.
  */
-export function markupFailure(effect: string, reason: MarkupReason, place: { field: string; path: string; locale?: string }, hint?: string): KestrelError<"VALIDATION"> {
+export function markupFailure(
+  effect: string,
+  reason: MarkupReason,
+  place: { field: string; path: string; locale?: string },
+  hint?: string,
+): KestrelError<"VALIDATION"> {
   return failure("VALIDATION", `${effect}, because it ${FOUND[reason]}, and ${EFFECTS[reason]}`, {
-    details: { reason, ...place, ...(reason === "markup-too-deep" ? { depth: MARKUP_DEPTH_LIMIT + 1 } : {}), limit: LIMITS[reason] },
+    details: {
+      reason,
+      ...place,
+      ...(reason === "markup-too-deep" ? { depth: MARKUP_DEPTH_LIMIT + 1 } : {}),
+      limit: LIMITS[reason],
+    },
     ...(hint === undefined ? {} : { hint }),
   });
 }
@@ -231,9 +256,19 @@ export function markupFailure(effect: string, reason: MarkupReason, place: { fie
  * The refusal by `source` of a document with a text in HTML that the rule of a field cannot read, as `documentGaps` and
  * `incompleteIn` of `./completeness.ts` throw it. `effect` says what the text does, such as "keeps pages/a from standing live".
  */
-export function unjudgedFailure(source: string, { reason, path, locale }: MarkupRefused, effect: string, hint?: string): KestrelError<"VALIDATION"> {
+export function unjudgedFailure(
+  source: string,
+  { reason, path, locale }: MarkupRefused,
+  effect: string,
+  hint?: string,
+): KestrelError<"VALIDATION"> {
   const field = (path.split("/")[1] ?? "").replaceAll("~1", "/").replaceAll("~0", "~");
-  return markupFailure(`${source}: the HTML at ${path}${locale === undefined ? "" : ` (${locale})`} ${effect}`, reason, { field, path, ...(locale === undefined ? {} : { locale }) }, hint);
+  return markupFailure(
+    `${source}: the HTML at ${path}${locale === undefined ? "" : ` (${locale})`} ${effect}`,
+    reason,
+    { field, path, ...(locale === undefined ? {} : { locale }) },
+    hint,
+  );
 }
 
 /** How many elements and attributes {@link MarkupLoss} names. */
@@ -268,7 +303,11 @@ export function markupLoss(parts: Iterable<MarkupPart>): MarkupLoss {
   let total = 0;
   for (const { element, attribute, count } of parts) {
     total += count;
-    const part: MarkupPart = { element: nameOf(element), ...(attribute === undefined ? {} : { attribute: nameOf(attribute) }), count };
+    const part: MarkupPart = {
+      element: nameOf(element),
+      ...(attribute === undefined ? {} : { attribute: nameOf(attribute) }),
+      count,
+    };
     const key = `${part.element} ${part.attribute ?? ""}`;
     const known = named.get(key);
     if (known !== undefined) named.set(key, { ...known, count: known.count + count });
@@ -298,9 +337,12 @@ export interface MarkupTally {
 /** An empty {@link MarkupTally}. */
 export function tallyMarkup(): MarkupTally {
   const elements = new Map<string, { lost: number; attributes: Map<string, number> }>();
-  let last: { attributes: Map<string, number>; names: readonly string[]; stored: Readonly<Record<string, unknown>> } | undefined;
+  let last:
+    | { attributes: Map<string, number>; names: readonly string[]; stored: Readonly<Record<string, unknown>> }
+    | undefined;
   const settle = (): void => {
-    for (const name of last?.names ?? []) if (!Object.hasOwn(last?.stored ?? {}, name)) last?.attributes.set(name, (last.attributes.get(name) ?? 0) + 1);
+    for (const name of last?.names ?? [])
+      if (!Object.hasOwn(last?.stored ?? {}, name)) last?.attributes.set(name, (last.attributes.get(name) ?? 0) + 1);
     last = undefined;
   };
   return {
@@ -318,7 +360,10 @@ export function tallyMarkup(): MarkupTally {
     },
     parts() {
       settle();
-      return [...elements].flatMap(([element, { lost, attributes }]) => [...(lost > 0 ? [{ element, count: lost }] : []), ...[...attributes].map(([attribute, count]) => ({ element, attribute, count }))]);
+      return [...elements].flatMap(([element, { lost, attributes }]) => [
+        ...(lost > 0 ? [{ element, count: lost }] : []),
+        ...[...attributes].map(([attribute, count]) => ({ element, attribute, count })),
+      ]);
     },
   };
 }
@@ -333,7 +378,11 @@ const FOUND_CUT_OFF = new Error("the element that is cut off");
  * every option that decides which elements open, and is stopped with a thrown error at the one that is cut off, so it never
  * has more open than it had in `text`, and that one.
  */
-export function cutOffElement(text: string, opened: number, read: (text: string, onOpenTag: (name: string) => void) => unknown): string | undefined {
+export function cutOffElement(
+  text: string,
+  opened: number,
+  read: (text: string, onOpenTag: (name: string) => void) => unknown,
+): string | undefined {
   if ((text.match(TAG_START)?.length ?? 0) <= opened) return undefined;
   let left = opened;
   let element: string | undefined;

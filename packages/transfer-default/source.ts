@@ -5,9 +5,19 @@ import { UPLOAD_AGAIN_HINT } from "./hints.ts";
 import type { ByteSource } from "./zip.ts";
 
 /** The failure for a stored part that is gone (`bytes` `null`) or not the size it was written with. */
-export function brokenPart(what: string, bytes: Uint8Array | null, size: number, effect: string, hint: string): KestrelError {
-  const found = bytes === null ? "is missing from the blobstore" : `has ${bytes.length} instead of ${size} bytes in the blobstore`;
-  return failure("TRANSIENT", `transfer/default: ${what} ${found}, so ${effect}`, { details: { reason: "part-missing" }, hint });
+export function brokenPart(
+  what: string,
+  bytes: Uint8Array | null,
+  size: number,
+  effect: string,
+  hint: string,
+): KestrelError {
+  const found =
+    bytes === null ? "is missing from the blobstore" : `has ${bytes.length} instead of ${size} bytes in the blobstore`;
+  return failure("TRANSIENT", `transfer/default: ${what} ${found}, so ${effect}`, {
+    details: { reason: "part-missing" },
+    hint,
+  });
 }
 
 /** One stored part of an upload, in order. */
@@ -28,7 +38,14 @@ export function partSource(blobs: Blobstore, parts: readonly Part[]): ByteSource
   return {
     size,
     async read(offset, length) {
-      if (offset < 0 || length < 0 || offset + length > size) return { ok: false, error: failure("INTERNAL", `transfer/default: read past the end of the upload (${offset}+${length} of ${size})`) };
+      if (offset < 0 || length < 0 || offset + length > size)
+        return {
+          ok: false,
+          error: failure(
+            "INTERNAL",
+            `transfer/default: read past the end of the upload (${offset}+${length} of ${size})`,
+          ),
+        };
       const out = new Uint8Array(length);
       let written = 0;
       for (let index = 0; index < parts.length && written < length; index++) {
@@ -38,7 +55,17 @@ export function partSource(blobs: Blobstore, parts: readonly Part[]): ByteSource
         if (cached?.index !== index) {
           const got = await blobs.get(part.key);
           if (isErr(got)) return { ok: false, error: got.error };
-          if (got.value === null || got.value.length !== part.size) return { ok: false, error: brokenPart(`part ${index} of the upload`, got.value, part.size, "the file cannot be read", UPLOAD_AGAIN_HINT) };
+          if (got.value === null || got.value.length !== part.size)
+            return {
+              ok: false,
+              error: brokenPart(
+                `part ${index} of the upload`,
+                got.value,
+                part.size,
+                "the file cannot be read",
+                UPLOAD_AGAIN_HINT,
+              ),
+            };
           cached = { index, bytes: got.value };
         }
         const from = offset + written - start;

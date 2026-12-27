@@ -26,7 +26,10 @@ export async function eachPage<T extends Document, E = PersistenceError>(
   if ("id" in base) return err(failure("VALIDATION", "eachPage: the filter must not name id, which pages the walk"));
   let cursor: Filter | undefined = options.from === undefined ? undefined : { id: { gte: options.from } };
   for (;;) {
-    const page = await db.findMany<T>(collection, cursor === undefined ? base : { ...base, ...cursor }, { sort: { id: "asc" }, limit: options.pageSize });
+    const page = await db.findMany<T>(collection, cursor === undefined ? base : { ...base, ...cursor }, {
+      sort: { id: "asc" },
+      limit: options.pageSize,
+    });
     if (isErr(page)) return err(page.error);
     const visited = await visit(page.value.items);
     if (isErr(visited)) return err(visited.error);

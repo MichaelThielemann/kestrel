@@ -50,9 +50,23 @@ export const decodePixels: Decoder = async (original, options) => {
   return { data, width: info.width, height: info.height, channels: info.channels };
 };
 
-async function decodeCost(original: Uint8Array, limitInputPixels: number | undefined): Promise<{ bytes: number; factor: number } | null> {
-  const { width, height, channels, depth, space, isProgressive, orientation } = await sharp(original, { failOn: "error", limitInputPixels }).metadata();
-  if (depth !== "uchar" || space === "cmyk" || width === undefined || height === undefined || channels === undefined || channels > 4) return null;
+async function decodeCost(
+  original: Uint8Array,
+  limitInputPixels: number | undefined,
+): Promise<{ bytes: number; factor: number } | null> {
+  const { width, height, channels, depth, space, isProgressive, orientation } = await sharp(original, {
+    failOn: "error",
+    limitInputPixels,
+  }).metadata();
+  if (
+    depth !== "uchar" ||
+    space === "cmyk" ||
+    width === undefined ||
+    height === undefined ||
+    channels === undefined ||
+    channels > 4
+  )
+    return null;
   const factor = isProgressive === true || (orientation ?? 1) > 1 ? 2 : 1;
   return { bytes: width * height * (channels < 3 ? channels + 2 : channels) * factor, factor };
 }

@@ -22,9 +22,18 @@ export function createMarking(rt: Runtime) {
     }
     for (const row of rows) {
       try {
-        await events?.emit(OUTPUT_STALE, { type: row.type, docId: row.docId, locale: row.locale, coalesceKey: statusIdOf(row.type, row.docId, row.locale) });
+        await events?.emit(OUTPUT_STALE, {
+          type: row.type,
+          docId: row.docId,
+          locale: row.locale,
+          coalesceKey: statusIdOf(row.type, row.docId, row.locale),
+        });
       } catch (error) {
-        return err(transient(`delivery/static: could not queue the re-render of ${row.type}/${row.docId}/${row.locale} (${errorText(error)})`));
+        return err(
+          transient(
+            `delivery/static: could not queue the re-render of ${row.type}/${row.docId}/${row.locale} (${errorText(error)})`,
+          ),
+        );
       }
     }
     return ok();
@@ -40,33 +49,65 @@ export function createMarking(rt: Runtime) {
     return ok(count);
   };
 
-  const writeMarks = async (ids: readonly string[], states: RowState[], only: readonly Filter[] = [{}]): Promise<Result<string, DeliveryError>> => {
+  const writeMarks = async (
+    ids: readonly string[],
+    states: RowState[],
+    only: readonly Filter[] = [{}],
+  ): Promise<Result<string, DeliveryError>> => {
     const token = randomUUID();
     const at = now();
     for (const chunk of chunks([...new Set(ids)], MARK_CHUNK)) {
       for (const rows of only) {
-        const marked = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: states }, type: { in: deliveredTypes }, locale: { in: deliveredLocales }, ...rows }, { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null });
+        const marked = await db.updateMany<StatusRow>(
+          STATUS,
+          {
+            id: { in: chunk },
+            state: { in: states },
+            type: { in: deliveredTypes },
+            locale: { in: deliveredLocales },
+            ...rows,
+          },
+          { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null },
+        );
         if (isErr(marked)) return err(dbFailure(marked.error));
       }
     }
     return ok(token);
   };
 
-  const markRows = async (ids: readonly string[], states: RowState[], only?: readonly Filter[]): Promise<Result<number, DeliveryError>> => {
+  const markRows = async (
+    ids: readonly string[],
+    states: RowState[],
+    only?: readonly Filter[],
+  ): Promise<Result<number, DeliveryError>> => {
     if (ids.length === 0) return ok(0);
     const token = await writeMarks(ids, states, only);
     if (isErr(token)) return token;
     return dispatchToken(token.value);
   };
 
-  const remark = async (rowId: string, output: OutputRef, why: string, states: RowState[] = REMARKABLE): Promise<Result<void, DeliveryError>> => {
+  const remark = async (
+    rowId: string,
+    output: OutputRef,
+    why: string,
+    states: RowState[] = REMARKABLE,
+  ): Promise<Result<void, DeliveryError>> => {
     const token = await writeMarks([rowId], states);
     if (isErr(token)) {
       logger.error(`delivery/static: could not mark an output ${why}`, { ...output, ...errorData(token.error) });
-      return err(transient(`delivery/static: could not mark ${output.type}/${output.docId}/${output.locale} ${why} – try again (${token.error.message})`, token.error));
+      return err(
+        transient(
+          `delivery/static: could not mark ${output.type}/${output.docId}/${output.locale} ${why} – try again (${token.error.message})`,
+          token.error,
+        ),
+      );
     }
     const dispatched = await dispatchToken(token.value);
-    if (isErr(dispatched)) logger.error(`delivery/static: marked an output ${why} but could not raise its job; it stays marked and the recovery pass raises it`, { ...output, ...errorData(dispatched.error) });
+    if (isErr(dispatched))
+      logger.error(
+        `delivery/static: marked an output ${why} but could not raise its job; it stays marked and the recovery pass raises it`,
+        { ...output, ...errorData(dispatched.error) },
+      );
     return ok();
   };
 
@@ -76,7 +117,12 @@ export function createMarking(rt: Runtime) {
     let row = found.value;
     if (row === null) {
       const at = now();
-      const created = await db.createOne<StatusRow>(STATUS, { ...unrendered(output, at), staleAt: at, staleToken: randomUUID(), staleRetryAt: at });
+      const created = await db.createOne<StatusRow>(STATUS, {
+        ...unrendered(output, at),
+        staleAt: at,
+        staleToken: randomUUID(),
+        staleRetryAt: at,
+      });
       if (!isErr(created)) return dispatch([created.value]);
       if (created.error.code !== "CONFLICT") return err(dbFailure(created.error));
       const raced = await readRow(output.type, output.docId, output.locale);
@@ -90,7 +136,10 @@ export function createMarking(rt: Runtime) {
     const owners = await db.findMany<StatusRow>(STATUS, { path, state: { in: MARKABLE } }, { limit: 10 });
     if (isErr(owners)) return err(dbFailure(owners.error));
     if (owners.value.items.length === 0) return ok();
-    const marked = await markRows(owners.value.items.map((row) => row.id), MARKABLE);
+    const marked = await markRows(
+      owners.value.items.map((row) => row.id),
+      MARKABLE,
+    );
     if (isErr(marked)) return marked;
     return ok();
   };

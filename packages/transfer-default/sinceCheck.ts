@@ -21,21 +21,44 @@ const NOT_NOTED = "version-not-noted";
 export const LEFT_ALONE: readonly string[] = [CHANGED_SINCE, NOT_NOTED];
 
 function leftAlone(row: Pick<EntryRow, "pass">, noted = true): Partial<EntryRow> {
-  return { state: "settled", ...(noted ? { reason: CHANGED_SINCE } : { reason: NOT_NOTED }), failure: null, ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }) };
+  return {
+    state: "settled",
+    ...(noted ? { reason: CHANGED_SINCE } : { reason: NOT_NOTED }),
+    failure: null,
+    ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }),
+  };
 }
 
 function renamed(value: unknown, ids: ReadonlyMap<string, string>): unknown {
   if (typeof value === "string") return [...ids].reduce((text, [from, to]) => text.replaceAll(from, to), value);
   if (Array.isArray(value)) return value.map((item) => renamed(item, ids));
-  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renamed(item, ids)])) : value;
+  return isRecord(value)
+    ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renamed(item, ids)]))
+    : value;
 }
 
-function writtenBefore(row: EntryRow, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Record<string, unknown> {
-  const kept = new Map((row.notes ?? []).flatMap(({ reason, field, locale, written }) => (reason !== CORRECTED && field !== undefined && written !== undefined && (locale ?? row.locale) === row.locale ? [[field, written] as const] : [])));
+function writtenBefore(
+  row: EntryRow,
+  data: Record<string, unknown>,
+  ids: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  const kept = new Map(
+    (row.notes ?? []).flatMap(({ reason, field, locale, written }) =>
+      reason !== CORRECTED && field !== undefined && written !== undefined && (locale ?? row.locale) === row.locale
+        ? [[field, written] as const]
+        : [],
+    ),
+  );
   const written = Object.entries(data).flatMap(([field, value]) => {
     if (row.defer?.includes(field) === true) return [];
     const refs = (row.check?.refs ?? []).filter((ref) => ref.field === field);
-    return [[field, kept.get(field) ?? renamed(value, new Map(refs.map((ref) => [ref.id, ids[`${ref.target}:${ref.id}`] ?? ref.id])))] as const];
+    return [
+      [
+        field,
+        kept.get(field) ??
+          renamed(value, new Map(refs.map((ref) => [ref.id, ids[`${ref.target}:${ref.id}`] ?? ref.id]))),
+      ] as const,
+    ];
   });
   return Object.fromEntries(written);
 }
@@ -57,24 +80,47 @@ export interface Since {
  * was noted and the document otherwise holds what the import wrote, with the new `ids` of its references. A check run, an
  * entry that creates its document and one outside the content get nothing.
  */
-export async function sinceCheck({ db, content, contentLocales }: { db: Persistence; content?: Content; contentLocales?: ContentLocales }, row: EntryRow, kind: RouteKind, { document, inFile }: Pick<DeclaredEntry, "document" | "inFile">, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Promise<Result<Since, KestrelError>> {
-  if (content === undefined || row.pass === "check" || row.area !== "content" || row.collection === null || kind === "create" || document === undefined) return ok({});
+export async function sinceCheck(
+  { db, content, contentLocales }: { db: Persistence; content?: Content; contentLocales?: ContentLocales },
+  row: EntryRow,
+  kind: RouteKind,
+  { document, inFile }: Pick<DeclaredEntry, "document" | "inFile">,
+  data: Record<string, unknown>,
+  ids: Readonly<Record<string, string>>,
+): Promise<Result<Since, KestrelError>> {
+  if (
+    content === undefined ||
+    row.pass === "check" ||
+    row.area !== "content" ||
+    row.collection === null ||
+    kind === "create" ||
+    document === undefined
+  )
+    return ok({});
   const single = kind === "set";
   const fresh = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
   if (isErr(fresh)) return fresh;
   const storedAt = fresh.value?.storedAt ?? null;
   const isNoted = deepEqual(inFile ?? null, row.check?.undeclaredInFile ?? null);
   const ends = leftAlone(row, storedAt !== null);
-  if (document === null) return ok(!single ? {} : isNoted ? { query: { expectedUpdatedAt: NOTHING_STORED } } : { ends });
+  if (document === null)
+    return ok(!single ? {} : isNoted ? { query: { expectedUpdatedAt: NOTHING_STORED } } : { ends });
   if (storedAt !== null && document.updatedAt <= storedAt) return ok({ query: { expectedUpdatedAt: storedAt } });
   const accepted: Since = { query: { expectedUpdatedAt: document.updatedAt }, held: { storedAt: document.updatedAt } };
   const relinks = row.pass === "relink";
   if (relinks && storedAt !== null) return ok({ ends });
-  const compared = await comparedWith({ content, contentLocales }, row.collection, row.locale, relinks ? writtenBefore(row, data, ids) : data, document);
+  const compared = await comparedWith(
+    { content, contentLocales },
+    row.collection,
+    row.locale,
+    relinks ? writtenBefore(row, data, ids) : data,
+    document,
+  );
   if (isErr(compared)) return compared;
   const status = compared.value;
   if (relinks) return ok(status === "unchanged" ? accepted : { ends });
-  if (status === "unchanged") return ok({ ends: { state: "settled", outcome: "unchanged", reason: null, failure: null } });
+  if (status === "unchanged")
+    return ok({ ends: { state: "settled", outcome: "unchanged", reason: null, failure: null } });
   return ok(status === "changed" || single || !isNoted ? { ends } : accepted);
 }
 
@@ -84,13 +130,28 @@ export async function sinceCheck({ db, content, contentLocales }: { db: Persiste
  * job wrote itself, from another entry of the document, does not count as an attempt: that is every version up to the one
  * the entry is held to by now, since only writes of the job move that one on.
  */
-export async function staleEnd(db: Persistence, row: EntryRow, event: Pick<RunEndEvent, "status" | "details">, maxAttempts: number): Promise<Result<Partial<EntryRow> | null, KestrelError>> {
-  if (row.area !== "content" || row.pass === "check" || event.status !== 409 || event.details?.reason !== "stale") return ok(null);
+export async function staleEnd(
+  db: Persistence,
+  row: EntryRow,
+  event: Pick<RunEndEvent, "status" | "details">,
+  maxAttempts: number,
+): Promise<Result<Partial<EntryRow> | null, KestrelError>> {
+  if (row.area !== "content" || row.pass === "check" || event.status !== 409 || event.details?.reason !== "stale")
+    return ok(null);
   const { updatedAt } = event.details;
   const own = typeof updatedAt === "number" && updatedAt <= (row.storedAt ?? NOTHING_STORED);
   if (!own && row.attempts >= maxAttempts) return ok(leftAlone(row));
   const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
   if (isErr(job)) return job;
-  if (job.value?.phase === "cancelled") return ok({ state: "settled", ...(row.pass === "relink" ? { reason: "relink-not-run" } : { outcome: "cancelled" as const }) });
-  return ok({ state: "pending", generation: row.generation + 1, runId: null, attempts: own ? row.attempts - 1 : row.attempts });
+  if (job.value?.phase === "cancelled")
+    return ok({
+      state: "settled",
+      ...(row.pass === "relink" ? { reason: "relink-not-run" } : { outcome: "cancelled" as const }),
+    });
+  return ok({
+    state: "pending",
+    generation: row.generation + 1,
+    runId: null,
+    attempts: own ? row.attempts - 1 : row.attempts,
+  });
 }

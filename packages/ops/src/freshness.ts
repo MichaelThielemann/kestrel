@@ -21,7 +21,21 @@ export interface ReplicaAge {
   message: string;
 }
 
-function staleMessage({ generation, lastFrameAt, hours, limit, configured, replicaPrefix }: { generation: string; lastFrameAt: number; hours: number; limit: number; configured: boolean; replicaPrefix: string }): string {
+function staleMessage({
+  generation,
+  lastFrameAt,
+  hours,
+  limit,
+  configured,
+  replicaPrefix,
+}: {
+  generation: string;
+  lastFrameAt: number;
+  hours: number;
+  limit: number;
+  configured: boolean;
+  replicaPrefix: string;
+}): string {
   const measured = fixedText`the newest replica generation ${literal(generation)} is ${hours} h old (last written at ${literal(new Date(lastFrameAt).toISOString())})`;
   return fixedLines([
     fixedText`${measured}${literal(configured ? `, over app.replicaMaxAgeHours (${limit})` : "")} while the app runs; the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):`,
@@ -29,7 +43,11 @@ function staleMessage({ generation, lastFrameAt, hours, limit, configured, repli
     fixedText`  note write-back-failed, also beside sync-behind: snapshots pause, and the replica is complete only up to the time the note names, so a start on an empty disk loses the rest; free space on the disk of the database, or fix the reason the note names`,
     fixedText`  note lock-lost, which hides these two, or a server before 7.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell whether the replica lacks something`,
     fixedText`  lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above ${limit} h, or app.replicaPrefix (${literal(replicaPrefix)}) is not the prefix the app writes to; only then raise app.replicaMaxAgeHours or correct app.replicaPrefix`,
-    ...(configured ? [] : [fixedText`  only a warning until app.replicaMaxAgeHours (${DEFAULT_REPLICA_MAX_AGE_HOURS} for the default snapshot interval of 24 h) is set, then a problem with exit 1`]),
+    ...(configured
+      ? []
+      : [
+          fixedText`  only a warning until app.replicaMaxAgeHours (${DEFAULT_REPLICA_MAX_AGE_HOURS} for the default snapshot interval of 24 h) is set, then a problem with exit 1`,
+        ]),
   ]);
 }
 
@@ -41,13 +59,20 @@ function staleMessage({ generation, lastFrameAt, hours, limit, configured, repli
  * apart, so the message names each with its sign in the server's status; only a recent `lastSyncAt` without a note
  * speaks for the limit or the prefix. Without `app.replicaMaxAgeHours` the limit is {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
  */
-export function replicaAge(env: Pick<OpsEnvironment, "app">, generation: string, lastFrameAt: number, now: number): ReplicaAge {
+export function replicaAge(
+  env: Pick<OpsEnvironment, "app">,
+  generation: string,
+  lastFrameAt: number,
+  now: number,
+): ReplicaAge {
   const ageMs = now - lastFrameAt;
   const configured = env.app.replicaMaxAgeHours !== undefined;
   const limit = env.app.replicaMaxAgeHours ?? DEFAULT_REPLICA_MAX_AGE_HOURS;
   const stale = ageMs > limit * HOUR_MS;
   const hours = Math.floor(ageMs / HOUR_MS);
-  const message = stale ? staleMessage({ generation, lastFrameAt, hours, limit, configured, replicaPrefix: env.app.replicaPrefix }) : "";
+  const message = stale
+    ? staleMessage({ generation, lastFrameAt, hours, limit, configured, replicaPrefix: env.app.replicaPrefix })
+    : "";
   return { generation, lastFrameAt, ageMs, stale, configured, message };
 }
 
@@ -55,10 +80,16 @@ export function replicaAge(env: Pick<OpsEnvironment, "app">, generation: string,
  * The problem of a newest verified backup (`newestAt`, null when there is none) that is older than
  * `backups.maxAgeHours`, or null when the limit is not set or the backup is young enough.
  */
-export function backupAgeProblem(env: Pick<Environment, "backups">, newestAt: number | null, now: number): string | null {
+export function backupAgeProblem(
+  env: Pick<Environment, "backups">,
+  newestAt: number | null,
+  now: number,
+): string | null {
   const limit = env.backups.maxAgeHours;
   if (limit === undefined) return null;
   if (newestAt === null) return fixedText`no verified backup exists; backups.maxAgeHours is ${limit}`;
   const hours = Math.floor((now - newestAt) / HOUR_MS);
-  return now - newestAt > limit * HOUR_MS ? fixedText`the newest verified backup is ${hours} h old, over backups.maxAgeHours (${limit})` : null;
+  return now - newestAt > limit * HOUR_MS
+    ? fixedText`the newest verified backup is ${hours} h old, over backups.maxAgeHours (${limit})`
+    : null;
 }

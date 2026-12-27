@@ -16,19 +16,34 @@ afterEach(() => {
 });
 
 const blobs: Blobstore = {
-  async put() { return ok(); },
-  async get() { return ok(null); },
-  async remove() { return ok(); },
-  async move() { return ok(); },
-  async list() { return ok([]); },
+  async put() {
+    return ok();
+  },
+  async get() {
+    return ok(null);
+  },
+  async remove() {
+    return ok();
+  },
+  async move() {
+    return ok();
+  },
+  async list() {
+    return ok([]);
+  },
 };
 
 function memory(): Blobstore {
   const held = new Map<string, Uint8Array>();
   return {
     ...blobs,
-    async put(key, data) { held.set(key, new Uint8Array(data)); return ok(); },
-    async get(key) { return ok(held.get(key) ?? null); },
+    async put(key, data) {
+      held.set(key, new Uint8Array(data));
+      return ok();
+    },
+    async get(key) {
+      return ok(held.get(key) ?? null);
+    },
   };
 }
 
@@ -60,8 +75,18 @@ function prepare(content: (pending: string) => void, marker = "backups/db"): { d
 async function boot(file: string) {
   const logged: string[] = [];
   const log = (message: string): void => void logged.push(message);
-  const deps = { get: <T>(): T => boundaryCast<T>(blobs, "host"), logger: { step() {}, debug() {}, info: log, warn: log, error: log }, bootStartedAt: Date.now(), eventTriggers: [], find: () => undefined, root: dirname(file) };
-  const instance = await module.setup(module.configSchema.parse({ file, source: join(dirname(file), "snapshot.db"), key: "backups/db" }), deps);
+  const deps = {
+    get: <T>(): T => boundaryCast<T>(blobs, "host"),
+    logger: { step() {}, debug() {}, info: log, warn: log, error: log },
+    bootStartedAt: Date.now(),
+    eventTriggers: [],
+    find: () => undefined,
+    root: dirname(file),
+  };
+  const instance = await module.setup(
+    module.configSchema.parse({ file, source: join(dirname(file), "snapshot.db"), key: "backups/db" }),
+    deps,
+  );
   return { logged, health: module.health?.(instance), stop: async () => module.teardown?.(instance) };
 }
 
@@ -86,7 +111,9 @@ describe("backup/blobstore start with a prepared restore", () => {
     expect(app.health).toMatchObject({ ok: true, note: expect.stringContaining(aside) as unknown });
     expect(app.logged.join("\n")).toContain("was not applied");
     expect(app.logged.join("\n")).toContain("goes away with the next start");
-    expect(readdirSync(dir).filter((name) => name.includes("restore-marker") || name.includes("restore-pending"))).toEqual([]);
+    expect(
+      readdirSync(dir).filter((name) => name.includes("restore-marker") || name.includes("restore-pending")),
+    ).toEqual([]);
   });
 
   it.each([

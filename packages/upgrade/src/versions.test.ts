@@ -25,14 +25,20 @@ async function installFakePackage(root: string, name: string, version: string): 
 describe("installedVersions", () => {
   it("reads the version of a package whose exports map does not export ./package.json", async () => {
     await installFakePackage(dir, "@michaelthielemann/kestrel-events-inmemory", "6.0.0");
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-inmemory": "^6.0.0" } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-inmemory": "^6.0.0" } }),
+    );
     const { installed, mixedMajors } = installedVersions(dir);
     expect(installed["@michaelthielemann/kestrel-events-inmemory"]).toBe("6.0.0");
     expect(mixedMajors).toBe(false);
   });
 
   it("still omits a dependency that genuinely cannot be resolved", async () => {
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-not-installed": "^6.0.0" } }));
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-not-installed": "^6.0.0" } }),
+    );
     const { installed } = installedVersions(dir);
     expect(installed["@michaelthielemann/kestrel-not-installed"]).toBeUndefined();
   });
@@ -42,7 +48,13 @@ describe("installedVersions", () => {
     await installFakePackage(dir, "@michaelthielemann/kestrel-persistence-sqlite", "5.8.0");
     await writeFile(
       join(dir, "package.json"),
-      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-inmemory": "^6.0.0", "@michaelthielemann/kestrel-persistence-sqlite": "^5.8.0" } }),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel-events-inmemory": "^6.0.0",
+          "@michaelthielemann/kestrel-persistence-sqlite": "^5.8.0",
+        },
+      }),
     );
     expect(installedVersions(dir).mixedMajors).toBe(true);
   });
@@ -52,7 +64,13 @@ describe("installedVersions", () => {
     await installFakePackage(dir, "@michaelthielemann/kestrel-example-plugin", "1.0.0");
     await writeFile(
       join(dir, "package.json"),
-      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-inmemory": "^6.0.0", "@michaelthielemann/kestrel-example-plugin": "^1.0.0" } }),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel-events-inmemory": "^6.0.0",
+          "@michaelthielemann/kestrel-example-plugin": "^1.0.0",
+        },
+      }),
     );
     const { installed, mixedMajors } = installedVersions(dir);
     expect(installed["@michaelthielemann/kestrel-example-plugin"]).toBe("1.0.0");
@@ -64,7 +82,13 @@ describe("installedVersions", () => {
     await installFakePackage(dir, "@michaelthielemann/kestrel-persistence-sqlite", "5.8.0");
     await writeFile(
       join(dir, "package.json"),
-      JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel-events-inmemory": "^6.0.0", "@michaelthielemann/kestrel-persistence-sqlite": "^5.8.0" } }),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel-events-inmemory": "^6.0.0",
+          "@michaelthielemann/kestrel-persistence-sqlite": "^5.8.0",
+        },
+      }),
     );
     expect(installedVersions(dir).mixedMajors).toBe(true);
   });

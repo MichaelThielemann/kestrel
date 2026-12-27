@@ -25,7 +25,11 @@ export async function prepareCopyBack(file: string): Promise<CopyBack | null> {
   const signal = new Int32Array(new SharedArrayBuffer(8));
   let worker: Worker;
   try {
-    worker = new Worker(COPY_BACK, { eval: true, workerData: { file, signal: signal.buffer }, execArgv: ["--disable-warning=ExperimentalWarning"] });
+    worker = new Worker(COPY_BACK, {
+      eval: true,
+      workerData: { file, signal: signal.buffer },
+      execArgv: ["--disable-warning=ExperimentalWarning"],
+    });
   } catch {
     await attempted?.release();
     return null;
@@ -44,9 +48,18 @@ export async function prepareCopyBack(file: string): Promise<CopyBack | null> {
       const before = attempted?.read() ?? null;
       if (!wake(RUN)) return;
       const deadline = performance.now() + START_WAIT_MS;
-      for (let state = Atomics.load(signal, 1); state !== RETURNED && performance.now() < deadline; state = Atomics.load(signal, 1)) {
+      for (
+        let state = Atomics.load(signal, 1);
+        state !== RETURNED && performance.now() < deadline;
+        state = Atomics.load(signal, 1)
+      ) {
         if (state === CHECKPOINTING && (before === null || attempted?.read() !== before)) return;
-        Atomics.wait(signal, 1, state, state === CHECKPOINTING ? START_POLL_MS : Math.max(0, deadline - performance.now()));
+        Atomics.wait(
+          signal,
+          1,
+          state,
+          state === CHECKPOINTING ? START_POLL_MS : Math.max(0, deadline - performance.now()),
+        );
       }
     },
     cancel: () => {
@@ -72,7 +85,11 @@ export function restartOnWorker(file: string): { done: Promise<boolean>; cancel:
   };
   let worker: Worker;
   try {
-    worker = new Worker(RESTART, { eval: true, workerData: { file, signal: signal.buffer, ms: RESTART_RETRY_MS, probeMs: RESTART_PROBE_MS }, execArgv: ["--disable-warning=ExperimentalWarning"] });
+    worker = new Worker(RESTART, {
+      eval: true,
+      workerData: { file, signal: signal.buffer, ms: RESTART_RETRY_MS, probeMs: RESTART_PROBE_MS },
+      execArgv: ["--disable-warning=ExperimentalWarning"],
+    });
   } catch {
     return { done: Promise.resolve(false), cancel };
   }

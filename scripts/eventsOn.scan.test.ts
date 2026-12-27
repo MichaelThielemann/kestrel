@@ -6,7 +6,19 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const NON_EVENT_RECEIVERS: ReadonlySet<string> = new Set(["process", "process.stdout", "process.stderr", "req", "res", "child", "child.stdout", "child.stderr", "watcher", "source", "rl"]);
+const NON_EVENT_RECEIVERS: ReadonlySet<string> = new Set([
+  "process",
+  "process.stdout",
+  "process.stderr",
+  "req",
+  "res",
+  "child",
+  "child.stdout",
+  "child.stderr",
+  "watcher",
+  "source",
+  "rl",
+]);
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -38,7 +50,8 @@ export function eventReceivers(text: string): string[] {
       const callee = node.expression;
       let receiver: ts.Expression | undefined;
       if (ts.isPropertyAccessExpression(callee) && memberName(callee.name) === "on") receiver = callee.expression;
-      else if (ts.isElementAccessExpression(callee) && memberName(callee.argumentExpression) === "on") receiver = callee.expression;
+      else if (ts.isElementAccessExpression(callee) && memberName(callee.argumentExpression) === "on")
+        receiver = callee.expression;
       if (receiver) {
         const receiverText = receiver.getText(source);
         if (!NON_EVENT_RECEIVERS.has(receiverText)) receivers.push(receiverText);
@@ -98,12 +111,19 @@ describe("events.on receiver classification", () => {
   });
 
   it("counts a subscription on a receiver that is only a prefix of a known emitter", () => {
-    expect(eventReceivers("processor.on(name, handler); child.stdout.extra.on(name, handler); process.stdout.bus.on(name, handler);")).toEqual(["processor", "child.stdout.extra", "process.stdout.bus"]);
+    expect(
+      eventReceivers(
+        "processor.on(name, handler); child.stdout.extra.on(name, handler); process.stdout.bus.on(name, handler);",
+      ),
+    ).toEqual(["processor", "child.stdout.extra", "process.stdout.bus"]);
   });
 });
 
 describe("events.on call sites", () => {
   it("finds the two delivery subscriptions and nothing else", () => {
-    expect(eventSubscriptionsByFile()).toEqual({ "packages/events-direct/impl.ts": 2, "packages/events-queue/module.ts": 1 });
+    expect(eventSubscriptionsByFile()).toEqual({
+      "packages/events-direct/impl.ts": 2,
+      "packages/events-queue/module.ts": 1,
+    });
   });
 });

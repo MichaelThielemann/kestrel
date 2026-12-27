@@ -34,7 +34,10 @@ export const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
  * The limit the HTTP trigger applies to a body that is not `multipart/form-data`: `maxJsonBodyBytes`, but never
  * more than `maxBodyBytes`. Both default to the configuration defaults when unset.
  */
-export function jsonBodyLimit(maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES, maxJsonBodyBytes: number = DEFAULT_MAX_JSON_BODY_BYTES): number {
+export function jsonBodyLimit(
+  maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES,
+  maxJsonBodyBytes: number = DEFAULT_MAX_JSON_BODY_BYTES,
+): number {
   return Math.min(maxJsonBodyBytes, maxBodyBytes);
 }
 
@@ -43,15 +46,21 @@ export class BodyReadTimeout extends Error {}
 
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
-async function* withinTimeout(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, timeoutMs: number): AsyncGenerator<Uint8Array> {
+async function* withinTimeout(
+  stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  timeoutMs: number,
+): AsyncGenerator<Uint8Array> {
   const iterator = Symbol.asyncIterator in stream ? stream[Symbol.asyncIterator]() : stream[Symbol.iterator]();
   let timer: NodeJS.Timeout | undefined;
   let timedOut = false;
   const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      timedOut = true;
-      reject(new BodyReadTimeout(`body not received within ${timeoutMs} ms`));
-    }, Math.min(timeoutMs, LONGEST_TIMER_MS));
+    timer = setTimeout(
+      () => {
+        timedOut = true;
+        reject(new BodyReadTimeout(`body not received within ${timeoutMs} ms`));
+      },
+      Math.min(timeoutMs, LONGEST_TIMER_MS),
+    );
   });
   expired.catch(() => undefined);
   try {
@@ -125,8 +134,15 @@ function collectChunks(): CollectedChunks {
  * body that runs out of room on the way is read to its end without being kept, so that a client which writes the
  * whole body before it reads gets the answer; the refusal stands when the rest does not arrive.
  */
-export async function readRequestBody(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, maxBytes: number, contentLength?: string, timeoutMs?: number, lease?: BodyLease): Promise<Buffer> {
-  const declared = contentLength === undefined || !/^\d+$/.test(contentLength.trim()) ? undefined : Number(contentLength.trim());
+export async function readRequestBody(
+  stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  maxBytes: number,
+  contentLength?: string,
+  timeoutMs?: number,
+  lease?: BodyLease,
+): Promise<Buffer> {
+  const declared =
+    contentLength === undefined || !/^\d+$/.test(contentLength.trim()) ? undefined : Number(contentLength.trim());
   if (declared !== undefined && declared > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
   if (declared !== undefined) lease?.check(declared);
   const chunks = collectChunks();

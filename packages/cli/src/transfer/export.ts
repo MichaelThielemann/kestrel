@@ -23,9 +23,21 @@ export interface ExportResult {
 }
 
 const REFUSED: Readonly<Record<string, { one: string; many: string; hint: string }>> = {
-  "invalid-entry": { one: "would not be read back", many: "would not be read back", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, replace the file of a media item that lost it or delete the item, let the read pipeline show a member that is missing; then export again" },
-  "media-file-missing": { one: "has lost its file", many: "have lost their file", hint: "replace the file of each of these media items or delete the item, then export again" },
-  "not-a-reference": { one: "holds a value in a ref field that is not an id", many: "hold a value in a ref field that is not an id", hint: "choose the entry again in each of these fields or empty it, then export again" },
+  "invalid-entry": {
+    one: "would not be read back",
+    many: "would not be read back",
+    hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, replace the file of a media item that lost it or delete the item, let the read pipeline show a member that is missing; then export again",
+  },
+  "media-file-missing": {
+    one: "has lost its file",
+    many: "have lost their file",
+    hint: "replace the file of each of these media items or delete the item, then export again",
+  },
+  "not-a-reference": {
+    one: "holds a value in a ref field that is not an id",
+    many: "hold a value in a ref field that is not an id",
+    hint: "choose the entry again in each of these fields or empty it, then export again",
+  },
 };
 
 async function withEntries(client: TransferClient, id: string, error: unknown): Promise<unknown> {
@@ -33,9 +45,19 @@ async function withEntries(client: TransferClient, id: string, error: unknown): 
   const refused = Object.hasOwn(REFUSED, reason) ? REFUSED[reason] : undefined;
   if (refused === undefined || !(error instanceof JobEnded)) return error;
   const report: unknown[] = await readReport(client, id).catch(() => []);
-  const entries = report.filter(isRecord).flatMap((line) => (isRecord(line.failure) ? [`  ${String(line.area)} ${String(line.sourceId)}: ${String(line.failure.message)}`] : []));
+  const entries = report
+    .filter(isRecord)
+    .flatMap((line) =>
+      isRecord(line.failure)
+        ? [`  ${String(line.area)} ${String(line.sourceId)}: ${String(line.failure.message)}`]
+        : [],
+    );
   const message = `the export failed and nothing was written, because ${entries.length === 1 ? `1 entry ${refused.one}` : `${entries.length} entries ${refused.many}`}:`;
-  return new TransferError(entries.length === 0 ? error.message : message, { cause: error, hint: refused.hint, entries });
+  return new TransferError(entries.length === 0 ? error.message : message, {
+    cause: error,
+    hint: refused.hint,
+    entries,
+  });
 }
 
 /**
@@ -44,8 +66,19 @@ async function withEntries(client: TransferClient, id: string, error: unknown): 
  * names does it replace the target; `target` refuses by throwing when the file may not be written. An export the server
  * could not write an entry of throws with every such entry, read from the report of the job.
  */
-export async function runExport(client: TransferClient, choice: ExportChoice, target: (id: string) => Promise<string>, reporter: Reporter): Promise<ExportResult> {
-  const body = { ...(choice.content.length > 0 ? { content: choice.content } : {}), ...(choice.media ? { media: true } : {}), ...(choice.users ? { users: true } : {}), ...(choice.locales.length > 0 ? { locales: choice.locales } : {}), ...(choice.omitHiddenBlocks === true ? { omitHiddenBlocks: true } : {}) };
+export async function runExport(
+  client: TransferClient,
+  choice: ExportChoice,
+  target: (id: string) => Promise<string>,
+  reporter: Reporter,
+): Promise<ExportResult> {
+  const body = {
+    ...(choice.content.length > 0 ? { content: choice.content } : {}),
+    ...(choice.media ? { media: true } : {}),
+    ...(choice.users ? { users: true } : {}),
+    ...(choice.locales.length > 0 ? { locales: choice.locales } : {}),
+    ...(choice.omitHiddenBlocks === true ? { omitHiddenBlocks: true } : {}),
+  };
   const id = idOf(await client.call("transfer.startExport", { json: body }));
   const job = await waitFor(client, id, ["finished"], reporter).catch(async (error: unknown) => {
     throw await withEntries(client, id, error);
@@ -62,8 +95,16 @@ export async function runExport(client: TransferClient, choice: ExportChoice, ta
       writeLines(reporter.progress, [`downloaded part ${part + 1}/${parts}`]);
     }
     const sha256 = pending.digest();
-    if (typeof job.size === "number" && pending.size !== job.size) throw new TransferError(`the download has ${pending.size} bytes, the export ${job.size}, so it is incomplete and nothing was written`, { hint: "run the export again" });
-    if (typeof job.sha256 === "string" && job.sha256 !== "" && job.sha256 !== sha256) throw new TransferError("the download does not match the sha256 checksum of the export, so it is damaged and nothing was written", { hint: "run the export again" });
+    if (typeof job.size === "number" && pending.size !== job.size)
+      throw new TransferError(
+        `the download has ${pending.size} bytes, the export ${job.size}, so it is incomplete and nothing was written`,
+        { hint: "run the export again" },
+      );
+    if (typeof job.sha256 === "string" && job.sha256 !== "" && job.sha256 !== sha256)
+      throw new TransferError(
+        "the download does not match the sha256 checksum of the export, so it is damaged and nothing was written",
+        { hint: "run the export again" },
+      );
     await pending.commit();
     return { file, size: pending.size, sha256, job };
   } catch (error) {

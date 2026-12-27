@@ -81,7 +81,17 @@ export interface StatusRow extends Document {
   claimedBy: string | null;
   claimedAt: number | null;
   /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`, `expected` when each is removed only while it still has that hash; `null` when none are pending. Files whose removal failed also have `since` when, the `error` and the `reason` the status shows, and `hashed` when the output had recorded the content of every one of them, `notBefore` while files of a moved page stay. */
-  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean; expected?: Record<string, string>; hashed?: boolean; since?: number; error?: string; reason?: string; notBefore?: number }> | null;
+  pendingRemoval?: Array<{
+    path: string;
+    keys: string[];
+    own: boolean;
+    expected?: Record<string, string>;
+    hashed?: boolean;
+    since?: number;
+    error?: string;
+    reason?: string;
+    notBefore?: number;
+  }> | null;
   /** When the first of the `pendingRemoval` entries that wait for their `notBefore` is due; `null` or absent when none waits. */
   removeAt?: number | null;
 }
@@ -164,7 +174,13 @@ export interface StaleStatus {
   oldestStaleAt: number | null;
   abandoned: number;
   /** The last index export (sitemap.xml, robots.txt, llms.txt), the last llms-full.txt export and the last search index export; `null` before the first run. */
-  exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null; search: ExportOutcome | null; /** Over every collection of `data.collections`: the latest time, the sum of the entries, and the first error with its collection. */ data: ExportOutcome | null };
+  exports: {
+    indexes: ExportOutcome | null;
+    llmsFull: ExportOutcome | null;
+    search: ExportOutcome | null;
+    /** Over every collection of `data.collections`: the latest time, the sum of the entries, and the first error with its collection. */
+    data: ExportOutcome | null;
+  };
   /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
   /** The last scan for page outputs no status row owns: when it ran, and how many paths it found; `null` before the first scan. The scan only reports, and its log line names the first 20. */
@@ -236,7 +252,9 @@ export interface Delivery {
   publish(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
   unpublish(type: string, id: string): Promise<Result<number, DeliveryError>>;
   status(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
-  publishAll(type: string): Promise<Result<{ documents: number; live: number; errors: number; withheld: number }, DeliveryError>>;
+  publishAll(
+    type: string,
+  ): Promise<Result<{ documents: number; live: number; errors: number; withheld: number }, DeliveryError>>;
   /** Writes sitemap.xml, robots.txt and llms.txt from the status rows and the published documents, and records the outcome. With `search.enabled` it also takes every page out of the search index files that is no longer listed, without waiting for a render. */
   exportIndexes(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Writes llms-full.txt from the stored HTML when `llms.full` is set, and records the outcome. */
@@ -260,7 +278,10 @@ export interface Delivery {
   /** Marks every output of a delivered type, creating a marked `draft` row for each document and locale without one. */
   markAll(type: string): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks every output of every delivered type when `build` differs from the stored one or `databaseRestoredAt` names a restore not handled yet, then stores both. */
-  checkBuild(build: string, databaseRestoredAt?: number | null): Promise<Result<{ changed: boolean; restored: boolean; marked: number }, DeliveryError>>;
+  checkBuild(
+    build: string,
+    databaseRestoredAt?: number | null,
+  ): Promise<Result<{ changed: boolean; restored: boolean; marked: number }, DeliveryError>>;
   /** Renders one marked output under a claim; a failed render answers `Err` after recording the attempt on the row. */
   republishOutput(target: OutputTarget): Promise<Result<{ rendered: boolean; state: State | null }, DeliveryError>>;
   /** Asks for an index export and, with `llms.full` or `search.enabled`, an llms-full.txt or a search index export, without running any of them here; also for the data files that show the path of a page, and the first time in a process for all of them. */
@@ -270,7 +291,19 @@ export interface Delivery {
   /** Raises `delivery.pathsChanged` about a second later, once in a process: the one before may have ended between a render and the event. Does nothing in a local start. */
   announcePathsAfterStart(): void;
   /** The recovery pass; it also asks for the export of the index files, llms-full.txt, the search index and the data files of a collection, each while its last export failed or used another configuration, other pages or other stored entries, or while a file may hold anything but what that export wrote. The first time in a process it asks for all data files. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
-  resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
+  resumeStale(): Promise<
+    Result<
+      {
+        released: number;
+        swept: number;
+        dispatched: number;
+        aged: number;
+        orphans: number;
+        undelivered: UndeliveredCount[];
+      },
+      DeliveryError
+    >
+  >;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
   /** Counts over every type; it names no entry and no address of one. */
   readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;
@@ -365,9 +398,20 @@ export interface Failure {
   asset?: string;
 }
 
-export type Target = { path: string | null } & (({ state: "error" } & Failure) | ({ error: null } & ({ state: "draft" } | { state: "live"; sourceUpdatedAt: number } | { state: "withheld"; withheld: Withheld; sourceUpdatedAt: number })));
+export type Target = { path: string | null } & (
+  | ({ state: "error" } & Failure)
+  | ({ error: null } & (
+      | { state: "draft" }
+      | { state: "live"; sourceUpdatedAt: number }
+      | { state: "withheld"; withheld: Withheld; sourceUpdatedAt: number }
+    ))
+);
 
-export type SetPlan = { kind: "none" } | { kind: "empty" } | { kind: "known"; reads: ObservedRead[]; rendererReads: ObservedRead[] } | { kind: "failure"; reads: ObservedRead[] };
+export type SetPlan =
+  | { kind: "none" }
+  | { kind: "empty" }
+  | { kind: "known"; reads: ObservedRead[]; rendererReads: ObservedRead[] }
+  | { kind: "failure"; reads: ObservedRead[] };
 
 export interface Work {
   renderPath: string | null;

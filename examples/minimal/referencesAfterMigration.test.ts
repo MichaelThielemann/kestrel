@@ -19,7 +19,11 @@ const mediaIds = Array.from({ length: COUNT }, (_, n) => `m${n}`);
 const configSchema = z.object({}).strict();
 const image = { type: "ref", to: "media" };
 const images = { type: "array", items: { type: "string", "x-kestrel-ref": "media" } };
-const toList = { id: "image-to-images", collection: "pages", up: ({ document }: { document: Record<string, unknown> }) => ({ image: null, images: [document.image] }) };
+const toList = {
+  id: "image-to-images",
+  collection: "pages",
+  up: ({ document }: { document: Record<string, unknown> }) => ({ image: null, images: [document.image] }),
+};
 
 const running: Kestrel[] = [];
 afterEach(async () => {
@@ -38,7 +42,10 @@ async function booted(file: string, stage: "one image" | "apply" | "off"): Promi
         { use: "media", config: {} },
         { use: "events", config: {} },
         ...(first ? [{ use: "seed", config: {} }] : []),
-        { use: "references", config: { targets: { media: { media: true } }, ...(first ? {} : { schemas: { "pages.images": images } }) } },
+        {
+          use: "references",
+          config: { targets: { media: { media: true } }, ...(first ? {} : { schemas: { "pages.images": images } }) },
+        },
         ...(first ? [] : [{ use: "migrations", config: { migrations: [toList], mode: stage } }]),
       ],
       triggers: [],
@@ -49,7 +56,13 @@ async function booted(file: string, stage: "one image" | "apply" | "off"): Promi
       events,
       references,
       migrations,
-      media: defineModule({ name: "media/test", provides: [MEDIA], requires: [], configSchema, setup: async () => createFakeMedia() }),
+      media: defineModule({
+        name: "media/test",
+        provides: [MEDIA],
+        requires: [],
+        configSchema,
+        setup: async () => createFakeMedia(),
+      }),
       seed: defineModule({
         name: "seed/test",
         provides: [],
@@ -72,7 +85,8 @@ async function booted(file: string, stage: "one image" | "apply" | "off"): Promi
   return kestrel;
 }
 
-const run = (kestrel: Kestrel, name: string, params: Record<string, string> = {}) => kestrel.run(name, { trigger: { kind: "http", name }, params });
+const run = (kestrel: Kestrel, name: string, params: Record<string, string> = {}) =>
+  kestrel.run(name, { trigger: { kind: "http", name }, params });
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 async function built(kestrel: Kestrel): Promise<void> {
@@ -97,32 +111,47 @@ beforeAll(async () => {
   await before.stop();
 });
 
-it.each(["apply", "off"] as const)("allows no delete of media in use when the rebuild after a migration is ended in the middle, migrations in mode %s", async (mode) => {
-  const file = join(tempDir("references-migration-"), "site.db");
-  copyFileSync(seeded, file);
-  const migrated = await booted(file, mode);
-  await built(migrated);
-  if (mode === "off") expect((await run(migrated, "migrate")).status).toBe(200);
-  const rebuilding = run(migrated, "rebuild");
-  const atOnce = await allowed(migrated, mediaIds.slice(0, 50));
-  await turn();
-  const inTheMiddle = await allowed(migrated, mediaIds.slice(-50));
-  await migrated.stop({ timeoutMs: 0 });
-  expect((await rebuilding).status).toBe(503);
+it.each(["apply", "off"] as const)(
+  "allows no delete of media in use when the rebuild after a migration is ended in the middle, migrations in mode %s",
+  async (mode) => {
+    const file = join(tempDir("references-migration-"), "site.db");
+    copyFileSync(seeded, file);
+    const migrated = await booted(file, mode);
+    await built(migrated);
+    if (mode === "off") expect((await run(migrated, "migrate")).status).toBe(200);
+    const rebuilding = run(migrated, "rebuild");
+    const atOnce = await allowed(migrated, mediaIds.slice(0, 50));
+    await turn();
+    const inTheMiddle = await allowed(migrated, mediaIds.slice(-50));
+    await migrated.stop({ timeoutMs: 0 });
+    expect((await rebuilding).status).toBe(503);
 
-  const next = await booted(file, mode);
-  const atTheNextStart = await allowed(next, mediaIds.slice(-50));
-  await built(next);
-  expect({ atOnce, inTheMiddle, atTheNextStart, afterIt: await allowed(next, mediaIds) }).toEqual({ atOnce: 0, inTheMiddle: 0, atTheNextStart: 0, afterIt: 0 });
-  expect((await run(next, "remove", { id: "unused" })).status).toBe(200);
-});
+    const next = await booted(file, mode);
+    const atTheNextStart = await allowed(next, mediaIds.slice(-50));
+    await built(next);
+    expect({ atOnce, inTheMiddle, atTheNextStart, afterIt: await allowed(next, mediaIds) }).toEqual({
+      atOnce: 0,
+      inTheMiddle: 0,
+      atTheNextStart: 0,
+      afterIt: 0,
+    });
+    expect((await run(next, "remove", { id: "unused" })).status).toBe(200);
+  },
+);
 
 it("allows no delete of media in use while a migration is not applied, while it runs and until the index knows what it wrote, without anybody asking for a rebuild", async () => {
   const file = join(tempDir("references-migration-"), "site.db");
   copyFileSync(seeded, file);
   const site = await booted(file, "off");
   await built(site);
-  expect(site.warnings).toContainEqual(expect.objectContaining({ code: "module-warning", module: "migrations/default", check: "migration-not-applied", message: expect.stringContaining("image-to-images (pages)") as unknown }));
+  expect(site.warnings).toContainEqual(
+    expect.objectContaining({
+      code: "module-warning",
+      module: "migrations/default",
+      check: "migration-not-applied",
+      message: expect.stringContaining("image-to-images (pages)") as unknown,
+    }),
+  );
   const refused = await run(site, "remove", { id: "m0" });
   const notApplied = await allowed(site, mediaIds);
 
@@ -138,7 +167,17 @@ it("allows no delete of media in use while a migration is not applied, while it 
   expect(await migrating).toBe(200);
   const atItsEnd = await allowed(site, mediaIds);
   await built(site);
-  expect({ notApplied, whileItRuns, atItsEnd, afterIt: await allowed(site, mediaIds) }).toEqual({ notApplied: 0, whileItRuns: 0, atItsEnd: 0, afterIt: 0 });
-  expect(refused).toMatchObject({ status: 503, code: "TRANSIENT", retryable: false, details: { reason: "reference-index-migration-pending", migrations: ["image-to-images"] } });
+  expect({ notApplied, whileItRuns, atItsEnd, afterIt: await allowed(site, mediaIds) }).toEqual({
+    notApplied: 0,
+    whileItRuns: 0,
+    atItsEnd: 0,
+    afterIt: 0,
+  });
+  expect(refused).toMatchObject({
+    status: 503,
+    code: "TRANSIENT",
+    retryable: false,
+    details: { reason: "reference-index-migration-pending", migrations: ["image-to-images"] },
+  });
   expect((await run(site, "remove", { id: "unused" })).status).toBe(200);
 });

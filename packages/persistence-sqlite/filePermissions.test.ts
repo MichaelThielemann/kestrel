@@ -1,5 +1,16 @@
 import type * as Fs from "node:fs";
-import { chmodSync, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,7 +24,13 @@ import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof Fs>();
-  return { ...actual, fchmodSync: vi.fn(actual.fchmodSync), fstatSync: vi.fn(actual.fstatSync), lstatSync: vi.fn(actual.lstatSync), statSync: vi.fn(actual.statSync) };
+  return {
+    ...actual,
+    fchmodSync: vi.fn(actual.fchmodSync),
+    fstatSync: vi.fn(actual.fstatSync),
+    lstatSync: vi.fn(actual.lstatSync),
+    statSync: vi.fn(actual.statSync),
+  };
 });
 
 const posix = process.platform !== "win32";
@@ -28,11 +45,13 @@ afterAll(() => {
 beforeEach(async () => {
   const actual = (await vi.importActual<typeof Fs>("node:fs")).statSync;
   const run = [tmpdir(), realpathSync(tmpdir())].map((dir) => `${dir}${sep}`);
-  vi.mocked(statSync).mockImplementation(boundaryCast<typeof statSync>((path: string, options?: Fs.StatSyncOptions) => {
-    const stats = actual(path, options);
-    const above = run.some((dir) => dir.startsWith(path.endsWith(sep) ? path : `${path}${sep}`));
-    return stats !== undefined && above ? Object.assign(stats, { mode: Number(stats.mode) | 0o001 }) : stats;
-  }, "host"));
+  vi.mocked(statSync).mockImplementation(
+    boundaryCast<typeof statSync>((path: string, options?: Fs.StatSyncOptions) => {
+      const stats = actual(path, options);
+      const above = run.some((dir) => dir.startsWith(path.endsWith(sep) ? path : `${path}${sep}`));
+      return stats !== undefined && above ? Object.assign(stats, { mode: Number(stats.mode) | 0o001 }) : stats;
+    }, "host"),
+  );
 });
 
 const open: PersistenceSqlite[] = [];
@@ -80,8 +99,20 @@ interface Seen {
 
 async function warnings(file: string): Promise<Seen[]> {
   const seen: Seen[] = [];
-  const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => seen.push({ message, code: data?.["code"], hint: String(data?.["hint"]) }) };
-  const deps: Deps = { get: () => { throw new Error("none"); }, find: () => undefined, logger, root: dirname(file), eventTriggers: [] };
+  const logger = {
+    ...silentLogger,
+    warn: (message: string, data?: Record<string, unknown>) =>
+      seen.push({ message, code: data?.["code"], hint: String(data?.["hint"]) }),
+  };
+  const deps: Deps = {
+    get: () => {
+      throw new Error("none");
+    },
+    find: () => undefined,
+    logger,
+    root: dirname(file),
+    eventTriggers: [],
+  };
   instances.push(await module.setup(module.configSchema.parse({ file }), deps));
   return seen;
 }
@@ -140,10 +171,12 @@ describe.skipIf(!posix)("permissions of the database files", () => {
     const dir = directory();
     const db = await written(join(dir, "kestrel.db"));
     const copy = join(dir, "copy.db");
-    await expect(db.scope({ pipeline: "example", group: 1 }, async () => {
-      await db.snapshot(copy);
-      return "commit";
-    })).rejects.toThrow();
+    await expect(
+      db.scope({ pipeline: "example", group: 1 }, async () => {
+        await db.snapshot(copy);
+        return "commit";
+      }),
+    ).rejects.toThrow();
     expect(existsSync(copy)).toBe(false);
   });
 
@@ -173,14 +206,41 @@ describe("the warning about database files other users can read", () => {
     expect(mode(file)).toBe(0o644);
   });
 
-  it.skipIf(!posix)("counts the copies a restore or a rebuild leaves and no other file beside the database", async () => {
-    const file = existing(join(directory(), "kestrel.db"), 0o600);
-    for (const marker of [".restored-at", ".restore-marker", ".restore-staged", ".restore-staged.tmp", ".lost", ".instance-lock.info", ".restore-notes"]) existing(file + marker, 0o644);
-    expect(await warnings(file)).toEqual([]);
-    const copies = [".restore", ".restore.part", ".restore.0a1b2c3d.part", ".restore-pending", ".restore-pending.part", ".restore-incoming", ".restore-rejected-20260101T000000000Z", ".restore-superseded-20260101T000000000Z", ".previous-20260101T000000000Z-wal", ".detached-20260101T000000000Z-wal", ".moving-20260101T000000000Z-wal", ".rebuilding", ".rebuilding.part", ".part"].map((ending) => existing(file + ending, 0o644));
-    const seen = await warnings(file);
-    for (const copy of copies) expect(seen[0]?.hint.split(" ")).toContain(copy);
-  });
+  it.skipIf(!posix)(
+    "counts the copies a restore or a rebuild leaves and no other file beside the database",
+    async () => {
+      const file = existing(join(directory(), "kestrel.db"), 0o600);
+      for (const marker of [
+        ".restored-at",
+        ".restore-marker",
+        ".restore-staged",
+        ".restore-staged.tmp",
+        ".lost",
+        ".instance-lock.info",
+        ".restore-notes",
+      ])
+        existing(file + marker, 0o644);
+      expect(await warnings(file)).toEqual([]);
+      const copies = [
+        ".restore",
+        ".restore.part",
+        ".restore.0a1b2c3d.part",
+        ".restore-pending",
+        ".restore-pending.part",
+        ".restore-incoming",
+        ".restore-rejected-20260101T000000000Z",
+        ".restore-superseded-20260101T000000000Z",
+        ".previous-20260101T000000000Z-wal",
+        ".detached-20260101T000000000Z-wal",
+        ".moving-20260101T000000000Z-wal",
+        ".rebuilding",
+        ".rebuilding.part",
+        ".part",
+      ].map((ending) => existing(file + ending, 0o644));
+      const seen = await warnings(file);
+      for (const copy of copies) expect(seen[0]?.hint.split(" ")).toContain(copy);
+    },
+  );
 
   it.skipIf(!posix)("looks beside the link of a database too, where the prepared files are", async () => {
     const real = existing(join(directory(), "real.db"), 0o600);
@@ -217,7 +277,9 @@ describe("the warning about database files other users can read", () => {
   it.skipIf(!posix)("says that the volume keeps no permissions when a new file cannot be private", async () => {
     const file = existing(join(directory(), "kestrel.db"), 0o644);
     const actual = (await vi.importActual<typeof Fs>("node:fs")).fstatSync;
-    vi.mocked(fstatSync).mockImplementation(boundaryCast<typeof fstatSync>((fd: number) => Object.assign(actual(fd), { mode: 0o100755 }), "host"));
+    vi.mocked(fstatSync).mockImplementation(
+      boundaryCast<typeof fstatSync>((fd: number) => Object.assign(actual(fd), { mode: 0o100755 }), "host"),
+    );
     const seen = await warnings(file);
     expect(seen.map((warning) => warning.code)).toEqual(["database-permissions-not-kept"]);
     expect(seen[0]?.hint).toContain("mount");

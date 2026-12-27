@@ -7,7 +7,11 @@ import { stableList } from "./store.ts";
 
 /** Records in the backup location that this run places `generation`, before anything of it is written to the replica. */
 export async function recordPlacement(ctx: OpsContext, generation: string): Promise<void> {
-  await ctx.backups.put(ctx.location + keys.placement(ctx.envName, generation, ctx.runId), jsonBytes({ runId: ctx.runId, generation, at: ctx.clock() }), { contentType: "application/json" });
+  await ctx.backups.put(
+    ctx.location + keys.placement(ctx.envName, generation, ctx.runId),
+    jsonBytes({ runId: ctx.runId, generation, at: ctx.clock() }),
+    { contentType: "application/json" },
+  );
 }
 
 async function placedGenerations(ctx: OpsContext): Promise<Set<string>> {
@@ -30,7 +34,13 @@ export async function unfinishedPlacements(ctx: OpsContext, gens: readonly Gener
   const unfinished: string[] = [];
   for (let i = gens.length - 1; i >= 0; i--) {
     const generation = gens[i];
-    if (generation === undefined || !placed.has(generation.name) || generation.segments.length > 0 || generation.files["origin.json"] !== undefined) break;
+    if (
+      generation === undefined ||
+      !placed.has(generation.name) ||
+      generation.segments.length > 0 ||
+      generation.files["origin.json"] !== undefined
+    )
+      break;
     if ((await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"))) !== null) break;
     unfinished.unshift(generation.name);
   }
@@ -44,34 +54,54 @@ export async function placedByUpdate(ctx: Pick<OpsContext, "app" | "env">, gener
   return typeof origin === "object" && origin !== null && Reflect.get(origin, "kind") === "upgrade";
 }
 
-type PlacementContext = Pick<OpsContext, "app" | "backups" | "envName" | "location" | "poll"> & { env: { app: Pick<OpsContext["env"]["app"], "replicaPrefix"> } };
+type PlacementContext = Pick<OpsContext, "app" | "backups" | "envName" | "location" | "poll"> & {
+  env: { app: Pick<OpsContext["env"]["app"], "replicaPrefix"> };
+};
 type PlacingRun = { runId: string; cutoverBackup: string | null };
 
-async function recordedRuns(ctx: Pick<PlacementContext, "backups" | "envName" | "location" | "poll">, generation: string): Promise<string[]> {
+async function recordedRuns(
+  ctx: Pick<PlacementContext, "backups" | "envName" | "location" | "poll">,
+  generation: string,
+): Promise<string[]> {
   const base = `${ctx.location}placements/${ctx.envName}/${generation}/`;
   const names = (await stableList(ctx.backups, base, ctx.poll)).map((info) => info.key.slice(base.length));
-  return names.filter((name) => name.endsWith(".json") && !name.includes("/")).map((name) => name.slice(0, -".json".length));
+  return names
+    .filter((name) => name.endsWith(".json") && !name.includes("/"))
+    .map((name) => name.slice(0, -".json".length));
 }
 
-const readOrigin = async (ctx: Pick<PlacementContext, "app" | "env">, generation: Generation): Promise<object | null> => {
+const readOrigin = async (
+  ctx: Pick<PlacementContext, "app" | "env">,
+  generation: Generation,
+): Promise<object | null> => {
   const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
   const origin: unknown = data === null ? null : parseJsonOrNull(data);
   return typeof origin === "object" ? origin : null;
 };
 
 /** The newest of `gens` (oldest first) that a tool placed and a release can start on, since it has its `origin.json`. */
-export async function newestPlaced(ctx: Pick<PlacementContext, "app" | "env">, gens: readonly Generation[]): Promise<Generation | null> {
-  for (const generation of [...gens].reverse()) if (namedByTimeAlone(generation.name) && (await readOrigin(ctx, generation)) !== null) return generation;
+export async function newestPlaced(
+  ctx: Pick<PlacementContext, "app" | "env">,
+  gens: readonly Generation[],
+): Promise<Generation | null> {
+  for (const generation of [...gens].reverse())
+    if (namedByTimeAlone(generation.name) && (await readOrigin(ctx, generation)) !== null) return generation;
   return null;
 }
 
-async function placementOf(ctx: PlacementContext, generation: Generation, run: PlacingRun): Promise<"whole" | "cut-off" | null> {
+async function placementOf(
+  ctx: PlacementContext,
+  generation: Generation,
+  run: PlacingRun,
+): Promise<"whole" | "cut-off" | null> {
   if (!namedByTimeAlone(generation.name)) return null;
   const recorded = await recordedRuns(ctx, generation.name);
   if (recorded.length > 0 && !recorded.includes(run.runId)) return null;
   const origin = await readOrigin(ctx, generation);
   if (origin === null) return generation.segments.length === 0 ? "cut-off" : null;
-  return Reflect.get(origin, "kind") === "upgrade" || Reflect.get(origin, "source") === run.cutoverBackup ? "whole" : null;
+  return Reflect.get(origin, "kind") === "upgrade" || Reflect.get(origin, "source") === run.cutoverBackup
+    ? "whole"
+    : null;
 }
 
 /**
@@ -81,7 +111,12 @@ async function placementOf(ctx: PlacementContext, generation: Generation, run: P
  * someone ran by hand is none of the run's, also of that cutover backup: it records its placement under its own run
  * id, a deploy under the one of its run, and a rollback records none.
  */
-export async function placedSince(ctx: PlacementContext, run: PlacingRun, source: string, gens: readonly Generation[]): Promise<"whole" | "cut-off" | null> {
+export async function placedSince(
+  ctx: PlacementContext,
+  run: PlacingRun,
+  source: string,
+  gens: readonly Generation[],
+): Promise<"whole" | "cut-off" | null> {
   const since = gens.filter((generation) => generation.name > source).reverse();
   for (const [index, generation] of since.entries()) {
     const placed = await placementOf(ctx, generation, run);
@@ -116,7 +151,10 @@ export async function placedUnstarted(ctx: OpsContext, generation: string): Prom
 export async function refuseUnfinishedPlacement(ctx: OpsContext, gens: readonly Generation[]): Promise<void> {
   const unfinished = await unfinishedPlacements(ctx, gens);
   const newest = unfinished.at(-1);
-  if (newest !== undefined) throw new OpsError(unfinishedMessage(newest), 1, `${ctx.env.app.replicaPrefix}gen/${newest}`, { hint: fixedText`run that restore again` });
+  if (newest !== undefined)
+    throw new OpsError(unfinishedMessage(newest), 1, `${ctx.env.app.replicaPrefix}gen/${newest}`, {
+      hint: fixedText`run that restore again`,
+    });
 }
 
 /** The problem `status` and a refused backup name for an unfinished placement. */

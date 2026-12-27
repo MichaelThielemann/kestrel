@@ -36,7 +36,14 @@ function memory() {
       return ok();
     },
     move: async () => ok(),
-    list: async (prefix) => (state.refusal === null ? ok([...stored].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength }))) : err(state.refusal)),
+    list: async (prefix) =>
+      state.refusal === null
+        ? ok(
+            [...stored]
+              .filter(([key]) => key.startsWith(prefix))
+              .map(([key, data]) => ({ key, size: data.byteLength })),
+          )
+        : err(state.refusal),
   };
   return { blobs, stored, state };
 }
@@ -65,7 +72,12 @@ describe("backup/blobstore: what backup() answers", () => {
     writeFileSync(run.file, "main");
     writeFileSync(`${run.file}-wal`, "frames");
     const failed = expectErr(await run.backup.backup(), "INTERNAL");
-    expect(failed).toMatchObject({ message: "backup/blobstore: the write-ahead log beside the database holds 6 bytes, so the file alone is not a consistent copy and nothing was uploaded", details: { walBytes: 6 }, hint: "set `source` to a snapshot written by `persistence.snapshot:<path>` before `backup.run`" });
+    expect(failed).toMatchObject({
+      message:
+        "backup/blobstore: the write-ahead log beside the database holds 6 bytes, so the file alone is not a consistent copy and nothing was uploaded",
+      details: { walBytes: 6 },
+      hint: "set `source` to a snapshot written by `persistence.snapshot:<path>` before `backup.run`",
+    });
     expectNoPath(failed, run.dir);
     expect(run.stored.size).toBe(0);
   });
@@ -78,7 +90,11 @@ describe("backup/blobstore: what backup() answers", () => {
       [named, "run `persistence.snapshot:<path>` with the path of `source` before `backup.run`"],
     ] as const) {
       const failed = expectErr(await backup.backup(), "INTERNAL");
-      expect(failed).toMatchObject({ message: "backup/blobstore: there is no file to back up, so nothing was uploaded", details: { reason: "source-missing" }, hint });
+      expect(failed).toMatchObject({
+        message: "backup/blobstore: there is no file to back up, so nothing was uploaded",
+        details: { reason: "source-missing" },
+        hint,
+      });
       expectNoPath(failed, run.dir);
     }
     expect(run.stored.size).toBe(0);
@@ -86,7 +102,10 @@ describe("backup/blobstore: what backup() answers", () => {
 
   it("stays INTERNAL without a path when the storage does not name a cause", async () => {
     const run = setup();
-    const failed = expectErr(await createBackupBlobstore({ ...run.config, source: run.dir }, run.blobs).backup(), "INTERNAL");
+    const failed = expectErr(
+      await createBackupBlobstore({ ...run.config, source: run.dir }, run.blobs).backup(),
+      "INTERNAL",
+    );
     expect(failed.message).toBe("backup/blobstore: could not read the file to back up, so nothing was uploaded");
     expect(errorData(failed).cause).toContain("EISDIR");
     expectNoPath(failed, run.dir);
@@ -99,7 +118,13 @@ asUser("backup/blobstore: a disk that refuses", () => {
     writeFileSync(run.file, "main");
     chmodSync(run.file, 0o000);
     const failed = expectErr(await run.backup.backup(), "TRANSIENT");
-    expect(failed).toMatchObject({ status: 503, message: "backup/blobstore: could not read the file to back up, so nothing was uploaded: access denied", retryable: false, details: { reason: "storage-access-denied" }, hint: DENIED_FIX });
+    expect(failed).toMatchObject({
+      status: 503,
+      message: "backup/blobstore: could not read the file to back up, so nothing was uploaded: access denied",
+      retryable: false,
+      details: { reason: "storage-access-denied" },
+      hint: DENIED_FIX,
+    });
     expectNoPath(failed, run.dir);
     expect(run.stored.size).toBe(0);
   });
@@ -111,7 +136,11 @@ asUser("backup/blobstore: a disk that refuses", () => {
     chmodSync(run.data, 0o555);
     const failed = expectErr(await run.backup.prepareRestore(), "TRANSIENT");
     chmodSync(run.data, 0o755);
-    expect(failed).toMatchObject({ message: "backup/blobstore: could not write the backup to the disk, so nothing was restored: access denied", retryable: false, details: { reason: "storage-access-denied" } });
+    expect(failed).toMatchObject({
+      message: "backup/blobstore: could not write the backup to the disk, so nothing was restored: access denied",
+      retryable: false,
+      details: { reason: "storage-access-denied" },
+    });
     expectNoPath(failed, run.dir);
     expect(readdirSync(run.data)).toEqual(["kestrel.db"]);
   });
@@ -122,7 +151,9 @@ asUser("backup/blobstore: a disk that refuses", () => {
     expectOk(await run.backup.backup());
     rmSync(run.file);
     chmodSync(run.data, 0o555);
-    await expect(run.backup.restoreWhenMissing()).rejects.toThrow(`backup/blobstore: could not write the backup to the disk, so nothing was restored: access denied; ${DENIED_FIX}. The file to restore is ${run.file}`);
+    await expect(run.backup.restoreWhenMissing()).rejects.toThrow(
+      `backup/blobstore: could not write the backup to the disk, so nothing was restored: access denied; ${DENIED_FIX}. The file to restore is ${run.file}`,
+    );
     chmodSync(run.data, 0o755);
     expect(existsSync(run.file)).toBe(false);
   });
@@ -141,9 +172,18 @@ describe("backup/blobstore: what a restore says", () => {
 
   it("names the fix in the boot error, which shows no cause", async () => {
     const run = setup();
-    run.state.refusal = storageFailure("blobstore/s3: could not read the file", Object.assign(new Error("not allowed"), { name: "AccessDenied" }));
-    await expect(run.backup.restoreWhenMissing()).rejects.toThrow(`blobstore/s3: could not read the file: access denied; ${DENIED_FIX}`);
+    run.state.refusal = storageFailure(
+      "blobstore/s3: could not read the file",
+      Object.assign(new Error("not allowed"), { name: "AccessDenied" }),
+    );
+    await expect(run.backup.restoreWhenMissing()).rejects.toThrow(
+      `blobstore/s3: could not read the file: access denied; ${DENIED_FIX}`,
+    );
     writeFileSync(run.file, "x");
-    await expect(checkSkippedRestore({ ...run.config, restoreOnStart: true }, run.blobs, silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(`access denied; ${DENIED_FIX}`);
+    await expect(
+      checkSkippedRestore({ ...run.config, restoreOnStart: true }, run.blobs, silentLogger, Date.now() - 1000, () =>
+        Date.now(),
+      ),
+    ).rejects.toThrow(`access denied; ${DENIED_FIX}`);
   });
 });

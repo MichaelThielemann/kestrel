@@ -1,6 +1,31 @@
 import { randomUUID } from "node:crypto";
-import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { clientIpResolver, createBodyBudget, handleHttp, logHttpCrash, logHttpLine, readRequestBody, requestIdOf, type BodyLease, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import {
+  appendResponseHeader,
+  eventHandler,
+  getRequestHeaders,
+  getRequestURL,
+  readRawBody,
+  setResponseHeaders,
+  setResponseStatus,
+  type EventHandler,
+  type H3Event,
+} from "h3";
+import {
+  clientIpResolver,
+  createBodyBudget,
+  handleHttp,
+  logHttpCrash,
+  logHttpLine,
+  readRequestBody,
+  requestIdOf,
+  type BodyLease,
+  type ClientIpOptions,
+  type HttpHandled,
+  type MultipartLimits,
+  type HttpResponse,
+  type Kestrel,
+  type Logger,
+} from "@michaelthielemann/kestrel";
 
 /** How long a body that is not `multipart/form-data` may take to arrive when `jsonBodyReadTimeoutMs` is unset: 30 s. */
 export const DEFAULT_JSON_BODY_READ_TIMEOUT_MS = 30_000;
@@ -41,10 +66,22 @@ export function routedPipeline(event: H3Event): string | undefined {
 
 function preBuffered(event: H3Event): boolean {
   const req = event.node.req;
-  return event._requestBody !== undefined || event.web?.request?.body != null || Symbol.for("h3RawBody") in req || "rawBody" in req || "body" in req || "__unenv__" in req;
+  return (
+    event._requestBody !== undefined ||
+    event.web?.request?.body != null ||
+    Symbol.for("h3RawBody") in req ||
+    "rawBody" in req ||
+    "body" in req ||
+    "__unenv__" in req
+  );
 }
 
-async function readBody(event: H3Event, maxBytes: number, timeoutMs: number | undefined, lease: BodyLease | undefined): Promise<Uint8Array> {
+async function readBody(
+  event: H3Event,
+  maxBytes: number,
+  timeoutMs: number | undefined,
+  lease: BodyLease | undefined,
+): Promise<Uint8Array> {
   const contentLength = event.node.req.headers["content-length"];
   if (!preBuffered(event)) return readRequestBody(event.node.req, maxBytes, contentLength, timeoutMs, lease);
   const body = await readRawBody(event, false);
@@ -59,11 +96,14 @@ async function respond(event: H3Event, response: HttpResponse): Promise<Buffer |
 }
 
 function rawPathname(event: H3Event): string {
-  return (event.node.req.originalUrl ?? event.path).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/, 1)[0] || "/";
+  return (
+    (event.node.req.originalUrl ?? event.path).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/, 1)[0] || "/"
+  );
 }
 
 function positiveInteger(name: string, value: number | undefined): number | undefined {
-  if (value !== undefined && (!Number.isInteger(value) || value <= 0)) throw new Error(`createKestrelHandler: ${name} must be a positive integer, got ${String(value)}`);
+  if (value !== undefined && (!Number.isInteger(value) || value <= 0))
+    throw new Error(`createKestrelHandler: ${name} must be a positive integer, got ${String(value)}`);
   return value;
 }
 
@@ -71,15 +111,31 @@ function positiveInteger(name: string, value: number | undefined): number | unde
 export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHandlerOptions = {}): EventHandler {
   const maxJsonBodyBytes = positiveInteger("maxJsonBodyBytes", options.maxJsonBodyBytes);
   const bodyReadTimeoutMs = positiveInteger("bodyReadTimeoutMs", options.bodyReadTimeoutMs);
-  const jsonReadTimeoutMs = Math.min(positiveInteger("jsonBodyReadTimeoutMs", options.jsonBodyReadTimeoutMs) ?? DEFAULT_JSON_BODY_READ_TIMEOUT_MS, bodyReadTimeoutMs ?? Number.POSITIVE_INFINITY);
+  const jsonReadTimeoutMs = Math.min(
+    positiveInteger("jsonBodyReadTimeoutMs", options.jsonBodyReadTimeoutMs) ?? DEFAULT_JSON_BODY_READ_TIMEOUT_MS,
+    bodyReadTimeoutMs ?? Number.POSITIVE_INFINITY,
+  );
   const mountPath = (options.mountPath ?? "").replace(/(?<!\/)\/+$/, "");
   const maxBodyBytes = options.maxBodyBytes ?? 10 * 1024 * 1024;
-  const budget = createBodyBudget({ maxBodyBytes, maxJsonBodyBytes, maxBufferedBodyBytes: positiveInteger("maxBufferedBodyBytes", options.maxBufferedBodyBytes), setting: "maxBufferedBodyBytes" });
+  const budget = createBodyBudget({
+    maxBodyBytes,
+    maxJsonBodyBytes,
+    maxBufferedBodyBytes: positiveInteger("maxBufferedBodyBytes", options.maxBufferedBodyBytes),
+    setting: "maxBufferedBodyBytes",
+  });
   const resolveClient = clientIpResolver(options);
   const { logger } = options;
 
-  function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<HttpHandled> {
-    const read = (maxBytes: number, multipart: boolean, lease?: BodyLease): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, multipart ? bodyReadTimeoutMs : jsonReadTimeoutMs, lease) : Promise.resolve(undefined));
+  function handle(
+    event: H3Event,
+    headers: Record<string, string>,
+    requestId: string | undefined,
+    ip: string | undefined,
+  ): Promise<HttpHandled> {
+    const read = (maxBytes: number, multipart: boolean, lease?: BodyLease): Promise<Uint8Array | undefined> =>
+      WITH_BODY.has(event.method)
+        ? readBody(event, maxBytes, multipart ? bodyReadTimeoutMs : jsonReadTimeoutMs, lease)
+        : Promise.resolve(undefined);
     return handleHttp({
       method: event.method,
       target: event.node.req.originalUrl ?? event.path,
@@ -101,11 +157,29 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
     });
   }
 
-  function report(event: H3Event, begin: number, requestId: string | undefined, ip: string | undefined, handled: HttpHandled): void {
+  function report(
+    event: H3Event,
+    begin: number,
+    requestId: string | undefined,
+    ip: string | undefined,
+    handled: HttpHandled,
+  ): void {
     if (logger === undefined) return;
     const { response, pipeline, reason, declaredBytes, budgetUse } = handled;
     const path = reason === "invalid path: dot segment" ? rawPathname(event) : getRequestURL(event).pathname;
-    logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"] ?? randomUUID(), requestId, method: event.method, path, pipeline, status: response.status, begin, ip, reason, declaredBytes, budgetUse });
+    logHttpLine(logger, {
+      runId: response.headers["x-kestrel-run-id"] ?? randomUUID(),
+      requestId,
+      method: event.method,
+      path,
+      pipeline,
+      status: response.status,
+      begin,
+      ip,
+      reason,
+      declaredBytes,
+      budgetUse,
+    });
   }
 
   return eventHandler(async (event) => {
@@ -120,7 +194,13 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
     } catch (err) {
       const pipeline = routed.get(event);
       const runId = randomUUID();
-      if (!event.node.res.headersSent) setResponseHeaders(event, requestId === undefined ? { "x-kestrel-run-id": runId } : { "x-kestrel-run-id": runId, "x-request-id": requestId });
+      if (!event.node.res.headersSent)
+        setResponseHeaders(
+          event,
+          requestId === undefined
+            ? { "x-kestrel-run-id": runId }
+            : { "x-kestrel-run-id": runId, "x-request-id": requestId },
+        );
       if (logger !== undefined) {
         const line = { runId, requestId, method: event.method, path: rawPathname(event), pipeline };
         logHttpCrash(logger, line, err);

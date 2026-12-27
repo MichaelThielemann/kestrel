@@ -6,13 +6,30 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Mounts, Route } from "./routes.ts";
 import { treeRefusal } from "./parentRules.ts";
-import { baseOf, deriveWithin, descendants, docKey, missingAbove, rowId, splitKey, type Base, type DocRow, type Formatter, type PathRows } from "./table.ts";
+import {
+  baseOf,
+  deriveWithin,
+  descendants,
+  docKey,
+  missingAbove,
+  rowId,
+  splitKey,
+  type Base,
+  type DocRow,
+  type Formatter,
+  type PathRows,
+} from "./table.ts";
 
 /**
  * The rows among `moving` that are published, have a slug of their own and would be left without a path: those
  * that hold one in `stored`, and the row `saved` names whether it held one or not.
  */
-export function lostRows(rows: readonly DocRow[], stored: PathRows, moving: ReadonlySet<string>, saved: { key: string; locale: string } | undefined): DocRow[] {
+export function lostRows(
+  rows: readonly DocRow[],
+  stored: PathRows,
+  moving: ReadonlySet<string>,
+  saved: { key: string; locale: string } | undefined,
+): DocRow[] {
   return rows.filter((r) => {
     if (!moving.has(docKey(r.type, r.docId)) || !r.live || r.own === null || r.tail !== null) return false;
     const own = saved !== undefined && docKey(r.type, r.docId) === saved.key && r.locale === saved.locale;
@@ -36,12 +53,18 @@ export function needsTranslation(base: Pick<Base, "live" | "own" | "locale">, de
 /** Whether an empty value passes a condition of a route's `liveWhen`. */
 export function holdsWhenEmpty(condition: unknown): boolean {
   if (condition === null) return true;
-  return isRecord(condition) && Object.entries(condition).every(([operator, value]) => operator === "eq" && value === null);
+  return (
+    isRecord(condition) && Object.entries(condition).every(([operator, value]) => operator === "eq" && value === null)
+  );
 }
 
 /** The fields of `type` that removing a translation empties. */
 export function localizedFields(content: Content, type: string): Set<string> {
-  return new Set(Object.entries(content.model().types[type]?.fields ?? {}).flatMap(([name, raw]) => (contentFieldDefinition(raw).localized === true ? [name] : [])));
+  return new Set(
+    Object.entries(content.model().types[type]?.fields ?? {}).flatMap(([name, raw]) =>
+      contentFieldDefinition(raw).localized === true ? [name] : [],
+    ),
+  );
 }
 
 /** The documents of one type that one reason holds in one locale, their ids in path order. */
@@ -75,39 +98,72 @@ export interface TranslationRemovalState {
   maxDepth: number;
 }
 
-async function liveAfterRemoval(content: Content, type: string, id: string, locale: string, liveWhen: Filter, emptied: ReadonlySet<string>): Promise<boolean> {
+async function liveAfterRemoval(
+  content: Content,
+  type: string,
+  id: string,
+  locale: string,
+  liveWhen: Filter,
+  emptied: ReadonlySet<string>,
+): Promise<boolean> {
   const conditions = Object.entries(liveWhen);
   if (conditions.some(([field, condition]) => emptied.has(field) && !holdsWhenEmpty(condition))) return false;
   const kept = Object.fromEntries(conditions.filter(([field]) => !emptied.has(field)));
   const live = await satisfiesFilter(content, type, id, locale, kept);
-  if (isErr(live)) throw new Error(`site/default: unexpected content@1 error ${live.error.code}: ${live.error.message}`);
+  if (isErr(live))
+    throw new Error(`site/default: unexpected content@1 error ${live.error.code}: ${live.error.message}`);
   return live.value;
 }
 
 /** What `site.indexPath` would refuse once the translation is gone, derived from the stored rows with that slug taken away. */
-export async function translationBlockers({ content, format, route, rows: known, mounts, mountTarget, defaultLocale, maxDepth }: TranslationRemovalState, target: { type: string; id: string; locale: string }): Promise<TranslationBlockers> {
+export async function translationBlockers(
+  { content, format, route, rows: known, mounts, mountTarget, defaultLocale, maxDepth }: TranslationRemovalState,
+  target: { type: string; id: string; locale: string },
+): Promise<TranslationBlockers> {
   const { type, id, locale } = target;
   const key = docKey(type, id);
   const stored = known.row(type, id, locale);
-  if (stored === undefined) return { ownSlugMissing: false, translationIncomplete: false, parent: null, unusable: [], losing: [] };
+  if (stored === undefined)
+    return { ownSlugMissing: false, translationIncomplete: false, parent: null, unusable: [], losing: [] };
   const emptied = localizedFields(content, type);
   const own = emptied.has(route.slugField) ? null : stored.own;
   const live = await liveAfterRemoval(content, type, id, locale, route.liveWhen, emptied);
   const moving = descendants(format, known, mounts, [key]);
-  const bases = [...moving].sort().flatMap((at) => known.rowsOf(splitKey(at).type, splitKey(at).id)).map(baseOf).map((base) => (docKey(base.type, base.docId) === key && base.locale === locale ? { ...base, own, slug: own, live } : base));
+  const bases = [...moving]
+    .sort()
+    .flatMap((at) => known.rowsOf(splitKey(at).type, splitKey(at).id))
+    .map(baseOf)
+    .map((base) =>
+      docKey(base.type, base.docId) === key && base.locale === locale ? { ...base, own, slug: own, live } : base,
+    );
   const { rows, conflicts } = deriveWithin(format, bases, moving, known, mounts);
   const unusable = conflicts.flatMap((conflict) => {
     const reason = conflict.winner === null ? conflict.reason : "taken";
-    return conflict.losers.filter((loser) => moving.has(docKey(loser.type, loser.id))).map((loser) => ({ reason, type: loser.type, id: loser.id, locale: conflict.locale }));
+    return conflict.losers
+      .filter((loser) => moving.has(docKey(loser.type, loser.id)))
+      .map((loser) => ({ reason, type: loser.type, id: loser.id, locale: conflict.locale }));
   });
   const conflicted = new Set(unusable.map((u) => rowId(u.type, u.id, u.locale)));
   const inPathOrder = <T extends { type: string; id: string; locale: string }>(documents: T[]): T[] => {
     const keyOf = (d: T): string => `${known.row(d.type, d.id, d.locale)?.tail ?? ""}\u0000${d.id}`;
     return documents.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   };
-  const lost = lostRows(rows, known, moving, { key, locale }).filter((row) => !conflicted.has(row.id) && missingAbove(format, row, known, mounts) === undefined).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
+  const lost = lostRows(rows, known, moving, { key, locale })
+    .filter((row) => !conflicted.has(row.id) && missingAbove(format, row, known, mounts) === undefined)
+    .map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
   const ownDefault = locale === defaultLocale ? own : (known.row(type, id, defaultLocale)?.own ?? null);
-  const refused = treeRefusal({ type, id, parent: route.parentField === null ? null : stored.parent, ownDefault, route, rows: known, mounts, mountTarget, defaultLocale, maxDepth });
+  const refused = treeRefusal({
+    type,
+    id,
+    parent: route.parentField === null ? null : stored.parent,
+    ownDefault,
+    route,
+    rows: known,
+    mounts,
+    mountTarget,
+    defaultLocale,
+    maxDepth,
+  });
   return {
     ownSlugMissing: locale === defaultLocale && liveWithoutSlug({ own, live }),
     translationIncomplete: route.requireTranslatedFields && needsTranslation({ live, own, locale }, defaultLocale),
@@ -117,7 +173,9 @@ export async function translationBlockers({ content, format, route, rows: known,
   };
 }
 
-function grouped(documents: ReadonlyArray<{ reason: string; type: string; id: string; locale: string }>): Array<BlockedDocuments & { reason: string }> {
+function grouped(
+  documents: ReadonlyArray<{ reason: string; type: string; id: string; locale: string }>,
+): Array<BlockedDocuments & { reason: string }> {
   const groups = new Map<string, BlockedDocuments & { reason: string }>();
   for (const { reason, type, id, locale } of documents) {
     const key = `${reason}/${type}/${locale}`;

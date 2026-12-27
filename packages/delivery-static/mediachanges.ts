@@ -40,12 +40,28 @@ export function createMediaChanges(rt: Runtime): MediaChanges {
   const waiting = new Map<string, NodeJS.Timeout>();
   const toldAt = new Map<string, number>();
 
-  const isShown = async ({ plan, field }: MediaField, ids: readonly string[]): Promise<Result<boolean, DeliveryError>> => {
+  const isShown = async (
+    { plan, field }: MediaField,
+    ids: readonly string[],
+  ): Promise<Result<boolean, DeliveryError>> => {
     const inLocale = [field, ...Object.keys(plan.filter)].some((name) => plan.localized.has(name));
     for (const chunk of chunks(ids, MARK_CHUNK)) {
       for (const locale of inLocale ? deliveredLocales : [""]) {
-        const page = await unobserved(() => content.list(plan.type, { ...plan.filter, [field]: { in: chunk } }, { ...(locale === "" ? {} : { locale }), limit: 1 }));
-        if (isErr(page)) return err(unread(page.error, "content@1", `which entries of ${plan.type} name the changed files of the media library`));
+        const page = await unobserved(() =>
+          content.list(
+            plan.type,
+            { ...plan.filter, [field]: { in: chunk } },
+            { ...(locale === "" ? {} : { locale }), limit: 1 },
+          ),
+        );
+        if (isErr(page))
+          return err(
+            unread(
+              page.error,
+              "content@1",
+              `which entries of ${plan.type} name the changed files of the media library`,
+            ),
+          );
         if (page.value.items.length > 0) return ok(true);
       }
     }
@@ -80,7 +96,11 @@ export function createMediaChanges(rt: Runtime): MediaChanges {
   };
 
   const tellLater = async (collection: string): Promise<void> => {
-    const failed = (error: unknown): void => logger.error("delivery/static: a change in the media library did not reach the data files, the next delivery.resumeStale exports them", { collection, ...errorData(error) });
+    const failed = (error: unknown): void =>
+      logger.error(
+        "delivery/static: a change in the media library did not reach the data files, the next delivery.resumeStale exports them",
+        { collection, ...errorData(error) },
+      );
     await tell(collection).then((told) => {
       if (isErr(told)) failed(told.error);
     }, failed);
@@ -96,7 +116,10 @@ export function createMediaChanges(rt: Runtime): MediaChanges {
   const isWithdrawn = async (ids: readonly string[]): Promise<Result<boolean, DeliveryError>> => {
     if (mediaView === undefined) return ok(false);
     const seen = await unobserved(() => mediaView.viewsOf(ids));
-    if (isErr(seen)) return err(unread(seen.error, "media-view@1", "whether the public may still see the changed files of the media library"));
+    if (isErr(seen))
+      return err(
+        unread(seen.error, "media-view@1", "whether the public may still see the changed files of the media library"),
+      );
     return ok(seen.value.length < ids.length);
   };
 
@@ -116,7 +139,8 @@ export function createMediaChanges(rt: Runtime): MediaChanges {
       if (rest > 0 && !state.stopping) {
         withdrawn ??= settled(await isWithdrawn(ids), true);
         if (!withdrawn) {
-          if (!waiting.has(collection)) waiting.set(collection, setTimeout(() => void tellLater(collection), rest).unref());
+          if (!waiting.has(collection))
+            waiting.set(collection, setTimeout(() => void tellLater(collection), rest).unref());
           continue;
         }
       }

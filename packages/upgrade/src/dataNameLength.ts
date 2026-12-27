@@ -2,7 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { textLength } from "@michaelthielemann/kestrel-contracts/helpers/field-bounds";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
-import { isLongerThan, LENGTH_LIMITS, SIGN_IN_NAME_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
+import {
+  isLongerThan,
+  LENGTH_LIMITS,
+  SIGN_IN_NAME_MAX_LENGTH,
+} from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { existingColumns } from "./dataColumns.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
@@ -30,10 +34,16 @@ function longNames(file: string): string[] {
   if (columns === undefined || !columns.has("username")) return [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = boundaryCast<Array<{ id: unknown; username: unknown; roles?: unknown }>>(db.prepare(`SELECT id, username${columns.has("roles") ? ", roles" : ""} FROM ${COLLECTION} ORDER BY id`).all(), "host");
+    const rows = boundaryCast<Array<{ id: unknown; username: unknown; roles?: unknown }>>(
+      db.prepare(`SELECT id, username${columns.has("roles") ? ", roles" : ""} FROM ${COLLECTION} ORDER BY id`).all(),
+      "host",
+    );
     return rows.flatMap((row) => {
-      const name = typeof row.username === "string" ? tooLong("name", row.username, LENGTH_LIMITS.accountName) : undefined;
-      const found = [name, ...rolesIn(row.roles).map((role) => tooLong("role", role, LENGTH_LIMITS.roleName))].filter((part) => part !== undefined);
+      const name =
+        typeof row.username === "string" ? tooLong("name", row.username, LENGTH_LIMITS.accountName) : undefined;
+      const found = [name, ...rolesIn(row.roles).map((role) => tooLong("role", role, LENGTH_LIMITS.roleName))].filter(
+        (part) => part !== undefined,
+      );
       return found.length === 0 ? [] : [`${String(row.id)} (${found.join(", ")})`];
     });
   } finally {

@@ -14,7 +14,15 @@ export interface BlobKeyTemplate {
 /** The blob keys media/default writes with `input` as its config: the original of every item and, with `publicCopy`, its public copy. */
 export function blobKeyTemplates(input: unknown): BlobKeyTemplate[] {
   const config = configSchema.parse(input);
-  const templates: BlobKeyTemplate[] = [{ name: "original", option: "prefix", prefix: config.prefix, pattern: "{id}/{name}" }];
-  if (config.publicCopy !== undefined) templates.push({ name: "public copy", option: "publicCopy.prefix, publicPath", prefix: publicTreeOf(config), pattern: "{id}/{name}" });
+  const templates: BlobKeyTemplate[] = [
+    { name: "original", option: "prefix", prefix: config.prefix, pattern: "{id}/{name}" },
+  ];
+  if (config.publicCopy !== undefined)
+    templates.push({
+      name: "public copy",
+      option: "publicCopy.prefix, publicPath",
+      prefix: publicTreeOf(config),
+      pattern: "{id}/{name}",
+    });
   return templates;
 }

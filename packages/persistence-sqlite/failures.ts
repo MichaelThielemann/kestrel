@@ -11,7 +11,8 @@ export type FaultReporter = (cause: unknown) => void;
 
 const BEGIN_FAILED = "persistence/sqlite: could not begin the atomic group, so none of its changes are stored";
 const COMMIT_FAILED = "persistence/sqlite: commit failed, so none of its changes are stored";
-const COMMIT_OPEN = "persistence/sqlite: commit failed; its changes are not stored, but a crash before the next successful write can bring them back";
+const COMMIT_OPEN =
+  "persistence/sqlite: commit failed; its changes are not stored, but a crash before the next successful write can bring them back";
 const CHECK_COMMIT = "after a crash, check whether the changes are stored before making them again";
 const ROLLBACK_FAILED = "persistence/sqlite: rollback failed";
 /** The log line and the answer once a rollback left the store unusable. */
@@ -22,11 +23,18 @@ export function persistenceFailure(cause: unknown): PersistenceError | null {
   if (cause instanceof StoreRefused) return cause.error;
   const errcode = isRecord(cause) && typeof cause.errcode === "number" ? cause.errcode : 0;
   const primary = errcode & 0xff;
-  if (primary === 5 || primary === 6) return failure("TRANSIENT", "persistence/sqlite: database is busy", { cause, details: { retryAfterSeconds: 1 } });
+  if (primary === 5 || primary === 6)
+    return failure("TRANSIENT", "persistence/sqlite: database is busy", { cause, details: { retryAfterSeconds: 1 } });
   if (primary === 19 && cause instanceof Error && cause.message.includes("UNIQUE constraint failed")) {
     const hit = /UNIQUE constraint failed: ([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)/.exec(cause.message);
     const details = hit ? { collection: hit[1], field: hit[2] } : undefined;
-    return failure("CONFLICT", hit ? `persistence/sqlite: "${hit[1]}.${hit[2]}" must be unique` : "persistence/sqlite: a value that must be unique is already stored", { cause, ...(details === undefined ? {} : { details }) });
+    return failure(
+      "CONFLICT",
+      hit
+        ? `persistence/sqlite: "${hit[1]}.${hit[2]}" must be unique`
+        : "persistence/sqlite: a value that must be unique is already stored",
+      { cause, ...(details === undefined ? {} : { details }) },
+    );
   }
   return null;
 }
@@ -48,8 +56,15 @@ export function runReporting<T>(fn: () => T, onFault: FaultReporter): Result<T, 
   }
 }
 
-function transactionFailure(cause: unknown, what: string, answer: (what: string, cause: unknown) => KestrelError = storageFailure): KestrelError {
-  return persistenceFailure(cause) ?? (storageReasonOf(cause) === "storage-unknown" ? failure("INTERNAL", what, { cause }) : answer(what, cause));
+function transactionFailure(
+  cause: unknown,
+  what: string,
+  answer: (what: string, cause: unknown) => KestrelError = storageFailure,
+): KestrelError {
+  return (
+    persistenceFailure(cause) ??
+    (storageReasonOf(cause) === "storage-unknown" ? failure("INTERNAL", what, { cause }) : answer(what, cause))
+  );
 }
 
 function commitFailure(what: string, cause: unknown): KestrelError<"TRANSIENT"> {
@@ -58,7 +73,12 @@ function commitFailure(what: string, cause: unknown): KestrelError<"TRANSIENT"> 
   return { ...error, hint: error.hint === undefined ? CHECK_COMMIT : `${CHECK_COMMIT}; ${error.hint}` };
 }
 
-function execOrFail(db: DatabaseSync, sql: string, failed: (cause: unknown) => KestrelError, onFault?: FaultReporter): KestrelError | null {
+function execOrFail(
+  db: DatabaseSync,
+  sql: string,
+  failed: (cause: unknown) => KestrelError,
+  onFault?: FaultReporter,
+): KestrelError | null {
   try {
     db.exec(sql);
     return null;
@@ -98,24 +118,43 @@ export function rollback(db: DatabaseSync): KestrelError | null {
 }
 
 /** What the log line of a failed rollback carries: its cause, and the one of the commit before it. */
-export function rollbackData(rollbackError: KestrelError, commitError?: KestrelError): ErrorData & { commit?: ErrorData } {
-  return { ...errorData(rollbackError), ...UNUSABLE, ...(commitError === undefined ? {} : { commit: errorData(commitError) }) };
+export function rollbackData(
+  rollbackError: KestrelError,
+  commitError?: KestrelError,
+): ErrorData & { commit?: ErrorData } {
+  return {
+    ...errorData(rollbackError),
+    ...UNUSABLE,
+    ...(commitError === undefined ? {} : { commit: errorData(commitError) }),
+  };
 }
 
 /** The outcome of a group whose rollback failed. */
 export function groupUnusable(rollbackError: KestrelError): KestrelError {
-  return failure("INTERNAL", ROLLBACK_LEFT_UNUSABLE, { cause: rollbackError, details: { reason: "store-unusable" }, ...UNUSABLE });
+  return failure("INTERNAL", ROLLBACK_LEFT_UNUSABLE, {
+    cause: rollbackError,
+    details: { reason: "store-unusable" },
+    ...UNUSABLE,
+  });
 }
 
 /** The outcome of a group that held the connection longer than `scopeTimeoutMs`. */
 export function groupTimedOut(pipeline: string, scopeTimeoutMs: number): KestrelError {
-  return failure("TRANSIENT", `persistence/sqlite: the atomic group of pipeline "${pipeline}" ran longer than ${scopeTimeoutMs} ms (scopeTimeoutMs) and was rolled back`, {
-    details: { reason: "scope-timeout", pipeline },
-    hint: "move slow work out of the group or raise scopeTimeoutMs",
-  });
+  return failure(
+    "TRANSIENT",
+    `persistence/sqlite: the atomic group of pipeline "${pipeline}" ran longer than ${scopeTimeoutMs} ms (scopeTimeoutMs) and was rolled back`,
+    {
+      details: { reason: "scope-timeout", pipeline },
+      hint: "move slow work out of the group or raise scopeTimeoutMs",
+    },
+  );
 }
 
 /** The answer for a call or a group that waited longer than `acquireTimeoutMs` for its turn. */
 export function waitedTooLong(acquireTimeoutMs: number): PersistenceError {
-  return failure("TRANSIENT", `persistence/sqlite: the connection was not free within ${acquireTimeoutMs} ms (acquireTimeoutMs), so the call did not run`, { hint: "shorten the atomic groups or raise acquireTimeoutMs" });
+  return failure(
+    "TRANSIENT",
+    `persistence/sqlite: the connection was not free within ${acquireTimeoutMs} ms (acquireTimeoutMs), so the call did not run`,
+    { hint: "shorten the atomic groups or raise acquireTimeoutMs" },
+  );
 }

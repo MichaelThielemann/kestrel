@@ -6,7 +6,12 @@ import { applyEdits } from "./apply.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
-import { imagesResumeCronRule, mediaDeleteOrderRule, mediaPublicPathRule, referencesMediaTargetRule } from "./ruleMedia.ts";
+import {
+  imagesResumeCronRule,
+  mediaDeleteOrderRule,
+  mediaPublicPathRule,
+  referencesMediaTargetRule,
+} from "./ruleMedia.ts";
 import { mediaRepairRule } from "./ruleMediaCopy.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
@@ -30,15 +35,33 @@ function bootCheck(): BootCheck {
 
 async function project(
   modules: ModuleSpec[],
-  extra: { pipelines?: PipelineDefinition[]; triggers?: unknown[]; moduleFiles?: Record<string, string>; withPipelinesDir?: boolean } = {},
+  extra: {
+    pipelines?: PipelineDefinition[];
+    triggers?: unknown[];
+    moduleFiles?: Record<string, string>;
+    withPipelinesDir?: boolean;
+  } = {},
 ): Promise<LoadedProject> {
   const configFile = join(dir, "kestrel.config.ts");
-  const modulesText = modules.map((m) => `{ use: "${m.use}", config: ${JSON.stringify(m.config ?? {})}${m.defaults === undefined ? "" : `, defaults: ${JSON.stringify(m.defaults)}`} }`).join(", ");
-  await writeFile(configFile, `export default defineConfig({ modules: [${modulesText}], triggers: ${JSON.stringify(extra.triggers ?? [])} });\n`);
-  const pipelineFiles = extra.withPipelinesDir === true ? [{ file: join(dir, "pipelines", "existing.ts"), pipelines: ["existing"] }] : [];
+  const modulesText = modules
+    .map(
+      (m) =>
+        `{ use: "${m.use}", config: ${JSON.stringify(m.config ?? {})}${m.defaults === undefined ? "" : `, defaults: ${JSON.stringify(m.defaults)}`} }`,
+    )
+    .join(", ");
+  await writeFile(
+    configFile,
+    `export default defineConfig({ modules: [${modulesText}], triggers: ${JSON.stringify(extra.triggers ?? [])} });\n`,
+  );
+  const pipelineFiles =
+    extra.withPipelinesDir === true ? [{ file: join(dir, "pipelines", "existing.ts"), pipelines: ["existing"] }] : [];
   return {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules, triggers: (extra.triggers ?? []) as never }, modules: {}, pipelines: extra.pipelines ?? [] },
+    input: {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+      config: { modules, triggers: (extra.triggers ?? []) as never },
+      modules: {},
+      pipelines: extra.pipelines ?? [],
+    },
     kind: "backend",
     configFile,
     moduleFiles: new Map(Object.entries(extra.moduleFiles ?? {})),
@@ -47,7 +70,14 @@ async function project(
 }
 
 function contextFor(p: LoadedProject): RuleContext {
-  return { root: dir, scratch: dir, project: p, bootCheck: bootCheck(), readFile: readFileOrUndefined, answers: new Map() };
+  return {
+    root: dir,
+    scratch: dir,
+    project: p,
+    bootCheck: bootCheck(),
+    readFile: readFileOrUndefined,
+    answers: new Map(),
+  };
 }
 const MEDIA_DEFAULT = "@michaelthielemann/kestrel-media-default";
 const IMAGES_DEFAULT = "@michaelthielemann/kestrel-images-default";
@@ -98,7 +128,9 @@ describe("pipelines/media-repair", () => {
   });
 
   it("does not fire once a pipeline runs the sync step of every module with publicCopy", async () => {
-    const p = await project([{ use: MEDIA_DEFAULT, config: { publicCopy: { prefix: "site/" } } }], { pipelines: [{ name: "syncPublicMedia", steps: ["media.syncPublic", "images.syncPublic"] }] });
+    const p = await project([{ use: MEDIA_DEFAULT, config: { publicCopy: { prefix: "site/" } } }], {
+      pipelines: [{ name: "syncPublicMedia", steps: ["media.syncPublic", "images.syncPublic"] }],
+    });
     expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
   });
 
@@ -111,7 +143,10 @@ describe("pipelines/media-repair", () => {
   });
 
   it("auto-fixes by creating both pipeline files and both triggers, when only media-default has publicCopy", async () => {
-    const p = await project([{ use: MEDIA_DEFAULT, config: { publicCopy: { prefix: "site/" } } }], { triggers: [{ http: "GET /me", pipeline: "me" }], withPipelinesDir: true });
+    const p = await project([{ use: MEDIA_DEFAULT, config: { publicCopy: { prefix: "site/" } } }], {
+      triggers: [{ http: "GET /me", pipeline: "me" }],
+      withPipelinesDir: true,
+    });
     const findings = await mediaRepairRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("auto");
@@ -127,29 +162,44 @@ describe("pipelines/media-repair", () => {
     expect(text).toContain('{ http: "POST /admin/media/repair-public", pipeline: "repairPublicMedia" }');
     expect(text).toContain('{ cron: "45 3 * * *", pipeline: "syncPublicMedia" }');
   });
-  const syncStepsOf = async (modules: { use: string; config: Record<string, unknown> }[]): Promise<{ repair: string | undefined; sync: string | undefined; message: string | undefined }> => {
+  const syncStepsOf = async (
+    modules: { use: string; config: Record<string, unknown> }[],
+  ): Promise<{ repair: string | undefined; sync: string | undefined; message: string | undefined }> => {
     const p = await project(modules, { withPipelinesDir: true });
     const [finding] = await mediaRepairRule.check(contextFor(p));
     const edits = finding?.fix.kind === "auto" ? finding.fix.edits : [];
     const byFile = new Map(edits.map((e) => [e.file, e.text]));
-    return { repair: byFile.get(join(dir, "pipelines", "repairPublicMedia.ts")), sync: byFile.get(join(dir, "pipelines", "syncPublicMedia.ts")), message: finding?.message };
+    return {
+      repair: byFile.get(join(dir, "pipelines", "repairPublicMedia.ts")),
+      sync: byFile.get(join(dir, "pipelines", "syncPublicMedia.ts")),
+      message: finding?.message,
+    };
   };
 
   it("adds images.syncPublic only when images-default has publicCopy", async () => {
     const copy = { publicCopy: { prefix: "site/" } };
-    const without = await syncStepsOf([{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: {} }]);
+    const without = await syncStepsOf([
+      { use: MEDIA_DEFAULT, config: copy },
+      { use: IMAGES_DEFAULT, config: {} },
+    ]);
     expect(without.sync).toContain('"media.syncPublic"');
     expect(without.sync).not.toContain("images.syncPublic");
     expect(without.repair).not.toContain("images.syncPublic");
     expect(without.message).not.toContain("images.syncPublic");
-    const withCopy = await syncStepsOf([{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: copy }]);
+    const withCopy = await syncStepsOf([
+      { use: MEDIA_DEFAULT, config: copy },
+      { use: IMAGES_DEFAULT, config: copy },
+    ]);
     expect(withCopy.sync).toContain('"images.syncPublic"');
     expect(withCopy.repair).toContain('"images.syncPublic"');
     expect(withCopy.message).toContain("images.syncPublic");
   });
 
   it("leaves out media.syncPublic when only images-default has publicCopy", async () => {
-    const only = await syncStepsOf([{ use: MEDIA_DEFAULT, config: {} }, { use: IMAGES_DEFAULT, config: { publicCopy: { prefix: "site/" } } }]);
+    const only = await syncStepsOf([
+      { use: MEDIA_DEFAULT, config: {} },
+      { use: IMAGES_DEFAULT, config: { publicCopy: { prefix: "site/" } } },
+    ]);
     expect(only.sync).toContain('"images.syncPublic"');
     expect(only.sync).not.toContain("media.syncPublic");
     expect(only.repair).not.toContain("media.syncPublic");
@@ -158,11 +208,18 @@ describe("pipelines/media-repair", () => {
 
 describe("pipelines/media-repair with one sync step already running", () => {
   const copy = { publicCopy: { prefix: "site/" } };
-  const both = [{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: copy }];
-  const editsOf = (finding: Awaited<ReturnType<typeof mediaRepairRule.check>>[number] | undefined) => (finding?.fix.kind === "auto" ? finding.fix.edits : []);
+  const both = [
+    { use: MEDIA_DEFAULT, config: copy },
+    { use: IMAGES_DEFAULT, config: copy },
+  ];
+  const editsOf = (finding: Awaited<ReturnType<typeof mediaRepairRule.check>>[number] | undefined) =>
+    finding?.fix.kind === "auto" ? finding.fix.edits : [];
 
   it("proposes only images.syncPublic when media.syncPublic runs", async () => {
-    const p = await project(both, { pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }], withPipelinesDir: true });
+    const p = await project(both, {
+      pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }],
+      withPipelinesDir: true,
+    });
     const findings = await mediaRepairRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("images.syncPublic");
@@ -175,7 +232,10 @@ describe("pipelines/media-repair with one sync step already running", () => {
   });
 
   it("proposes only media.syncPublic when images.syncPublic runs", async () => {
-    const p = await project(both, { pipelines: [{ name: "syncImages", steps: ["images.syncPublic"] }], withPipelinesDir: true });
+    const p = await project(both, {
+      pipelines: [{ name: "syncImages", steps: ["images.syncPublic"] }],
+      withPipelinesDir: true,
+    });
     const [finding] = await mediaRepairRule.check(contextFor(p));
     expect(finding?.message).toContain("media.syncPublic");
     expect(finding?.message).not.toContain("images.syncPublic");
@@ -185,7 +245,13 @@ describe("pipelines/media-repair with one sync step already running", () => {
   });
 
   it("stays manual when the proposed pipeline name is already taken", async () => {
-    const p = await project(both, { pipelines: [{ name: "syncPublicMedia", steps: ["media.syncPublic"] }, { name: "syncPublicImages", steps: ["noop"] }], withPipelinesDir: true });
+    const p = await project(both, {
+      pipelines: [
+        { name: "syncPublicMedia", steps: ["media.syncPublic"] },
+        { name: "syncPublicImages", steps: ["noop"] },
+      ],
+      withPipelinesDir: true,
+    });
     const [finding] = await mediaRepairRule.check(contextFor(p));
     expect(finding?.message).toContain("images.syncPublic");
     expect(finding?.fix.kind).toBe("manual");
@@ -212,19 +278,33 @@ describe("pipelines/media-repair with one sync step already running", () => {
   });
 
   it("stays manual when both steps are missing and a pipeline of the proposed name exists", async () => {
-    const p = await project(both, { pipelines: [{ name: "syncPublicMedia", steps: ["noop"] }], withPipelinesDir: true });
+    const p = await project(both, {
+      pipelines: [{ name: "syncPublicMedia", steps: ["noop"] }],
+      withPipelinesDir: true,
+    });
     const [finding] = await mediaRepairRule.check(contextFor(p));
     expect(finding?.message).toContain("media.syncPublic or images.syncPublic");
     expect(finding?.fix.kind).toBe("manual");
   });
 
   it("does not fire once both steps run, in separate pipelines", async () => {
-    const p = await project(both, { pipelines: [{ name: "a", steps: ["media.syncPublic"] }, { name: "b", steps: ["images.syncPublic"] }] });
+    const p = await project(both, {
+      pipelines: [
+        { name: "a", steps: ["media.syncPublic"] },
+        { name: "b", steps: ["images.syncPublic"] },
+      ],
+    });
     expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
   });
 
   it("does not ask for a step of a module without publicCopy", async () => {
-    const p = await project([{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: {} }], { pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }] });
+    const p = await project(
+      [
+        { use: MEDIA_DEFAULT, config: copy },
+        { use: IMAGES_DEFAULT, config: {} },
+      ],
+      { pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }] },
+    );
     expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
   });
 });
@@ -243,14 +323,20 @@ describe("pipelines/images-resume-cron", () => {
   });
 
   it("fires a different message when a pipeline runs it but has no cron trigger", async () => {
-    const p = await project([{ use: IMAGES_DEFAULT, config: {} }], { pipelines: [{ name: "resumeImages", steps: ["images.resume"] }], triggers: [{ http: "POST /admin/images/retry-failed", pipeline: "resumeImages" }] });
+    const p = await project([{ use: IMAGES_DEFAULT, config: {} }], {
+      pipelines: [{ name: "resumeImages", steps: ["images.resume"] }],
+      triggers: [{ http: "POST /admin/images/retry-failed", pipeline: "resumeImages" }],
+    });
     const findings = await imagesResumeCronRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("no cron trigger");
   });
 
   it("does not fire once a cron-triggered pipeline runs images.resume", async () => {
-    const p = await project([{ use: IMAGES_DEFAULT, config: {} }], { pipelines: [{ name: "resumeImages", steps: ["images.resume"] }], triggers: [{ cron: "*/5 * * * *", pipeline: "resumeImages" }] });
+    const p = await project([{ use: IMAGES_DEFAULT, config: {} }], {
+      pipelines: [{ name: "resumeImages", steps: ["images.resume"] }],
+      triggers: [{ cron: "*/5 * * * *", pipeline: "resumeImages" }],
+    });
     expect(await imagesResumeCronRule.check(contextFor(p))).toEqual([]);
   });
 });
@@ -264,13 +350,21 @@ describe("pipelines/media-delete-order", () => {
 
   it("does not fire for a correctly-ordered pipeline", async () => {
     const pf = await pipelineFile("deleteMedia", ["media.remove", "images.remove", "events.emit:media.deleted"]);
-    const p = { ...(await project([], { pipelines: [{ name: "deleteMedia", steps: ["media.remove", "images.remove", "events.emit:media.deleted"] }] })), pipelineFiles: [pf] };
+    const p = {
+      ...(await project([], {
+        pipelines: [{ name: "deleteMedia", steps: ["media.remove", "images.remove", "events.emit:media.deleted"] }],
+      })),
+      pipelineFiles: [pf],
+    };
     expect(await mediaDeleteOrderRule.check(contextFor(p))).toEqual([]);
   });
 
   it("auto-fixes the order when images.remove runs before media.remove", async () => {
     const pf = await pipelineFile("deleteMedia", ["images.remove", "media.remove"]);
-    const p = { ...(await project([], { pipelines: [{ name: "deleteMedia", steps: ["images.remove", "media.remove"] }] })), pipelineFiles: [pf] };
+    const p = {
+      ...(await project([], { pipelines: [{ name: "deleteMedia", steps: ["images.remove", "media.remove"] }] })),
+      pipelineFiles: [pf],
+    };
     const findings = await mediaDeleteOrderRule.check(contextFor(p));
     const order = findings.find((f) => f.id.includes("images.remove") && !f.id.endsWith(":emit"));
     expect(order?.fix.kind).toBe("auto");
@@ -281,8 +375,22 @@ describe("pipelines/media-delete-order", () => {
   });
 
   it("auto-fixes images.removeMany/media.removeFolder the same way", async () => {
-    const pf = await pipelineFile("deleteMediaFolder", ["images.removeMany", "media.removeFolder", "events.emit:media.deleted"]);
-    const p = { ...(await project([], { pipelines: [{ name: "deleteMediaFolder", steps: ["images.removeMany", "media.removeFolder", "events.emit:media.deleted"] }] })), pipelineFiles: [pf] };
+    const pf = await pipelineFile("deleteMediaFolder", [
+      "images.removeMany",
+      "media.removeFolder",
+      "events.emit:media.deleted",
+    ]);
+    const p = {
+      ...(await project([], {
+        pipelines: [
+          {
+            name: "deleteMediaFolder",
+            steps: ["images.removeMany", "media.removeFolder", "events.emit:media.deleted"],
+          },
+        ],
+      })),
+      pipelineFiles: [pf],
+    };
     const findings = await mediaDeleteOrderRule.check(contextFor(p));
     const order = findings.find((f) => f.id.includes("images.removeMany"));
     expect(order?.fix.kind).toBe("auto");
@@ -292,7 +400,13 @@ describe("pipelines/media-delete-order", () => {
   });
 
   it("auto-fixes images.removeMany/media.purge the same way and accepts the purge in front of it", async () => {
-    const steps = ["media.selectTrash", "references.dropReferenced:media", "images.removeMany", "media.purge", "events.emit:media.deleted"];
+    const steps = [
+      "media.selectTrash",
+      "references.dropReferenced:media",
+      "images.removeMany",
+      "media.purge",
+      "events.emit:media.deleted",
+    ];
     const pf = await pipelineFile("purgeMedia", steps);
     const p = { ...(await project([], { pipelines: [{ name: "purgeMedia", steps }] })), pipelineFiles: [pf] };
     const findings = await mediaDeleteOrderRule.check(contextFor(p));
@@ -304,7 +418,13 @@ describe("pipelines/media-delete-order", () => {
     const { text } = applyEdits(readFileOrUndefined(pf.file)!, edits);
     expect(text).toContain('"media.purge","images.removeMany"');
 
-    const fixed = ["media.selectExpiredTrash", "references.dropReferenced:media", "media.purge", "images.removeMany", "events.emit:media.deleted"];
+    const fixed = [
+      "media.selectExpiredTrash",
+      "references.dropReferenced:media",
+      "media.purge",
+      "images.removeMany",
+      "events.emit:media.deleted",
+    ];
     const ordered = await project([], { pipelines: [{ name: "purgeExpiredMedia", steps: fixed }] });
     expect(await mediaDeleteOrderRule.check(contextFor(ordered))).toEqual([]);
   });
@@ -318,7 +438,12 @@ describe("pipelines/media-delete-order", () => {
 
   it("reports media.removeFolder without events.emit:media.deleted afterwards", async () => {
     const pf = await pipelineFile("deleteMediaFolder", ["media.removeFolder", "images.removeMany"]);
-    const p = { ...(await project([], { pipelines: [{ name: "deleteMediaFolder", steps: ["media.removeFolder", "images.removeMany"] }] })), pipelineFiles: [pf] };
+    const p = {
+      ...(await project([], {
+        pipelines: [{ name: "deleteMediaFolder", steps: ["media.removeFolder", "images.removeMany"] }],
+      })),
+      pipelineFiles: [pf],
+    };
     const findings = await mediaDeleteOrderRule.check(contextFor(p));
     const emitFinding = findings.find((f) => f.id.endsWith(":emit"));
     expect(emitFinding).toBeDefined();
@@ -328,8 +453,13 @@ describe("pipelines/media-delete-order", () => {
 
 describe("modules/references-media-target", () => {
   it("does not fire without references-default, or for a content target", async () => {
-    expect(await referencesMediaTargetRule.check(contextFor(await project([{ use: MEDIA_DEFAULT, config: {} }])))).toEqual([]);
-    const p = await project([{ use: MEDIA_DEFAULT, config: {} }, { use: REFERENCES, config: { targets: { pages: { content: "pages" }, media: { media: true } } } }]);
+    expect(
+      await referencesMediaTargetRule.check(contextFor(await project([{ use: MEDIA_DEFAULT, config: {} }]))),
+    ).toEqual([]);
+    const p = await project([
+      { use: MEDIA_DEFAULT, config: {} },
+      { use: REFERENCES, config: { targets: { pages: { content: "pages" }, media: { media: true } } } },
+    ]);
     expect(await referencesMediaTargetRule.check(contextFor(p))).toEqual([]);
   });
 
@@ -340,7 +470,12 @@ describe("modules/references-media-target", () => {
     ]);
     const findings = await referencesMediaTargetRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ rule: "modules/references-media-target", severity: "warning", where: { module: REFERENCES, path: "targets.media" }, docs: upgradingDocs("modules-references-media-target") });
+    expect(findings[0]).toMatchObject({
+      rule: "modules/references-media-target",
+      severity: "warning",
+      where: { module: REFERENCES, path: "targets.media" },
+      docs: upgradingDocs("modules-references-media-target"),
+    });
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
     expect(applied(p, edits)).toContain('"targets":{"pages":{"content":"pages"},"media":{ media: true }}');
   });
@@ -351,7 +486,10 @@ describe("modules/references-media-target", () => {
   });
 
   it("notes a target on any other collection: it must be the project's own", async () => {
-    const p = await project([{ use: MEDIA_DEFAULT, config: {} }, { use: REFERENCES, config: { targets: { products: { collection: "shop_products" } } } }]);
+    const p = await project([
+      { use: MEDIA_DEFAULT, config: {} },
+      { use: REFERENCES, config: { targets: { products: { collection: "shop_products" } } } },
+    ]);
     const findings = await referencesMediaTargetRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.severity).toBe("info");

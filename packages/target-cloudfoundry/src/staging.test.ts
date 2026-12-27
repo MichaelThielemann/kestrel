@@ -34,7 +34,11 @@ afterEach(async () => {
 });
 
 function target(config: Record<string, unknown> = {}): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
+  return cloudFoundryTarget(
+    { app: API.name, org: "example-org", space: "dev", ...config },
+    { root, clock: Date.now },
+    { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] },
+  );
 }
 
 async function refusal(promise: Promise<unknown>): Promise<OpsError> {
@@ -55,7 +59,12 @@ describe("staging a release on Cloud Foundry", () => {
     expect(staging.droplets).toEqual([staged.droplet]);
     const names = cf.calls.map((argv) => argv[0]);
     expect(names.indexOf("create-package")).toBeLessThan(names.indexOf("stage-package"));
-    expect(cf.calls.find((argv) => argv[0] === "stage-package")).toEqual(["stage-package", API.name, "--package-guid", staged.package]);
+    expect(cf.calls.find((argv) => argv[0] === "stage-package")).toEqual([
+      "stage-package",
+      API.name,
+      "--package-guid",
+      staged.package,
+    ]);
     expect(cf.app(API.name).state).toBe("STARTED");
     expect(cf.app(API.name).droplet).toBe(before);
     expect(cf.actions).toEqual([]);
@@ -102,7 +111,13 @@ describe("the preflight of the Cloud Foundry target", { timeout: 60_000 }, () =>
 
   it("reports one stopped instance and the platform's default health check", async () => {
     Object.assign(cf.app(API.name), { state: "STOPPED", running: 0, ready: 0 });
-    expect(await (await target({ readyUrl: "https://site.example.net/ready" })).preflight()).toEqual({ instances: 1, running: 0, activeDeployment: null, healthCheck: "port", readinessChecked: true });
+    expect(await (await target({ readyUrl: "https://site.example.net/ready" })).preflight()).toEqual({
+      instances: 1,
+      running: 0,
+      activeDeployment: null,
+      healthCheck: "port",
+      readinessChecked: true,
+    });
   });
 
   it("reports no running instance while the only one has crashed", async () => {
@@ -121,7 +136,14 @@ describe("the preflight of the Cloud Foundry target", { timeout: 60_000 }, () =>
     expect(cf.calls.filter((argv) => argv[0] === "curl" && argv.includes("-X"))).toEqual([]);
     const reads = cf.calls.filter((argv) => argv[0] === "curl").map((argv) => argv[1] ?? "");
     expect(reads.some((path) => path.includes("per_page=20"))).toBe(false);
-    for (const path of ["/droplets?per_page=100", "/revisions?per_page=100", "/environment_variables", "/droplets/current", "/audit_events?"]) expect(reads.some((read) => read.includes(path))).toBe(true);
+    for (const path of [
+      "/droplets?per_page=100",
+      "/revisions?per_page=100",
+      "/environment_variables",
+      "/droplets/current",
+      "/audit_events?",
+    ])
+      expect(reads.some((read) => read.includes(path))).toBe(true);
   });
 
   it("asks for the events of the last minute", async () => {
@@ -146,14 +168,26 @@ describe("the preflight of the Cloud Foundry target", { timeout: 60_000 }, () =>
   });
 
   it("refuses when the platform names an error such as a rejected parameter", async () => {
-    cf.routes.unshift(({ url }) => (url.pathname === "/v3/audit_events" ? { code: 0, stdout: JSON.stringify({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: "refused" }] }), stderr: "" } : undefined));
+    cf.routes.unshift(({ url }) =>
+      url.pathname === "/v3/audit_events"
+        ? {
+            code: 0,
+            stdout: JSON.stringify({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: "refused" }] }),
+            stderr: "",
+          }
+        : undefined,
+    );
     const error = await refusal((await target()).preflight());
     expect(error.message).toContain("/v3/audit_events?target_guids=");
     expect(error.message).toContain("CF-BadQueryParameter");
   });
 
   it("refuses when the platform answers a document of another shape", async () => {
-    cf.routes.unshift(({ url }) => (url.pathname === `/v3/apps/${API.guid}/environment_variables` ? { code: 0, stdout: JSON.stringify({ var: "NODE_ENV=production" }), stderr: "" } : undefined));
+    cf.routes.unshift(({ url }) =>
+      url.pathname === `/v3/apps/${API.guid}/environment_variables`
+        ? { code: 0, stdout: JSON.stringify({ var: "NODE_ENV=production" }), stderr: "" }
+        : undefined,
+    );
     const error = await refusal((await target()).preflight());
     expect(error.message).toContain(`/v3/apps/${API.guid}/environment_variables`);
     expect(error.message).toContain("an unexpected document");
@@ -164,19 +198,54 @@ describe("the preflight of the Cloud Foundry target", { timeout: 60_000 }, () =>
 describe("crash events of the Cloud Foundry app", () => {
   it("lists crashes at or after the given time with their exit description", async () => {
     const since = Date.parse("2026-11-15T01:00:00Z");
-    staging.crashes.push({ app: API.name, type: "audit.app.process.crash", created_at: "2026-11-15T00:59:00Z", data: { exit_description: "before" } });
-    staging.crashes.push({ app: API.name, type: "audit.app.process.crash", created_at: "2026-11-15T01:02:00Z", data: { exit_description: "APP/PROC/WEB: Exited with status 1" } });
+    staging.crashes.push({
+      app: API.name,
+      type: "audit.app.process.crash",
+      created_at: "2026-11-15T00:59:00Z",
+      data: { exit_description: "before" },
+    });
+    staging.crashes.push({
+      app: API.name,
+      type: "audit.app.process.crash",
+      created_at: "2026-11-15T01:02:00Z",
+      data: { exit_description: "APP/PROC/WEB: Exited with status 1" },
+    });
     cf.app(API.name).events.push({ type: "audit.app.start", created_at: "2026-11-15T01:01:00Z" });
-    expect(await (await target()).crashEvents(since)).toEqual([{ at: Date.parse("2026-11-15T01:02:00Z"), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 1" }]);
+    expect(await (await target()).crashEvents(since)).toEqual([
+      {
+        at: Date.parse("2026-11-15T01:02:00Z"),
+        type: "audit.app.process.crash",
+        reason: "APP/PROC/WEB: Exited with status 1",
+      },
+    ]);
   });
 
   it("asks for events from the whole second of a time with milliseconds and keeps only those at or after the exact time", async () => {
     const since = Date.parse("2026-11-15T01:00:05.770Z");
-    staging.crashes.push({ app: API.name, type: "audit.app.process.crash", created_at: "2026-11-15T01:00:05.500Z", data: { exit_description: "before" } });
-    staging.crashes.push({ app: API.name, type: "audit.app.process.crash", created_at: "2026-11-15T01:00:05.900Z", data: { exit_description: "APP/PROC/WEB: Exited with status 1" } });
-    expect(await (await target()).crashEvents(since)).toEqual([{ at: Date.parse("2026-11-15T01:00:05.900Z"), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 1" }]);
-    const query = cf.calls.find((argv) => argv[0] === "curl" && (argv[1] ?? "").startsWith("/v3/audit_events"))?.[1] ?? "";
-    expect(new URL(query, "https://api.example.test").searchParams.get("created_ats[gte]")).toBe("2026-11-15T01:00:05Z");
+    staging.crashes.push({
+      app: API.name,
+      type: "audit.app.process.crash",
+      created_at: "2026-11-15T01:00:05.500Z",
+      data: { exit_description: "before" },
+    });
+    staging.crashes.push({
+      app: API.name,
+      type: "audit.app.process.crash",
+      created_at: "2026-11-15T01:00:05.900Z",
+      data: { exit_description: "APP/PROC/WEB: Exited with status 1" },
+    });
+    expect(await (await target()).crashEvents(since)).toEqual([
+      {
+        at: Date.parse("2026-11-15T01:00:05.900Z"),
+        type: "audit.app.process.crash",
+        reason: "APP/PROC/WEB: Exited with status 1",
+      },
+    ]);
+    const query =
+      cf.calls.find((argv) => argv[0] === "curl" && (argv[1] ?? "").startsWith("/v3/audit_events"))?.[1] ?? "";
+    expect(new URL(query, "https://api.example.test").searchParams.get("created_ats[gte]")).toBe(
+      "2026-11-15T01:00:05Z",
+    );
   });
 });
 
@@ -189,7 +258,8 @@ describe("timestamps in Cloud Foundry filters", () => {
 });
 
 describe("timestamp filters of the fake Cloud Foundry API", () => {
-  const curl = async (path: string): Promise<unknown> => JSON.parse((await cfRunner(cf.env({ ...process.env }))(["curl", path])).stdout);
+  const curl = async (path: string): Promise<unknown> =>
+    JSON.parse((await cfRunner(cf.env({ ...process.env }))(["curl", path])).stdout);
   const refused = { errors: [expect.objectContaining({ code: 10005, title: "CF-BadQueryParameter" })] };
 
   it("refuses a created_ats or updated_ats value with milliseconds, a time zone offset or no time, as the Cloud Controller does", async () => {
@@ -202,9 +272,16 @@ describe("timestamp filters of the fake Cloud Foundry API", () => {
   });
 
   it("answers audit events within the created_ats bounds of whole seconds", async () => {
-    cf.app(API.name).events.push({ type: "audit.app.start", created_at: "2026-11-15T01:00:04Z" }, { type: "audit.app.stop", created_at: "2026-11-15T01:00:05Z" });
-    expect(await curl(`/v3/audit_events?target_guids=${API.guid}&created_ats[gte]=2026-11-15T01:00:05Z`)).toEqual({ resources: [{ type: "audit.app.stop", created_at: "2026-11-15T01:00:05Z", data: {} }] });
-    expect(await curl(`/v3/audit_events?target_guids=${API.guid}&created_ats[lt]=2026-11-15T01:00:05Z`)).toEqual({ resources: [{ type: "audit.app.start", created_at: "2026-11-15T01:00:04Z", data: {} }] });
+    cf.app(API.name).events.push(
+      { type: "audit.app.start", created_at: "2026-11-15T01:00:04Z" },
+      { type: "audit.app.stop", created_at: "2026-11-15T01:00:05Z" },
+    );
+    expect(await curl(`/v3/audit_events?target_guids=${API.guid}&created_ats[gte]=2026-11-15T01:00:05Z`)).toEqual({
+      resources: [{ type: "audit.app.stop", created_at: "2026-11-15T01:00:05Z", data: {} }],
+    });
+    expect(await curl(`/v3/audit_events?target_guids=${API.guid}&created_ats[lt]=2026-11-15T01:00:05Z`)).toEqual({
+      resources: [{ type: "audit.app.start", created_at: "2026-11-15T01:00:04Z", data: {} }],
+    });
   });
 });
 
@@ -212,14 +289,23 @@ describe("query parameters and request bodies of the fake Cloud Foundry API", { 
   let fake: FakeDroplets;
   const run = cfRunner;
   const curl = async (path: string, method = "GET", body?: unknown): Promise<unknown> => {
-    const args = ["curl", path, ...(method === "GET" ? [] : ["-X", method]), ...(body === undefined ? [] : ["-d", JSON.stringify(body)])];
+    const args = [
+      "curl",
+      path,
+      ...(method === "GET" ? [] : ["-X", method]),
+      ...(body === undefined ? [] : ["-d", JSON.stringify(body)]),
+    ];
     return JSON.parse((await run(cf.env({ ...process.env }))(args)).stdout);
   };
   const badQuery = (names: string): unknown => {
     const detail: unknown = expect.stringContaining(`Unknown query parameter(s): ${names}`);
     return { errors: [expect.objectContaining({ code: 10005, title: "CF-BadQueryParameter", detail })] };
   };
-  const unknownField = (names: string): unknown => ({ errors: [expect.objectContaining({ code: 10008, title: "CF-UnprocessableEntity", detail: `Unknown field(s): ${names}` })] });
+  const unknownField = (names: string): unknown => ({
+    errors: [
+      expect.objectContaining({ code: 10008, title: "CF-UnprocessableEntity", detail: `Unknown field(s): ${names}` }),
+    ],
+  });
 
   beforeEach(() => {
     fake = new FakeDroplets(cf);
@@ -254,18 +340,45 @@ describe("query parameters and request bodies of the fake Cloud Foundry API", { 
   it("names the parameters a path accepts and keeps the message of a malformed timestamp first", async () => {
     const answer = await curl(`/v3/audit_events?created_ats[gte]=2026-11-15&bogus=1`);
     expect(JSON.stringify(answer)).toContain("invalid timestamp format");
-    expect(JSON.stringify(await curl(`/v3/audit_events?bogus=1`))).toContain("Valid parameters are: 'types', 'target_guids'");
+    expect(JSON.stringify(await curl(`/v3/audit_events?bogus=1`))).toContain(
+      "Valid parameters are: 'types', 'target_guids'",
+    );
   });
 
   it.each([
-    ["PATCH", `/v3/apps/${API.guid}/relationships/current_droplet`, { data: { guid: "d7c1a3e0-0000-4000-8000-000000000001" }, extra: 1 }, "'extra'"],
-    ["PATCH", `/v3/apps/${API.guid}/relationships/current_droplet`, { data: { guid: "d7c1a3e0-0000-4000-8000-000000000001", name: "x" } }, "'name'"],
+    [
+      "PATCH",
+      `/v3/apps/${API.guid}/relationships/current_droplet`,
+      { data: { guid: "d7c1a3e0-0000-4000-8000-000000000001" }, extra: 1 },
+      "'extra'",
+    ],
+    [
+      "PATCH",
+      `/v3/apps/${API.guid}/relationships/current_droplet`,
+      { data: { guid: "d7c1a3e0-0000-4000-8000-000000000001", name: "x" } },
+      "'name'",
+    ],
     ["PATCH", `/v3/apps/${API.guid}/environment_variables`, { var: { A: "1" }, extra: 1 }, "'extra'"],
-    ["POST", "/v3/droplets", { relationships: { app: { data: { guid: API.guid } } }, process_types: {}, buildpacks: [] }, "'buildpacks'"],
+    [
+      "POST",
+      "/v3/droplets",
+      { relationships: { app: { data: { guid: API.guid } } }, process_types: {}, buildpacks: [] },
+      "'buildpacks'",
+    ],
     ["POST", "/v3/droplets", { relationships: { app: { data: { guid: API.guid }, extra: 1 } } }, "'extra'"],
     ["PATCH", "/v3/processes/00000000-0000-4000-8000-000000000009", { command: null, timeout: 5 }, "'timeout'"],
-    ["PATCH", "/v3/processes/00000000-0000-4000-8000-000000000009", { health_check: { type: "http", data: { endpoint: "/", path: "/" } } }, "'path'"],
-    ["POST", "/v3/processes/00000000-0000-4000-8000-000000000009/actions/scale", { instances: 1, memory: 512 }, "'memory'"],
+    [
+      "PATCH",
+      "/v3/processes/00000000-0000-4000-8000-000000000009",
+      { health_check: { type: "http", data: { endpoint: "/", path: "/" } } },
+      "'path'",
+    ],
+    [
+      "POST",
+      "/v3/processes/00000000-0000-4000-8000-000000000009/actions/scale",
+      { instances: 1, memory: 512 },
+      "'memory'",
+    ],
     ["POST", `/v3/apps/${API.guid}/actions/stop`, { force: true }, "'force'"],
     ["POST", `/v3/apps/${API.guid}/actions/start`, { force: true }, "'force'"],
   ])("refuses the unknown body key of %s %s", async (method, path, body, names) => {
@@ -280,13 +393,41 @@ describe("query parameters and request bodies of the fake Cloud Foundry API", { 
     expect(cf.actions).toEqual([]);
     expect(cf.app(API.name).state).toBe("STARTED");
     expect(cf.app(API.name).env).toEqual({ NODE_ENV: "production" });
-    expect(await curl(`/v3/apps/${API.guid}/relationships/current_droplet`, "PATCH", { data: { guid } })).toEqual({ data: { guid } });
-    expect(await curl(`/v3/apps/${API.guid}/environment_variables`, "PATCH", { var: { A: "1" } })).toEqual({ var: { NODE_ENV: "production", A: "1" } });
-    const created = await curl("/v3/droplets", "POST", { relationships: { app: { data: { guid: API.guid } } }, process_types: { web: "node server.mjs" } });
+    expect(await curl(`/v3/apps/${API.guid}/relationships/current_droplet`, "PATCH", { data: { guid } })).toEqual({
+      data: { guid },
+    });
+    expect(await curl(`/v3/apps/${API.guid}/environment_variables`, "PATCH", { var: { A: "1" } })).toEqual({
+      var: { NODE_ENV: "production", A: "1" },
+    });
+    const created = await curl("/v3/droplets", "POST", {
+      relationships: { app: { data: { guid: API.guid } } },
+      process_types: { web: "node server.mjs" },
+    });
     expect(Reflect.get(Object(created), "state")).toBe("AWAITING_UPLOAD");
     const process = fake.process(cf.app(API.name));
-    expect(Reflect.get(Object(await curl(`/v3/processes/${process.guid}`, "PATCH", { command: "node a.mjs", health_check: { type: "http", data: { endpoint: "/live", timeout: 5, invocation_timeout: 2 } } })), "errors")).toBeUndefined();
-    expect(Reflect.get(Object(await curl(`/v3/processes/${process.guid}/actions/scale`, "POST", { instances: 1, memory_in_mb: 512, disk_in_mb: 1024 })), "errors")).toBeUndefined();
+    expect(
+      Reflect.get(
+        Object(
+          await curl(`/v3/processes/${process.guid}`, "PATCH", {
+            command: "node a.mjs",
+            health_check: { type: "http", data: { endpoint: "/live", timeout: 5, invocation_timeout: 2 } },
+          }),
+        ),
+        "errors",
+      ),
+    ).toBeUndefined();
+    expect(
+      Reflect.get(
+        Object(
+          await curl(`/v3/processes/${process.guid}/actions/scale`, "POST", {
+            instances: 1,
+            memory_in_mb: 512,
+            disk_in_mb: 1024,
+          }),
+        ),
+        "errors",
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -298,7 +439,11 @@ describe("every read of the Cloud Foundry target against the fake API", { timeou
       fake.addApp({ ...API });
       const droplets = new FakeDroplets(fake);
       droplets.addDroplet(fake.app(API.name), { current: true });
-      const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: fake.env({ ...process.env }), pollMs: 5, retryDelaysMs: [] });
+      const t = await cloudFoundryTarget(
+        { app: API.name, org: "example-org", space: "dev" },
+        { root, clock: Date.now },
+        { env: fake.env({ ...process.env }), pollMs: 5, retryDelaysMs: [] },
+      );
       await t.describe();
       await t.preflight();
       await t.crashEvents(Date.now() - 60_000);
@@ -309,8 +454,22 @@ describe("every read of the Cloud Foundry target against the fake API", { timeou
       await t.currentDroplet();
       await t.status();
       await t.stopEvidence?.();
-      const paths = fake.calls.filter((argv) => argv[0] === "curl").map((argv) => new URL(argv[1] ?? "", "https://api.example.test").pathname.replace(API.guid, "<app>"));
-      expect(new Set(paths)).toEqual(new Set(["/v3/deployments", "/v3/apps/<app>/processes/web", "/v3/apps/<app>/processes/web/stats", "/v3/apps/<app>/droplets/current", "/v3/apps/<app>/revisions", "/v3/apps/<app>/environment_variables", "/v3/apps/<app>", "/v3/audit_events", "/v3/apps/<app>/droplets"]));
+      const paths = fake.calls
+        .filter((argv) => argv[0] === "curl")
+        .map((argv) => new URL(argv[1] ?? "", "https://api.example.test").pathname.replace(API.guid, "<app>"));
+      expect(new Set(paths)).toEqual(
+        new Set([
+          "/v3/deployments",
+          "/v3/apps/<app>/processes/web",
+          "/v3/apps/<app>/processes/web/stats",
+          "/v3/apps/<app>/droplets/current",
+          "/v3/apps/<app>/revisions",
+          "/v3/apps/<app>/environment_variables",
+          "/v3/apps/<app>",
+          "/v3/audit_events",
+          "/v3/apps/<app>/droplets",
+        ]),
+      );
     } finally {
       await fake.close();
     }
@@ -340,7 +499,13 @@ describe("the readiness probe of the Cloud Foundry target", () => {
       const status = Number(path.split("/")[1] ?? "200");
       response.statusCode = Number.isFinite(status) ? status : 200;
       const state = /\/(booting|failed)$/.exec(path)?.[1];
-      response.end(state !== undefined ? JSON.stringify({ ready: false, state, code: state }) : path.endsWith("/not-ready") ? JSON.stringify({ ready: false }) : JSON.stringify({ ready: true }));
+      response.end(
+        state !== undefined
+          ? JSON.stringify({ ready: false, state, code: state })
+          : path.endsWith("/not-ready")
+            ? JSON.stringify({ ready: false })
+            : JSON.stringify({ ready: true }),
+      );
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const address = server.address();
@@ -353,7 +518,12 @@ describe("the readiness probe of the Cloud Foundry target", () => {
   });
 
   function session(readyUrl: string | undefined, running = true): CfSession {
-    const config = parseConfig({ app: API.name, org: "example-org", space: "dev", ...(readyUrl === undefined ? {} : { readyUrl }) });
+    const config = parseConfig({
+      app: API.name,
+      org: "example-org",
+      space: "dev",
+      ...(readyUrl === undefined ? {} : { readyUrl }),
+    });
     return {
       app: API.name,
       config,
@@ -361,7 +531,8 @@ describe("the readiness probe of the Cloud Foundry target", () => {
       env: {},
       pollMs: 5,
       run: cfRunner({}),
-      api: async <T>(_path: string, schema: z.ZodType<T>) => schema.parse({ resources: [{ state: running ? "RUNNING" : "CRASHED" }] }),
+      api: async <T>(_path: string, schema: z.ZodType<T>) =>
+        schema.parse({ resources: [{ state: running ? "RUNNING" : "CRASHED" }] }),
       appGuid: async () => API.guid,
       confirmTarget: async () => undefined,
       requireStopped: async () => undefined,
@@ -398,25 +569,52 @@ describe("the readiness probe of the Cloud Foundry target", () => {
   });
 
   it("is unverifiable after a timeout, without a connection and without a running instance", async () => {
-    expect(await probeReady(session(`${base}/hang`), { timeoutMs: 100 })).toMatchObject({ outcome: "unverifiable", status: null, reason: "no answer within 100 ms" });
-    expect(await probeReady(session("http://127.0.0.1:1/ready"))).toMatchObject({ outcome: "unverifiable", status: null, reason: "no connection" });
-    expect(await probeReady(session(`${base}/200`, false))).toMatchObject({ outcome: "unverifiable", reason: "no instance runs" });
+    expect(await probeReady(session(`${base}/hang`), { timeoutMs: 100 })).toMatchObject({
+      outcome: "unverifiable",
+      status: null,
+      reason: "no answer within 100 ms",
+    });
+    expect(await probeReady(session("http://127.0.0.1:1/ready"))).toMatchObject({
+      outcome: "unverifiable",
+      status: null,
+      reason: "no connection",
+    });
+    expect(await probeReady(session(`${base}/200`, false))).toMatchObject({
+      outcome: "unverifiable",
+      reason: "no instance runs",
+    });
   });
 
   it("keeps the status when only the body of the answer stalls", async () => {
-    expect(await probeReady(session(`${base}/403/stall`), { timeoutMs: 200 })).toMatchObject({ outcome: "unverifiable", status: 403 });
+    expect(await probeReady(session(`${base}/403/stall`), { timeoutMs: 200 })).toMatchObject({
+      outcome: "unverifiable",
+      status: 403,
+    });
     expect(await probeReady(session(`${base}/403/stall`), { timeoutMs: 200 })).not.toHaveProperty("unanswered");
-    expect(await probeReady(session(`${base}/503/stall`), { timeoutMs: 200 })).toMatchObject({ outcome: "not-ready", status: 503 });
-    expect(await probeReady(session(`${base}/302/stall`), { timeoutMs: 200 })).toMatchObject({ outcome: "unverifiable", status: 302 });
+    expect(await probeReady(session(`${base}/503/stall`), { timeoutMs: 200 })).toMatchObject({
+      outcome: "not-ready",
+      status: 503,
+    });
+    expect(await probeReady(session(`${base}/302/stall`), { timeoutMs: 200 })).toMatchObject({
+      outcome: "unverifiable",
+      status: 302,
+    });
     const ok = await probeReady(session(`${base}/200/stall`), { timeoutMs: 200 });
     expect(ok).toMatchObject({ outcome: "unverifiable", status: 200 });
     expect(ok).not.toHaveProperty("unanswered");
   });
 
   it("marks a check that ended without an HTTP answer as unanswered, and no other unverifiable one", async () => {
-    expect(await probeReady(session(`${base}/hang`), { timeoutMs: 100 })).toMatchObject({ outcome: "unverifiable", unanswered: true });
-    expect(await probeReady(session("http://127.0.0.1:1/ready"))).toMatchObject({ outcome: "unverifiable", unanswered: true });
-    for (const path of ["/403", "/401", "/404"]) expect(await probeReady(session(base + path))).not.toHaveProperty("unanswered");
+    expect(await probeReady(session(`${base}/hang`), { timeoutMs: 100 })).toMatchObject({
+      outcome: "unverifiable",
+      unanswered: true,
+    });
+    expect(await probeReady(session("http://127.0.0.1:1/ready"))).toMatchObject({
+      outcome: "unverifiable",
+      unanswered: true,
+    });
+    for (const path of ["/403", "/401", "/404"])
+      expect(await probeReady(session(base + path))).not.toHaveProperty("unanswered");
     expect(await probeReady(session(`${base}/200`, false))).not.toHaveProperty("unanswered");
   });
 

@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -73,14 +83,26 @@ function instanceOnCopy(project: string): { dir: string; db: string; blobs: stri
   mkdirSync(join(dir, "data"));
   copyFileSync(join(FIXTURE, "kestrel.db"), join(dir, "data", "kestrel.db"));
   cpSync(join(FIXTURE, "blobs"), join(dir, "data", "blobs"), { recursive: true });
-  writeFileSync(join(dir, "boot-setup.json"), JSON.stringify({ sizes: manifest.config.images.sizes, password: manifest.password.admin, mediaId: manifest.media.logo!.id }));
+  writeFileSync(
+    join(dir, "boot-setup.json"),
+    JSON.stringify({
+      sizes: manifest.config.images.sizes,
+      password: manifest.password.admin,
+      mediaId: manifest.media.logo!.id,
+    }),
+  );
   writeFileSync(join(dir, "boot-release.mjs"), BOOT);
   return { dir, db: join(dir, "data", "kestrel.db"), blobs: join(dir, "data", "blobs") };
 }
 
 function bootRelease(dir: string): BootResult {
-  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "boot-release.mjs"], { cwd: dir, encoding: "utf8", timeout: 60_000 });
-  if (run.status !== 0) throw new Error(`the release did not boot on the copy (${String(run.status ?? run.signal)}): ${run.stderr}`);
+  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "boot-release.mjs"], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (run.status !== 0)
+    throw new Error(`the release did not boot on the copy (${String(run.status ?? run.signal)}): ${run.stderr}`);
   return boundaryCast<BootResult>(JSON.parse(run.stdout), "json");
 }
 
@@ -93,17 +115,23 @@ function expectServing(result: BootResult): void {
   expect(result.pages.count).toBe(Object.keys(manifest.pages).length);
 }
 
-describe.skipIf(RELEASE_PROJECT === undefined || !existsSync(join(RELEASE_PROJECT, "node_modules")))("the release the fixture comes from, on a copy of its data", () => {
-  it("boots on an unchanged copy and serves its media and pages", () => {
-    const copy = instanceOnCopy(RELEASE_PROJECT!);
-    expectServing(bootRelease(copy.dir));
-  });
+describe.skipIf(RELEASE_PROJECT === undefined || !existsSync(join(RELEASE_PROJECT, "node_modules")))(
+  "the release the fixture comes from, on a copy of its data",
+  () => {
+    it("boots on an unchanged copy and serves its media and pages", () => {
+      const copy = instanceOnCopy(RELEASE_PROJECT!);
+      expectServing(bootRelease(copy.dir));
+    });
 
-  it("still boots on a copy that kestrel upgrade migrate --plan has read", async () => {
-    const copy = instanceOnCopy(RELEASE_PROJECT!);
-    const lines: string[] = [];
-    const code = await runUpgradeCli(["migrate", "--root", join(ROOT, "examples", "minimal"), "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"], { stdout: (l) => lines.push(l), stderr: (l) => lines.push(l) });
-    expect(code, lines.join("\n")).toBe(1);
-    expectServing(bootRelease(copy.dir));
-  });
-});
+    it("still boots on a copy that kestrel upgrade migrate --plan has read", async () => {
+      const copy = instanceOnCopy(RELEASE_PROJECT!);
+      const lines: string[] = [];
+      const code = await runUpgradeCli(
+        ["migrate", "--root", join(ROOT, "examples", "minimal"), "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"],
+        { stdout: (l) => lines.push(l), stderr: (l) => lines.push(l) },
+      );
+      expect(code, lines.join("\n")).toBe(1);
+      expectServing(bootRelease(copy.dir));
+    });
+  },
+);

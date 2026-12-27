@@ -52,7 +52,12 @@ export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
 export const SEARCH_OUTCOME = "export:search";
 /** The state row of each index file's record. */
-export const INDEX_FILE_ROWS = { [SITEMAP_KEY]: "sitemap", [ROBOTS_KEY]: "robots", [LLMS_KEY]: "llms", [LLMS_FULL_KEY]: "llmsFull" } as const;
+export const INDEX_FILE_ROWS = {
+  [SITEMAP_KEY]: "sitemap",
+  [ROBOTS_KEY]: "robots",
+  [LLMS_KEY]: "llms",
+  [LLMS_FULL_KEY]: "llmsFull",
+} as const;
 export const SEARCH_FILE = "search-file:";
 /** Followed by the collection: how its last data export ended, and what it was built from. */
 export const DATA_OUTCOME = "export:data:";

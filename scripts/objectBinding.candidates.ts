@@ -33,7 +33,12 @@ function unwrapToExpression(node: ts.Node | undefined, source: ts.SourceFile): t
   if (!node) return undefined;
   if (ts.isParenthesizedExpression(node)) return unwrapToExpression(node.expression, source);
   if (ts.isIdentifier(node)) return unwrapToExpression(topLevel(source, node.text), source);
-  if (ts.isArrowFunction(node) || ts.isMethodDeclaration(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) {
+  if (
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isFunctionDeclaration(node)
+  ) {
     const body = node.body;
     if (!body) return undefined;
     if (ts.isBlock(body)) {
@@ -93,7 +98,8 @@ function objectProperties(literal: ts.ObjectLiteralExpression, context: string):
       for (const [key, value] of objectProperties(shared, context)) out.set(key, value);
       continue;
     }
-    const readable = ts.isPropertyAssignment(member) || ts.isMethodDeclaration(member) || ts.isShorthandPropertyAssignment(member);
+    const readable =
+      ts.isPropertyAssignment(member) || ts.isMethodDeclaration(member) || ts.isShorthandPropertyAssignment(member);
     if (!readable || !(ts.isIdentifier(member.name) || ts.isStringLiteral(member.name))) {
       throw new Error(`${context}: has a member the scan cannot read (computed key, numeric key or accessor)`);
     }
@@ -102,9 +108,16 @@ function objectProperties(literal: ts.ObjectLiteralExpression, context: string):
   return out;
 }
 
-function requiredObjectLiteral(node: ts.Node | undefined, source: ts.SourceFile, context: string): ts.ObjectLiteralExpression {
+function requiredObjectLiteral(
+  node: ts.Node | undefined,
+  source: ts.SourceFile,
+  context: string,
+): ts.ObjectLiteralExpression {
   const literal = objectLiteralOf(node, source);
-  if (!literal) throw new Error(`${context}: could not be read as an inline object literal (defined elsewhere, or built by a delegating factory)`);
+  if (!literal)
+    throw new Error(
+      `${context}: could not be read as an inline object literal (defined elsewhere, or built by a delegating factory)`,
+    );
   return literal;
 }
 
@@ -117,7 +130,9 @@ function entryLiterals(node: ts.Node, source: ts.SourceFile, context: string): t
     const whenFalse = objectLiteralOf(expr.whenFalse, source);
     if (whenTrue && whenFalse) return [whenTrue, whenFalse];
   }
-  throw new Error(`${context}: describe() entry could not be read as an object literal or a ternary of two object literals`);
+  throw new Error(
+    `${context}: describe() entry could not be read as an object literal or a ternary of two object literals`,
+  );
 }
 
 function templateHead(node: ts.Node): string | undefined {
@@ -129,17 +144,27 @@ function templateHead(node: ts.Node): string | undefined {
 function literalArrayOf(node: ts.ArrayLiteralExpression, context: string): string[] {
   return node.elements.flatMap((element) => {
     if (ts.isStringLiteral(element)) return [element.text];
-    if (ts.isSpreadElement(element)) return stringArray(ts.isParenthesizedExpression(element.expression) ? element.expression.expression : element.expression, context);
+    if (ts.isSpreadElement(element))
+      return stringArray(
+        ts.isParenthesizedExpression(element.expression) ? element.expression.expression : element.expression,
+        context,
+      );
     const head = templateHead(element);
     if (head !== undefined && (ts.isNoSubstitutionTemplateLiteral(element) || head.includes("."))) return [head];
-    throw new Error(`${context}: "reads" contains a non-literal element (a template needs a literal root such as "payload.")`);
+    throw new Error(
+      `${context}: "reads" contains a non-literal element (a template needs a literal root such as "payload.")`,
+    );
   });
 }
 
 function stringArray(node: ts.Node | undefined, context: string): string[] {
   if (!node) return [];
   if (ts.isArrayLiteralExpression(node)) return literalArrayOf(node, context);
-  if (ts.isConditionalExpression(node) && ts.isArrayLiteralExpression(node.whenTrue) && ts.isArrayLiteralExpression(node.whenFalse)) {
+  if (
+    ts.isConditionalExpression(node) &&
+    ts.isArrayLiteralExpression(node.whenTrue) &&
+    ts.isArrayLiteralExpression(node.whenFalse)
+  ) {
     return [...literalArrayOf(node.whenTrue, context), ...literalArrayOf(node.whenFalse, context)];
   }
   throw new Error(`${context}: "reads" is not a literal array`);
@@ -164,7 +189,8 @@ function factsOf(literal: ts.ObjectLiteralExpression, context: string): EntryFac
   const reads = stringArray(props.get("reads"), context);
   const hasInput = props.has("input");
   const queryNode = props.get("query");
-  const hasQuery = queryNode !== undefined && (!ts.isObjectLiteralExpression(queryNode) || queryNode.properties.length > 0);
+  const hasQuery =
+    queryNode !== undefined && (!ts.isObjectLiteralExpression(queryNode) || queryNode.properties.length > 0);
   return { reads, hasInput, hasQuery };
 }
 
@@ -173,17 +199,22 @@ function scanModule(file: string): { moduleName: string; stepCount: number; cand
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   let definition: ts.ObjectLiteralExpression | undefined;
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "defineModule") definition = objectLiteralOf(node.arguments[0], source);
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "defineModule")
+      definition = objectLiteralOf(node.arguments[0], source);
     if (!definition) ts.forEachChild(node, visit);
   };
   visit(source);
   if (!definition) throw new Error(`${file}: no defineModule({...}) call found`);
   const props = objectProperties(definition, file);
   const nameNode = props.get("name");
-  if (!nameNode || !ts.isStringLiteral(nameNode)) throw new Error(`${file}: defineModule() "name" is not a string literal`);
+  if (!nameNode || !ts.isStringLiteral(nameNode))
+    throw new Error(`${file}: defineModule() "name" is not a string literal`);
   const moduleName = nameNode.text;
   if (!props.has("steps")) return { moduleName, stepCount: 0, candidates: [] };
-  const stepsObj = objectProperties(requiredObjectLiteral(props.get("steps"), source, `${file}: "steps"`), `${file}: "steps"`);
+  const stepsObj = objectProperties(
+    requiredObjectLiteral(props.get("steps"), source, `${file}: "steps"`),
+    `${file}: "steps"`,
+  );
   if (stepsObj.size === 0) return { moduleName, stepCount: 0, candidates: [] };
   const describeLiteral = requiredObjectLiteral(props.get("describe"), source, `${file}: "describe"`);
   const describeObj = objectProperties(describeLiteral, `${file}: "describe"`);
@@ -198,7 +229,8 @@ function scanModule(file: string): { moduleName: string; stepCount: number; cand
     const hasInput = facts.some((f) => f.hasInput);
     const hasQuery = facts.some((f) => f.hasQuery);
     const hasParams = reads.some((r) => stripOptional(r) === "params" || stripOptional(r).startsWith("params."));
-    if (hasParams && (hasAnotherRequestControlledRead(reads, hasQuery) || hasInput)) candidates.push({ module: moduleName, step: key, reads, hasInput, hasQuery });
+    if (hasParams && (hasAnotherRequestControlledRead(reads, hasQuery) || hasInput))
+      candidates.push({ module: moduleName, step: key, reads, hasInput, hasQuery });
   }
   return { moduleName, stepCount: stepsObj.size, candidates };
 }

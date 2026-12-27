@@ -16,9 +16,12 @@ describe("the address of a link in a text with HTML", () => {
     expect(correctedHtml("/body", cleanHtml(stored))).toEqual([]);
   });
 
-  it.each(['<a href="not an address">x</a>', '<a href="/a b#C">x</a>', '<a href="">x</a>', '<img src="/a.png " />'])("stays as it was typed: %s", (sent) => {
-    expect(correctedHtml("/body", cleanHtml(sent))).toEqual([]);
-  });
+  it.each(['<a href="not an address">x</a>', '<a href="/a b#C">x</a>', '<a href="">x</a>', '<img src="/a.png " />'])(
+    "stays as it was typed: %s",
+    (sent) => {
+      expect(correctedHtml("/body", cleanHtml(sent))).toEqual([]);
+    },
+  );
 
   it("keeps its place among the attributes", () => {
     expect(written('<a class="c" href=" /a " title="t">x</a>')).toBe('<a class="c" href="/a" title="t">x</a>');
@@ -27,13 +30,21 @@ describe("the address of a link in a text with HTML", () => {
   it("is left out when nothing of it stays, and the text stays", () => {
     const cleaned = cleanHtml('<a href="  " title="t">x</a>');
     expect(cleaned.html).toBe('<a title="t">x</a>');
-    expect(correctedHtml("/body", cleaned)).toEqual([{ path: "/body", value: cleaned.html, changes: ["edge-white-space"] }]);
+    expect(correctedHtml("/body", cleaned)).toEqual([
+      { path: "/body", value: cleaned.html, changes: ["edge-white-space"] },
+    ]);
   });
 
   it("is named once for a text, beside what cleaning took out of it, with each control character once", () => {
     const cleaned = cleanHtml('<p onclick="x()"><a href=" /a\u0007">a</a><a href="\u0007/b ">b</a></p>');
     expect(correctedHtml("/body", cleaned)).toEqual([
-      { path: "/body", value: '<p><a href="/a">a</a><a href="/b">b</a></p>', changes: ["edge-white-space", "control-characters", "disallowed-markup"], removed: ["U+0007"], markup: [{ element: "p", attribute: "onclick", count: 1 }] },
+      {
+        path: "/body",
+        value: '<p><a href="/a">a</a><a href="/b">b</a></p>',
+        changes: ["edge-white-space", "control-characters", "disallowed-markup"],
+        removed: ["U+0007"],
+        markup: [{ element: "p", attribute: "onclick", count: 1 }],
+      },
     ]);
   });
 

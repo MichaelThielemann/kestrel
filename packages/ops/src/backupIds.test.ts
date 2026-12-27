@@ -8,7 +8,13 @@ import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 const drawn = vi.hoisted(() => ({ suffixes: [] as string[] }));
 vi.mock("node:crypto", async (original) => {
   const real = await original<typeof Crypto>();
-  return { ...real, randomBytes: (size: number) => (size === 2 && drawn.suffixes.length > 0 ? Buffer.from(drawn.suffixes.shift() ?? "", "hex") : real.randomBytes(size)) };
+  return {
+    ...real,
+    randomBytes: (size: number) =>
+      size === 2 && drawn.suffixes.length > 0
+        ? Buffer.from(drawn.suffixes.shift() ?? "", "hex")
+        : real.randomBytes(size),
+  };
 });
 
 const harnesses: Harness[] = [];
@@ -28,9 +34,13 @@ describe("the id of a backup written in the same second as another one of its ki
     drawn.suffixes = ["abcd", "abcd", "abce"];
     expect(await unusedBackupId(store, LOCATION, "prod", NOW, "manual")).toBe("prod-20260105T100000Z-manual-abce");
     drawn.suffixes = ["abcd"];
-    expect(await unusedBackupId(store, LOCATION, "prod", NOW, "pre-restore")).toBe("prod-20260105T100000Z-pre-restore-abcd");
+    expect(await unusedBackupId(store, LOCATION, "prod", NOW, "pre-restore")).toBe(
+      "prod-20260105T100000Z-pre-restore-abcd",
+    );
     drawn.suffixes = ["abcd"];
-    expect(await unusedBackupId(store, LOCATION, "prod", NOW + 1000, "manual")).toBe("prod-20260105T100001Z-manual-abcd");
+    expect(await unusedBackupId(store, LOCATION, "prod", NOW + 1000, "manual")).toBe(
+      "prod-20260105T100001Z-manual-abcd",
+    );
   });
 
   it("does not make the second backup fail", async () => {

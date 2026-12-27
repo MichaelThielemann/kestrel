@@ -1,4 +1,9 @@
-import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server as HttpServer,
+  type ServerResponse,
+} from "node:http";
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -42,11 +47,13 @@ function storeAt(port: number, extra: Partial<Config> = {}): BlobstoreS3 {
 
 async function silentSocket(): Promise<{ port: number; connections: () => number }> {
   const sockets: Socket[] = [];
-  const server = await listen(createNetServer((socket) => {
-    sockets.push(socket);
-    socket.on("error", () => undefined);
-    socket.resume();
-  }));
+  const server = await listen(
+    createNetServer((socket) => {
+      sockets.push(socket);
+      socket.on("error", () => undefined);
+      socket.resume();
+    }),
+  );
   opened.push({
     close() {
       for (const socket of sockets) socket.destroy();
@@ -108,7 +115,7 @@ describe("blobstore/s3 against a store that sends the headers and part of the bo
     const port = await httpServer((req, res) => {
       if (req.url?.includes("list-type=2") === true) {
         res.writeHead(200, { "Content-Type": "application/xml" });
-        res.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><Name>b</Name><Contents><Key>a");
+        res.write('<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>b</Name><Contents><Key>a');
         return;
       }
       res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": "100000" });
@@ -138,7 +145,7 @@ describe("blobstore/s3 timeoutMs is an idle limit, not a limit on the whole requ
         }
       });
       req.on("end", () => {
-        res.writeHead(200, { ETag: "\"0\"" });
+        res.writeHead(200, { ETag: '"0"' });
         res.end();
       });
     });

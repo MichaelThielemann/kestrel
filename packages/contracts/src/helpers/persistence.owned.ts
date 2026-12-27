@@ -1,4 +1,16 @@
-import type { CollectionOptions, Document, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema, StoredValue } from "../persistence2.ts";
+import type {
+  CollectionOptions,
+  Document,
+  Filter,
+  FindManyOptions,
+  NewDocument,
+  Page,
+  PageWithoutTotal,
+  Persistence,
+  PersistenceError,
+  Schema,
+  StoredValue,
+} from "../persistence2.ts";
 import type { Result } from "../errors.ts";
 
 /**
@@ -10,12 +22,31 @@ export function ownedPersistence(db: Persistence, owner: string, collections: re
   const own = new Set(collections);
   const listed = collections.join(", ");
   const assertOwn = (collection: string): void => {
-    if (!own.has(collection)) throw new Error(`${owner}: collection "${collection}" is not one of this module's collections (${listed}); read another module's data through its contract`);
+    if (!own.has(collection))
+      throw new Error(
+        `${owner}: collection "${collection}" is not one of this module's collections (${listed}); read another module's data through its contract`,
+      );
   };
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
-  async function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options: FindManyOptions & { withTotal: true },
+  ): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions & { withTotal?: false | undefined },
+  ): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
+  function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions,
+  ): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
+  async function findMany<T extends Document>(
+    collection: string,
+    filter: Filter,
+    options?: FindManyOptions,
+  ): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
     assertOwn(collection);
     return db.findMany<T>(collection, filter, options);
   }

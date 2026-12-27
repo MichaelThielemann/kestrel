@@ -22,7 +22,10 @@ export interface Env {
   library: MediaFiles;
   openSession: SessionOpener;
   /** The oriented dimensions of an original, or `null` when it cannot be decoded. */
-  readHeader: (mediaId: string, original: Uint8Array) => Promise<Result<{ width: number; height: number } | null, KestrelError>>;
+  readHeader: (
+    mediaId: string,
+    original: Uint8Array,
+  ) => Promise<Result<{ width: number; height: number } | null, KestrelError>>;
   /** Ends the render processes, if there are any. */
   endRenders: () => Promise<void>;
   bus: Events | undefined;

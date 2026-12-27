@@ -44,7 +44,11 @@ function asksNothing(schema: unknown): boolean {
   if (schema === undefined) return true;
   if (!isNode(schema)) return schema === true;
   return Object.entries(schema).every(
-    ([key, part]) => BOUNDS.has(key) || FILLED.test(key) || (key === "properties" && isNode(part) && Object.values(part).every(asksNothing)) || (key === "allOf" && Array.isArray(part) && part.every(asksNothing)),
+    ([key, part]) =>
+      BOUNDS.has(key) ||
+      FILLED.test(key) ||
+      (key === "properties" && isNode(part) && Object.values(part).every(asksNothing)) ||
+      (key === "allOf" && Array.isArray(part) && part.every(asksNothing)),
   );
 }
 
@@ -104,7 +108,10 @@ export function withoutBounds(root: Node): Node {
     const offered = judges && choices.has(part) && Array.isArray(part.enum) ? part.enum : undefined;
     const kept = Object.entries(part)
       .filter(([key]) => !judges || (!BOUNDS.has(key) && !(key === "enum" && offered !== undefined)))
-      .map(([key, value]): [string, unknown] => [key, judges && key === "type" ? withoutWholeNumber(value) : copy(value)]);
+      .map(([key, value]): [string, unknown] => [
+        key,
+        judges && key === "type" ? withoutWholeNumber(value) : copy(value),
+      ]);
     if (offered !== undefined && part.type === undefined) kept.push(["type", typesOfChoice(offered)]);
     return Object.fromEntries(kept);
   };

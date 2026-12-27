@@ -44,7 +44,10 @@ function recordWaits(h: Harness): number[] {
 
 describe("the readiness window of a start", () => {
   it("is update.readyTimeoutSeconds when a restore and a frozen backup start the app again", async () => {
-    const h = createHarness({ store: memoryStore(new MemoryBucket("ready-window")), update: { readyTimeoutSeconds: 7 } });
+    const h = createHarness({
+      store: memoryStore(new MemoryBucket("ready-window")),
+      update: { readyTimeoutSeconds: 7 },
+    });
     harnesses.push(h);
     await h.app.start();
     await h.app.seed();
@@ -54,7 +57,14 @@ describe("the readiness window of a start", () => {
     waits.splice(0);
     const again = await ops(h, ["backup", "create", "--freeze"]);
     expect(again.code, again.stderr).toBe(0);
-    const restored = await ops(h, ["restore", "--backup", String(frozen.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" })]);
+    const restored = await ops(h, [
+      "restore",
+      "--backup",
+      String(frozen.json.id),
+      "--yes",
+      "--answers",
+      h.answers({ "access-changes": "accept" }),
+    ]);
     expect(restored.code, restored.stderr).toBe(0);
     expect(waits.length).toBeGreaterThanOrEqual(2);
     expect(new Set(waits)).toEqual(new Set([7000]));
@@ -77,13 +87,39 @@ describe("the readiness window of a start", () => {
     await deployCtx.journal.record("gate", "done", {});
     await deployCtx.journal.record("stop", "done", { phase: "deploy", stoppedAt: Date.now() });
     const seen: Record<string, number> = {};
-    const record = (name: string) => async (ctx: UpdateContext): Promise<UpdateOutcome> => {
-      seen[name] = ctx.readyTimeoutMs;
-      return { exitCode: 0, runId: ctx.run.id, state: "verified", message: "recorded", report: { runId: ctx.run.id, steps: [], downtimeMs: null } };
+    const record =
+      (name: string) =>
+      async (ctx: UpdateContext): Promise<UpdateOutcome> => {
+        seen[name] = ctx.readyTimeoutMs;
+        return {
+          exitCode: 0,
+          runId: ctx.run.id,
+          state: "verified",
+          message: "recorded",
+          report: { runId: ctx.run.id, steps: [], downtimeMs: null },
+        };
+      };
+    const commands: Partial<UpdateCommands> = {
+      deploy: record("deploy"),
+      rollback: record("rollback"),
+      resume: record("resume"),
+      abort: record("abort"),
+      verify: record("verify"),
     };
-    const commands: Partial<UpdateCommands> = { deploy: record("deploy"), rollback: record("rollback"), resume: record("resume"), abort: record("abort"), verify: record("verify") };
     for (const sub of ["rollback", "resume", "abort", "verify", "deploy"]) {
-      const code = await runUpdate([sub], { cwd: h.root, env: {}, stdout: () => undefined, stderr: () => undefined, targets: { "fake-update": () => h.target }, stores: () => h.store, stateRoot: join(h.root, "state"), poll: { delayMs: 1, attempts: 20 }, project: { versions: {}, lockfileSha256: null }, checkDatabase: async () => ({ problems: [], refusal: null }), updateCommands: commands });
+      const code = await runUpdate([sub], {
+        cwd: h.root,
+        env: {},
+        stdout: () => undefined,
+        stderr: () => undefined,
+        targets: { "fake-update": () => h.target },
+        stores: () => h.store,
+        stateRoot: join(h.root, "state"),
+        poll: { delayMs: 1, attempts: 20 },
+        project: { versions: {}, lockfileSha256: null },
+        checkDatabase: async () => ({ problems: [], refusal: null }),
+        updateCommands: commands,
+      });
       expect(code, sub).toBe(0);
     }
     expect(seen).toEqual({ rollback: 900_000, resume: 900_000, abort: 900_000, verify: 900_000, deploy: 900_000 });

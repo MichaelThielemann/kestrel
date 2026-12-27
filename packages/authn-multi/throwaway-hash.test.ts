@@ -8,6 +8,8 @@ vi.mock("@michaelthielemann/kestrel-contracts/helpers/password", async (original
 
 describe("the throwaway password used at sign-in", () => {
   it("names why it could not be hashed", async () => {
-    await expect(import("./impl.ts")).rejects.toThrow("authn/multi: could not hash the throwaway password used at sign-in: the key is too short");
+    await expect(import("./impl.ts")).rejects.toThrow(
+      "authn/multi: could not hash the throwaway password used at sign-in: the key is too short",
+    );
   });
 });

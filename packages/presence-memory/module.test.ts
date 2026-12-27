@@ -9,7 +9,15 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module from "./module.ts";
 
-const deps: Deps = { get: () => { throw new Error("not needed"); }, find: () => undefined, logger: silentLogger, root: process.cwd(), eventTriggers: [] };
+const deps: Deps = {
+  get: () => {
+    throw new Error("not needed");
+  },
+  find: () => undefined,
+  logger: silentLogger,
+  root: process.cwd(),
+  eventTriggers: [],
+};
 
 async function bootPresence(config: Record<string, unknown> = {}) {
   return module.setup(module.configSchema.parse(config), deps);
@@ -18,7 +26,9 @@ async function bootPresence(config: Record<string, unknown> = {}) {
 const AS: Record<string, Step> = {
   "test.as": async (ctx: Context) => {
     const id = ctx.headers["x-test-user"];
-    return ok(id === undefined ? ctx : { ...ctx, identity: { id, claims: { username: ctx.headers["x-test-name"] ?? "" } } });
+    return ok(
+      id === undefined ? ctx : { ...ctx, identity: { id, claims: { username: ctx.headers["x-test-name"] ?? "" } } },
+    );
   },
 };
 const WRITES = { "test.as": ["identity?"] };
@@ -32,7 +42,8 @@ const peekNews = definePipeline({ name: "peekNews", steps: ["test.as", "presence
 const peekSingle = definePipeline({ name: "peekSingle", steps: ["test.as", "presence.peek:pages?single"] });
 
 function runner(instance: unknown) {
-  return (pipeline: Parameters<typeof runPipeline>[0], input: ReturnType<typeof as>) => runPipeline(pipeline, input, { modules: [{ module, instance }], steps: AS, writes: WRITES });
+  return (pipeline: Parameters<typeof runPipeline>[0], input: ReturnType<typeof as>) =>
+    runPipeline(pipeline, input, { modules: [{ module, instance }], steps: AS, writes: WRITES });
 }
 
 function as(user: string, name: string, id?: string) {
@@ -92,9 +103,27 @@ describe("presence/memory steps via runPipeline", () => {
     expect((await run(touch, as("u2", "Grace", "p1"))).result).toEqual({ present: ["u1"] });
 
     const named = await bootPresence({ nameClaim: "displayName" });
-    const withClaim: Record<string, Step> = { "test.as": async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-test-user"] ?? "", claims: { username: "login-name", displayName: "Ada L." } } }) };
-    await runPipeline(touch, as("u1", ""), { modules: [{ module, instance: named }], steps: withClaim, writes: WRITES });
-    expect((await runPipeline(touch, as("u2", ""), { modules: [{ module, instance: named }], steps: withClaim, writes: WRITES })).result).toEqual({ present: ["Ada L."] });
+    const withClaim: Record<string, Step> = {
+      "test.as": async (ctx: Context) =>
+        ok({
+          ...ctx,
+          identity: { id: ctx.headers["x-test-user"] ?? "", claims: { username: "login-name", displayName: "Ada L." } },
+        }),
+    };
+    await runPipeline(touch, as("u1", ""), {
+      modules: [{ module, instance: named }],
+      steps: withClaim,
+      writes: WRITES,
+    });
+    expect(
+      (
+        await runPipeline(touch, as("u2", ""), {
+          modules: [{ module, instance: named }],
+          steps: withClaim,
+          writes: WRITES,
+        })
+      ).result,
+    ).toEqual({ present: ["Ada L."] });
   });
 
   it("holds at most maxEntries", async () => {
@@ -106,17 +135,30 @@ describe("presence/memory steps via runPipeline", () => {
 
   it("refuses a caller without an identity with 401 and a record id over 200 characters with 400", async () => {
     const instance = await bootPresence();
-    const anonymous = await runPipeline(touch, { params: { id: "p1" } }, { modules: [{ module, instance }], steps: AS, writes: WRITES });
+    const anonymous = await runPipeline(
+      touch,
+      { params: { id: "p1" } },
+      { modules: [{ module, instance }], steps: AS, writes: WRITES },
+    );
     expect(anonymous).toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
-    const long = await runPipeline(touch, as("u1", "Ada", "x".repeat(201)), { modules: [{ module, instance }], steps: AS, writes: WRITES });
+    const long = await runPipeline(touch, as("u1", "Ada", "x".repeat(201)), {
+      modules: [{ module, instance }],
+      steps: AS,
+      writes: WRITES,
+    });
     expect(long).toMatchObject({ status: 400, code: "VALIDATION" });
-    expect((await runner(instance)(touch, as("u2", "Grace", "x".repeat(201).slice(0, 200)))).result).toEqual({ present: [] });
+    expect((await runner(instance)(touch, as("u2", "Grace", "x".repeat(201).slice(0, 200)))).result).toEqual({
+      present: [],
+    });
   });
 
   it("counts a character of a record id outside the first 65536 once", async () => {
     const instance = await bootPresence({ peek: true });
     const options = { modules: [{ module, instance }], steps: AS, writes: WRITES };
-    const statuses = async (id: string) => [(await runPipeline(touch, as("u1", "Ada", id), options)).status, (await runPipeline(peek, asking("u1", id), options)).status];
+    const statuses = async (id: string) => [
+      (await runPipeline(touch, as("u1", "Ada", id), options)).status,
+      (await runPipeline(peek, asking("u1", id), options)).status,
+    ];
     expect(await statuses("\u{1F600}".repeat(200))).toEqual([200, 200]);
     expect(await statuses("\u{1F600}".repeat(201))).toEqual([400, 400]);
   });
@@ -135,7 +177,11 @@ describe("presence/memory steps via runPipeline", () => {
 });
 
 function asking(user: string, ids?: unknown) {
-  return { headers: { "x-test-user": user, "x-test-name": user }, params: {}, payload: ids === undefined ? {} : { ids } };
+  return {
+    headers: { "x-test-user": user, "x-test-name": user },
+    params: {},
+    payload: ids === undefined ? {} : { ids },
+  };
 }
 
 describe("presence.peek", () => {
@@ -153,7 +199,9 @@ describe("presence.peek", () => {
     await run(touch, as("u1", "Ada", "p1"));
     await run(touch, as("u2", "Grace", "p1"));
     await run(touch, as("u2", "Grace", "p2"));
-    expect((await run(peek, asking("u1", "p1,p2,p3"))).result).toEqual({ present: { p1: ["Grace"], p2: ["Grace"], p3: [] } });
+    expect((await run(peek, asking("u1", "p1,p2,p3"))).result).toEqual({
+      present: { p1: ["Grace"], p2: ["Grace"], p3: [] },
+    });
     expect((await run(peek, asking("u3", "p1,p1"))).result).toEqual({ present: { p1: ["Ada", "Grace"] } });
   });
 
@@ -171,12 +219,21 @@ describe("presence.peek", () => {
     await run(touch, as("u1", "Ada"));
     await run(touch, as("u1", "Ada", "p1"));
     expect((await run(peekSingle, asking("u2"))).result).toStrictEqual({ present: { "": ["Ada"] } });
-    expect(await run(peekSingle, asking("u2", "p1"))).toMatchObject({ status: 400, code: "VALIDATION", error: "presence.peek:pages?single was given ids, and a single document is asked without" });
+    expect(await run(peekSingle, asking("u2", "p1"))).toMatchObject({
+      status: 400,
+      code: "VALIDATION",
+      error: "presence.peek:pages?single was given ids, and a single document is asked without",
+    });
   });
 
   it("refuses a call without ids for a type of many documents", async () => {
     const run = await booted();
-    for (const ids of [undefined, "", " , "]) expect(await run(peek, asking("u1", ids))).toMatchObject({ status: 400, code: "VALIDATION", error: "presence.peek:pages was given no ids" });
+    for (const ids of [undefined, "", " , "])
+      expect(await run(peek, asking("u1", ids))).toMatchObject({
+        status: 400,
+        code: "VALIDATION",
+        error: "presence.peek:pages was given no ids",
+      });
   });
 
   it("drops the spaces around an id and the empty parts between commas", async () => {
@@ -188,7 +245,10 @@ describe("presence.peek", () => {
   it("refuses an argument option it does not know at boot", async () => {
     const instance = await bootPresence({ peek: true });
     const factory = module.steps?.(instance).peek;
-    for (const arg of ["pages?singel", "?single", "pages?"]) expect(() => Reflect.apply(factory ?? (() => undefined), undefined, [arg])).toThrow("presence.peek takes <type> or <type>?single");
+    for (const arg of ["pages?singel", "?single", "pages?"])
+      expect(() => Reflect.apply(factory ?? (() => undefined), undefined, [arg])).toThrow(
+        "presence.peek takes <type> or <type>?single",
+      );
   });
 
   it("takes an id that names a property of every object as a plain id", async () => {
@@ -225,23 +285,39 @@ describe("presence.peek", () => {
     if (!isStepFactory(factory)) throw new Error("presence.peek is no step factory");
     const step = factory("pages");
     const over = await runner(instance)(peek, asking("u1", ids.join(",")));
-    expect(over).toMatchObject({ status: 400, code: "VALIDATION", error: "presence.peek:pages was asked for 201 ids, more than the 200 one call answers" });
+    expect(over).toMatchObject({
+      status: 400,
+      code: "VALIDATION",
+      error: "presence.peek:pages was asked for 201 ids, more than the 200 one call answers",
+    });
     expect(await hintOf(step, ids.join(","))).toBe("Ask for at most 200 ids per call.");
   });
 
   it("refuses ids that are no text, an id over 200 characters and a caller without an identity", async () => {
     const instance = await bootPresence({ peek: true });
     const run = runner(instance);
-    for (const ids of [5, { a: "b" }, ["p1", "p2"]]) expect(await run(peek, asking("u1", ids))).toMatchObject({ status: 400, code: "VALIDATION" });
-    expect(await run(peek, asking("u1", "x".repeat(201)))).toMatchObject({ status: 400, error: "presence.peek:pages was given an id longer than 200 characters" });
-    expect(await runPipeline(peek, { payload: { ids: "p1" } }, { modules: [{ module, instance }], steps: AS, writes: WRITES })).toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+    for (const ids of [5, { a: "b" }, ["p1", "p2"]])
+      expect(await run(peek, asking("u1", ids))).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(await run(peek, asking("u1", "x".repeat(201)))).toMatchObject({
+      status: 400,
+      error: "presence.peek:pages was given an id longer than 200 characters",
+    });
+    expect(
+      await runPipeline(
+        peek,
+        { payload: { ids: "p1" } },
+        { modules: [{ module, instance }], steps: AS, writes: WRITES },
+      ),
+    ).toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
   });
 
   it("is refused at boot while the option peek is off, which it is unless set", async () => {
     for (const config of [{}, { peek: false }]) {
       const instance = await bootPresence(config);
       const factory = module.steps?.(instance).peek;
-      expect(() => Reflect.apply(factory ?? (() => undefined), undefined, ["pages"])).toThrow("the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step");
+      expect(() => Reflect.apply(factory ?? (() => undefined), undefined, ["pages"])).toThrow(
+        "the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step",
+      );
       expect((await runner(instance)(touch, as("u1", "Ada", "p1"))).result).toEqual({ present: [] });
     }
   });
@@ -253,7 +329,9 @@ describe("presence.peek", () => {
       pipelines: [definePipeline({ name: "peek", steps: ["presence.peek:pages"] })],
       logger: silentLogger,
     });
-    await expect(boot).rejects.toThrow('could not build step "presence.peek:pages": the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step');
+    await expect(boot).rejects.toThrow(
+      'could not build step "presence.peek:pages": the config option peek of presence/memory is off; set peek: true in the config of presence/memory, or remove the step',
+    );
   });
 
   it("leaves the module in place for a boot check when the option is off", async () => {
@@ -261,7 +339,10 @@ describe("presence.peek", () => {
       {
         config: { modules: [{ use: "./presence", config: {} }], triggers: [], http: null },
         modules: { "./presence": module },
-        pipelines: [definePipeline({ name: "peek", steps: ["presence.peek:pages"] }), definePipeline({ name: "signOut", steps: ["presence.leaveAll"] })],
+        pipelines: [
+          definePipeline({ name: "peek", steps: ["presence.peek:pages"] }),
+          definePipeline({ name: "signOut", steps: ["presence.leaveAll"] }),
+        ],
         logger: silentLogger,
       },
       { setup: "all" },
@@ -295,7 +376,9 @@ describe("presence/memory behind the core http server", () => {
         return {};
       },
       steps: () => AS_STEPS,
-      describe: () => ({ as: { summary: "Takes the identity from test headers", reads: ["headers"], writes: ["identity"] } }),
+      describe: () => ({
+        as: { summary: "Takes the identity from test headers", reads: ["headers"], writes: ["identity"] },
+      }),
     });
     const kestrel = await bootKestrel({
       config: {
@@ -323,7 +406,10 @@ describe("presence/memory behind the core http server", () => {
     try {
       const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
       const call = (method: string, path: string, user?: string, name?: string) =>
-        fetch(`${base}${path}`, { method, headers: user === undefined ? {} : { "x-test-user": user, "x-test-name": name ?? "" } });
+        fetch(`${base}${path}`, {
+          method,
+          headers: user === undefined ? {} : { "x-test-user": user, "x-test-name": name ?? "" },
+        });
       expect((await call("POST", "/presence/pages/p1", "ident-ada", "Ada Lovelace")).status).toBe(200);
       const answer = await call("POST", "/presence/pages/p1", "ident-grace", "Grace Hopper");
       expect(await answer.json()).toEqual({ present: ["Ada Lovelace"] });
@@ -331,10 +417,17 @@ describe("presence/memory behind the core http server", () => {
       expect(await peeked.json()).toEqual({ present: { p1: ["Ada Lovelace", "Grace Hopper"], p2: [] } });
       const repeated = await call("GET", "/presence/pages?ids=p1&ids=p2", "ident-ada", "Ada Lovelace");
       expect(repeated.status).toBe(400);
-      const refused = await call("GET", `/presence/pages?ids=${Array.from({ length: 201 }, (_, i) => `p${String(i)}`).join(",")}`, "ident-alan", "Alan Turing");
+      const refused = await call(
+        "GET",
+        `/presence/pages?ids=${Array.from({ length: 201 }, (_, i) => `p${String(i)}`).join(",")}`,
+        "ident-alan",
+        "Alan Turing",
+      );
       expect(refused.status).toBe(400);
       expect(await refused.text()).not.toContain("Ask for at most");
-      expect((await call("POST", `/presence/pages/${"x".repeat(201)}`, "ident-grace", "Grace Hopper")).status).toBe(400);
+      expect((await call("POST", `/presence/pages/${"x".repeat(201)}`, "ident-grace", "Grace Hopper")).status).toBe(
+        400,
+      );
       expect((await call("POST", "/presence/pages/p1")).status).toBe(401);
       expect((await call("DELETE", "/presence/pages/p1", "ident-ada", "Ada Lovelace")).status).toBe(200);
       expect((await call("POST", "/presence/leave", "ident-grace", "Grace Hopper")).status).toBe(200);
@@ -344,10 +437,25 @@ describe("presence/memory behind the core http server", () => {
     const logged = lines.join("\n");
     expect(lines.some((line) => line.includes("presence.touch:pages"))).toBe(true);
     expect(lines.some((line) => line.includes("presence.peek:pages"))).toBe(true);
-    for (const secret of ["Ada", "Lovelace", "Grace", "Hopper", "Alan", "Turing", "ident-ada", "ident-grace", "ident-alan"]) expect(logged).not.toContain(secret);
+    for (const secret of [
+      "Ada",
+      "Lovelace",
+      "Grace",
+      "Hopper",
+      "Alan",
+      "Turing",
+      "ident-ada",
+      "ident-grace",
+      "ident-alan",
+    ])
+      expect(logged).not.toContain(secret);
   });
 });
 
 const AS_STEPS: Record<string, Step> = {
-  as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-test-user"] ?? "", claims: { username: ctx.headers["x-test-name"] ?? "" } } }),
+  as: async (ctx: Context) =>
+    ok({
+      ...ctx,
+      identity: { id: ctx.headers["x-test-user"] ?? "", claims: { username: ctx.headers["x-test-name"] ?? "" } },
+    }),
 };

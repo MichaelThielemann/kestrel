@@ -53,7 +53,21 @@ interface Located {
   place: string;
 }
 
-const SCHEMA = ["items", "additionalItems", "additionalProperties", "propertyNames", "contains", "not", "if", "then", "else", "unevaluatedItems", "unevaluatedProperties", "contentSchema", "x-kestrel-filled-unless"];
+const SCHEMA = [
+  "items",
+  "additionalItems",
+  "additionalProperties",
+  "propertyNames",
+  "contains",
+  "not",
+  "if",
+  "then",
+  "else",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+  "contentSchema",
+  "x-kestrel-filled-unless",
+];
 const SCHEMA_LISTS = ["allOf", "anyOf", "oneOf", "prefixItems", "items"];
 const SCHEMA_MAPS = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"];
 
@@ -94,7 +108,8 @@ function walk(schema: unknown): { patterns: SchemaPattern[]; unfollowed: string[
     for (const key of SCHEMA) visit(node[key], pointer(place, key), root);
     for (const key of SCHEMA_LISTS) {
       const list = node[key];
-      if (Array.isArray(list)) list.forEach((part, index) => visit(part, pointer(pointer(place, key), String(index)), root));
+      if (Array.isArray(list))
+        list.forEach((part, index) => visit(part, pointer(pointer(place, key), String(index)), root));
     }
     for (const key of SCHEMA_MAPS) {
       const map = node[key];

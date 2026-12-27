@@ -40,7 +40,10 @@ function resolveExport(map: ExportMap, request: string): ExportTarget | undefine
   return key === undefined ? undefined : map[key];
 }
 
-const pkg = boundaryCast<{ exports: ExportMap; publishConfig: { exports: ExportMap } }>(JSON.parse(readFileSync(join(contracts, "package.json"), "utf8")), "json");
+const pkg = boundaryCast<{ exports: ExportMap; publishConfig: { exports: ExportMap } }>(
+  JSON.parse(readFileSync(join(contracts, "package.json"), "utf8")),
+  "json",
+);
 const maps: Array<[string, ExportMap]> = [
   ["exports", pkg.exports],
   ["publishConfig.exports", pkg.publishConfig.exports],
@@ -53,7 +56,11 @@ describe("the contracts package", () => {
   });
 
   it("builds every shared contract suite and none of its own unit tests", () => {
-    const parsed = ts.getParsedCommandLineOfConfigFile(join(contracts, "tsconfig.json"), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => undefined });
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+      join(contracts, "tsconfig.json"),
+      {},
+      { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => undefined },
+    );
     const built = new Set((parsed?.fileNames ?? []).map((file) => relative(src, file)));
     expect(unitTests.filter((file) => built.has(file))).toEqual([]);
     expect(suites.filter((file) => !built.has(file))).toEqual([]);
@@ -65,7 +72,11 @@ describe("the contracts package", () => {
 
   it("points every shared suite's published export at its own built declaration and module", () => {
     const base = (file: string): string => `./dist/${file.replace(/\.ts$/, "")}`;
-    for (const file of suites) expect(pkg.publishConfig.exports[subpath(file)], file).toEqual({ types: `${base(file)}.d.ts`, default: `${base(file)}.js` });
+    for (const file of suites)
+      expect(pkg.publishConfig.exports[subpath(file)], file).toEqual({
+        types: `${base(file)}.d.ts`,
+        default: `${base(file)}.js`,
+      });
   });
 
   it.each(maps)("%s leaves no unit test importable", (_, map) => {
@@ -73,7 +84,13 @@ describe("the contracts package", () => {
   });
 
   it.each(maps)("%s still exports the contracts, helpers and fakes", (_, map) => {
-    for (const request of ["./persistence2", "./errors", "./testing/fakePersistence", "./testing/fakeBlobstore", "./testing/result"]) {
+    for (const request of [
+      "./persistence2",
+      "./errors",
+      "./testing/fakePersistence",
+      "./testing/fakeBlobstore",
+      "./testing/result",
+    ]) {
       expect(resolveExport(map, request), request).toBeTruthy();
     }
   });

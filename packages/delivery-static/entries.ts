@@ -60,7 +60,16 @@ export function dedupeEntries(entries: readonly IndexEntry[]): IndexEntry[] {
     const rendered = found.filter(({ waits }) => waits !== true);
     const pages = rendered.length === 0 ? found : rendered;
     const listed = pages.reduce(preferred);
-    return pages.length === 1 ? listed : { ...listed, sharedWith: pages.filter((page) => page !== listed).map((page) => page.rowId).sort(), sharedHashes: pages.filter((page) => page !== listed).flatMap((page) => page.htmlHashes ?? []) };
+    return pages.length === 1
+      ? listed
+      : {
+          ...listed,
+          sharedWith: pages
+            .filter((page) => page !== listed)
+            .map((page) => page.rowId)
+            .sort(),
+          sharedHashes: pages.filter((page) => page !== listed).flatMap((page) => page.htmlHashes ?? []),
+        };
   });
   return single.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
 }

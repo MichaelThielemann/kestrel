@@ -15,13 +15,22 @@ async function isolatedInput(dataDir: string): Promise<BootInput> {
     ...configInput,
     http: null,
     modules: configInput.modules.map((m) => {
-      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...(m.config as object), file: ":memory:" } };
-      if (m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...(m.config as object), file: join(dataDir, "replication.db") } };
-      if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...(m.config as object), root: join(dataDir, "blobs") } };
+      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite")
+        return { ...m, config: { ...(m.config as object), file: ":memory:" } };
+      if (m.use === "@michaelthielemann/kestrel-replication-sqlite")
+        return { ...m, config: { ...(m.config as object), file: join(dataDir, "replication.db") } };
+      if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem")
+        return { ...m, config: { ...(m.config as object), root: join(dataDir, "blobs") } };
       return m;
     }),
   };
-  return { config, modules: await loadModules(root, config), pipelines: await loadPipelines(root, "pipelines"), root, logger: silentLogger };
+  return {
+    config,
+    modules: await loadModules(root, config),
+    pipelines: await loadPipelines(root, "pipelines"),
+    root,
+    logger: silentLogger,
+  };
 }
 
 describe("examples/minimal boot check manifest", { timeout: 30_000 }, () => {
@@ -48,7 +57,10 @@ describe("examples/minimal boot check of the restore wiring", { timeout: 30_000 
     const dataDir = tempDir("kestrel-minimal-restore-");
     try {
       const input = await isolatedInput(dataDir);
-      const check = await checkBoot({ ...input, pipelines: [...input.pipelines, definePipeline({ name: "deliveryBuildCheck", steps })] }, { setup: "all" });
+      const check = await checkBoot(
+        { ...input, pipelines: [...input.pipelines, definePipeline({ name: "deliveryBuildCheck", steps })] },
+        { setup: "all" },
+      );
       return check.errors.map((e) => ({ code: e.code, reason: e.reason }));
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
@@ -56,7 +68,9 @@ describe("examples/minimal boot check of the restore wiring", { timeout: 30_000 
   }
 
   it("accepts checkRestored before checkBuild, with any step after it", async () => {
-    expect(await errorsWith(["replication.checkRestored", "delivery.checkBuild", "delivery.requestIndexes"])).toEqual([]);
+    expect(await errorsWith(["replication.checkRestored", "delivery.checkBuild", "delivery.requestIndexes"])).toEqual(
+      [],
+    );
     expect(await errorsWith(["replication.checkRestored", "delivery.checkBuild", "delivery.resumeStale"])).toEqual([]);
   });
 
@@ -77,8 +91,14 @@ describe("examples/minimal boot check of the data files wiring", { timeout: 30_0
     const dataDir = tempDir("kestrel-minimal-data-");
     try {
       const input = await isolatedInput(dataDir);
-      const modules = input.config.modules.map((m) => (m.use === "@michaelthielemann/kestrel-delivery-static" ? { ...m, config: { ...(m.config as object), data: { collections } } } : m));
-      const triggers = input.config.triggers.filter((trigger) => !("event" in trigger) || !silent.includes(trigger.event));
+      const modules = input.config.modules.map((m) =>
+        m.use === "@michaelthielemann/kestrel-delivery-static"
+          ? { ...m, config: { ...(m.config as object), data: { collections } } }
+          : m,
+      );
+      const triggers = input.config.triggers.filter(
+        (trigger) => !("event" in trigger) || !silent.includes(trigger.event),
+      );
       const check = await checkBoot({ ...input, config: { ...input.config, modules, triggers } }, { setup: "all" });
       return check.errors.map((e) => e.reason);
     } finally {
@@ -88,7 +108,16 @@ describe("examples/minimal boot check of the data files wiring", { timeout: 30_0
   const news = { liveWhen: { status: "published" }, fields: ["title"] };
 
   it("accepts a collection without pages, one with pages and a single", async () => {
-    expect(await reasonsWith({ news, pages: { liveWhen: { status: "published" }, fields: ["title"] }, settings: { liveWhen: {}, fields: ["title"] } }, [])).toEqual([]);
+    expect(
+      await reasonsWith(
+        {
+          news,
+          pages: { liveWhen: { status: "published" }, fields: ["title"] },
+          settings: { liveWhen: {}, fields: ["title"] },
+        },
+        [],
+      ),
+    ).toEqual([]);
   });
 
   it.each([

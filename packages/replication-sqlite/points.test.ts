@@ -31,7 +31,9 @@ function store(): Blobstore & { blobs: Map<string, Uint8Array>; lists: number } 
     },
     async list(prefix: string) {
       self.lists += 1;
-      return ok([...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })));
+      return ok(
+        [...blobs].filter(([key]) => key.startsWith(prefix)).map(([key, data]) => ({ key, size: data.byteLength })),
+      );
     },
   };
   return self;
@@ -52,7 +54,19 @@ function live(prefix = "replica/") {
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   const clock = { at: Date.UTC(2026, 0, 1) };
   const blobs = store();
-  const repl = createReplicationSqlite({ file, prefix, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false }, blobs, () => clock.at);
+  const repl = createReplicationSqlite(
+    {
+      file,
+      prefix,
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 24 * 3600,
+      retentionSeconds: 48 * 3600,
+      restoreOnStart: false,
+    },
+    blobs,
+    () => clock.at,
+  );
   open.push(repl);
   const insert = (n: number): void => {
     for (let i = 0; i < n; i++) app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
@@ -60,7 +74,8 @@ function live(prefix = "replica/") {
   return { app, blobs, repl, insert, clock };
 }
 
-const fresh = async (blobs: Blobstore, prefix = "replica/"): Promise<unknown> => expectOk(await listReplica(blobs, prefix)).points;
+const fresh = async (blobs: Blobstore, prefix = "replica/"): Promise<unknown> =>
+  expectOk(await listReplica(blobs, prefix)).points;
 
 describe("replication/sqlite restore points", () => {
   it("answers from the listing of the last sync while the instance writes nothing, with the points a new listing shows", async () => {

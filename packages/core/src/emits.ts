@@ -20,7 +20,8 @@ export function eventsFromConfig(mod: ModuleDefinition, config: unknown): string
   } catch (err) {
     return `emitsFromConfig() threw: ${err instanceof Error ? err.message : String(err)}`;
   }
-  if (!Array.isArray(names) || !names.every((n): n is string => typeof n === "string" && n !== "")) return "emitsFromConfig() must return an array of non-empty event names";
+  if (!Array.isArray(names) || !names.every((n): n is string => typeof n === "string" && n !== ""))
+    return "emitsFromConfig() must return an array of non-empty event names";
   return [...new Set(names)];
 }
 
@@ -29,16 +30,28 @@ export function eventsFromConfig(mod: ModuleDefinition, config: unknown): string
  * merged and parsed and the names checked exactly as boot does. `{ error }` carries the text boot would fail with;
  * a module without `emitsFromConfig` yields no names.
  */
-export function moduleEventsFromConfig(mod: ModuleDefinition, entry: { config?: unknown; defaults?: ConfigDefaults | undefined } = {}): { events: string[] } | { error: string } {
+export function moduleEventsFromConfig(
+  mod: ModuleDefinition,
+  entry: { config?: unknown; defaults?: ConfigDefaults | undefined } = {},
+): { events: string[] } | { error: string } {
   if (mod.emitsFromConfig === undefined) return { events: [] };
   const effective = effectiveModuleConfig(entry);
   const parsed = mod.configSchema.safeParse(effective);
-  if (!parsed.success) return { error: `invalid config: ${parsed.error.issues.map((i) => describeConfigIssue(mod.configSchema, i, effective)).join("; ")}` };
+  if (!parsed.success)
+    return {
+      error: `invalid config: ${parsed.error.issues.map((i) => describeConfigIssue(mod.configSchema, i, effective)).join("; ")}`,
+    };
   const events = eventsFromConfig(mod, parsed.data);
   return typeof events === "string" ? { error: events } : { events };
 }
 
-export function warnUnemittedEvents(modules: readonly ModuleDefinition[], computedEmits: ReadonlyMap<ModuleDefinition, readonly string[]>, definitions: ReadonlyMap<string, PipelineDefinition>, events: readonly EventEntry[], logger: Logger): UnemittedEventWarning[] {
+export function warnUnemittedEvents(
+  modules: readonly ModuleDefinition[],
+  computedEmits: ReadonlyMap<ModuleDefinition, readonly string[]>,
+  definitions: ReadonlyMap<string, PipelineDefinition>,
+  events: readonly EventEntry[],
+  logger: Logger,
+): UnemittedEventWarning[] {
   const emitted = new Set<string>();
   for (const def of definitions.values()) {
     for (const step of pipelineSteps(def.steps)) {
@@ -46,12 +59,15 @@ export function warnUnemittedEvents(modules: readonly ModuleDefinition[], comput
       if (event !== undefined) emitted.add(event);
     }
   }
-  for (const mod of modules) for (const event of [...(mod.emits ?? []), ...(computedEmits.get(mod) ?? [])]) emitted.add(event);
+  for (const mod of modules)
+    for (const event of [...(mod.emits ?? []), ...(computedEmits.get(mod) ?? [])]) emitted.add(event);
   const warnings: UnemittedEventWarning[] = [];
   for (const entry of events) {
     if (emitted.has(entry.event)) continue;
-    const message = "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig";
-    const hint = "correct the event name in the trigger, or let what raises the event name it: a pipeline with events.emit, a module in emits";
+    const message =
+      "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig";
+    const hint =
+      "correct the event name in the trigger, or let what raises the event name it: a pipeline with events.emit, a module in emits";
     logWarn(logger, message, { event: entry.event, pipeline: entry.pipeline, hint });
     warnings.push({ code: "unemitted-event", message, hint, pipeline: entry.pipeline, event: entry.event });
   }

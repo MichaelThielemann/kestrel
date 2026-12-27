@@ -1,13 +1,32 @@
 import { hostname } from "node:os";
 import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
-import { eventOrigin, failedRunData, failedRunLine, relaySummary, type FailedRun } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import {
+  eventOrigin,
+  failedRunData,
+  failedRunLine,
+  relaySummary,
+  type FailedRun,
+} from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { DeliveryStatus, RelayEntry, RelayReport } from "@michaelthielemann/kestrel-contracts/events.steps";
-import type { Document, Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type {
+  Document,
+  Filter,
+  Persistence,
+  PersistenceError,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
-import { ABANDONED, deadEntryOf, PROCESS_ENDED, rowData, storedFailure, type DeadEntry, type StoredFailure } from "./deadLetter.ts";
+import {
+  ABANDONED,
+  deadEntryOf,
+  PROCESS_ENDED,
+  rowData,
+  storedFailure,
+  type DeadEntry,
+  type StoredFailure,
+} from "./deadLetter.ts";
 import { requeueDeadExceptLive, runAliveFailure, type RunAliveError } from "./requeue.ts";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
 
@@ -15,7 +34,10 @@ export type { DeadEntry, DeadFailure, DeadReason } from "./deadLetter.ts";
 export type { BlockedRun } from "./runTimeout.ts";
 
 export const QUEUE = "events_queue";
-const QUEUE_INDEXES = [["state", "lane", "availableAt"], ["pipeline", "state"]];
+const QUEUE_INDEXES = [
+  ["state", "lane", "availableAt"],
+  ["pipeline", "state"],
+];
 
 export type QueueState = "pending" | "running" | "done" | "dead";
 
@@ -181,32 +203,43 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   const now = deps.now ?? Date.now;
   const instanceId = deps.instanceId ?? `${process.pid}@${hostname()}`;
   let delivery: { table: Map<string, string[]>; run: Runner } | undefined;
-  const ensured = await db.ensureCollection(QUEUE, {
-    name: "string",
-    payload: "json",
-    pipeline: "string",
-    state: "string",
-    attempts: "number",
-    createdAt: "number",
-    availableAt: "number",
-    lockedAt: "number",
-    lockedBy: "string",
-    startedAt: "number",
-    finishedAt: "number",
-    error: "string",
-    failure: "json",
-    runId: "string",
-    coalesceKey: { type: "string", unique: true },
-    originKey: "string",
-    lane: "string",
-  }, { indexes: QUEUE_INDEXES });
-  if (isErr(ensured)) throw new Error(`events/queue: cannot create the queue collection: ${ensured.error.message}`, { cause: ensured.error });
+  const ensured = await db.ensureCollection(
+    QUEUE,
+    {
+      name: "string",
+      payload: "json",
+      pipeline: "string",
+      state: "string",
+      attempts: "number",
+      createdAt: "number",
+      availableAt: "number",
+      lockedAt: "number",
+      lockedBy: "string",
+      startedAt: "number",
+      finishedAt: "number",
+      error: "string",
+      failure: "json",
+      runId: "string",
+      coalesceKey: { type: "string", unique: true },
+      originKey: "string",
+      lane: "string",
+    },
+    { indexes: QUEUE_INDEXES },
+  );
+  if (isErr(ensured))
+    throw new Error(`events/queue: cannot create the queue collection: ${ensured.error.message}`, {
+      cause: ensured.error,
+    });
 
   const migrated = await db.updateMany<QueueRow>(QUEUE, { lane: null }, { lane: MAIN_LANE });
-  if (isErr(migrated)) throw new Error(`events/queue: cannot migrate rows without a lane to "${MAIN_LANE}": ${migrated.error.message}`, { cause: migrated.error });
+  if (isErr(migrated))
+    throw new Error(`events/queue: cannot migrate rows without a lane to "${MAIN_LANE}": ${migrated.error.message}`, {
+      cause: migrated.error,
+    });
 
   const pipelineLane = new Map<string, string>();
-  for (const [lane, pipelines] of Object.entries(config.lanes)) for (const pipeline of pipelines) pipelineLane.set(pipeline, lane);
+  for (const [lane, pipelines] of Object.entries(config.lanes))
+    for (const pipeline of pipelines) pipelineLane.set(pipeline, lane);
 
   function laneOf(pipeline: string | null): string {
     if (pipeline === null) return MAIN_LANE;
@@ -220,13 +253,20 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     try {
       let lastId: string | undefined;
       for (;;) {
-        const filter: Filter = lastId === undefined ? { state: { in: [...ACTIVE_STATES] } } : { state: { in: [...ACTIVE_STATES] }, id: { gt: lastId } };
+        const filter: Filter =
+          lastId === undefined
+            ? { state: { in: [...ACTIVE_STATES] } }
+            : { state: { in: [...ACTIVE_STATES] }, id: { gt: lastId } };
         const page = await db.findMany<QueueRow>(QUEUE, filter, { sort: { id: "asc" }, limit: DISCOVERY_PAGE });
         if (isErr(page)) {
-          logger.error("events/queue: cannot scan for a lane an earlier configuration left rows in", errorData(page.error));
+          logger.error(
+            "events/queue: cannot scan for a lane an earlier configuration left rows in",
+            errorData(page.error),
+          );
           return [];
         }
-        for (const row of page.value.items) if (row.lane !== MAIN_LANE && !knownLaneNames.has(row.lane)) extra.add(row.lane);
+        for (const row of page.value.items)
+          if (row.lane !== MAIN_LANE && !knownLaneNames.has(row.lane)) extra.add(row.lane);
         if (page.value.items.length === 0) break;
         lastId = page.value.items[page.value.items.length - 1]!.id;
         if (page.value.items.length < DISCOVERY_PAGE) break;
@@ -251,7 +291,13 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   const laneTicking = new Map<string, Promise<number>>();
   const laneContested = new Set<string>();
   const inFlight = new Map<string, number>();
-  const runWatch = createRunWatch<QueueRow>(config.runTimeoutSeconds, logger, now, (row, attempts) => db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, { attempts, error: RUN_TIMED_OUT }));
+  const runWatch = createRunWatch<QueueRow>(config.runTimeoutSeconds, logger, now, (row, attempts) =>
+    db.updateMany<QueueRow>(
+      QUEUE,
+      { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
+      { attempts, error: RUN_TIMED_OUT },
+    ),
+  );
 
   function delayOf(pipeline: string | null): number {
     if (pipeline === null) return 0;
@@ -268,21 +314,35 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   async function runRow(row: QueueRow): Promise<Failed | undefined> {
     if (!delivery) return { error: "events/queue: no delivery installed yet" };
     if (!row.pipeline) return { error: "events/queue: row names no pipeline" };
-    const res = await delivery.run(row.pipeline, { trigger: { kind: "event", name: row.name, deliveryId: row.id }, payload: row.payload, ...eventOrigin(row.payload) });
+    const res = await delivery.run(row.pipeline, {
+      trigger: { kind: "event", name: row.name, deliveryId: row.id },
+      payload: row.payload,
+      ...eventOrigin(row.payload),
+    });
     return res.status >= 400 ? failedRunData(res) : undefined;
   }
 
   async function markStarted(row: QueueRow): Promise<QueueRow | undefined> {
     const at = now();
-    const started = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, { startedAt: at, lockedAt: at });
+    const started = await db.updateMany<QueueRow>(
+      QUEUE,
+      { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
+      { startedAt: at, lockedAt: at },
+    );
     if (isErr(started)) {
-      logger.error("events/queue: cannot mark a claimed row as started, it is not run and goes back to pending once its lock expires", { ...rowData(row), ...errorData(started.error) });
+      logger.error(
+        "events/queue: cannot mark a claimed row as started, it is not run and goes back to pending once its lock expires",
+        { ...rowData(row), ...errorData(started.error) },
+      );
       return undefined;
     }
     return started.value === 1 ? { ...row, lockedAt: at, startedAt: at } : undefined;
   }
 
-  async function deliver(row: QueueRow, lane: string | null): Promise<{ ran: false } | { ran: true; error: string | undefined; superseded: boolean }> {
+  async function deliver(
+    row: QueueRow,
+    lane: string | null,
+  ): Promise<{ ran: false } | { ran: true; error: string | undefined; superseded: boolean }> {
     inFlight.set(row.id, (inFlight.get(row.id) ?? 0) + 1);
     try {
       const started = await markStarted(row);
@@ -319,8 +379,16 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (isErr(others)) return false;
     if (others.value.items.some((other) => isNewer(other, row))) return true;
     for (const older of others.value.items) {
-      const done = await db.updateMany<QueueRow>(QUEUE, { id: older.id, state: "pending", coalesceKey: null }, { state: "done", finishedAt: at, lockedAt: null, lockedBy: null });
-      if (!isErr(done) && done.value === 1) logger.info("events/queue: a newer failed row of the same coalesceKey supersedes this retrying one", { ...rowData(older), attempts: older.attempts });
+      const done = await db.updateMany<QueueRow>(
+        QUEUE,
+        { id: older.id, state: "pending", coalesceKey: null },
+        { state: "done", finishedAt: at, lockedAt: null, lockedBy: null },
+      );
+      if (!isErr(done) && done.value === 1)
+        logger.info("events/queue: a newer failed row of the same coalesceKey supersedes this retrying one", {
+          ...rowData(older),
+          attempts: older.attempts,
+        });
     }
     return false;
   }
@@ -347,15 +415,28 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         logger.error("events/queue: handler failed, will retry", { ...known, retryInSeconds: backoff });
       }
     }
-    let updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, patch);
-    if (!isErr(updated) && updated.value === 0) updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, patch);
-    if (isErr(updated)) logger.error("events/queue: cannot record the outcome, the lock expires and the event runs again", { ...rowData(row), ...errorData(updated.error) });
+    let updated = await db.updateMany<QueueRow>(
+      QUEUE,
+      { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
+      patch,
+    );
+    if (!isErr(updated) && updated.value === 0)
+      updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, patch);
+    if (isErr(updated))
+      logger.error("events/queue: cannot record the outcome, the lock expires and the event runs again", {
+        ...rowData(row),
+        ...errorData(updated.error),
+      });
     return superseded;
   }
 
   async function fanOutUnfanned(): Promise<number> {
     if (!delivery || quiesced) return 0;
-    const stale = await db.findMany<QueueRow>(QUEUE, { pipeline: null, state: { in: ["pending", "running"] } }, { sort: { createdAt: "asc" }, limit: config.batch });
+    const stale = await db.findMany<QueueRow>(
+      QUEUE,
+      { pipeline: null, state: { in: ["pending", "running"] } },
+      { sort: { createdAt: "asc" }, limit: config.batch },
+    );
     if (isErr(stale)) {
       logger.error("events/queue: cannot list unfanned rows", errorData(stale.error));
       return 0;
@@ -367,7 +448,10 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       if (pipelines.length === 0) {
         const deleted = await db.deleteOne(QUEUE, row.id);
         if (isErr(deleted)) {
-          logger.error("events/queue: cannot drop an unfanned row nobody subscribes to, retrying next tick", { ...rowData(row), ...errorData(deleted.error) });
+          logger.error("events/queue: cannot drop an unfanned row nobody subscribes to, retrying next tick", {
+            ...rowData(row),
+            ...errorData(deleted.error),
+          });
           continue;
         }
         dropped++;
@@ -375,18 +459,44 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       }
       let allPresent = true;
       for (const pipeline of pipelines) {
-        const coalesceKey = typeof row.payload.coalesceKey === "string" ? `${pipeline}:${row.payload.coalesceKey}` : null;
-        const created = await db.createOne<QueueRow>(QUEUE, { id: `${row.id}:${pipeline}`, name: row.name, payload: row.payload, pipeline, state: "pending", attempts: 0, createdAt: row.createdAt, availableAt: now() + delayOf(pipeline), lockedAt: null, lockedBy: null, startedAt: null, finishedAt: null, error: null, runId: row.runId, coalesceKey, originKey: coalesceKey, lane: laneOf(pipeline) });
+        const coalesceKey =
+          typeof row.payload.coalesceKey === "string" ? `${pipeline}:${row.payload.coalesceKey}` : null;
+        const created = await db.createOne<QueueRow>(QUEUE, {
+          id: `${row.id}:${pipeline}`,
+          name: row.name,
+          payload: row.payload,
+          pipeline,
+          state: "pending",
+          attempts: 0,
+          createdAt: row.createdAt,
+          availableAt: now() + delayOf(pipeline),
+          lockedAt: null,
+          lockedBy: null,
+          startedAt: null,
+          finishedAt: null,
+          error: null,
+          runId: row.runId,
+          coalesceKey,
+          originKey: coalesceKey,
+          lane: laneOf(pipeline),
+        });
         if (isErr(created) && created.error.code !== "CONFLICT") {
           allPresent = false;
-          logger.error("events/queue: cannot fan out a stored event, leaving the original for the next tick", { ...rowData(row), pipeline, ...errorData(created.error) });
+          logger.error("events/queue: cannot fan out a stored event, leaving the original for the next tick", {
+            ...rowData(row),
+            pipeline,
+            ...errorData(created.error),
+          });
           break;
         }
       }
       if (!allPresent) continue;
       const deleted = await db.deleteOne(QUEUE, row.id);
       if (isErr(deleted)) {
-        logger.error("events/queue: fanned out a stored event but could not delete the original", { ...rowData(row), ...errorData(deleted.error) });
+        logger.error("events/queue: fanned out a stored event but could not delete the original", {
+          ...rowData(row),
+          ...errorData(deleted.error),
+        });
         continue;
       }
       fanned++;
@@ -398,15 +508,21 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
 
   async function reclaimExpiredLocks(scope: Filter): Promise<void> {
     const at = now();
-    const expired = await db.findMany<QueueRow>(QUEUE, { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } }, { sort: { lockedAt: "asc" }, limit: config.batch });
-    if (isErr(expired)) throw new Error("events/queue: cannot list the running rows whose lock has expired", { cause: expired.error });
+    const expired = await db.findMany<QueueRow>(
+      QUEUE,
+      { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } },
+      { sort: { lockedAt: "asc" }, limit: config.batch },
+    );
+    if (isErr(expired))
+      throw new Error("events/queue: cannot list the running rows whose lock has expired", { cause: expired.error });
     let released = 0;
     for (const row of expired.value.items) if ((await reclaimExpired(row, at)) === "released") released++;
     if (released > 0) logger.info("events/queue: reclaimed expired locks", { count: released, ...scope });
   }
 
   async function reclaimExpired(row: QueueRow, at: number): Promise<"released" | "counted" | "kept"> {
-    if (typeof row.startedAt === "number" && !inFlight.has(row.id)) return (await countAbandonedRun(row, at)) ? "counted" : "kept";
+    if (typeof row.startedAt === "number" && !inFlight.has(row.id))
+      return (await countAbandonedRun(row, at)) ? "counted" : "kept";
     return (await reclaimRow(row, {})) ? "released" : "kept";
   }
 
@@ -414,8 +530,16 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     let released = 0;
     let counted = 0;
     for (;;) {
-      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit: config.batch });
-      if (isErr(page)) throw new Error(`events/queue: cannot reclaim the running rows left by an earlier process: ${page.error.message}`, { cause: page.error });
+      const page = await db.findMany<QueueRow>(
+        QUEUE,
+        { state: "running" },
+        { sort: { lockedAt: "asc" }, limit: config.batch },
+      );
+      if (isErr(page))
+        throw new Error(
+          `events/queue: cannot reclaim the running rows left by an earlier process: ${page.error.message}`,
+          { cause: page.error },
+        );
       let changed = 0;
       for (const row of page.value.items) {
         const outcome = await reclaimExpired(row, now());
@@ -425,12 +549,21 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       }
       if (changed === 0) break;
     }
-    if (released + counted > 0) logger.info("events/queue: reclaimed the running rows an earlier process left, the store being exclusive", { released, counted });
+    if (released + counted > 0)
+      logger.info("events/queue: reclaimed the running rows an earlier process left, the store being exclusive", {
+        released,
+        counted,
+      });
   }
 
   async function reclaimRow(row: QueueRow, patch: Partial<Omit<QueueRow, "id">>): Promise<boolean> {
-    const reclaimed = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedAt: row.lockedAt }, { state: "pending", lockedAt: null, lockedBy: null, startedAt: null, ...patch });
-    if (isErr(reclaimed)) throw new Error(`events/queue: cannot reclaim row ${row.id}, whose lock has expired`, { cause: reclaimed.error });
+    const reclaimed = await db.updateMany<QueueRow>(
+      QUEUE,
+      { id: row.id, state: "running", lockedAt: row.lockedAt },
+      { state: "pending", lockedAt: null, lockedBy: null, startedAt: null, ...patch },
+    );
+    if (isErr(reclaimed))
+      throw new Error(`events/queue: cannot reclaim row ${row.id}, whose lock has expired`, { cause: reclaimed.error });
     return reclaimed.value === 1;
   }
 
@@ -444,7 +577,11 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     }
     const backoff = config.backoffSeconds[Math.min(attempts - 1, config.backoffSeconds.length - 1)] ?? 0;
     const requeued = await reclaimRow(row, { attempts, availableAt: at + backoff * 1000, error: PROCESS_ENDED });
-    if (requeued) logger.error("events/queue: the process ended while the handler ran, will retry", { ...fields, retryInSeconds: backoff });
+    if (requeued)
+      logger.error("events/queue: the process ended while the handler ran, will retry", {
+        ...fields,
+        retryInSeconds: backoff,
+      });
     return requeued;
   }
 
@@ -455,7 +592,11 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     discoveryDue = false;
     lastDiscoveryAt = at;
     const migratedLater = await db.updateMany<QueueRow>(QUEUE, { lane: null }, { lane: MAIN_LANE });
-    if (isErr(migratedLater)) logger.error(`events/queue: cannot migrate rows without a lane to "${MAIN_LANE}"`, errorData(migratedLater.error));
+    if (isErr(migratedLater))
+      logger.error(
+        `events/queue: cannot migrate rows without a lane to "${MAIN_LANE}"`,
+        errorData(migratedLater.error),
+      );
     const names = await discoverExtraLanes();
     for (const name of names) {
       knownLaneNames.add(name);
@@ -467,14 +608,25 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery || quiesced) return [];
     const at = now();
     await reclaimExpiredLocks({});
-    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch });
+    const due = await db.findMany<QueueRow>(
+      QUEUE,
+      { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } },
+      { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch },
+    );
     if (isErr(due)) throw new Error("events/queue: cannot list the due rows of the main lane", { cause: due.error });
     const claimed: Claimed[] = [];
     for (const row of due.value.items) {
       if (quiesced) break;
-      const won = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null });
+      const won = await db.updateMany<QueueRow>(
+        QUEUE,
+        { id: row.id, state: "pending" },
+        { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
+      );
       if (isErr(won) || won.value !== 1) continue;
-      claimed.push({ row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null }, heldKey: row.coalesceKey });
+      claimed.push({
+        row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
+        heldKey: row.coalesceKey,
+      });
     }
     return claimed;
   }
@@ -484,8 +636,13 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       const scope: Filter = { id: row.id, state: "running", lockedBy: instanceId, lockedAt: row.lockedAt };
       const back = { state: "pending" as const, lockedAt: null, lockedBy: null, startedAt: null };
       let released = await db.updateMany<QueueRow>(QUEUE, scope, { ...back, coalesceKey: heldKey });
-      if (isErr(released) && heldKey !== null && isCoalesceConflict(released.error)) released = await db.updateMany<QueueRow>(QUEUE, scope, back);
-      if (isErr(released)) logger.error("events/queue: cannot hand back a claimed row on quiesce, it runs again once its lock expires", { ...rowData(row), ...errorData(released.error) });
+      if (isErr(released) && heldKey !== null && isCoalesceConflict(released.error))
+        released = await db.updateMany<QueueRow>(QUEUE, scope, back);
+      if (isErr(released))
+        logger.error("events/queue: cannot hand back a claimed row on quiesce, it runs again once its lock expires", {
+          ...rowData(row),
+          ...errorData(released.error),
+        });
     }
   }
 
@@ -493,11 +650,19 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery || quiesced) return undefined;
     const at = now();
     await reclaimExpiredLocks({ lane: name });
-    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1 });
+    const due = await db.findMany<QueueRow>(
+      QUEUE,
+      { state: "pending", lane: name, availableAt: { lte: at } },
+      { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1 },
+    );
     if (isErr(due)) throw new Error(`events/queue: cannot list the due rows of lane "${name}"`, { cause: due.error });
     const row = due.value.items[0];
     if (!row || quiesced) return undefined;
-    const won = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null });
+    const won = await db.updateMany<QueueRow>(
+      QUEUE,
+      { id: row.id, state: "pending" },
+      { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
+    );
     if (isErr(won)) {
       logger.error("events/queue: lane claim failed", { lane: name, ...rowData(row), ...errorData(won.error) });
       return undefined;
@@ -506,19 +671,27 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       laneContested.add(name);
       return undefined;
     }
-    return { row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null }, heldKey: row.coalesceKey };
+    return {
+      row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
+      heldKey: row.coalesceKey,
+    };
   }
 
   async function clearStaleCoalesceKey(key: string): Promise<boolean> {
     const holder = await db.findOne<QueueRow>(QUEUE, { coalesceKey: key });
     if (isErr(holder) || !holder.value || holder.value.state === "pending") return false;
-    const cleared = await db.updateMany<QueueRow>(QUEUE, { coalesceKey: key, state: { ne: "pending" } }, { coalesceKey: null });
+    const cleared = await db.updateMany<QueueRow>(
+      QUEUE,
+      { coalesceKey: key, state: { ne: "pending" } },
+      { coalesceKey: null },
+    );
     return !isErr(cleared) && cleared.value > 0;
   }
 
   function sweepPendingRelays(): void {
     const at = now();
-    for (const [runId, entry] of pendingRelays) if (at - entry.at > config.lockTtlSeconds * 1000) pendingRelays.delete(runId);
+    for (const [runId, entry] of pendingRelays)
+      if (at - entry.at > config.lockTtlSeconds * 1000) pendingRelays.delete(runId);
   }
 
   async function tickOnce(): Promise<number> {
@@ -550,18 +723,44 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   }
 
   async function claimForRelay(row: QueueRow, at: number): Promise<boolean> {
-    const won = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null });
+    const won = await db.updateMany<QueueRow>(
+      QUEUE,
+      { id: row.id, state: "pending" },
+      { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
+    );
     return !isErr(won) && won.value === 1;
   }
 
   function relayEntryOf(row: QueueRow, error: string | undefined, superseded: boolean): RelayEntry {
-    if (error === undefined) return { event: row.name, pipeline: row.pipeline ?? "", status: "done", attempts: row.attempts, dead: false, error: null };
+    if (error === undefined)
+      return {
+        event: row.name,
+        pipeline: row.pipeline ?? "",
+        status: "done",
+        attempts: row.attempts,
+        dead: false,
+        error: null,
+      };
     const attempts = row.attempts + 1;
-    return { event: row.name, pipeline: row.pipeline ?? "", status: "error", attempts, dead: !superseded && attempts >= config.maxAttempts, error };
+    return {
+      event: row.name,
+      pipeline: row.pipeline ?? "",
+      status: "error",
+      attempts,
+      dead: !superseded && attempts >= config.maxAttempts,
+      error,
+    };
   }
 
   function pendingEntryOf(row: QueueRow): RelayEntry {
-    return { event: row.name, pipeline: row.pipeline ?? "", status: "pending", attempts: row.attempts, dead: false, error: null };
+    return {
+      event: row.name,
+      pipeline: row.pipeline ?? "",
+      status: "pending",
+      attempts: row.attempts,
+      dead: false,
+      error: null,
+    };
   }
 
   async function relay(runId: string, requestId?: string): Promise<RelayReport> {
@@ -575,7 +774,17 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       const found = await db.findMany<QueueRow>(QUEUE, { id: { in: entry.ids } });
       if (isErr(found)) {
         logger.error("events/queue: relay could not load its rows", { ...ids, ...errorData(found.error) });
-        const pipelines = [...entry.queued, ...entry.ids.map(() => ({ event: "", pipeline: "", status: "pending" as const, attempts: 0, dead: false, error: null }))];
+        const pipelines = [
+          ...entry.queued,
+          ...entry.ids.map(() => ({
+            event: "",
+            pipeline: "",
+            status: "pending" as const,
+            attempts: 0,
+            dead: false,
+            error: null,
+          })),
+        ];
         return { status: relaySummary(pipelines), pipelines };
       }
       const pipelines: RelayEntry[] = [...entry.queued];
@@ -590,14 +799,23 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
             pipelines.push(pendingEntryOf(row));
             continue;
           }
-          const claimed: QueueRow = { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null };
+          const claimed: QueueRow = {
+            ...row,
+            state: "running",
+            lockedAt: at,
+            lockedBy: instanceId,
+            startedAt: null,
+            coalesceKey: null,
+          };
           if (quiesced) {
             await release([{ row: claimed, heldKey: row.coalesceKey }]);
             pipelines.push(pendingEntryOf(row));
             continue;
           }
           const delivered = await deliver(claimed, null);
-          pipelines.push(delivered.ran ? relayEntryOf(row, delivered.error, delivered.superseded) : pendingEntryOf(row));
+          pipelines.push(
+            delivered.ran ? relayEntryOf(row, delivered.error, delivered.superseded) : pendingEntryOf(row),
+          );
         } catch (error) {
           logger.error("events/queue: relay could not deliver a row", { ...rowData(row), ...errorData(error) });
           pipelines.push(pendingEntryOf(row));
@@ -606,7 +824,17 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       return { status: relaySummary(pipelines), pipelines };
     } catch (error) {
       logger.error("events/queue: relay could not load its rows", { ...ids, ...errorData(error) });
-      const pipelines = [...entry.queued, ...entry.ids.map(() => ({ event: "", pipeline: "", status: "pending" as const, attempts: 0, dead: false, error: null }))];
+      const pipelines = [
+        ...entry.queued,
+        ...entry.ids.map(() => ({
+          event: "",
+          pipeline: "",
+          status: "pending" as const,
+          attempts: 0,
+          dead: false,
+          error: null,
+        })),
+      ];
       return { status: relaySummary(pipelines), pipelines };
     }
   }
@@ -662,7 +890,9 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     const t = setTimeout(() => {
       laneTimers.delete(name);
       if (!running || gen !== generation) return;
-      void tickLane(name).then((handled) => scheduleLane(gen, name, handled > 0 || laneContested.delete(name) ? 0 : config.pollMs));
+      void tickLane(name).then((handled) =>
+        scheduleLane(gen, name, handled > 0 || laneContested.delete(name) ? 0 : config.pollMs),
+      );
     }, delay);
     t.unref();
     laneTimers.set(name, t);
@@ -684,9 +914,31 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         const eligible = runId !== null && relayEligible(pipeline);
         const availableAt = eligible ? at + config.relayMs : at + delayOf(pipeline);
         const coalesceKey = pipeline !== null && coalesce !== null ? `${pipeline}:${coalesce}` : null;
-        const data0 = { name, payload: { ...data }, pipeline, state: "pending" as const, attempts: 0, createdAt: at, availableAt, lockedAt: null, lockedBy: null, startedAt: null, finishedAt: null, error: null, runId, coalesceKey, originKey: coalesceKey, lane: laneOf(pipeline) };
+        const data0 = {
+          name,
+          payload: { ...data },
+          pipeline,
+          state: "pending" as const,
+          attempts: 0,
+          createdAt: at,
+          availableAt,
+          lockedAt: null,
+          lockedBy: null,
+          startedAt: null,
+          finishedAt: null,
+          error: null,
+          runId,
+          coalesceKey,
+          originKey: coalesceKey,
+          lane: laneOf(pipeline),
+        };
         let created = await db.createOne<QueueRow>(QUEUE, data0);
-        if (isErr(created) && isCoalesceConflict(created.error) && coalesceKey !== null && (await clearStaleCoalesceKey(coalesceKey))) {
+        if (
+          isErr(created) &&
+          isCoalesceConflict(created.error) &&
+          coalesceKey !== null &&
+          (await clearStaleCoalesceKey(coalesceKey))
+        ) {
           created = await db.createOne<QueueRow>(QUEUE, data0);
         }
         if (isErr(created)) {
@@ -694,7 +946,8 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
           throw new QueueWriteError(created.error);
         }
         if (eligible) ids.push(created.value.id);
-        else if (runId !== null && pipeline !== null) queued.push({ event: name, pipeline, status: "queued", attempts: 0, dead: false, error: null });
+        else if (runId !== null && pipeline !== null)
+          queued.push({ event: name, pipeline, status: "queued", attempts: 0, dead: false, error: null });
       }
       if (runId !== null && (ids.length > 0 || queued.length > 0)) {
         const entry = pendingRelays.get(runId) ?? { ids: [], queued: [], at };
@@ -715,31 +968,62 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     fanOutUnfanned,
     async status() {
       const at = now();
-      const counts = await Promise.all([db.count(QUEUE, { state: "pending" }), db.count(QUEUE, { state: "running" }), db.count(QUEUE, { state: "dead" }), db.count(QUEUE, { state: "done", finishedAt: { gte: at - DAY_MS } })]);
+      const counts = await Promise.all([
+        db.count(QUEUE, { state: "pending" }),
+        db.count(QUEUE, { state: "running" }),
+        db.count(QUEUE, { state: "dead" }),
+        db.count(QUEUE, { state: "done", finishedAt: { gte: at - DAY_MS } }),
+      ]);
       for (const c of counts) if (isErr(c)) return c;
-      const oldest = await db.findMany<QueueRow>(QUEUE, { state: "pending" }, { sort: { availableAt: "asc" }, limit: 1 });
+      const oldest = await db.findMany<QueueRow>(
+        QUEUE,
+        { state: "pending" },
+        { sort: { availableAt: "asc" }, limit: 1 },
+      );
       if (isErr(oldest)) return oldest;
       const lanes: Record<string, LaneStatus> = {};
       for (const name of knownLaneNames) {
-        const [lanePending, laneRunning, laneOldest] = await Promise.all([db.count(QUEUE, { state: "pending", lane: name }), db.count(QUEUE, { state: "running", lane: name }), db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name }, { sort: { availableAt: "asc" }, limit: 1 })]);
+        const [lanePending, laneRunning, laneOldest] = await Promise.all([
+          db.count(QUEUE, { state: "pending", lane: name }),
+          db.count(QUEUE, { state: "running", lane: name }),
+          db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name }, { sort: { availableAt: "asc" }, limit: 1 }),
+        ]);
         if (isErr(lanePending)) return lanePending;
         if (isErr(laneRunning)) return laneRunning;
         if (isErr(laneOldest)) return laneOldest;
-        lanes[name] = { pending: lanePending.value, running: laneRunning.value, oldestPendingAt: laneOldest.value.items[0]?.availableAt ?? null, blocked: runWatch.blocked(name) };
+        lanes[name] = {
+          pending: lanePending.value,
+          running: laneRunning.value,
+          oldestPendingAt: laneOldest.value.items[0]?.availableAt ?? null,
+          blocked: runWatch.blocked(name),
+        };
       }
       const [pendingCount, runningCount, deadCount, done24hCount] = counts;
       const pending = pendingCount.ok ? pendingCount.value : 0;
       const running_ = runningCount.ok ? runningCount.value : 0;
       const dead = deadCount.ok ? deadCount.value : 0;
       const done24h = done24hCount.ok ? done24hCount.value : 0;
-      return ok({ pending, running: running_, dead, done24h, oldestPendingAt: oldest.value.items[0]?.availableAt ?? null, worker: { running, lastTickAt, blocked: runWatch.blocked(MAIN_LANE) }, lanes });
+      return ok({
+        pending,
+        running: running_,
+        dead,
+        done24h,
+        oldestPendingAt: oldest.value.items[0]?.availableAt ?? null,
+        worker: { running, lastTickAt, blocked: runWatch.blocked(MAIN_LANE) },
+        lanes,
+      });
     },
     async deliveryStatus() {
       const dead = await db.count(QUEUE, { state: "dead" });
       if (isErr(dead)) return dead;
       const newest = await db.findMany<QueueRow>(QUEUE, { state: "dead" }, { sort: { finishedAt: "desc" }, limit: 1 });
       if (isErr(newest)) return newest;
-      return ok({ dead: dead.value, scope: "store", since: null, lastDeadAt: newest.value.items[0]?.finishedAt ?? null });
+      return ok({
+        dead: dead.value,
+        scope: "store",
+        since: null,
+        lastDeadAt: newest.value.items[0]?.finishedAt ?? null,
+      });
     },
     async listDead(limit) {
       const page = await db.findMany<QueueRow>(QUEUE, { state: "dead" }, { sort: { finishedAt: "desc" }, limit });
@@ -747,7 +1031,14 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       return ok({ items: page.value.items.map(deadEntryOf) });
     },
     async retryDead(id) {
-      const patch: Partial<Omit<QueueRow, "id">> = { state: "pending", attempts: 0, availableAt: now(), finishedAt: null, error: null, failure: null };
+      const patch: Partial<Omit<QueueRow, "id">> = {
+        state: "pending",
+        attempts: 0,
+        availableAt: now(),
+        finishedAt: null,
+        error: null,
+        failure: null,
+      };
       if (id === "all") {
         const retried = await requeueDeadExceptLive<QueueRow>(db, QUEUE, new Set(inFlight.keys()), patch);
         if (isErr(retried)) return retried;
@@ -766,19 +1057,52 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     async listRunning(limit) {
       const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit });
       if (isErr(page)) return page;
-      return ok({ items: page.value.items.map((r) => ({ id: r.id, name: r.name, pipeline: r.pipeline ?? "", lane: r.lane, attempts: r.attempts, lockedAt: r.lockedAt ?? 0, lockedBy: r.lockedBy ?? "", startedAt: typeof r.startedAt === "number" ? r.startedAt : null, createdAt: r.createdAt, runId: r.runId ?? "" })) });
+      return ok({
+        items: page.value.items.map((r) => ({
+          id: r.id,
+          name: r.name,
+          pipeline: r.pipeline ?? "",
+          lane: r.lane,
+          attempts: r.attempts,
+          lockedAt: r.lockedAt ?? 0,
+          lockedBy: r.lockedBy ?? "",
+          startedAt: typeof r.startedAt === "number" ? r.startedAt : null,
+          createdAt: r.createdAt,
+          runId: r.runId ?? "",
+        })),
+      });
     },
     async abandon(id) {
       const row = await db.findOne<QueueRow>(QUEUE, { id, state: { in: [...ACTIVE_STATES] } });
       if (isErr(row)) return row;
       if (!row.value) return ok({ abandoned: 0 });
-      const moved = await db.updateMany<QueueRow>(QUEUE, { id, state: { in: [...ACTIVE_STATES] } }, { state: "dead", finishedAt: now(), error: ABANDONED, lockedAt: null, lockedBy: null, startedAt: null, coalesceKey: null });
+      const moved = await db.updateMany<QueueRow>(
+        QUEUE,
+        { id, state: { in: [...ACTIVE_STATES] } },
+        {
+          state: "dead",
+          finishedAt: now(),
+          error: ABANDONED,
+          lockedAt: null,
+          lockedBy: null,
+          startedAt: null,
+          coalesceKey: null,
+        },
+      );
       if (isErr(moved)) return moved;
-      if (moved.value > 0) logger.info("events/queue: an administrator moved an event to dead-letter", { ...rowData(row.value), state: row.value.state, attempts: row.value.attempts });
+      if (moved.value > 0)
+        logger.info("events/queue: an administrator moved an event to dead-letter", {
+          ...rowData(row.value),
+          state: row.value.state,
+          attempts: row.value.attempts,
+        });
       return ok({ abandoned: moved.value });
     },
     async purgeDone() {
-      const removed = await db.deleteMany(QUEUE, { state: "done", finishedAt: { lt: now() - config.retentionDays * DAY_MS } });
+      const removed = await db.deleteMany(QUEUE, {
+        state: "done",
+        finishedAt: { lt: now() - config.retentionDays * DAY_MS },
+      });
       if (isErr(removed)) return removed;
       return ok({ removed: removed.value });
     },

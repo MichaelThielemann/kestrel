@@ -11,7 +11,8 @@ import { StandInApp, type StandInPrefixes } from "./src/standInApp.fixture.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const endpoint = process.env.KESTREL_S3_ENDPOINT;
-if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint) throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
+if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint)
+  throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
 const bucket = process.env.KESTREL_S3_BUCKET ?? "kestrel-test";
 const accessKeyId = process.env.KESTREL_S3_ACCESS_KEY ?? "";
 const secretAccessKey = process.env.KESTREL_S3_SECRET_KEY ?? "";
@@ -19,7 +20,12 @@ const secretAccessKey = process.env.KESTREL_S3_SECRET_KEY ?? "";
 const REPO = join(import.meta.dirname, "..", "..");
 const CLI = join(REPO, "packages", "cli", "src", "cli.ts");
 const LOCATION = "kestrel-backups/";
-const PREFIXES: StandInPrefixes = { replica: "database/", media: "media/", delivery: "www/", derived: "media-variants/" };
+const PREFIXES: StandInPrefixes = {
+  replica: "database/",
+  media: "media/",
+  delivery: "www/",
+  derived: "media-variants/",
+};
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 const WEB = { name: "site-web", guid: "c5e9d1b4-73a2-4f08-b6de-91a7c0f2e3d5" };
 const GENERATION = /^gen\/(\d{8}T\d{6}Z[^/]*)\//;
@@ -42,7 +48,8 @@ function backupRows(data: Uint8Array): Record<string, unknown[]> {
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       const out: Record<string, unknown[]> = {};
-      for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors", "authn_sessions"]) out[table] = db.prepare(`SELECT * FROM "${table}" ORDER BY "id"`).all();
+      for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors", "authn_sessions"])
+        out[table] = db.prepare(`SELECT * FROM "${table}" ORDER BY "id"`).all();
       return out;
     } finally {
       db.close();
@@ -77,9 +84,20 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
       environments: {
         dev: {
           production: true,
-          target: { adapter: "@michaelthielemann/kestrel-target-cloudfoundry", app: API.name, org: "example-org", space: "dev", ...extra },
+          target: {
+            adapter: "@michaelthielemann/kestrel-target-cloudfoundry",
+            app: API.name,
+            org: "example-org",
+            space: "dev",
+            ...extra,
+          },
           storage: { bucket, prefix: storagePrefix, endpoint, region: "us-east-1", forcePathStyle: true },
-          app: { replicaPrefix: PREFIXES.replica, mediaPrefix: PREFIXES.media, deliveryPrefix: PREFIXES.delivery, derivedPrefixes: [PREFIXES.derived] },
+          app: {
+            replicaPrefix: PREFIXES.replica,
+            mediaPrefix: PREFIXES.media,
+            deliveryPrefix: PREFIXES.delivery,
+            derivedPrefixes: [PREFIXES.derived],
+          },
           backups: { prefix: LOCATION },
         },
       },
@@ -90,7 +108,15 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
   beforeEach(async () => {
     const prefix = `cf-e2e/${Date.now()}-${randomBytes(4).toString("hex")}/`;
     root = tempDir("kestrel-cf-e2e-");
-    store = s3Store({ bucket, prefix, endpoint, region: "us-east-1", forcePathStyle: true, accessKeyId, secretAccessKey });
+    store = s3Store({
+      bucket,
+      prefix,
+      endpoint,
+      region: "us-east-1",
+      forcePathStyle: true,
+      accessKeyId,
+      secretAccessKey,
+    });
     app = new StandInApp(store, PREFIXES);
     cf = new FakeCloudFoundry();
     await cf.listen();
@@ -112,8 +138,18 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
     mkdirSync(join(scope, "kestrel-replication-sqlite"), { recursive: true });
     symlinkSync(join(REPO, "packages", "ops"), join(scope, "kestrel-ops"), "dir");
     symlinkSync(join(REPO, "packages", "target-cloudfoundry"), join(scope, "kestrel-target-cloudfoundry"), "dir");
-    writeFileSync(join(scope, "kestrel-replication-sqlite", "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel-replication-sqlite", version: "6.0.0" }));
-    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "@michaelthielemann/kestrel-replication-sqlite": "^6.0.0" } }));
+    writeFileSync(
+      join(scope, "kestrel-replication-sqlite", "package.json"),
+      JSON.stringify({ name: "@michaelthielemann/kestrel-replication-sqlite", version: "6.0.0" }),
+    );
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: "example-site",
+        private: true,
+        dependencies: { "@michaelthielemann/kestrel-replication-sqlite": "^6.0.0" },
+      }),
+    );
     storagePrefix = prefix;
     configureTarget({});
   });
@@ -127,14 +163,30 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
   });
 
   function kestrel(args: string[]): Promise<Outcome> {
-    const env = cf.env({ ...process.env, AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey, XDG_STATE_HOME: join(root, "state"), NODE_PATH: "" });
+    const env = cf.env({
+      ...process.env,
+      AWS_ACCESS_KEY_ID: accessKeyId,
+      AWS_SECRET_ACCESS_KEY: secretAccessKey,
+      XDG_STATE_HOME: join(root, "state"),
+      NODE_PATH: "",
+    });
     return new Promise((resolve) => {
-      execFile(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], { cwd: root, env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
-        outputs.push(stdout, stderr);
-        const start = stdout.lastIndexOf('\n{\n  "schema"');
-        const text = start >= 0 ? stdout.slice(start + 1) : stdout.startsWith('{\n  "schema"') ? stdout : "";
-        resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr, json: text === "" ? {} : boundaryCast<Record<string, unknown>>(JSON.parse(text), "json") });
-      });
+      execFile(
+        process.execPath,
+        ["--disable-warning=ExperimentalWarning", CLI, ...args],
+        { cwd: root, env, maxBuffer: 64 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          outputs.push(stdout, stderr);
+          const start = stdout.lastIndexOf('\n{\n  "schema"');
+          const text = start >= 0 ? stdout.slice(start + 1) : stdout.startsWith('{\n  "schema"') ? stdout : "";
+          resolve({
+            code: error === null ? 0 : typeof error.code === "number" ? error.code : 1,
+            stdout,
+            stderr,
+            json: text === "" ? {} : boundaryCast<Record<string, unknown>>(JSON.parse(text), "json"),
+          });
+        },
+      );
     });
   }
 
@@ -157,10 +209,26 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
     expect(created.stderr).toBe("");
     expect(created.code).toBe(0);
     const id = String(created.json.id);
-    expect(created.json.manifest).toMatchObject({ kind: "manual", frozen: true, source: { seal: "sealed" }, blobs: { count: 3 }, site: { count: 4 }, target: { kind: "cloudfoundry", app: API.name, appGuid: API.guid, revision: { guid: "e2a4c6f8-0000-4000-8000-000000000003", version: 3 }, envNames: ["STORAGE_SECRET"] } });
+    expect(created.json.manifest).toMatchObject({
+      kind: "manual",
+      frozen: true,
+      source: { seal: "sealed" },
+      blobs: { count: 3 },
+      site: { count: 4 },
+      target: {
+        kind: "cloudfoundry",
+        app: API.name,
+        appGuid: API.guid,
+        revision: { guid: "e2a4c6f8-0000-4000-8000-000000000003", version: 3 },
+        envNames: ["STORAGE_SECRET"],
+      },
+    });
     expect(app.running).toBe(true);
     expect(api.state).toBe("STARTED");
-    expect(cf.actions).toEqual([{ app: API.name, space: "dev", action: "stop" }, { app: API.name, space: "dev", action: "start" }]);
+    expect(cf.actions).toEqual([
+      { app: API.name, space: "dev", action: "stop" },
+      { app: API.name, space: "dev", action: "start" },
+    ]);
 
     expect((await kestrel(["backup", "verify", id])).code).toBe(0);
     const listed = await kestrel(["backup", "list", "--json"]);
@@ -178,10 +246,24 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
 
     const stopsBefore = generationsAtStop.length;
     const startsBefore = generationsAtStart.length;
-    const restored = await kestrel(["restore", "--backup", id, "--yes", "--answers", answers({ "access-changes": "accept" }), "--json"]);
+    const restored = await kestrel([
+      "restore",
+      "--backup",
+      id,
+      "--yes",
+      "--answers",
+      answers({ "access-changes": "accept" }),
+      "--json",
+    ]);
     expect(restored.stderr).toBe("");
     expect(restored.code).toBe(0);
-    expect(restored.json).toMatchObject({ noop: false, originalsRestored: [`${PREFIXES.media}m1/harbour.jpg`], newerOriginals: [newer], acknowledgement: "applied", sessionsDeleted: 1 });
+    expect(restored.json).toMatchObject({
+      noop: false,
+      originalsRestored: [`${PREFIXES.media}m1/harbour.jpg`],
+      newerOriginals: [newer],
+      acknowledgement: "applied",
+      sessionsDeleted: 1,
+    });
     const promoted = String(Reflect.get(Object(restored.json.promoted), "generation"));
     expect(generationsAtStop.slice(stopsBefore).flat()).not.toContain(promoted);
     expect(generationsAtStart.slice(startsBefore).at(-1)).toContain(promoted);
@@ -189,14 +271,23 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
     expect(app.acknowledged).toBe(promoted);
 
     const expected = backupRows((await store.get(`${LOCATION}backups/${id}/db.sqlite`)) ?? new Uint8Array());
-    for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors"]) expect(app.rows(table), table).toEqual(expected[table]);
+    for (const table of ["pages", "media_items", "authn_users", "audit_entries", "mfa_factors"])
+      expect(app.rows(table), table).toEqual(expected[table]);
     expect(app.rows("authn_sessions")).toEqual([]);
     expect(decode(await store.get(`${PREFIXES.media}m1/harbour.jpg`))).toBe("harbour image bytes");
     expect(await store.head(newer)).not.toBeNull();
     expect(decode(await store.get(`${PREFIXES.delivery}contact/index.html`))).toContain("Contact");
     expect(await store.head(`${PREFIXES.delivery}news/index.html`)).toBeNull();
 
-    const again = await kestrel(["restore", "--backup", id, "--yes", "--answers", answers({ "access-changes": "accept" }), "--json"]);
+    const again = await kestrel([
+      "restore",
+      "--backup",
+      id,
+      "--yes",
+      "--answers",
+      answers({ "access-changes": "accept" }),
+      "--json",
+    ]);
     expect(again.stderr).toBe("");
     expect(again.code).toBe(0);
     expect(again.json).toMatchObject({ noop: true, safetyBackup: null, promoted: null });
@@ -269,13 +360,25 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
     await app.stop();
     Object.assign(api, { state: "STOPPED", instances: 0, running: 0, ready: 0 });
     const actions = cf.actions.length;
-    const bookkeeping = (key: string): boolean => key.startsWith(`${LOCATION}locks/`) || key.startsWith(`${LOCATION}runs/`) || key.includes("/verify/");
-    const keys = async (): Promise<string[]> => (await store.list("")).map((info) => info.key).filter((key) => !bookkeeping(key)).sort();
+    const bookkeeping = (key: string): boolean =>
+      key.startsWith(`${LOCATION}locks/`) || key.startsWith(`${LOCATION}runs/`) || key.includes("/verify/");
+    const keys = async (): Promise<string[]> =>
+      (await store.list(""))
+        .map((info) => info.key)
+        .filter((key) => !bookkeeping(key))
+        .sort();
     const before = await keys();
     const status = await kestrel(["status"]);
     expect(status.code).toBe(1);
     expect(status.stderr).toContain(`cf scale ${API.name} -i 1`);
-    const restored = await kestrel(["restore", "--backup", id, "--yes", "--answers", answers({ "access-changes": "accept" })]);
+    const restored = await kestrel([
+      "restore",
+      "--backup",
+      id,
+      "--yes",
+      "--answers",
+      answers({ "access-changes": "accept" }),
+    ]);
     expect(restored.code).toBe(1);
     expect(restored.stderr).toContain("0 instances");
     expect(restored.stderr).not.toContain("changed the store");

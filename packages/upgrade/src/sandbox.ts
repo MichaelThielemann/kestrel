@@ -42,7 +42,10 @@ export interface SandboxResult {
 export function sandboxBootInput(input: BootInput, options: SandboxOptions): SandboxResult {
   const extra = options.entries ?? {};
   const colliding = collidingSandboxEntries(extra);
-  if (colliding.length > 0) throw new Error(`sandbox entry "${colliding[0] ?? ""}" collides with a built-in rewrite; a built-in rewrite is never replaced`);
+  if (colliding.length > 0)
+    throw new Error(
+      `sandbox entry "${colliding[0] ?? ""}" collides with a built-in rewrite; a built-in rewrite is never replaced`,
+    );
   const table: SandboxTable = { ...extra, ...BUILT_IN_SANDBOX_ENTRIES };
   const consent = new Set(options.consent ?? []);
   const only: string[] = [];
@@ -64,7 +67,9 @@ export function sandboxBootInput(input: BootInput, options: SandboxOptions): San
       consented.push(entry.use);
       return entry;
     }
-    const loaded: ModuleDefinition | undefined = Object.hasOwn(loadedModules, entry.use) ? loadedModules[entry.use] : undefined;
+    const loaded: ModuleDefinition | undefined = Object.hasOwn(loadedModules, entry.use)
+      ? loadedModules[entry.use]
+      : undefined;
     if (loaded !== undefined && providesBlobstore(loaded)) {
       only.push(entry.use);
       replaced.push(entry.use);
@@ -77,5 +82,13 @@ export function sandboxBootInput(input: BootInput, options: SandboxOptions): San
   });
   const configured = new Set(input.config.modules.map((entry) => sandboxKey(entry.use)));
   const unmatched = Object.keys(extra).filter((key) => !configured.has(key));
-  return { input: { ...input, config: { ...input.config, modules: configModules }, modules: loadedModules }, setup: { only }, outside, replaced, rewritten, consented, unmatched };
+  return {
+    input: { ...input, config: { ...input.config, modules: configModules }, modules: loadedModules },
+    setup: { only },
+    outside,
+    replaced,
+    rewritten,
+    consented,
+    unmatched,
+  };
 }

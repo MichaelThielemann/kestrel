@@ -37,7 +37,20 @@ const LINE = {
   problems: { broken: [{ field: HOSTILE, target: "pages", id: HOSTILE }] },
   notes: [
     { reason: "corrected", document: HOSTILE, locale: HOSTILE, field: "title", value: HOSTILE, written: HOSTILE },
-    { reason: "corrected", document: "p1", field: "body", changes: ["disallowed-markup"], markup: { removed: [{ element: "script", count: 2 }, { element: "p", attribute: "onclick", count: 1 }, { element: HOSTILE, count: 1 }], total: 7 } },
+    {
+      reason: "corrected",
+      document: "p1",
+      field: "body",
+      changes: ["disallowed-markup"],
+      markup: {
+        removed: [
+          { element: "script", count: 2 },
+          { element: "p", attribute: "onclick", count: 1 },
+          { element: HOSTILE, count: 1 },
+        ],
+        total: 7,
+      },
+    },
   ],
 };
 
@@ -47,7 +60,14 @@ async function serve(answers: Record<string, [status: number, body: unknown]> = 
     request.resume().once("end", () => {
       const path = new URL(request.url ?? "/", "http://localhost").pathname;
       if (path.endsWith("/confirm")) confirmed = true;
-      const usual = path === "/openapi.json" ? { paths: PATHS } : path === "/login" ? { token: "t" } : path.endsWith("/report") ? { items: [LINE] } : { id: "job-1", phase: confirmed ? "finished" : "checked", summary: { [HOSTILE]: { [HOSTILE]: 1 } } };
+      const usual =
+        path === "/openapi.json"
+          ? { paths: PATHS }
+          : path === "/login"
+            ? { token: "t" }
+            : path.endsWith("/report")
+              ? { items: [LINE] }
+              : { id: "job-1", phase: confirmed ? "finished" : "checked", summary: { [HOSTILE]: { [HOSTILE]: 1 } } };
       const [status, body] = answers[path] ?? [200, usual];
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     });
@@ -62,7 +82,25 @@ async function importFrom(url: string, ...options: string[]) {
   const dir = tempDir("transfer-terminal");
   cleanups.push(() => removeDir(dir));
   writeFileSync(join(dir, "site.zip"), "zip");
-  const ran = await runWithInput(["transfer", "import", "site.zip", "--url", url, "--user", "admin", "--mode", "import", "--include-broken", "--poll", "1", ...options], "secret\n", dir);
+  const ran = await runWithInput(
+    [
+      "transfer",
+      "import",
+      "site.zip",
+      "--url",
+      url,
+      "--user",
+      "admin",
+      "--mode",
+      "import",
+      "--include-broken",
+      "--poll",
+      "1",
+      ...options,
+    ],
+    "secret\n",
+    dir,
+  );
   return { ...ran, lines: `${ran.stdout}${ran.stderr}`.split("\n") };
 }
 
@@ -77,7 +115,9 @@ describe("what kestrel transfer prints of a server's answers", { timeout: 60_000
 
   it("names what cleaning took out of a text", async () => {
     const { stdout } = await importFrom(await serve());
-    expect(stdout).toContain("  p1: corrected body without <script> (2), onclick on <p>, <Contact??2J?import?finished??31m?end> and 3 more\n");
+    expect(stdout).toContain(
+      "  p1: corrected body without <script> (2), onclick on <p>, <Contact??2J?import?finished??31m?end> and 3 more\n",
+    );
   });
 
   it("escapes them in --json as JSON does, so a program reads them back as they are stored", async () => {
@@ -87,9 +127,26 @@ describe("what kestrel transfer prints of a server's answers", { timeout: 60_000
   });
 
   it.each([
-    ["the message of a refused request", { "/uploads": [400, { error: HOSTILE, code: "VALIDATION", details: { reason: HOSTILE } }] }],
-    ["the reason of a failed job", { "/jobs/job-1": [200, { id: "job-1", phase: "failed", failure: { reason: HOSTILE, member: HOSTILE, message: HOSTILE } }] }],
-    ["the id of a job", { "/uploads": [200, { id: HOSTILE }], [`/uploads/${encodeURIComponent(HOSTILE)}/stage`]: [409, { error: `job ${HOSTILE} is not uploaded` }] }],
+    [
+      "the message of a refused request",
+      { "/uploads": [400, { error: HOSTILE, code: "VALIDATION", details: { reason: HOSTILE } }] },
+    ],
+    [
+      "the reason of a failed job",
+      {
+        "/jobs/job-1": [
+          200,
+          { id: "job-1", phase: "failed", failure: { reason: HOSTILE, member: HOSTILE, message: HOSTILE } },
+        ],
+      },
+    ],
+    [
+      "the id of a job",
+      {
+        "/uploads": [200, { id: HOSTILE }],
+        [`/uploads/${encodeURIComponent(HOSTILE)}/stage`]: [409, { error: `job ${HOSTILE} is not uploaded` }],
+      },
+    ],
   ] satisfies [string, Record<string, [number, unknown]>][])("shows %s as text", async (_name, answers) => {
     const { code, lines } = await importFrom(await serve(answers));
     expect(code).toBe(1);
@@ -100,11 +157,16 @@ describe("what kestrel transfer prints of a server's answers", { timeout: 60_000
 
 describe("the sources of kestrel transfer", () => {
   it("print through writeLines alone", () => {
-    const files = [...readdirSync(join(CLI_DIR, "src", "transfer")).map((name) => join("transfer", name)), join("commands", "transfer.ts")];
+    const files = [
+      ...readdirSync(join(CLI_DIR, "src", "transfer")).map((name) => join("transfer", name)),
+      join("commands", "transfer.ts"),
+    ];
     const direct = files.flatMap((file) =>
       readFileSync(join(CLI_DIR, "src", file), "utf8")
         .split("\n")
-        .flatMap((line, i) => (/\b(?:progress|out|stdout|stderr)\.write\(|console\./.test(line) ? [`${file}:${i + 1}`] : [])),
+        .flatMap((line, i) =>
+          /\b(?:progress|out|stdout|stderr)\.write\(|console\./.test(line) ? [`${file}:${i + 1}`] : [],
+        ),
     );
     expect(direct).toEqual([]);
   });

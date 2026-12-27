@@ -17,13 +17,28 @@ const REVIEW = {
   field: "status",
   initial: "draft",
   states: { draft: {}, review: { locked: true }, published: {} },
-  transitions: { submit: { from: "draft", to: "review", permission: "pages.submit", schedulable: true }, approve: { from: "review", to: "published", permission: "pages.approve" } },
+  transitions: {
+    submit: { from: "draft", to: "review", permission: "pages.submit", schedulable: true },
+    approve: { from: "review", to: "published", permission: "pages.approve" },
+  },
 };
 const text = { type: "text", localized: true };
-const TYPES = { pages: { kind: "multi", fields: { title: { ...text, required: true }, proof: { ...text, required: true }, status: { type: "enum", options: ["draft", "review", "published"], localized: true } } } };
+const TYPES = {
+  pages: {
+    kind: "multi",
+    fields: {
+      title: { ...text, required: true },
+      proof: { ...text, required: true },
+      status: { type: "enum", options: ["draft", "review", "published"], localized: true },
+    },
+  },
+};
 
 const ROLES = { owner: ["*"], writer: ["pages.*"], editor: ["pages.*"] };
-const FIELDS = { writer: { pages: ["id", "title", "_corrected"] }, editor: { pages: ["id", "title", "status", "_corrected"] } };
+const FIELDS = {
+  writer: { pages: ["id", "title", "_corrected"] },
+  editor: { pages: ["id", "title", "status", "_corrected"] },
+};
 
 const authn = defineModule({
   name: "authn/test",
@@ -34,24 +49,77 @@ const authn = defineModule({
     return {};
   },
   steps: () => ({
-    requireUser: async (ctx: Context) => ok({ ...ctx, identity: { id: "u", claims: { roles: [ctx.headers["x-role"]] } } }),
-    loadCopy: async (ctx: Context) => ok({ ...ctx, ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }), payload: { title: "Titel", status: "draft" } }),
+    requireUser: async (ctx: Context) =>
+      ok({ ...ctx, identity: { id: "u", claims: { roles: [ctx.headers["x-role"]] } } }),
+    loadCopy: async (ctx: Context) =>
+      ok({
+        ...ctx,
+        ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }),
+        payload: { title: "Titel", status: "draft" },
+      }),
   }),
   describe: () => ({
-    requireUser: { summary: "signs in with the role x-role names", reads: [], writes: ["identity"], security: "required" as const },
+    requireUser: {
+      summary: "signs in with the role x-role names",
+      reads: [],
+      writes: ["identity"],
+      security: "required" as const,
+    },
     loadCopy: { summary: "puts a whole stored entry into the payload", reads: [], writes: ["payload", "keptFields?"] },
   }),
 });
 
-const pipeline = (name: string, step: string, write: string, verb = "write") => definePipeline({ name, steps: ["authn.requireUser", "authz.requireRole", `authz.require:pages.${verb}`, "authz.keepFields:pages", { atomic: [...(step === "" ? [] : [step]), write] }, "authz.fields:pages?shape=item"] });
+const pipeline = (name: string, step: string, write: string, verb = "write") =>
+  definePipeline({
+    name,
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      `authz.require:pages.${verb}`,
+      "authz.keepFields:pages",
+      { atomic: [...(step === "" ? [] : [step]), write] },
+      "authz.fields:pages?shape=item",
+    ],
+  });
 const PIPELINES = [
   pipeline("create", "workflow.guard:pages", "content.create:pages"),
   pipeline("update", "workflow.guard:pages", "content.update:pages"),
   pipeline("submit", "", "workflow.apply:pages?transition=submit", "submit"),
   pipeline("approve", "", "workflow.apply:pages?transition=approve", "approve"),
-  definePipeline({ name: "status", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.approve", "authz.keepFields:pages", "workflow.status:pages"] }),
-  definePipeline({ name: "applyCopy", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "authz.keepFields:pages", "authn.loadCopy", { atomic: ["workflow.guard:pages", "content.update:pages"] }, "authz.fields:pages?shape=item"] }),
-  ...["schedule", "unschedule"].map((step) => definePipeline({ name: step, steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.submit", "authz.keepFields:pages", { atomic: [`workflow.${step}:pages?transition=submit`] }] })),
+  definePipeline({
+    name: "status",
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      "authz.require:pages.approve",
+      "authz.keepFields:pages",
+      "workflow.status:pages",
+    ],
+  }),
+  definePipeline({
+    name: "applyCopy",
+    steps: [
+      "authn.requireUser",
+      "authz.requireRole",
+      "authz.require:pages.write",
+      "authz.keepFields:pages",
+      "authn.loadCopy",
+      { atomic: ["workflow.guard:pages", "content.update:pages"] },
+      "authz.fields:pages?shape=item",
+    ],
+  }),
+  ...["schedule", "unschedule"].map((step) =>
+    definePipeline({
+      name: step,
+      steps: [
+        "authn.requireUser",
+        "authz.requireRole",
+        "authz.require:pages.submit",
+        "authz.keepFields:pages",
+        { atomic: [`workflow.${step}:pages?transition=submit`] },
+      ],
+    }),
+  ),
 ];
 
 let kestrel: Kestrel | undefined;
@@ -65,11 +133,23 @@ const unreadable = defineModule({
   requires: [],
   configSchema: z.object({}).strict(),
   async setup(): Promise<Completeness> {
-    return { targets: () => ["pages.proof"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }), undeclared: () => ({ places: [], total: 0, unhidden: 0 }) };
+    return {
+      targets: () => ["pages.proof"],
+      gaps: () => {
+        throw new MarkupRefused("markup-too-deep", "/1/text");
+      },
+      withoutEmptyTexts: (_target, value) => value,
+      withoutUndeclared: (_target, value) => ({ value }),
+      undeclared: () => ({ places: [], total: 0, unhidden: 0 }),
+    };
   },
 });
 
-async function booted(proof = "Beleg", more: Partial<typeof REVIEW> | { states: Record<string, object> } = {}, completeness?: typeof unreadable): Promise<(pipeline: string, role: Role, body?: Record<string, unknown>) => ReturnType<Kestrel["run"]>> {
+async function booted(
+  proof = "Beleg",
+  more: Partial<typeof REVIEW> | { states: Record<string, object> } = {},
+  completeness?: typeof unreadable,
+): Promise<(pipeline: string, role: Role, body?: Record<string, unknown>) => ReturnType<Kestrel["run"]>> {
   const running = await boot({
     config: {
       modules: [
@@ -83,26 +163,47 @@ async function booted(proof = "Beleg", more: Partial<typeof REVIEW> | { states: 
       triggers: [],
       http: null,
     },
-    modules: { store: persistence, content, authn, authz, workflow, ...(completeness === undefined ? {} : { completeness }) },
+    modules: {
+      store: persistence,
+      content,
+      authn,
+      authz,
+      workflow,
+      ...(completeness === undefined ? {} : { completeness }),
+    },
     pipelines: PIPELINES,
     logger: silentLogger,
   });
   kestrel = running;
-  const run = (name: string, role: Role, body: Record<string, unknown> = {}, params: Record<string, string> = {}) => running.run(name, { trigger: { kind: "http", name: "test" }, headers: { "x-role": role }, params, body, payload: body });
+  const run = (name: string, role: Role, body: Record<string, unknown> = {}, params: Record<string, string> = {}) =>
+    running.run(name, {
+      trigger: { kind: "http", name: "test" },
+      headers: { "x-role": role },
+      params,
+      body,
+      payload: body,
+    });
   const { id } = boundaryCast<{ id: string }>((await run("create", "owner", { title: "Titel", proof })).result, "json");
   return (name, role, body) => run(name, role, body, { id });
 }
 
-const said = (answer: { error?: string; details?: unknown }) => `${answer.error ?? ""} ${JSON.stringify(answer.details ?? {})}`;
+const said = (answer: { error?: string; details?: unknown }) =>
+  `${answer.error ?? ""} ${JSON.stringify(answer.details ?? {})}`;
 
 describe("workflow/default for a caller that sees an entry in part", () => {
   it("leaves the state alone where it is not sent, and refuses it where it is, before the state is told", async () => {
     const run = await booted();
     expect((await run("update", "writer", { title: "Neu" })).status).toBe(200);
     const sent = await run("update", "writer", { title: "Neu", status: "published" });
-    expect(sent.details).toEqual({ reason: "kept-field", fields: [{ field: "status", message: "must not be changed by this account" }] });
+    expect(sent.details).toEqual({
+      reason: "kept-field",
+      fields: [{ field: "status", message: "must not be changed by this account" }],
+    });
     expect(said(sent)).not.toContain("draft");
-    expect((await run("update", "editor", { status: "published" })).details).toEqual({ reason: "transition-required", state: "draft" });
+    expect((await run("update", "editor", { status: "published" })).details).toEqual({
+      reason: "transition-required",
+      state: "draft",
+    });
   });
 
   it("names no state it does not see in a refusal, and runs no transition of it", async () => {
@@ -148,7 +249,10 @@ describe("workflow/default for a caller that sees an entry in part", () => {
     const refused = await run("approve", "editor");
     expect(refused).toMatchObject({ status: 400, details: { reason: "kept-required" } });
     expect(said(refused)).not.toContain("proof");
-    expect((await run("approve", "owner")).details).toMatchObject({ reason: "blocked", details: { gaps: [{ paths: ["/proof"] }] } });
+    expect((await run("approve", "owner")).details).toMatchObject({
+      reason: "blocked",
+      details: { gaps: [{ paths: ["/proof"] }] },
+    });
   });
 
   it("names no field it does not see whose text the rule of its places cannot read", async () => {
@@ -157,10 +261,18 @@ describe("workflow/default for a caller that sees an entry in part", () => {
     const refused = await run("approve", "editor");
     expect(refused).toMatchObject({ status: 400, details: { reason: "kept-invalid" } });
     expect(said(refused)).not.toContain("proof");
-    expect((await run("approve", "owner")).details).toMatchObject({ reason: "blocked", code: "markup-too-deep", details: { path: "/proof/1/text" } });
+    expect((await run("approve", "owner")).details).toMatchObject({
+      reason: "blocked",
+      code: "markup-too-deep",
+      details: { path: "/proof/1/text" },
+    });
     const status = async (role: Role) => (await run("status", role)).result;
-    expect(await status("owner")).toMatchObject({ options: [{ transition: "approve", blocked: { code: "markup-too-deep", details: { path: "/proof/1/text" } } }] });
-    expect(await status("editor")).toMatchObject({ options: [{ transition: "approve", blocked: { code: "invalid" } }] });
+    expect(await status("owner")).toMatchObject({
+      options: [{ transition: "approve", blocked: { code: "markup-too-deep", details: { path: "/proof/1/text" } } }],
+    });
+    expect(await status("editor")).toMatchObject({
+      options: [{ transition: "approve", blocked: { code: "invalid" } }],
+    });
     expect(JSON.stringify(await status("editor"))).not.toContain("proof");
   });
 });

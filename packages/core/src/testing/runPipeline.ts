@@ -22,7 +22,11 @@ export interface RunPipelineOptions {
 }
 
 /** Runs a pipeline through the real runner: `steps` are stand-ins registered with a bare description, `modules` register a module's own steps and `describe()` against a prepared instance, so their input and query schemas apply. Without `options.logger`, a step that throws answers `<pipeline>/<step>: <message>` instead of the runner's `unexpected <ErrorName>`, so a failing test names the cause; with one, the message goes to that logger. */
-export function runPipeline(pipeline: PipelineDefinition, input: Partial<ContextInput>, options: RunPipelineOptions): Promise<RunResult> {
+export function runPipeline(
+  pipeline: PipelineDefinition,
+  input: Partial<ContextInput>,
+  options: RunPipelineOptions,
+): Promise<RunResult> {
   const registry = new StepRegistry();
   for (const { module, instance } of options.modules ?? []) {
     if (!module.steps) throw new Error(`module "${module.name}" registers no steps`);
@@ -38,25 +42,45 @@ export function runPipeline(pipeline: PipelineDefinition, input: Partial<Context
     byPrefix.set(prefix, group);
   }
   for (const [prefix, group] of byPrefix) {
-    const descriptions = Object.fromEntries(Object.keys(group).map((key) => [key, { summary: `${prefix}.${key}`, reads: [], writes: options.writes?.[`${prefix}.${key}`] ?? ["result?"] }]));
+    const descriptions = Object.fromEntries(
+      Object.keys(group).map((key) => [
+        key,
+        { summary: `${prefix}.${key}`, reads: [], writes: options.writes?.[`${prefix}.${key}`] ?? ["result?"] },
+      ]),
+    );
     registry.register("test", prefix, group, descriptions);
   }
 
-  const resolved = { name: pipeline.name, steps: resolveEntries(pipeline.steps, (s) => registry.resolve(s, `pipelines/${pipeline.name}`)) };
+  const resolved = {
+    name: pipeline.name,
+    steps: resolveEntries(pipeline.steps, (s) => registry.resolve(s, `pipelines/${pipeline.name}`)),
+  };
   const thrown = new Map<string, string>();
   const logger: Logger = options.logger ?? {
     ...silentLogger,
     error(_message, data) {
-      if (typeof data?.runId === "string" && typeof data.error === "string" && !thrown.has(data.runId)) thrown.set(data.runId, data.error);
+      if (typeof data?.runId === "string" && typeof data.error === "string" && !thrown.has(data.runId))
+        thrown.set(data.runId, data.error);
     },
   };
-  const run = execute(resolved, { trigger: { kind: "http", name: "test" }, ...input }, logger, {}, {
-    validateOutput: true,
-    ...(options.atomicScope === undefined ? {} : { atomicScope: options.atomicScope }),
-  });
+  const run = execute(
+    resolved,
+    { trigger: { kind: "http", name: "test" }, ...input },
+    logger,
+    {},
+    {
+      validateOutput: true,
+      ...(options.atomicScope === undefined ? {} : { atomicScope: options.atomicScope }),
+    },
+  );
   return run.then((result) => {
     const message = thrown.get(result.runId);
-    if (message === undefined || result.step === undefined || result.error?.startsWith(`${pipeline.name}/${result.step}: unexpected `) !== true) return result;
+    if (
+      message === undefined ||
+      result.step === undefined ||
+      result.error?.startsWith(`${pipeline.name}/${result.step}: unexpected `) !== true
+    )
+      return result;
     return { ...result, error: `${pipeline.name}/${result.step}: ${message}` };
   });
 }

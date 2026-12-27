@@ -70,9 +70,17 @@ export function restoreSidecar(file: string): string {
  * `reportedRestoreAt` should answer this restore, `placed` (kept only with `reported`) for a restore
  * from a placed generation.
  */
-export function markRestoredThisBoot(file: string, bootStartedAt: number, reported = false, placed?: PlacedSidecar): void {
-  const content: RestoreSidecarContent = reported ? { restoredAtBootStartedAt: bootStartedAt, reported } : { restoredAtBootStartedAt: bootStartedAt };
-  if (reported && placed) content.placed = { generation: placed.generation, nonce: placed.nonce, origin: placed.origin };
+export function markRestoredThisBoot(
+  file: string,
+  bootStartedAt: number,
+  reported = false,
+  placed?: PlacedSidecar,
+): void {
+  const content: RestoreSidecarContent = reported
+    ? { restoredAtBootStartedAt: bootStartedAt, reported }
+    : { restoredAtBootStartedAt: bootStartedAt };
+  if (reported && placed)
+    content.placed = { generation: placed.generation, nonce: placed.nonce, origin: placed.origin };
   const sidecar = restoreSidecar(file);
   const temporary = `${sidecar}.tmp`;
   const fd = openSync(temporary, "w");
@@ -105,5 +113,7 @@ export function restoredThisBoot(file: string, bootStartedAt: number): boolean {
 /** The start (epoch ms) of the boot that wrote the latest reported restore of `file`, as its `restoreSidecar` records it; `null` when the sidecar records none. */
 export function reportedRestoreAt(file: string): number | null {
   const record = readRestoreSidecar(file);
-  return record.reported === true && typeof record.restoredAtBootStartedAt === "number" ? record.restoredAtBootStartedAt : null;
+  return record.reported === true && typeof record.restoredAtBootStartedAt === "number"
+    ? record.restoredAtBootStartedAt
+    : null;
 }

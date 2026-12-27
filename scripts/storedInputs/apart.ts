@@ -2,8 +2,39 @@ import type { Kind } from "../inputFields/kinds.ts";
 
 /** The kinds of field nobody types a value into that a module could change, and why. A field of any other kind needs a way or an entry in {@link APART}. */
 export const NOT_TYPED: Readonly<Partial<Record<Kind, string>>> = {
-  ...Object.fromEntries((["reference", "document id", "block id", "opaque key", "request key", "checksum", "archive member", "part number", "release number", "one-time code"] satisfies Kind[]).map((kind) => [kind, "a value the software makes and gets back"])),
-  ...Object.fromEntries((["choice", "open choice", "switch", "number", "date", "point in time", "language code", "content type name", "content field name", "media type", "query value"] satisfies Kind[]).map((kind) => [kind, "a value from a list, or no text"])),
+  ...Object.fromEntries(
+    (
+      [
+        "reference",
+        "document id",
+        "block id",
+        "opaque key",
+        "request key",
+        "checksum",
+        "archive member",
+        "part number",
+        "release number",
+        "one-time code",
+      ] satisfies Kind[]
+    ).map((kind) => [kind, "a value the software makes and gets back"]),
+  ),
+  ...Object.fromEntries(
+    (
+      [
+        "choice",
+        "open choice",
+        "switch",
+        "number",
+        "date",
+        "point in time",
+        "language code",
+        "content type name",
+        "content field name",
+        "media type",
+        "query value",
+      ] satisfies Kind[]
+    ).map((kind) => [kind, "a value from a list, or no text"]),
+  ),
   "any value": "JSON the declaration says nothing about",
   "account name beside its id": "what an earlier answer gave",
   "origin as text": "a word of a list, or JSON whose parts are fields of the form here",
@@ -43,7 +74,8 @@ export const APART: Readonly<Record<string, string>> = {
   "content/default content.create:pages $.slug": "the declaration takes the form of an address and nothing else",
   "content/default content.update:pages $.slug": "the declaration takes the form of an address and nothing else",
   "validate/jsonschema validate.check:pages.body": IN_JSON,
-  "validate/jsonschema validate.check:redirects.rules": "the same members as those of `redirects.validate`, in the same request",
+  "validate/jsonschema validate.check:redirects.rules":
+    "the same members as those of `redirects.validate`, in the same request",
   "delivery/static delivery.markMoved": MOVED,
   "redirects/default redirects.recordMoves": MOVED,
   "images/default sizeSchema": "the check behind `images.register`, in the same request",

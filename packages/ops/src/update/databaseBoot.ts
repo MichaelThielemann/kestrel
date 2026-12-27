@@ -4,17 +4,30 @@ import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helper
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
 import { reportedStart } from "./bootReport.ts";
-import { answeredByAnother, BOOT_REPORT_ENV, LOCAL_BOOT_HINT, startLocally, type LocalStart } from "./contentMigrations.ts";
+import {
+  answeredByAnother,
+  BOOT_REPORT_ENV,
+  LOCAL_BOOT_HINT,
+  startLocally,
+  type LocalStart,
+} from "./contentMigrations.ts";
 import type { DatabaseCheck, DatabaseCheckResult, DatabaseProblem, UpdateContext } from "./types.ts";
 
 /** The refusal of a command that needs `update.localBoot` and finds none. */
 export function noLocalBoot(envName: string): OpsError {
-  return new OpsError(fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
+  return new OpsError(
+    fixedText`update.localBoot of ${literal(envName)} names no local start of the release, which update prepare and deploy need to check the stored data against what the release declares`,
+    2,
+    "update.localBoot",
+    { hint: LOCAL_BOOT_HINT },
+  );
 }
 
-const REPORT_FIX = "its host must write the report: kestrel start and the server of a host package of kestrel 7 do, and a server entry of your own passes localStart: localStartRequested() to boot() and calls writeBootReport(kestrel) of @michaelthielemann/kestrel after it";
+const REPORT_FIX =
+  "its host must write the report: kestrel start and the server of a host package of kestrel 7 do, and a server entry of your own passes localStart: localStartRequested() to boot() and calls writeBootReport(kestrel) of @michaelthielemann/kestrel after it";
 
-const NOT_LOCAL = "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app. When the configuration names the store of the deployed app, the replica there can hold a newer generation made from the copy, which a start of the deployed app on an empty disk restores; run a pipeline with the step replication.snapshot on the deployed app before it restarts, then pass localStart: localStartRequested() to boot() in the host";
+const NOT_LOCAL =
+  "the boot report of the release does not say that this is a local start: its host does not pass localStart to boot(), so the scheduler, the event consumers and the modules ran as on the deployed app. When the configuration names the store of the deployed app, the replica there can hold a newer generation made from the copy, which a start of the deployed app on an empty disk restores; run a pipeline with the step replication.snapshot on the deployed app before it restarts, then pass localStart: localStartRequested() to boot() in the host";
 
 function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
   let parsed: unknown;
@@ -64,7 +77,8 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     try {
       start = await startLocally(ctx, boot, { database: copy, blobsDir, element: "database-check" });
     } catch (error) {
-      if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message, ...(error.hint === undefined ? {} : { hint: error.hint }) };
+      if (error instanceof OpsError && error.exitCode === 1)
+        return { problems: [], refusal: error.message, ...(error.hint === undefined ? {} : { hint: error.hint }) };
       throw error;
     } finally {
       rmSync(blobsDir, { recursive: true, force: true });
@@ -74,12 +88,20 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
       written = readFileSync(start.report, "utf8");
     } catch {
       const foreign = await answeredByAnother(start);
-      if (foreign !== null) return { problems: [], refusal: `the release ended without writing its boot report: ${foreign}; run the command again, which starts the release on another port; when it fails the same way, ${REPORT_FIX}` };
-      return { problems: [], refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; ${REPORT_FIX}` };
+      if (foreign !== null)
+        return {
+          problems: [],
+          refusal: `the release ended without writing its boot report: ${foreign}; run the command again, which starts the release on another port; when it fails the same way, ${REPORT_FIX}`,
+        };
+      return {
+        problems: [],
+        refusal: `the release became ready without writing its boot report to the file ${BOOT_REPORT_ENV} names; ${REPORT_FIX}`,
+      };
     }
     const problems = problemsOf(written);
     if (problems === "not-local") return { problems: [], refusal: NOT_LOCAL };
-    if (problems === null) return { problems: [], refusal: `the boot report of the release is not a report of schema 1` };
+    if (problems === null)
+      return { problems: [], refusal: `the boot report of the release is not a report of schema 1` };
     return { problems, refusal: null, started: { file: copy, ...reportedStart(start.report), bootMs: start.bootMs } };
   };
 }

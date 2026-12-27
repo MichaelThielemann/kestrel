@@ -21,8 +21,16 @@ export const HTML_MARK: SchemaMark = {
 
 /** The marks of an id of another document and of the file types it may name, which the reference index and the check of references read. */
 export const REFERENCE_MARKS: readonly SchemaMark[] = [
-  { name: "x-kestrel-ref", marks: (node) => typeof node["x-kestrel-ref"] === "string", consequence: "an id there would be missing from the index, and its target could be deleted" },
-  { name: "x-kestrel-accept", marks: (node) => Object.hasOwn(node, "x-kestrel-accept"), consequence: "a file of any type would be taken there" },
+  {
+    name: "x-kestrel-ref",
+    marks: (node) => typeof node["x-kestrel-ref"] === "string",
+    consequence: "an id there would be missing from the index, and its target could be deleted",
+  },
+  {
+    name: "x-kestrel-accept",
+    marks: (node) => Object.hasOwn(node, "x-kestrel-accept"),
+    consequence: "a file of any type would be taken there",
+  },
 ];
 
 /** The marks of the places that must be filled before content goes live, which the check reads while it runs. */

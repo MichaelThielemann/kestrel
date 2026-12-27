@@ -76,7 +76,8 @@ export class ErrorList {
     const early = this.#first[index];
     if (early !== undefined) return early;
     for (const late of [this.#unplaced, this.#late]) {
-      for (let i = late.length - 1; i >= 0 && (late[i]?.at ?? 0) >= index; i--) if (late[i]?.at === index) return late[i]?.error ?? {};
+      for (let i = late.length - 1; i >= 0 && (late[i]?.at ?? 0) >= index; i--)
+        if (late[i]?.at === index) return late[i]?.error ?? {};
     }
     return { instancePath: "" };
   }

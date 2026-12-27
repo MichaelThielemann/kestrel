@@ -49,7 +49,11 @@ export function createChanges(rt: Runtime) {
     if (isErr(written)) return err(dbFailure(written.error));
     if (seq.value % CHANGE_PRUNE_EVERY === 0) {
       const pruned = await pruneChanges(seq.value);
-      if (isErr(pruned)) logger.error("delivery/static: could not prune the change log, the next prune removes the rows", errorData(pruned.error));
+      if (isErr(pruned))
+        logger.error(
+          "delivery/static: could not prune the change log, the next prune removes the rows",
+          errorData(pruned.error),
+        );
     }
     return ok();
   };
@@ -60,10 +64,20 @@ export function createChanges(rt: Runtime) {
     return ok({ since: since.value });
   };
 
-  const overlapped = async (flight: Flight, self: OutputRef, reads: readonly ObservedRead[] | null, livePath: string | null, withheld: WithheldReason | null): Promise<Result<boolean, DeliveryError>> => {
+  const overlapped = async (
+    flight: Flight,
+    self: OutputRef,
+    reads: readonly ObservedRead[] | null,
+    livePath: string | null,
+    withheld: WithheldReason | null,
+  ): Promise<Result<boolean, DeliveryError>> => {
     let last = sequenceId(flight.since);
     for (;;) {
-      const page = await db.findMany<ChangeRow>(CHANGES, { id: { gt: last } }, { sort: { id: "asc" }, limit: CHANGE_PAGE });
+      const page = await db.findMany<ChangeRow>(
+        CHANGES,
+        { id: { gt: last } },
+        { sort: { id: "asc" }, limit: CHANGE_PAGE },
+      );
       if (isErr(page)) return err(dbFailure(page.error));
       for (const change of page.value.items) if (touches(reads, change, self, livePath, withheld)) return ok(true);
       const tail = page.value.items.at(-1);

@@ -1,7 +1,13 @@
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { isMediaTypePattern, mediaTypeEssence } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { REFERENCE_MARKS } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
-import { schemaWalk, unreadMarksText, WALK_KEYWORDS, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import {
+  schemaWalk,
+  unreadMarksText,
+  WALK_KEYWORDS,
+  type Judge,
+  type ValuePath,
+} from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "./patterns.ts";
 
 export type { ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
@@ -53,7 +59,8 @@ function nearest(judge: Judge, keyword: string): unknown {
  */
 export function collectSchemaRefs(schema: Record<string, unknown>, value: unknown): SchemaRef[] {
   const out = new Map<string, SchemaRef>();
-  for (const { target, id } of schemaRefPositions(schema, value)) if (!out.has(`${target}\u0000${id}`)) out.set(`${target}\u0000${id}`, { target, id });
+  for (const { target, id } of schemaRefPositions(schema, value))
+    if (!out.has(`${target}\u0000${id}`)) out.set(`${target}\u0000${id}`, { target, id });
   return [...out.values()];
 }
 
@@ -63,15 +70,20 @@ export function collectSchemaRefs(schema: Record<string, unknown>, value: unknow
  */
 export function schemaRefPositions(schema: Record<string, unknown>, value: unknown, isStored = true): SchemaRefAt[] {
   const out: SchemaRefAt[] = [];
-  schemaWalk(schema, matchesPattern).mapStrings(value, (id, judges, path) => {
-    for (const judge of id === "" ? [] : judges) {
-      const target = nearest(judge, REF_KEYWORD);
-      if (typeof target !== "string" || target === "") continue;
-      const accept = nearest(judge, ACCEPT_KEYWORD);
-      out.push({ target, id, path, ...(accept === undefined ? {} : { accept: acceptList(accept) }) });
-    }
-    return id;
-  }, isStored, (judges) => judges.some((judge) => Boolean(nearest(judge, REF_KEYWORD))));
+  schemaWalk(schema, matchesPattern).mapStrings(
+    value,
+    (id, judges, path) => {
+      for (const judge of id === "" ? [] : judges) {
+        const target = nearest(judge, REF_KEYWORD);
+        if (typeof target !== "string" || target === "") continue;
+        const accept = nearest(judge, ACCEPT_KEYWORD);
+        out.push({ target, id, path, ...(accept === undefined ? {} : { accept: acceptList(accept) }) });
+      }
+      return id;
+    },
+    isStored,
+    (judges) => judges.some((judge) => Boolean(nearest(judge, REF_KEYWORD))),
+  );
   return out;
 }
 
@@ -81,7 +93,10 @@ function walkedKeywords(schema: unknown): unknown {
   const out: SchemaNode = {};
   for (const [key, value] of Object.entries(schema)) {
     if (!HASHED_KEYWORDS.has(key)) continue;
-    out[key] = NAME_MAPS.has(key) && isSchemaNode(value) ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walkedKeywords(child)])) : walkedKeywords(value);
+    out[key] =
+      NAME_MAPS.has(key) && isSchemaNode(value)
+        ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walkedKeywords(child)]))
+        : walkedKeywords(value);
   }
   return out;
 }
@@ -104,7 +119,9 @@ function patternProblems(schema: Record<string, unknown>): string[] {
           matchesPattern(pattern, "");
           return [];
         } catch (cause) {
-          return [`the pattern ${JSON.stringify(pattern)} of patternProperties at ${place} does not compile: ${cause instanceof Error ? cause.message : String(cause)}; write it in RE2 syntax`];
+          return [
+            `the pattern ${JSON.stringify(pattern)} of patternProperties at ${place} does not compile: ${cause instanceof Error ? cause.message : String(cause)}; write it in RE2 syntax`,
+          ];
         }
       }),
     );
@@ -122,18 +139,27 @@ export function markProblems(schema: Record<string, unknown>): string[] {
  * and one whose marker names a target `mediaTarget` answers `false` for. A target it answers `undefined` for is
  * not configured, and its marker is ignored like the ids it marks.
  */
-export function acceptProblems(schema: Record<string, unknown>, mediaTarget: (target: string) => boolean | undefined): string[] {
+export function acceptProblems(
+  schema: Record<string, unknown>,
+  mediaTarget: (target: string) => boolean | undefined,
+): string[] {
   const walk = schemaWalk(schema, matchesPattern);
   return walk.nodes().flatMap(({ node, place }) => {
     if (!Object.hasOwn(node, ACCEPT_KEYWORD)) return [];
     const patterns = node[ACCEPT_KEYWORD];
     const target = nearest(walk.chainOf(node), REF_KEYWORD);
     const where = `${ACCEPT_KEYWORD} at ${place}`;
-    if (!Array.isArray(patterns) || patterns.length === 0 || !patterns.every((pattern) => typeof pattern === "string" && isAcceptPattern(pattern))) {
+    if (
+      !Array.isArray(patterns) ||
+      patterns.length === 0 ||
+      !patterns.every((pattern) => typeof pattern === "string" && isAcceptPattern(pattern))
+    ) {
       return [`${where} must be a non-empty list of media type patterns such as "video/*" or "video/mp4"`];
     }
     if (typeof target !== "string" || target === "") return [`${where} needs ${REF_KEYWORD} next to it`];
-    return mediaTarget(target) === false ? [`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`] : [];
+    return mediaTarget(target) === false
+      ? [`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`]
+      : [];
   });
 }
 

@@ -4,7 +4,10 @@ import { matchesPattern } from "./patterns.ts";
 import { undeclaredPaths } from "./undeclared.ts";
 
 const isMarked = (node: SchemaNode): boolean =>
-  Object.hasOwn(node, "enum") || Object.hasOwn(node, "const") || Object.hasOwn(node, "x-kestrel-ref") || (node.format !== undefined && node.format !== "html");
+  Object.hasOwn(node, "enum") ||
+  Object.hasOwn(node, "const") ||
+  Object.hasOwn(node, "x-kestrel-ref") ||
+  (node.format !== undefined && node.format !== "html");
 
 const holdsEmptyText = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return value === "";
@@ -33,8 +36,11 @@ function replaced(schema: SchemaNode, value: unknown, checkOf: PartCheck, isStor
   const visit: StringVisit = (text, judges, path, mayBeNull, readers) => {
     if (text !== "") return text;
     const nodes = judges.flat();
-    const isText = nodes.some(({ type }) => type !== undefined) && nodes.every((node) => (node.type === undefined || declaresType(node, "")) && !isMarked(node));
-    if (!isText || !mayBeNull() || readers().some((reader) => tells(reader, checkOf)) || isUndeclared(path)) return text;
+    const isText =
+      nodes.some(({ type }) => type !== undefined) &&
+      nodes.every((node) => (node.type === undefined || declaresType(node, "")) && !isMarked(node));
+    if (!isText || !mayBeNull() || readers().some((reader) => tells(reader, checkOf)) || isUndeclared(path))
+      return text;
     isChanged = true;
     return null;
   };
@@ -53,7 +59,13 @@ function replaced(schema: SchemaNode, value: unknown, checkOf: PartCheck, isStor
  * brings back, and would not any more is answered as it is. Answers the same value when there is nothing to replace.
  * `schema` must not change any more.
  */
-export function nullForEmptyTexts(schema: SchemaNode, value: unknown, isValid: (value: unknown) => boolean, isRestorable: (value: unknown) => boolean, checkOf: PartCheck): unknown {
+export function nullForEmptyTexts(
+  schema: SchemaNode,
+  value: unknown,
+  isValid: (value: unknown) => boolean,
+  isRestorable: (value: unknown) => boolean,
+  checkOf: PartCheck,
+): unknown {
   if (value === "" || !holdsEmptyText(value)) return value;
   const after = replaced(schema, value, checkOf, false);
   if (after === value || isValid(after)) return after;

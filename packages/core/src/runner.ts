@@ -8,7 +8,13 @@ import type { GroupEndEvent, RunEndEvent, RunObserver, RunStartEvent, StepStartE
 import type { ResolvedStep } from "./registry.ts";
 import { failure, isKestrelError, type KestrelError } from "./errors.ts";
 import { isErr, type Result } from "./result.ts";
-import { coerceQuery, resolveOutputSchema, validateSchema, type SchemaProblem, type UnknownProperty } from "./schema.ts";
+import {
+  coerceQuery,
+  resolveOutputSchema,
+  validateSchema,
+  type SchemaProblem,
+  type UnknownProperty,
+} from "./schema.ts";
 import { isPlainObject, isRecord } from "./guards.ts";
 import type { JsonSchema, StepDescription } from "./defineModule.ts";
 import { writeRoot } from "./writes.ts";
@@ -88,10 +94,13 @@ export function createRunTracker(now: () => number = () => Date.now()): ActiveRu
           idle.delete(onIdle);
           resolve(true);
         };
-        const timer = setTimeout(() => {
-          idle.delete(onIdle);
-          resolve(false);
-        }, Math.max(0, timeoutMs));
+        const timer = setTimeout(
+          () => {
+            idle.delete(onIdle);
+            resolve(false);
+          },
+          Math.max(0, timeoutMs),
+        );
         timer.unref();
         idle.add(onIdle);
       });
@@ -108,7 +117,15 @@ function isResult(value: unknown): value is Result<unknown, KestrelError> {
 function isContext(value: unknown): value is Context {
   if (!isRecord(value)) return false;
   const record = (v: unknown): boolean => typeof v === "object" && v !== null;
-  return record(value.trigger) && record(value.payload) && record(value.params) && record(value.headers) && Array.isArray(value.files) && typeof value.fail === "function" && typeof value.done === "function";
+  return (
+    record(value.trigger) &&
+    record(value.payload) &&
+    record(value.params) &&
+    record(value.headers) &&
+    Array.isArray(value.files) &&
+    typeof value.fail === "function" &&
+    typeof value.done === "function"
+  );
 }
 
 function wrote(after: Context, path: string): boolean {
@@ -129,7 +146,9 @@ function checkWrites(step: ResolvedStep, before: Context, after: Context): void 
   }
   for (const path of declared) {
     if (path.endsWith("?") || wrote(after, path)) continue;
-    throw new Error(`step "${step.name}" declares writes "${path}" but did not write it (declare "${path}?" for a conditional write)`);
+    throw new Error(
+      `step "${step.name}" declares writes "${path}" but did not write it (declare "${path}?" for a conditional write)`,
+    );
   }
 }
 
@@ -141,13 +160,20 @@ function optionalResultWrite(step: ResolvedStep): boolean {
   return step.description.writes.includes("result?");
 }
 
-function checkOutput(step: ResolvedStep, descriptionsSoFar: readonly StepDescription[], before: Context, after: Context): void {
+function checkOutput(
+  step: ResolvedStep,
+  descriptionsSoFar: readonly StepDescription[],
+  before: Context,
+  after: Context,
+): void {
   if (optionalResultWrite(step) && Object.is(before.result, after.result)) return;
   const schema = resolveOutputSchema(descriptionsSoFar);
   if (schema === undefined) return;
   const problems = validateSchema(schema, after.result);
   if (problems.length > 0) {
-    throw new Error(`step "${step.name}": result does not match describe().output (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`);
+    throw new Error(
+      `step "${step.name}": result does not match describe().output (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`,
+    );
   }
 }
 
@@ -183,7 +209,12 @@ function checkNarrowing(step: ResolvedStep, before: Context, after: Context): vo
 }
 
 function declaresOnlyTerminal(description: StepDescription): boolean {
-  return description.terminalOutput !== undefined && description.output === undefined && description.extendsOutput === undefined && description.extendsItems === undefined;
+  return (
+    description.terminalOutput !== undefined &&
+    description.output === undefined &&
+    description.extendsOutput === undefined &&
+    description.extendsItems === undefined
+  );
 }
 
 function checkOnlyTerminal(step: ResolvedStep, before: Context, after: Context): void {
@@ -198,30 +229,48 @@ function checkTerminalOutput(step: ResolvedStep, after: Context): void {
   }
   const problems = validateSchema(schema, after.result);
   if (problems.length > 0) {
-    throw new Error(`step "${step.name}": result does not match describe().terminalOutput (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`);
+    throw new Error(
+      `step "${step.name}": result does not match describe().terminalOutput (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`,
+    );
   }
 }
 
 function bodyMembersInQuery(description: ResolvedStep["description"], ctx: Context): SchemaProblem[] {
-  const members = isRecord(description.input) && isRecord(description.input.properties) ? description.input.properties : undefined;
+  const members =
+    isRecord(description.input) && isRecord(description.input.properties) ? description.input.properties : undefined;
   if (members === undefined) return [];
   return Object.keys(ctx.query)
-    .filter((key) => Object.hasOwn(members, key) && !(description.query !== undefined && Object.hasOwn(description.query, key)))
+    .filter(
+      (key) =>
+        Object.hasOwn(members, key) && !(description.query !== undefined && Object.hasOwn(description.query, key)),
+    )
     .map((key) => ({ path: `$.${key}`, message: "is a body member and must not be sent in the query" }));
 }
 
 function inputSchema({ input, requiredUnless }: ResolvedStep["description"], ctx: Context): JsonSchema | undefined {
-  if (input === undefined || requiredUnless === undefined || !Object.hasOwn(ctx, requiredUnless) || Reflect.get(ctx, requiredUnless) === undefined) return input;
+  if (
+    input === undefined ||
+    requiredUnless === undefined ||
+    !Object.hasOwn(ctx, requiredUnless) ||
+    Reflect.get(ctx, requiredUnless) === undefined
+  )
+    return input;
   const { required: _judgedByTheStep, ...schema } = input;
   void _judgedByTheStep;
   return schema;
 }
 
-function inputProblems(description: ResolvedStep["description"], ctx: Context, refused: UnknownProperty[]): SchemaProblem[] {
+function inputProblems(
+  description: ResolvedStep["description"],
+  ctx: Context,
+  refused: UnknownProperty[],
+): SchemaProblem[] {
   const input = inputSchema(description, ctx);
-  const problems: SchemaProblem[] = input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(input, ctx.body, refused)];
+  const problems: SchemaProblem[] =
+    input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(input, ctx.body, refused)];
   for (const key of description.requiredQuery ?? []) {
-    if (!Object.hasOwn(ctx.query, key) || ctx.query[key] === undefined) problems.push({ path: `$.${key}`, message: "is required" });
+    if (!Object.hasOwn(ctx.query, key) || ctx.query[key] === undefined)
+      problems.push({ path: `$.${key}`, message: "is required" });
   }
   const query = description.query;
   if (query !== undefined) {
@@ -229,7 +278,8 @@ function inputProblems(description: ResolvedStep["description"], ctx: Context, r
     for (const [key, schema] of Object.entries(query)) {
       if (!Object.hasOwn(coerced, key)) continue;
       const inner: UnknownProperty[] = [];
-      for (const problem of validateSchema(schema, coerced[key], inner)) problems.push({ path: `$.${key}${problem.path.slice(1)}`, message: problem.message });
+      for (const problem of validateSchema(schema, coerced[key], inner))
+        problems.push({ path: `$.${key}${problem.path.slice(1)}`, message: problem.message });
       for (const entry of inner) refused.push({ path: `$.${key}${entry.path.slice(1)}`, property: entry.property });
     }
   }
@@ -271,7 +321,12 @@ interface RunFrame {
 
 function lineData(run: RunFrame, step: string, failed: Record<string, unknown>): Record<string, unknown> {
   const { ids, trigger } = run;
-  return { ...ids, step, ...(trigger.kind === "http" ? {} : { trigger: `${trigger.kind} ${trigger.name}` }), ...failed };
+  return {
+    ...ids,
+    step,
+    ...(trigger.kind === "http" ? {} : { trigger: `${trigger.kind} ${trigger.name}` }),
+    ...failed,
+  };
 }
 
 function stepLine(run: RunFrame, step: ResolvedStep, what: string): string {
@@ -285,16 +340,25 @@ function logByStatus(run: RunFrame, step: string, line: string, failed: KestrelE
 }
 
 function logFailure(run: RunFrame, step: ResolvedStep, failed: KestrelError): void {
-  if (failed.status < 500 && failed.cause === undefined && failed.hint === undefined && step.atomic === undefined) return;
+  if (failed.status < 500 && failed.cause === undefined && failed.hint === undefined && step.atomic === undefined)
+    return;
   logByStatus(run, step.name, stepLine(run, step, `failed with ${failed.code}`), failed);
 }
 
 function logThrown(run: RunFrame, step: ResolvedStep, thrown: unknown): void {
   const { error, stack, ...rest } = errorData(thrown);
-  run.logger.error(stepLine(run, step, `threw ${thrownName(thrown)}`), lineData(run, step.name, { error, ...rest, code: "INTERNAL", ...(stack === undefined ? {} : { stack }) }));
+  run.logger.error(
+    stepLine(run, step, `threw ${thrownName(thrown)}`),
+    lineData(run, step.name, { error, ...rest, code: "INTERNAL", ...(stack === undefined ? {} : { stack }) }),
+  );
 }
 
-async function runStep(step: ResolvedStep, ctx: Context, run: RunFrame, descriptionsSoFar: StepDescription[]): Promise<StepOutcome> {
+async function runStep(
+  step: ResolvedStep,
+  ctx: Context,
+  run: RunFrame,
+  descriptionsSoFar: StepDescription[],
+): Promise<StepOutcome> {
   const { ids, logger, observer, validateOutput, stepLog } = run;
   const { runId, pipeline: pipelineName } = ids;
   const started = performance.now();
@@ -302,17 +366,33 @@ async function runStep(step: ResolvedStep, ctx: Context, run: RunFrame, descript
   observer.stepStart?.(stepEvent);
   const log = (outcome: StepLog["outcome"], status: number) => {
     const ms = elapsed(started);
-    if (stepLog === "all" || (stepLog === "errors" && outcome !== "ok")) logger.step({ ...ids, step: step.name, ms, outcome });
+    if (stepLog === "all" || (stepLog === "errors" && outcome !== "ok"))
+      logger.step({ ...ids, step: step.name, ms, outcome });
     observer.stepEnd?.({ ...stepEvent, ms, status, outcome });
   };
   const unknownProperties: UnknownProperty[] = [];
   const problems = inputProblems(step.description, ctx, unknownProperties);
   if (problems.length > 0) {
     const details = unknownProperties.length > 0 ? { problems, unknownProperties } : { problems };
-    const error = failure("VALIDATION", `${step.name}: payload does not match schema (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`, { details });
+    const error = failure(
+      "VALIDATION",
+      `${step.name}: payload does not match schema (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`,
+      { details },
+    );
     log("fail(VALIDATION)", error.status);
     logFailure(run, step, error);
-    return { kind: "err", result: { runId, status: error.status, error: error.message, code: error.code, retryable: error.retryable, step: step.name, details } };
+    return {
+      kind: "err",
+      result: {
+        runId,
+        status: error.status,
+        error: error.message,
+        code: error.code,
+        retryable: error.retryable,
+        step: step.name,
+        details,
+      },
+    };
   }
   try {
     const out: unknown = await step.fn(ctx);
@@ -357,7 +437,17 @@ async function runStep(step: ResolvedStep, ctx: Context, run: RunFrame, descript
       }
     }
     log("ok", 200);
-    if (ended) return { kind: "done", result: { runId, status: 200, result: after.result, ...(after.responseHeaders === undefined ? {} : { headers: after.responseHeaders }), ...(after.responseCookies === undefined ? {} : { cookies: after.responseCookies }) } };
+    if (ended)
+      return {
+        kind: "done",
+        result: {
+          runId,
+          status: 200,
+          result: after.result,
+          ...(after.responseHeaders === undefined ? {} : { headers: after.responseHeaders }),
+          ...(after.responseCookies === undefined ? {} : { cookies: after.responseCookies }),
+        },
+      };
     return { kind: "ok", ctx: after };
   } catch (caught) {
     log("error", 500);
@@ -390,21 +480,39 @@ function errorResult(runId: string, step: string, error: KestrelError): RunResul
   };
 }
 
-function runIds(runId: string, requestId: string | undefined, parentRunId: string | undefined, pipeline: string): RunIds {
+function runIds(
+  runId: string,
+  requestId: string | undefined,
+  parentRunId: string | undefined,
+  pipeline: string,
+): RunIds {
   if (requestId === undefined && parentRunId === undefined) return { runId, pipeline };
-  return { runId, ...(requestId === undefined ? {} : { requestId }), ...(parentRunId === undefined ? {} : { parentRunId }), pipeline };
+  return {
+    runId,
+    ...(requestId === undefined ? {} : { requestId }),
+    ...(parentRunId === undefined ? {} : { parentRunId }),
+    pipeline,
+  };
 }
 
 /** The answer of a run started after `stop()` has torn the modules down; it writes the run's log line. */
 export function tornDownResult(pipeline: string, input: ContextInput, logger: Logger): RunResult {
-  const error = failure("TRANSIENT", `pipeline "${pipeline}" did not run: stop() has completed and the modules are torn down`);
+  const error = failure(
+    "TRANSIENT",
+    `pipeline "${pipeline}" did not run: stop() has completed and the modules are torn down`,
+  );
   const requestId = requestIdOf(input.headers?.["x-request-id"]) ?? requestIdOf(input.requestId);
   const ids = { runId: randomUUID(), ...(requestId === undefined ? {} : { requestId }) };
   logger.error(`pipeline "${pipeline}" did not run`, { ...ids, pipeline, ...errorData(error) });
   return { ...ids, status: error.status, error: error.message, code: error.code, retryable: error.retryable };
 }
 
-async function runGroup(atomicScope: AtomicScope, info: AtomicScopeInfo, observer: RunObserver, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> {
+async function runGroup(
+  atomicScope: AtomicScope,
+  info: AtomicScopeInfo,
+  observer: RunObserver,
+  body: () => Promise<AtomicVerdict>,
+): Promise<AtomicOutcome> {
   const asked = performance.now();
   let started: number | undefined;
   let outcome: AtomicOutcome | undefined;
@@ -425,15 +533,29 @@ async function runGroup(atomicScope: AtomicScope, info: AtomicScopeInfo, observe
 
 const requestOfRun = new Map<string, string>();
 
-export function runPipeline(pipeline: ResolvedPipeline, input: ContextInput, logger: Logger, observer: RunObserver = {}, options: RunPipelineOptions = {}): Promise<RunResult> {
-  const inherited = input.requestId === undefined && input.parentRunId !== undefined ? requestOfRun.get(input.parentRunId) : undefined;
+export function runPipeline(
+  pipeline: ResolvedPipeline,
+  input: ContextInput,
+  logger: Logger,
+  observer: RunObserver = {},
+  options: RunPipelineOptions = {},
+): Promise<RunResult> {
+  const inherited =
+    input.requestId === undefined && input.parentRunId !== undefined ? requestOfRun.get(input.parentRunId) : undefined;
   const ctx = createContext(inherited === undefined ? input : { ...input, requestId: inherited });
   if (ctx.requestId === undefined) return execute(pipeline, input, ctx, logger, observer, options);
   requestOfRun.set(ctx.runId, ctx.requestId);
   return execute(pipeline, input, ctx, logger, observer, options).finally(() => requestOfRun.delete(ctx.runId));
 }
 
-async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial: Context, logger: Logger, observer: RunObserver, options: RunPipelineOptions): Promise<RunResult> {
+async function execute(
+  pipeline: ResolvedPipeline,
+  input: ContextInput,
+  initial: Context,
+  logger: Logger,
+  observer: RunObserver,
+  options: RunPipelineOptions,
+): Promise<RunResult> {
   let ctx = initial;
   const { runId, requestId } = initial;
   const descriptionsSoFar: StepDescription[] = [];
@@ -454,7 +576,12 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
   let thrown = false;
   let thrownMessage: string | undefined;
   const finish = (result: RunResult): RunResult => {
-    const end: RunEndEvent = { ...runEvent, ms: elapsed(runStarted), status: result.status, outcome: runOutcome(result, thrown) };
+    const end: RunEndEvent = {
+      ...runEvent,
+      ms: elapsed(runStarted),
+      status: result.status,
+      outcome: runOutcome(result, thrown),
+    };
     if (result.code !== undefined) end.code = result.code;
     if (result.status >= 400 && result.retryable !== undefined) end.retryable = result.retryable;
     if (result.step !== undefined) end.step = result.step;
@@ -467,7 +594,8 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
     observer.runEnd?.(end);
     return result;
   };
-  const runOne = (step: ResolvedStep, currentCtx: Context): Promise<StepOutcome> => runStep(step, currentCtx, run, descriptionsSoFar);
+  const runOne = (step: ResolvedStep, currentCtx: Context): Promise<StepOutcome> =>
+    runStep(step, currentCtx, run, descriptionsSoFar);
   const takeOutcome = (outcome: { kind: "err" | "throw"; result: RunResult; thrownMessage?: string }): RunResult => {
     if (outcome.kind === "throw") {
       thrown = true;
@@ -501,7 +629,9 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
     const lastStepName = groupSteps[groupSteps.length - 1]!.name;
     const { atomicScope } = options;
     if (atomicScope === undefined) {
-      throw new Error(`pipeline "${pipeline.name}" step "${firstStepName}" is in an atomic group but no atomic scope was provided`);
+      throw new Error(
+        `pipeline "${pipeline.name}" step "${firstStepName}" is in an atomic group but no atomic scope was provided`,
+      );
     }
 
     let runningStep = firstStepName;
@@ -509,23 +639,28 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
     let doneResult: RunResult | undefined;
     let cause: { kind: "err" | "throw"; result: RunResult; thrownMessage?: string } | undefined;
 
-    const outcome = await runGroup(atomicScope, { pipeline: pipeline.name, group: groupOrdinal }, observer, async () => {
-      for (const s of groupSteps) {
-        runningStep = s.name;
-        const stepOutcome = await runOne(s, groupCtx);
-        if (stepOutcome.kind === "ok") {
-          groupCtx = stepOutcome.ctx;
-          continue;
+    const outcome = await runGroup(
+      atomicScope,
+      { pipeline: pipeline.name, group: groupOrdinal },
+      observer,
+      async () => {
+        for (const s of groupSteps) {
+          runningStep = s.name;
+          const stepOutcome = await runOne(s, groupCtx);
+          if (stepOutcome.kind === "ok") {
+            groupCtx = stepOutcome.ctx;
+            continue;
+          }
+          if (stepOutcome.kind === "done") {
+            doneResult = stepOutcome.result;
+            return "commit";
+          }
+          cause = stepOutcome;
+          return "rollback";
         }
-        if (stepOutcome.kind === "done") {
-          doneResult = stepOutcome.result;
-          return "commit";
-        }
-        cause = stepOutcome;
-        return "rollback";
-      }
-      return "commit";
-    });
+        return "commit";
+      },
+    );
 
     if (outcome.kind === "failed") {
       if (outcome.phase === "begin") {
@@ -540,8 +675,12 @@ async function execute(pipeline: ResolvedPipeline, input: ContextInput, initial:
         logger.error("atomic group failed to commit", lineData(run, lastStepName, errorData(outcome.error)));
         return finish(trace(errorResult(runId, lastStepName, outcome.error)));
       }
-      if (cause === undefined && outcome.original !== undefined) logger.error("atomic group failed to commit", lineData(run, lastStepName, errorData(outcome.original)));
-      logger.error("atomic group failed to roll back", lineData(run, cause?.result.step ?? lastStepName, errorData(outcome.error)));
+      if (cause === undefined && outcome.original !== undefined)
+        logger.error("atomic group failed to commit", lineData(run, lastStepName, errorData(outcome.original)));
+      logger.error(
+        "atomic group failed to roll back",
+        lineData(run, cause?.result.step ?? lastStepName, errorData(outcome.error)),
+      );
       if (cause !== undefined) return finish(trace(takeOutcome(cause)));
       const original = outcome.original ?? outcome.error;
       return finish(trace(errorResult(runId, lastStepName, original)));

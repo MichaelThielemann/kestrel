@@ -17,7 +17,10 @@ function fakePersistence(overrides: { ensureCollection?: () => Promise<unknown>;
   };
 }
 
-const TRANSIENT_ERROR = { ok: false, error: { code: "TRANSIENT", status: 503, message: "disk I/O error", retryable: true } };
+const TRANSIENT_ERROR = {
+  ok: false,
+  error: { code: "TRANSIENT", status: 503, message: "disk I/O error", retryable: true },
+};
 
 let dir: string;
 beforeEach(async () => {
@@ -39,7 +42,9 @@ async function makeValidDbFile(): Promise<string> {
 
 describe("runDataStep refuses instead of reporting zero findings on a real read failure", () => {
   it("refuses (exit 2) when ensureCollection cannot read the collection", async () => {
-    vi.doMock("@michaelthielemann/kestrel-persistence-sqlite/impl", () => fakePersistence({ ensureCollection: async () => TRANSIENT_ERROR }));
+    vi.doMock("@michaelthielemann/kestrel-persistence-sqlite/impl", () =>
+      fakePersistence({ ensureCollection: async () => TRANSIENT_ERROR }),
+    );
     vi.resetModules();
     const { runDataStep: freshRunDataStep } = await import("./data.ts");
     const file = await makeValidDbFile();
@@ -50,7 +55,9 @@ describe("runDataStep refuses instead of reporting zero findings on a real read 
   });
 
   it("refuses (exit 2) when findMany cannot read the queue rows", async () => {
-    vi.doMock("@michaelthielemann/kestrel-persistence-sqlite/impl", () => fakePersistence({ findMany: async () => TRANSIENT_ERROR }));
+    vi.doMock("@michaelthielemann/kestrel-persistence-sqlite/impl", () =>
+      fakePersistence({ findMany: async () => TRANSIENT_ERROR }),
+    );
     vi.resetModules();
     const { runDataStep: freshRunDataStep } = await import("./data.ts");
     const file = await makeValidDbFile();
@@ -74,6 +81,8 @@ describe("runDataStep still works normally without a mocked persistence module",
     await writeFile(file, "not sqlite");
     const result = await runDataStep(file, PROJECT_ROOT);
     expect(result.exitCode).toBe(2);
-    expect(result.error).toContain("did not pass PRAGMA quick_check (file is not a database), so nothing was checked\nhint: take the copy again");
+    expect(result.error).toContain(
+      "did not pass PRAGMA quick_check (file is not a database), so nothing was checked\nhint: take the copy again",
+    );
   });
 });

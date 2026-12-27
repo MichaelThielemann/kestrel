@@ -29,7 +29,13 @@ const originals = new Map<string, Promise<Uint8Array>>();
 
 function jpeg(width: number, height: number, orientation = 1): Promise<Uint8Array> {
   const key = `${width}x${height}/${orientation}`;
-  const known = originals.get(key) ?? sharp({ create: { width, height, channels: 3, background: "#557799" } }).withMetadata({ orientation }).jpeg().toBuffer().then((data) => new Uint8Array(data));
+  const known =
+    originals.get(key) ??
+    sharp({ create: { width, height, channels: 3, background: "#557799" } })
+      .withMetadata({ orientation })
+      .jpeg()
+      .toBuffer()
+      .then((data) => new Uint8Array(data));
   originals.set(key, known);
   return known;
 }
@@ -47,18 +53,35 @@ function world(db: Persistence = createFakePersistence()): World {
   const failing = { renders: false };
   const render: Renderer = async (_data, _size, planned) => {
     if (failing.renders) throw new Error("the renderer is broken");
-    return { data: new Uint8Array([planned.width % 256, planned.height % 256]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
+    return {
+      data: new Uint8Array([planned.width % 256, planned.height % 256]),
+      width: planned.width,
+      height: planned.height,
+      format: planned.format,
+      ext: planned.format,
+      contentType: `image/${planned.format}`,
+    };
   };
-  return { db, media, failing, open: (sizes = SIZES) => createImages(configSchema.parse({ sizes }), { blobs, db, media, logger: quiet, render }) };
+  return {
+    db,
+    media,
+    failing,
+    open: (sizes = SIZES) => createImages(configSchema.parse({ sizes }), { blobs, db, media, logger: quiet, render }),
+  };
 }
 
 async function picture(w: World, width = 300, height = 200): Promise<string> {
   return w.media.add({ contentType: "image/jpeg", data: await jpeg(width, height), width, height }).id;
 }
 
-async function attached(images: Images, items: Array<{ id: string; contentType: string }>): Promise<Array<Record<string, unknown>>> {
+async function attached(
+  images: Images,
+  items: Array<{ id: string; contentType: string }>,
+): Promise<Array<Record<string, unknown>>> {
   const { attach } = boundaryCast<{ attach: Step }>(module.steps?.(images), "host");
-  const answered = expectOk(await attach({ ...createContext({ trigger: { kind: "http", name: "t" } }), result: { items } }));
+  const answered = expectOk(
+    await attach({ ...createContext({ trigger: { kind: "http", name: "t" } }), result: { items } }),
+  );
   return boundaryCast<{ items: Array<Record<string, unknown>> }>(answered.result, "host").items;
 }
 
@@ -81,7 +104,14 @@ for (const [label, makeStore] of STORES) {
         reopen: () => w.open(),
         seed: {
           async add({ width, height, turned = false }) {
-            const id = turned ? w.media.add({ contentType: "image/jpeg", data: await jpeg(height, width, 6), width: height, height: width }).id : await picture(w, width, height);
+            const id = turned
+              ? w.media.add({
+                  contentType: "image/jpeg",
+                  data: await jpeg(height, width, 6),
+                  width: height,
+                  height: width,
+                }).id
+              : await picture(w, width, height);
             expectOk(await images.generate(id));
             return id;
           },
@@ -92,10 +122,18 @@ for (const [label, makeStore] of STORES) {
             return id;
           },
           unplaced: () => picture(w),
-          async focus(id, focus) { expectOk(await images.setFraming(id, { focus })); },
-          async render(id) { expectOk(await images.generate(id)); },
-          async hide(id) { expectOk(await images.hide([id])); },
-          async show(id) { expectOk(await images.show([id])); },
+          async focus(id, focus) {
+            expectOk(await images.setFraming(id, { focus }));
+          },
+          async render(id) {
+            expectOk(await images.generate(id));
+          },
+          async hide(id) {
+            expectOk(await images.hide([id]));
+          },
+          async show(id) {
+            expectOk(await images.show([id]));
+          },
           async remove(id) {
             w.media.remove(id);
             expectOk(await images.remove(id));
@@ -115,11 +153,19 @@ describe("images/default: the pictures of images@1", () => {
     const bare = await picture(w);
     const pdf = w.media.add({ contentType: "application/pdf", data: new Uint8Array([1]) }).id;
     expectOk(await images.generate(framed));
-    expectOk(await images.setFraming(framed, { focus: { x: 0, y: 0, w: 0.1, h: 0.1 }, crops: { "16:9": { x: 0, y: 0, w: 0.8, h: 0.675 } } }));
+    expectOk(
+      await images.setFraming(framed, {
+        focus: { x: 0, y: 0, w: 0.1, h: 0.1 },
+        crops: { "16:9": { x: 0, y: 0, w: 0.8, h: 0.675 } },
+      }),
+    );
     expectOk(await images.generate(framed));
     expectOk(await images.plan([waiting]));
     const ids = [framed, waiting, bare, pdf];
-    const steps = await attached(images, ids.map((id) => ({ id, contentType: id === pdf ? "application/pdf" : "image/jpeg" })));
+    const steps = await attached(
+      images,
+      ids.map((id) => ({ id, contentType: id === pdf ? "application/pdf" : "image/jpeg" })),
+    );
     const pictures = expectOk(await images.picturesOf(ids));
     expect(pictures.map(({ id }) => id)).toEqual([framed, waiting]);
     for (const [index, shown] of pictures.entries()) {
@@ -129,9 +175,16 @@ describe("images/default: the pictures of images@1", () => {
       expect(step.framing).toMatchObject(shown.framing);
       expect(step.focus).toEqual(shown.focus);
       const variants = boundaryCast<Array<Record<string, unknown>>>(step.variants, "host");
-      expect(variants.map(({ size, width, height, format, path, crop }) => ({ size, width, height, format, path, crop }))).toEqual(shown.variants);
+      expect(
+        variants.map(({ size, width, height, format, path, crop }) => ({ size, width, height, format, path, crop })),
+      ).toEqual(shown.variants);
     }
-    expect(pictures[0]?.variants.find(({ size }) => size === "wide")?.crop).toEqual({ left: 0, top: 0, width: 240, height: 135 });
+    expect(pictures[0]?.variants.find(({ size }) => size === "wide")?.crop).toEqual({
+      left: 0,
+      top: 0,
+      width: 240,
+      height: 135,
+    });
     expect(steps.slice(2).map((step) => step.variants)).toEqual([[], []]);
     await images.close();
   });
@@ -142,8 +195,17 @@ describe("images/default: the pictures of images@1", () => {
     const id = await picture(w);
     expectOk(await images.generate(id));
     const names = ["native", "thumb", "wide"];
-    expect(expectOk(await images.picturesOf([id]))[0]?.variants.map(({ size, format }) => [size, format])).toEqual([["native", "jpeg"], ["thumb", "webp"], ["wide", "webp"]]);
-    expect(boundaryCast<Array<{ size: string }>>((await attached(images, [{ id, contentType: "image/jpeg" }]))[0]?.variants, "host").map(({ size }) => size)).toEqual(names);
+    expect(expectOk(await images.picturesOf([id]))[0]?.variants.map(({ size, format }) => [size, format])).toEqual([
+      ["native", "jpeg"],
+      ["thumb", "webp"],
+      ["wide", "webp"],
+    ]);
+    expect(
+      boundaryCast<Array<{ size: string }>>(
+        (await attached(images, [{ id, contentType: "image/jpeg" }]))[0]?.variants,
+        "host",
+      ).map(({ size }) => size),
+    ).toEqual(names);
     await images.close();
     const other = await w.open([...SIZES].reverse());
     expect(expectOk(await other.picturesOf([id]))[0]?.variants.map(({ size }) => size)).toEqual(names);
@@ -178,9 +240,20 @@ describe("images/default: the pictures of images@1", () => {
     expectOk(await images.plan([broken, partly]));
     const [stored] = expectOk(await w.db.findMany<Variant>(VARIANTS, { mediaId: partly, size: "thumb" })).items;
     expectOk(await w.db.updateOne<Variant>(VARIANTS, stored?.id ?? "", { height: 0 }));
-    expect(expectOk(await images.picturesOf([broken, partly])).map(({ id, variants }) => [id, variants.map(({ size }) => size)])).toEqual([[partly, ["native", "wide"]]]);
+    expect(
+      expectOk(await images.picturesOf([broken, partly])).map(({ id, variants }) => [
+        id,
+        variants.map(({ size }) => size),
+      ]),
+    ).toEqual([[partly, ["native", "wide"]]]);
     const step = await attached(images, [{ id: broken, contentType: "image/jpeg" }]);
-    expect(boundaryCast<Variant[]>(step[0]?.variants, "host").map(({ size, width, state }) => [size, width, state])).toEqual([["native", 0, "failed"], ["thumb", 0, "failed"], ["wide", 0, "failed"]]);
+    expect(
+      boundaryCast<Variant[]>(step[0]?.variants, "host").map(({ size, width, state }) => [size, width, state]),
+    ).toEqual([
+      ["native", 0, "failed"],
+      ["thumb", 0, "failed"],
+      ["wide", 0, "failed"],
+    ]);
     await images.close();
   });
 
@@ -206,11 +279,20 @@ describe("images/default: the pictures of images@1", () => {
       const page = await findMany(collection, filter, options);
       if (collection === VARIANTS && !stored) {
         stored = true;
-        expectOk(await w.db.createOne<Variant>(VARIANTS, { ...boundaryCast<{ value: { items: Variant[] } }>(page, "host").value.items[0]!, id: "0", slot: "other/other", mediaId: ids[0]!, size: "other" }));
+        expectOk(
+          await w.db.createOne<Variant>(VARIANTS, {
+            ...boundaryCast<{ value: { items: Variant[] } }>(page, "host").value.items[0]!,
+            id: "0",
+            slot: "other/other",
+            mediaId: ids[0]!,
+            size: "other",
+          }),
+        );
       }
       return boundaryCast<never>(page, "host");
     };
-    for (const { id, variants } of expectOk(await images.picturesOf(ids))) expect(new Set(variants.map(({ size }) => size)).size, id).toBe(variants.length);
+    for (const { id, variants } of expectOk(await images.picturesOf(ids)))
+      expect(new Set(variants.map(({ size }) => size)).size, id).toBe(variants.length);
     await images.close();
   });
 
@@ -229,9 +311,17 @@ describe("images/default: the pictures of images@1", () => {
     expectOk(await images.generate(id));
     const findMany = w.db.findMany.bind(w.db);
     w.db.findMany = async () => err(failure("TRANSIENT", "the store is locked"));
-    expect(expectErr(await images.picturesOf([id]), "TRANSIENT").message).toBe("images/default: could not read which pictures are hidden");
-    w.db.findMany = async () => err(storageFailure("the store did not answer", Object.assign(new Error("disk I/O error"), { errcode: 778 })));
-    expect(expectErr(await images.picturesOf([id]), "TRANSIENT")).toMatchObject({ message: "images/default: could not read which pictures are hidden: read or write failed; the stored data may be intact", retryable: false, details: { reason: "storage-io-failed" } });
+    expect(expectErr(await images.picturesOf([id]), "TRANSIENT").message).toBe(
+      "images/default: could not read which pictures are hidden",
+    );
+    w.db.findMany = async () =>
+      err(storageFailure("the store did not answer", Object.assign(new Error("disk I/O error"), { errcode: 778 })));
+    expect(expectErr(await images.picturesOf([id]), "TRANSIENT")).toMatchObject({
+      message:
+        "images/default: could not read which pictures are hidden: read or write failed; the stored data may be intact",
+      retryable: false,
+      details: { reason: "storage-io-failed" },
+    });
     w.db.findMany = findMany;
     w.media.files = async () => err(failure("TRANSIENT", "the media are locked"));
     expectErr(await images.picturesOf([id]), "TRANSIENT");

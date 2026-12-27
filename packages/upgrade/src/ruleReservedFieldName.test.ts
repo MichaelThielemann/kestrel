@@ -50,36 +50,68 @@ describe("model/reserved-field-name", () => {
     const db = createPersistenceSqlite({ file: join(dir, "kestrel.db") });
     try {
       for (const name of RESERVED_FIELD_NAMES) {
-        await expect(createContentDefault({ types: { page: { kind: "multi", fields: { [name]: { type: "text" } } } } }, db), name).rejects.toThrow("is reserved");
+        await expect(
+          createContentDefault({ types: { page: { kind: "multi", fields: { [name]: { type: "text" } } } } }, db),
+          name,
+        ).rejects.toThrow("is reserved");
       }
-      await expect(createContentDefault({ types: { page: { kind: "multi", fields: { sortableBy: { type: "text" } } } } }, db)).resolves.toBeDefined();
+      await expect(
+        createContentDefault({ types: { page: { kind: "multi", fields: { sortableBy: { type: "text" } } } } }, db),
+      ).resolves.toBeDefined();
     } finally {
       db.close();
     }
   });
 
   it("reports sortable and filter on a type with file, line and field path, without a fix", async () => {
-    const file = await write("kestrel.config.ts", config('{\n  articles: { kind: "multi", fields: {\n    title: { type: "text" },\n    sortable: { type: "boolean" },\n    "filter": { type: "text" },\n  } },\n}'));
+    const file = await write(
+      "kestrel.config.ts",
+      config(
+        '{\n  articles: { kind: "multi", fields: {\n    title: { type: "text" },\n    sortable: { type: "boolean" },\n    "filter": { type: "text" },\n  } },\n}',
+      ),
+    );
     const findings = await reservedFieldNameRule.check(context());
     expect(findings.map((f) => [f.where.path, f.where.line])).toEqual([
       ["types.articles.fields.sortable", 4],
       ["types.articles.fields.filter", 5],
     ]);
-    expect(findings.every((f) => f.rule === "model/reserved-field-name" && f.severity === "error" && f.fix.kind === "manual" && f.where.file === file)).toBe(true);
+    expect(
+      findings.every(
+        (f) =>
+          f.rule === "model/reserved-field-name" &&
+          f.severity === "error" &&
+          f.fix.kind === "manual" &&
+          f.where.file === file,
+      ),
+    ).toBe(true);
     expect(findings[0]?.message).toContain('"articles"');
     expect(findings[0]?.docs).toBe(upgradingDocs("model-reserved-field-name"));
     expect(new Set(findings.map((f) => f.id)).size).toBe(2);
   });
 
   it("reports the same name on two types once for each", async () => {
-    await write("kestrel.config.ts", config('{ a: { kind: "multi", fields: { filter: { type: "text" } } }, b: { kind: "multi", fields: { filter: { type: "text" } } } }'));
-    expect((await reservedFieldNameRule.check(context())).map((f) => f.id)).toEqual(["model/reserved-field-name:kestrel.config.ts:a.filter", "model/reserved-field-name:kestrel.config.ts:b.filter"]);
+    await write(
+      "kestrel.config.ts",
+      config(
+        '{ a: { kind: "multi", fields: { filter: { type: "text" } } }, b: { kind: "multi", fields: { filter: { type: "text" } } } }',
+      ),
+    );
+    expect((await reservedFieldNameRule.check(context())).map((f) => f.id)).toEqual([
+      "model/reserved-field-name:kestrel.config.ts:a.filter",
+      "model/reserved-field-name:kestrel.config.ts:b.filter",
+    ]);
   });
 
   it("stays silent for similar names, a field of another module and a model it cannot read", async () => {
-    await write("kestrel.config.ts", config('{ a: { kind: "multi", fields: { sortableBy: { type: "text" }, filters: { type: "text" } } } }'));
+    await write(
+      "kestrel.config.ts",
+      config('{ a: { kind: "multi", fields: { sortableBy: { type: "text" }, filters: { type: "text" } } } }'),
+    );
     expect(await reservedFieldNameRule.check(context())).toEqual([]);
-    await write("kestrel.config.ts", 'export default { modules: [{ use: "./modules/other.ts", config: { types: { a: { fields: { sortable: {} } } } } }], triggers: [] };\n');
+    await write(
+      "kestrel.config.ts",
+      'export default { modules: [{ use: "./modules/other.ts", config: { types: { a: { fields: { sortable: {} } } } } }], triggers: [] };\n',
+    );
     expect(await reservedFieldNameRule.check(context())).toEqual([]);
     await write("kestrel.config.ts", config("types"));
     expect(await reservedFieldNameRule.check(context())).toEqual([]);
@@ -90,7 +122,11 @@ describe("model/reserved-field-name on a 6.1 project", () => {
   it("is reported by check before the packages are updated, and dropped for a project that runs 7.0", async () => {
     const run = async (from: string): Promise<UpgradeReport> => {
       const lines: string[] = [];
-      await runCli(["check", "--root", FIXTURE, "--json", "--from", from], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR - 1 });
+      await runCli(["check", "--root", FIXTURE, "--json", "--from", from], {
+        stdout: (line) => lines.push(line),
+        stderr: () => undefined,
+        forceInstalledMajor: ENGINE_MAJOR - 1,
+      });
       return boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
     };
     const found = (await run("6.1.0")).findings.filter((f) => f.rule === "model/reserved-field-name");

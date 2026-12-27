@@ -4,7 +4,15 @@ import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding, FindingLocation } from "./report.ts";
 import { parseModule, queryKeysRead, stepScopes } from "./queryReads.ts";
-import { configuredModules, fileForPipeline, hasModule, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
+import {
+  configuredModules,
+  fileForPipeline,
+  hasModule,
+  infoFinding,
+  localModuleFiles,
+  pipelinesTriggeredBy,
+  upgradingDocs,
+} from "./ruleHelpers.ts";
 
 interface LocalStep {
   module: string;
@@ -46,7 +54,8 @@ function localSteps(ctx: RuleContext): Map<string, LocalStep> {
     const descriptions = root === undefined ? undefined : described(mod);
     if (descriptions === undefined) continue;
     const prefix = mod.name.split("/")[0] ?? mod.name;
-    for (const [key, description] of Object.entries(descriptions)) steps.set(`${prefix}.${key}`, { module: mod.name, file, description, queryKeys: lazyQueryKeys(root, key) });
+    for (const [key, description] of Object.entries(descriptions))
+      steps.set(`${prefix}.${key}`, { module: mod.name, file, description, queryKeys: lazyQueryKeys(root, key) });
   }
   return steps;
 }
@@ -125,7 +134,11 @@ export const queryBodyMemberRule: Rule = {
         const bare = colon === -1 ? spec : spec.slice(0, colon);
         const step = steps.get(bare);
         if (step === undefined) continue;
-        for (const { key, read } of undeclaredQueryKeys(step, colon === -1 ? undefined : spec.slice(colon + 1), route !== undefined)) {
+        for (const { key, read } of undeclaredQueryKeys(
+          step,
+          colon === -1 ? undefined : spec.slice(colon + 1),
+          route !== undefined,
+        )) {
           findings.push({
             id: `pipelines/query-body-member:${def.name}:${spec}:${key}`,
             rule: "pipelines/query-body-member",
@@ -144,7 +157,16 @@ export const queryBodyMemberRule: Rule = {
         }
       }
       if (names.includes("migrations.apply")) {
-        findings.push(infoFinding(`pipelines/query-body-member:${def.name}:migrations.apply`, "pipelines/query-body-member", `pipeline "${def.name}" runs migrations.apply over HTTP, which reads dry from the body only; a request with ?dry=true in the query now answers 400 VALIDATION instead of applying the migrations`, "send dry in the JSON body", locationOf(ctx, def.name), QUERY_BODY_DOCS));
+        findings.push(
+          infoFinding(
+            `pipelines/query-body-member:${def.name}:migrations.apply`,
+            "pipelines/query-body-member",
+            `pipeline "${def.name}" runs migrations.apply over HTTP, which reads dry from the body only; a request with ?dry=true in the query now answers 400 VALIDATION instead of applying the migrations`,
+            "send dry in the JSON body",
+            locationOf(ctx, def.name),
+            QUERY_BODY_DOCS,
+          ),
+        );
       }
     }
     return findings;

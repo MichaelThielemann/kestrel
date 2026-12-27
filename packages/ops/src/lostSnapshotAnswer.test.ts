@@ -21,7 +21,9 @@ function losingServer(bucket: MemoryBucket, refusal: { code: string; status: num
   const inner = s3Server(bucket, bucket.name);
   const state = { losing: false, snapshotPuts: 0 };
   const server = createServer((request, response) => {
-    const key = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname).slice(bucket.name.length + 2);
+    const key = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname).slice(
+      bucket.name.length + 2,
+    );
     if (!state.losing || request.method !== "PUT" || !key.endsWith("/snapshot.db")) {
       inner.emit("request", request, response);
       return;
@@ -36,7 +38,9 @@ function losingServer(bucket: MemoryBucket, refusal: { code: string; status: num
         return;
       }
       response.writeHead(refusal.status, { "content-type": "application/xml" });
-      response.end(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>${refusal.code}</Code><Message>${refusal.code}</Message></Error>`);
+      response.end(
+        `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${refusal.code}</Code><Message>${refusal.code}</Message></Error>`,
+      );
     });
   });
   return { server, state };
@@ -59,34 +63,63 @@ describe("a snapshot whose first upload was stored and lost its answer", () => {
     { code: "NoSuchBucket", status: 404 },
     { code: "InvalidAccessKeyId", status: 403 },
     { code: "ExpiredToken", status: 400 },
-  ])("does not become the replica when the repeated upload is refused with $code: a restore has every row", async (refusal) => {
-    const bucket = new MemoryBucket("replica");
-    const { server, state } = losingServer(bucket, refusal);
-    const store = createBlobstoreS3({ bucket: bucket.name, prefix: "", region: "us-east-1", endpoint: `http://127.0.0.1:${await portOf(server)}`, forcePathStyle: true, accessKeyId: "test", secretAccessKey: "test" });
-    cleanups.push(() => store.close());
-    const dir = tempDir("kestrel-lost-answer-");
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const file = join(dir, "live.db");
-    const app = new DatabaseSync(file);
-    cleanups.push(() => app.close());
-    app.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-    const insert = (rows: number) => app.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${rows}) INSERT INTO t (v) SELECT 'row ' || i FROM n`);
-    const replication = createReplicationSqlite({ file, prefix: "", checkpointBytes: 1024 * 1024 * 1024, checkpointSeconds: 100_000, snapshotSeconds: 86_400, retentionSeconds: 172_800, restoreOnStart: true }, store);
-    cleanups.push(() => replication.close());
-    insert(50);
-    expectOk(await replication.sync());
+  ])(
+    "does not become the replica when the repeated upload is refused with $code: a restore has every row",
+    async (refusal) => {
+      const bucket = new MemoryBucket("replica");
+      const { server, state } = losingServer(bucket, refusal);
+      const store = createBlobstoreS3({
+        bucket: bucket.name,
+        prefix: "",
+        region: "us-east-1",
+        endpoint: `http://127.0.0.1:${await portOf(server)}`,
+        forcePathStyle: true,
+        accessKeyId: "test",
+        secretAccessKey: "test",
+      });
+      cleanups.push(() => store.close());
+      const dir = tempDir("kestrel-lost-answer-");
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+      const file = join(dir, "live.db");
+      const app = new DatabaseSync(file);
+      cleanups.push(() => app.close());
+      app.exec(
+        "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)",
+      );
+      const insert = (rows: number) =>
+        app.exec(
+          `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${rows}) INSERT INTO t (v) SELECT 'row ' || i FROM n`,
+        );
+      const replication = createReplicationSqlite(
+        {
+          file,
+          prefix: "",
+          checkpointBytes: 1024 * 1024 * 1024,
+          checkpointSeconds: 100_000,
+          snapshotSeconds: 86_400,
+          retentionSeconds: 172_800,
+          restoreOnStart: true,
+        },
+        store,
+      );
+      cleanups.push(() => replication.close());
+      insert(50);
+      expectOk(await replication.sync());
 
-    state.losing = true;
-    expectErr(await replication.snapshot(), "TRANSIENT");
-    expect(state.snapshotPuts).toBe(2);
-    state.losing = false;
-    insert(500);
-    expectOk(await replication.sync());
+      state.losing = true;
+      expectErr(await replication.snapshot(), "TRANSIENT");
+      expect(state.snapshotPuts).toBe(2);
+      state.losing = false;
+      insert(500);
+      expectOk(await replication.sync());
 
-    const out = join(dir, "restored.db");
-    expectOk(await restoreFromBlobs(store, "", {}, out));
-    const restored = new DatabaseSync(out);
-    cleanups.push(() => restored.close());
-    expect(boundaryCast<{ rows: number }>(restored.prepare("SELECT count(*) AS rows FROM t").get(), "host").rows).toBe(550);
-  });
+      const out = join(dir, "restored.db");
+      expectOk(await restoreFromBlobs(store, "", {}, out));
+      const restored = new DatabaseSync(out);
+      cleanups.push(() => restored.close());
+      expect(
+        boundaryCast<{ rows: number }>(restored.prepare("SELECT count(*) AS rows FROM t").get(), "host").rows,
+      ).toBe(550);
+    },
+  );
 });

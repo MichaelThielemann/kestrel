@@ -25,8 +25,15 @@ afterEach(async () => {
 
 async function store(users: Array<{ id: string; username: string }>): Promise<void> {
   const db = createPersistenceSqlite({ file });
-  await db.ensureCollection("authn_users", { username: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
-  for (const user of users) await db.createOne("authn_users", { ...user, passwordHash: "x", roles: [], active: true, createdAt: 1 });
+  await db.ensureCollection("authn_users", {
+    username: { type: "string", unique: true },
+    passwordHash: "string",
+    roles: "json",
+    active: "boolean",
+    createdAt: "number",
+  });
+  for (const user of users)
+    await db.createOne("authn_users", { ...user, passwordHash: "x", roles: [], active: true, createdAt: 1 });
   db.close();
 }
 
@@ -49,7 +56,8 @@ describe("data/username-fold", () => {
     expect(only?.where).toEqual({ path: "authn_users" });
     expect(only?.docs).toBe(upgradingDocs("data-username-fold"));
     expect(only?.message).toContain("2 group(s)");
-    for (const name of ['"max" (u1)', '"Max" (u2)', '"Ren\u00e9" (u3)', '" rene\u0301" (u4)']) expect(only?.message).toContain(name);
+    for (const name of ['"max" (u1)', '"Max" (u2)', '"Ren\u00e9" (u3)', '" rene\u0301" (u4)'])
+      expect(only?.message).toContain(name);
     expect(only?.message).not.toContain("eve");
   });
 
@@ -73,7 +81,10 @@ describe("data/username-fold", () => {
     const root = tempDir(".tmp-username-fold-test-", join(PROJECT_ROOT, "__fixtures__"));
     projectRoots.push(root);
     await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
-    await writeFile(join(root, "kestrel.config.ts"), 'export default { modules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: {} }], triggers: [] };\n');
+    await writeFile(
+      join(root, "kestrel.config.ts"),
+      'export default { modules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: {} }], triggers: [] };\n',
+    );
     await store([
       { id: "u1", username: "max" },
       { id: "u2", username: "MAX" },

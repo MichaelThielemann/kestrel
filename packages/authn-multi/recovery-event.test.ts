@@ -39,7 +39,8 @@ function recordingBus(emit: () => Promise<void> = async () => {}): Events & { ra
 
 function recordingLogger(): Logger & { lines: string[] } {
   const lines: string[] = [];
-  const keep = (message: string, meta?: Record<string, unknown>): void => void lines.push(`${message} ${JSON.stringify(meta ?? {})}`);
+  const keep = (message: string, meta?: Record<string, unknown>): void =>
+    void lines.push(`${message} ${JSON.stringify(meta ?? {})}`);
   return { lines, step() {}, info: keep, warn: keep, error: keep };
 }
 
@@ -57,7 +58,10 @@ async function store() {
   return db;
 }
 
-async function start(db: ReturnType<typeof createFakePersistence>, { recovery, username = "owner", events, trigger, logger = silentLogger }: Start) {
+async function start(
+  db: ReturnType<typeof createFakePersistence>,
+  { recovery, username = "owner", events, trigger, logger = silentLogger }: Start,
+) {
   const deps = boundaryCast<Deps>(
     {
       get: (contract: { name: string }) => (contract.name === PERSISTENCE.name ? db : undefined),
@@ -67,9 +71,16 @@ async function start(db: ReturnType<typeof createFakePersistence>, { recovery, u
     },
     "host",
   );
-  const config = configSchema.parse({ minPasswordLength: 8, bootstrap: { username: "owner", passwordHash: hashPassword("the old long password") }, ...(recovery === undefined ? {} : { recovery: { username, passwordHash: recovery } }) });
+  const config = configSchema.parse({
+    minPasswordLength: 8,
+    bootstrap: { username: "owner", passwordHash: hashPassword("the old long password") },
+    ...(recovery === undefined ? {} : { recovery: { username, passwordHash: recovery } }),
+  });
   const instance = await module.setup(config, deps);
-  module.attach?.(instance, boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }), warn: () => {} }, "host"));
+  module.attach?.(
+    instance,
+    boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }), warn: () => {} }, "host"),
+  );
   return { stop: async () => void (await module.teardown?.(instance)) };
 }
 
@@ -77,7 +88,8 @@ async function run(db: ReturnType<typeof createFakePersistence>, options: Start)
   await (await start(db, options)).stop();
 }
 
-const rows = async (db: ReturnType<typeof createFakePersistence>) => expectOk(await db.findMany<Row>(RECOVERIES, {})).items;
+const rows = async (db: ReturnType<typeof createFakePersistence>) =>
+  expectOk(await db.findMany<Row>(RECOVERIES, {})).items;
 const listening = "user.passwordSet";
 
 afterEach(() => {
@@ -96,7 +108,20 @@ describe("the event of an applied recovery", () => {
 
     const [user] = expectOk(await db.findMany<{ id: string }>(USERS, {})).items;
     const [row] = await rows(db);
-    expect(events.raised).toEqual([{ name: "user.passwordSet", data: { eventId: row?.eventId, event: "user.passwordSet", at: row?.appliedAt, identity: { id: "recovery" }, params: {}, id: user?.id, ip: null } }]);
+    expect(events.raised).toEqual([
+      {
+        name: "user.passwordSet",
+        data: {
+          eventId: row?.eventId,
+          event: "user.passwordSet",
+          at: row?.appliedAt,
+          identity: { id: "recovery" },
+          params: {},
+          id: user?.id,
+          ip: null,
+        },
+      },
+    ]);
     expect(row?.announced).toBe(true);
     const written = JSON.stringify(events.raised) + logger.lines.join("\n");
     for (const secret of [NEW_PASSWORD, ...passwordHash.split("$").slice(-2)]) expect(written).not.toContain(secret);
@@ -129,22 +154,25 @@ describe("the event of an applied recovery", () => {
   it.each([
     ["no events module", { events: undefined, trigger: listening }],
     ["no trigger for it", { events: recordingBus(), trigger: undefined }],
-  ])("waits with %s for the first start with a trigger and carries the time of the recovery", async (_name, options) => {
-    const db = await store();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(1_000_000);
+  ])(
+    "waits with %s for the first start with a trigger and carries the time of the recovery",
+    async (_name, options) => {
+      const db = await store();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(1_000_000);
 
-    await run(db, { recovery: passwordHash, ...options });
-    expect((await rows(db))[0]?.announced).toBe(false);
-    expect(options.events?.raised ?? []).toEqual([]);
+      await run(db, { recovery: passwordHash, ...options });
+      expect((await rows(db))[0]?.announced).toBe(false);
+      expect(options.events?.raised ?? []).toEqual([]);
 
-    vi.setSystemTime(9_000_000);
-    const events = recordingBus();
-    await run(db, { events, trigger: listening });
+      vi.setSystemTime(9_000_000);
+      const events = recordingBus();
+      await run(db, { events, trigger: listening });
 
-    expect(events.raised.map((raised) => raised.data.at)).toEqual([1_000_000]);
-    expect((await rows(db))[0]?.announced).toBe(true);
-  });
+      expect(events.raised.map((raised) => raised.data.at)).toEqual([1_000_000]);
+      expect((await rows(db))[0]?.announced).toBe(true);
+    },
+  );
 
   it("is tried again with the same eventId after a failed emit, without refusing the start", async () => {
     const db = await store();
@@ -155,12 +183,16 @@ describe("the event of an applied recovery", () => {
 
     await run(db, { recovery: passwordHash, events: broken, trigger: listening, logger });
     expect((await rows(db))[0]?.announced).toBe(false);
-    expect(logger.lines.join("\n")).toContain("authn/multi: the user.passwordSet event of a recovery could not be sent; the next start tries again");
+    expect(logger.lines.join("\n")).toContain(
+      "authn/multi: the user.passwordSet event of a recovery could not be sent; the next start tries again",
+    );
 
     const events = recordingBus();
     await run(db, { events, trigger: listening });
 
-    expect(events.raised.map((raised) => raised.data.eventId)).toEqual(broken.raised.map((raised) => raised.data.eventId));
+    expect(events.raised.map((raised) => raised.data.eventId)).toEqual(
+      broken.raised.map((raised) => raised.data.eventId),
+    );
     expect((await rows(db))[0]?.announced).toBe(true);
   });
 
@@ -221,7 +253,13 @@ describe("the event of an applied recovery", () => {
     let reads = 0;
     const unreadable: ReturnType<typeof createFakePersistence> = {
       ...db,
-      findMany: boundaryCast<Persistence["findMany"]>((...[collection, filter, options]: Parameters<Persistence["findMany"]>) => (collection === USERS && ++reads > 0 ? Promise.resolve(err(failure("TRANSIENT", "the accounts are locked"))) : db.findMany(collection, filter, options)), "host"),
+      findMany: boundaryCast<Persistence["findMany"]>(
+        (...[collection, filter, options]: Parameters<Persistence["findMany"]>) =>
+          collection === USERS && ++reads > 0
+            ? Promise.resolve(err(failure("TRANSIENT", "the accounts are locked")))
+            : db.findMany(collection, filter, options),
+        "host",
+      ),
     };
 
     await run(unreadable, { events, trigger: listening, logger });
@@ -232,7 +270,9 @@ describe("the event of an applied recovery", () => {
     expect(row?.announced).toBe(false);
     expect(typeof row?.userId).toBe("string");
     expect(logger.lines).toHaveLength(1);
-    expect(logger.lines[0]).toContain("authn/multi: could not read the accounts, so the user.passwordSet events of recoveries stay pending; the next start tries again");
+    expect(logger.lines[0]).toContain(
+      "authn/multi: could not read the accounts, so the user.passwordSet events of recoveries stay pending; the next start tries again",
+    );
     expect(logger.lines[0]).toContain('"error":"the accounts are locked","code":"TRANSIENT"');
     expect(logger.lines[0]).not.toContain(String(row?.userId));
   });
@@ -241,25 +281,63 @@ describe("the event of an applied recovery", () => {
     const db = await store();
     await run(db, { recovery: passwordHash });
     const [user] = expectOk(await db.findMany<{ id: string }>(USERS, {})).items;
-    const locked = err(failure("TRANSIENT", "store: could not answer", { cause: new Error("database is locked"), details: { reason: "storage-busy" } }));
+    const locked = err(
+      failure("TRANSIENT", "store: could not answer", {
+        cause: new Error("database is locked"),
+        details: { reason: "storage-busy" },
+      }),
+    );
     const written = async (broken: Partial<typeof db>) => {
       const logger = recordingLogger();
       await run({ ...db, ...broken }, { events: recordingBus(), trigger: listening, logger });
       return logger.lines;
     };
-    const cause = '"error":"store: could not answer","cause":"database is locked","code":"TRANSIENT","reason":"storage-busy"';
+    const cause =
+      '"error":"store: could not answer","cause":"database is locked","code":"TRANSIENT","reason":"storage-busy"';
 
-    const unread = await written({ findMany: boundaryCast<Persistence["findMany"]>((...[collection, filter, options]: Parameters<Persistence["findMany"]>) => (collection === RECOVERIES && "announced" in filter ? Promise.resolve(locked) : db.findMany(collection, filter, options)), "host") });
-    expect(unread).toEqual([expect.stringContaining("authn/multi: could not read the recoveries whose user.passwordSet event is still to be sent; the next start tries again")]);
+    const unread = await written({
+      findMany: boundaryCast<Persistence["findMany"]>(
+        (...[collection, filter, options]: Parameters<Persistence["findMany"]>) =>
+          collection === RECOVERIES && "announced" in filter
+            ? Promise.resolve(locked)
+            : db.findMany(collection, filter, options),
+        "host",
+      ),
+    });
+    expect(unread).toEqual([
+      expect.stringContaining(
+        "authn/multi: could not read the recoveries whose user.passwordSet event is still to be sent; the next start tries again",
+      ),
+    ]);
     expect(unread[0]).toContain(cause);
 
-    const unmarked = await written({ updateOne: boundaryCast<Persistence["updateOne"]>((...[collection, id, patch]: Parameters<Persistence["updateOne"]>) => (collection === RECOVERIES ? Promise.resolve(locked) : db.updateOne(collection, id, patch)), "host") });
-    expect(unmarked).toEqual([expect.stringContaining("authn/multi: sent the user.passwordSet event of a recovery but could not record that; the next start tries again")]);
+    const unmarked = await written({
+      updateOne: boundaryCast<Persistence["updateOne"]>(
+        (...[collection, id, patch]: Parameters<Persistence["updateOne"]>) =>
+          collection === RECOVERIES ? Promise.resolve(locked) : db.updateOne(collection, id, patch),
+        "host",
+      ),
+    });
+    expect(unmarked).toEqual([
+      expect.stringContaining(
+        "authn/multi: sent the user.passwordSet event of a recovery but could not record that; the next start tries again",
+      ),
+    ]);
     expect(unmarked[0]).toContain(cause);
 
     expectOk(await db.deleteOne(USERS, user?.id ?? ""));
-    const uncleared = await written({ updateMany: boundaryCast<Persistence["updateMany"]>((...[collection, filter, patch]: Parameters<Persistence["updateMany"]>) => (collection === RECOVERIES ? Promise.resolve(locked) : db.updateMany(collection, filter, patch)), "host") });
-    expect(uncleared).toEqual([expect.stringContaining("authn/multi: could not clear the recovery of a deleted account; the next start tries again")]);
+    const uncleared = await written({
+      updateMany: boundaryCast<Persistence["updateMany"]>(
+        (...[collection, filter, patch]: Parameters<Persistence["updateMany"]>) =>
+          collection === RECOVERIES ? Promise.resolve(locked) : db.updateMany(collection, filter, patch),
+        "host",
+      ),
+    });
+    expect(uncleared).toEqual([
+      expect.stringContaining(
+        "authn/multi: could not clear the recovery of a deleted account; the next start tries again",
+      ),
+    ]);
     expect(uncleared[0]).toContain(cause);
     expect(uncleared[0]).not.toContain(user?.id);
   });

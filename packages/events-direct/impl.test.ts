@@ -23,7 +23,9 @@ describe("events/direct relay reports: the map does not leak", () => {
   it("take() clears an existing entry, leaving nothing for the sweep", () => {
     const reports = createRelayReports();
     reports.record("run-1", { event: "x", pipeline: "p1", status: "done", attempts: 1, dead: false, error: null });
-    expect(reports.take("run-1")).toEqual([{ event: "x", pipeline: "p1", status: "done", attempts: 1, dead: false, error: null }]);
+    expect(reports.take("run-1")).toEqual([
+      { event: "x", pipeline: "p1", status: "done", attempts: 1, dead: false, error: null },
+    ]);
     expect(reports.take("run-1")).toBeUndefined();
   });
 

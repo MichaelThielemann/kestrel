@@ -9,7 +9,11 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, type Backup } from "./impl.ts";
-import { fileBirthMs, freshnessOf, markRestoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
+import {
+  fileBirthMs,
+  freshnessOf,
+  markRestoredThisBoot,
+} from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import module from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
@@ -73,7 +77,13 @@ function skippedConfig(file: string) {
 
 function infoLogger(): { infos: { message: string; data?: Record<string, unknown> }[]; logger: Logger } {
   const infos: { message: string; data?: Record<string, unknown> }[] = [];
-  return { infos, logger: { ...silentLogger, info: (message, data) => infos.push(data === undefined ? { message } : { message, data }) } };
+  return {
+    infos,
+    logger: {
+      ...silentLogger,
+      info: (message, data) => infos.push(data === undefined ? { message } : { message, data }),
+    },
+  };
 }
 
 const dirs: string[] = [];
@@ -83,7 +93,12 @@ afterAll(async () => {
 
 describe("fileBirthMs", () => {
   it("returns the birth time in ms when it differs from the change time", () => {
-    expect(fileBirthMs("/irrelevant", () => ({ birthtimeNs: 1_700_000_000_123_000_000n, ctimeNs: 1_700_000_001_456_000_000n }))).toBe(1_700_000_000_123);
+    expect(
+      fileBirthMs("/irrelevant", () => ({
+        birthtimeNs: 1_700_000_000_123_000_000n,
+        ctimeNs: 1_700_000_001_456_000_000n,
+      })),
+    ).toBe(1_700_000_000_123);
   });
 
   it("returns 0 when the birth time is zero, the file system reports none at all", () => {
@@ -91,7 +106,12 @@ describe("fileBirthMs", () => {
   });
 
   it("returns 0 when the birth time equals the change time, the signature of a file system that fakes it from the change time", () => {
-    expect(fileBirthMs("/irrelevant", () => ({ birthtimeNs: 1_700_000_000_123_000_000n, ctimeNs: 1_700_000_000_123_000_000n }))).toBe(0);
+    expect(
+      fileBirthMs("/irrelevant", () => ({
+        birthtimeNs: 1_700_000_000_123_000_000n,
+        ctimeNs: 1_700_000_000_123_000_000n,
+      })),
+    ).toBe(0);
   });
 });
 
@@ -126,8 +146,14 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
     await writeFile(file, "live");
     if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
     let thrown: unknown;
     try {
       await module.setup(module.configSchema.parse(skippedConfig(file)), deps(blobs, dir, bootStartedAt));
@@ -149,12 +175,21 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
     await writeFile(file, "live");
     await writeFile(`${file}.restore-pending`, "staged");
     await writeFile(`${file}.restore-marker`, "backups/db");
-    const instance = boundaryCast<Backup>(await module.setup(module.configSchema.parse(skippedConfig(file)), deps(blobs, dir, bootStartedAt)), "host");
+    const instance = boundaryCast<Backup>(
+      await module.setup(module.configSchema.parse(skippedConfig(file)), deps(blobs, dir, bootStartedAt)),
+      "host",
+    );
     expect(instance.key).toBe("backups/db");
   });
 });
@@ -168,11 +203,22 @@ describe("checkSkippedRestore: the restore sidecar", () => {
     await writeFile(file, "live");
     markRestoredThisBoot(file, bootStartedAt);
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), blobs, logger, bootStartedAt, () => Date.now());
-    expect(infos).toEqual([{ message: "backup/blobstore: restore-on-start skipped", data: { file, reason: "file restored earlier in this boot" } }]);
+    expect(infos).toEqual([
+      {
+        message: "backup/blobstore: restore-on-start skipped",
+        data: { file, reason: "file restored earlier in this boot" },
+      },
+    ]);
   });
 
   it("ignores a sidecar left by a different boot and judges freshness normally", async () => {
@@ -183,9 +229,17 @@ describe("checkSkippedRestore: the restore sidecar", () => {
     await writeFile(file, "live");
     markRestoredThisBoot(file, bootStartedAt - 999_999);
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt, () => Date.now())).rejects.toThrow(/was created during this start-up/);
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
+    await expect(
+      checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt, () => Date.now()),
+    ).rejects.toThrow(/was created during this start-up/);
   });
 });
 
@@ -196,9 +250,17 @@ describe("checkSkippedRestore", () => {
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(/was created during this start-up/);
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
+    await expect(
+      checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now()),
+    ).rejects.toThrow(/was created during this start-up/);
   });
 
   it("logs and stays clean, with no blobstore call, when the stubbed birth time is before this boot's start", async () => {
@@ -208,7 +270,12 @@ describe("checkSkippedRestore", () => {
     await writeFile(file, "live");
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), failingBlobstore(), logger, Date.now() + 60_000, () => Date.now());
-    expect(infos).toEqual([{ message: "backup/blobstore: restore-on-start skipped", data: { file, reason: "file present, older than this process" } }]);
+    expect(infos).toEqual([
+      {
+        message: "backup/blobstore: restore-on-start skipped",
+        data: { file, reason: "file present, older than this process" },
+      },
+    ]);
   });
 
   it("logs that the order is not checked when the birth time is unavailable, with no blobstore call, and stays clean", async () => {
@@ -218,7 +285,15 @@ describe("checkSkippedRestore", () => {
     await writeFile(file, "live");
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), failingBlobstore(), logger, Date.now(), () => 0);
-    expect(infos).toEqual([{ message: "backup/blobstore: restore-on-start skipped", data: { file, reason: "file present, birth time unavailable on this file system; the order is not checked here" } }]);
+    expect(infos).toEqual([
+      {
+        message: "backup/blobstore: restore-on-start skipped",
+        data: {
+          file,
+          reason: "file present, birth time unavailable on this file system; the order is not checked here",
+        },
+      },
+    ]);
   });
 
   it("stays quiet when no restore point exists, whatever the birth time", async () => {
@@ -229,7 +304,12 @@ describe("checkSkippedRestore", () => {
     const blobs = fakeBlobstore();
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), blobs, logger, Date.now() - 1000, () => Date.now());
-    expect(infos).toEqual([{ message: "backup/blobstore: restore-on-start skipped", data: { file, reason: "file present, no restore point" } }]);
+    expect(infos).toEqual([
+      {
+        message: "backup/blobstore: restore-on-start skipped",
+        data: { file, reason: "file present, no restore point" },
+      },
+    ]);
   });
 
   it("takes only the backup and its versions for a restore point, not a file of somebody else or a checksum without its backup", async () => {
@@ -241,7 +321,10 @@ describe("checkSkippedRestore", () => {
       const blobs = fakeBlobstore();
       const config = skippedConfig(file);
       await blobs.put(`${config.key}${stored}`, new Uint8Array([1]));
-      return checkSkippedRestore(config, blobs, silentLogger, Date.now() - 1000, () => Date.now()).then(() => null, (error: unknown) => error);
+      return checkSkippedRestore(config, blobs, silentLogger, Date.now() - 1000, () => Date.now()).then(
+        () => null,
+        (error: unknown) => error,
+      );
     };
     for (const other of [".old", ".2026-01-01", "-copy", "-sha256"]) expect(await check(other), other).toBeNull();
     for (const own of ["", ".2026-01-01T00-00-00-000Z"]) expect(await check(own), own).toBeInstanceOf(Error);
@@ -252,7 +335,9 @@ describe("checkSkippedRestore", () => {
     dirs.push(dir);
     const file = join(dir, "kestrel.db");
     await writeFile(file, "live");
-    await expect(checkSkippedRestore(skippedConfig(file), failingBlobstore(), silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(/could not check whether a restore point exists/);
+    await expect(
+      checkSkippedRestore(skippedConfig(file), failingBlobstore(), silentLogger, Date.now() - 1000, () => Date.now()),
+    ).rejects.toThrow(/could not check whether a restore point exists/);
   });
 
   it("uses the real fileBirthMs by default; nothing to assert where the file system reports none", async () => {
@@ -263,8 +348,16 @@ describe("checkSkippedRestore", () => {
     await writeFile(file, "live");
     if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
     const blobs = fakeBlobstore();
-    blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
-    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
-    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt)).rejects.toThrow(/was created during this start-up/);
+    blobs.blobs.set("backups/db", {
+      data: new TextEncoder().encode("from-backup"),
+      contentType: "application/octet-stream",
+    });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), {
+      data: checksumDocument(new TextEncoder().encode("from-backup")),
+      contentType: "application/json",
+    });
+    await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt)).rejects.toThrow(
+      /was created during this start-up/,
+    );
   });
 });

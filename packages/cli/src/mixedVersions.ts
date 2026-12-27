@@ -36,7 +36,11 @@ function versionBelowHost(root: string, hostPackage: string, name: string): stri
  * brings its backend modules in transitively and loads that copy; the manifest's version is the
  * fallback. A module without any version, and every module outside `BACKEND_PACKAGE_NAMES`, does not count.
  */
-export function mixedVersionProblems(input: { root: string; hostPackage?: string; manifest?: Manifest }): HostProblem[] {
+export function mixedVersionProblems(input: {
+  root: string;
+  hostPackage?: string;
+  manifest?: Manifest;
+}): HostProblem[] {
   const { manifest } = input;
   if (manifest === undefined) return [];
   const problems: HostProblem[] = [];
@@ -44,10 +48,17 @@ export function mixedVersionProblems(input: { root: string; hostPackage?: string
   for (const mod of manifest.modules) {
     const name = packageNameOf(mod.use);
     if (!BACKEND_PACKAGE_NAMES.includes(name) || seen.has(name)) continue;
-    const version = (input.hostPackage === undefined ? null : versionBelowHost(input.root, input.hostPackage, name)) ?? mod.version;
+    const version =
+      (input.hostPackage === undefined ? null : versionBelowHost(input.root, input.hostPackage, name)) ?? mod.version;
     if (version === null || version === manifest.core.version) continue;
     seen.add(name);
-    problems.push({ code: "mixed-versions", severity: "warning", owner: "kestrel", module: name, reason: `${name} ${version} is installed next to @michaelthielemann/kestrel ${manifest.core.version}; the packages are released together, so update them to the same version` });
+    problems.push({
+      code: "mixed-versions",
+      severity: "warning",
+      owner: "kestrel",
+      module: name,
+      reason: `${name} ${version} is installed next to @michaelthielemann/kestrel ${manifest.core.version}; the packages are released together, so update them to the same version`,
+    });
   }
   return problems;
 }

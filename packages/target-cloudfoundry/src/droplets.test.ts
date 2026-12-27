@@ -28,7 +28,11 @@ afterEach(async () => {
 });
 
 function target(redact?: (text: string) => string): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now, ...(redact === undefined ? {} : { redact }) }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
+  return cloudFoundryTarget(
+    { app: API.name, org: "example-org", space: "dev" },
+    { root, clock: Date.now, ...(redact === undefined ? {} : { redact }) },
+    { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] },
+  );
 }
 
 describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000 }, () => {
@@ -39,10 +43,16 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     fake.addDroplet(cf.app(OTHER.name), { current: true });
     const t = await target();
     const droplets = await t.listDroplets();
-    expect(droplets.map((d) => [d.guid, d.current])).toEqual([[first.guid, false], [second.guid, true]]);
+    expect(droplets.map((d) => [d.guid, d.current])).toEqual([
+      [first.guid, false],
+      [second.guid, true],
+    ]);
     expect(droplets[0]?.createdAt).toBeLessThan(droplets[1]?.createdAt ?? 0);
     const revisions = await t.listRevisions();
-    expect(revisions.map((r) => [r.version, r.droplet])).toEqual([[1, first.guid], [2, second.guid]]);
+    expect(revisions.map((r) => [r.version, r.droplet])).toEqual([
+      [1, first.guid],
+      [2, second.guid],
+    ]);
   });
 
   it("deletes an old droplet, and refuses the current droplet and a droplet of another app", async () => {
@@ -68,7 +78,9 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     fake.addDroplet(app, { current: true });
     const t = await target();
     cf.htmlPaths.set(`/v3/droplets/${old.guid}`, 3);
-    await expect(t.deleteDroplet(old.guid)).rejects.toThrow(`cf curl /v3/droplets/${old.guid} answered no JSON: "<!DOCTYPE html>`);
+    await expect(t.deleteDroplet(old.guid)).rejects.toThrow(
+      `cf curl /v3/droplets/${old.guid} answered no JSON: "<!DOCTYPE html>`,
+    );
     expect(cf.calls.filter((call) => call.includes("DELETE"))).toHaveLength(1);
   });
 
@@ -77,13 +89,21 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     const old = fake.addDroplet(app, { current: true });
     fake.addDroplet(app, { current: true });
     const t = await target((text) => text.replaceAll("first line\nsecond line", "[redacted]"));
-    cf.routes.unshift(({ url, method }) => (url.pathname === `/v3/droplets/${old.guid}` && method === "DELETE" ? { code: 0, stdout: "<p>first line\nsecond line</p>", stderr: "" } : undefined));
+    cf.routes.unshift(({ url, method }) =>
+      url.pathname === `/v3/droplets/${old.guid}` && method === "DELETE"
+        ? { code: 0, stdout: "<p>first line\nsecond line</p>", stderr: "" }
+        : undefined,
+    );
     await expect(t.deleteDroplet(old.guid)).rejects.toThrow('answered no JSON: "<p>[redacted]</p>"');
   });
 
   it("saves a droplet's bits into a file only this user can read and uploads them again as a new staged droplet", async () => {
     const app = cf.app(API.name);
-    const old = fake.addDroplet(app, { current: true, bits: "the old release", processTypes: { web: "node server.mjs" } });
+    const old = fake.addDroplet(app, {
+      current: true,
+      bits: "the old release",
+      processTypes: { web: "node server.mjs" },
+    });
     fake.addDroplet(app, { current: true });
     const t = await target();
     const file = join(root, "droplet.bin");
@@ -94,7 +114,12 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
 
     const restored = (await t.restoreDroplet?.(file)) ?? "";
     expect(restored).not.toBe(old.guid);
-    expect(fake.droplets.get(restored)).toMatchObject({ app: API.guid, state: "STAGED", bits: "the old release", processTypes: { web: "node server.mjs" } });
+    expect(fake.droplets.get(restored)).toMatchObject({
+      app: API.guid,
+      state: "STAGED",
+      bits: "the old release",
+      processTypes: { web: "node server.mjs" },
+    });
     expect(cf.app(API.name).droplet).not.toBe(restored);
     for (const call of cf.calls) expect(call.join(" ")).not.toContain("the old release");
   });
@@ -108,7 +133,9 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     fake.failUploads = "invalid droplet archive\ntoken: Pl4nted";
     const refused = t.restoreDroplet?.(file);
     await expect(refused).rejects.toMatchObject({ exitCode: 1, output: "invalid droplet archive token: [redacted]" });
-    await expect(refused).rejects.toThrow(/^the uploaded droplet \S+ of site-api ended in state FAILED, so the platform cannot start it$/);
+    await expect(refused).rejects.toThrow(
+      /^the uploaded droplet \S+ of site-api ended in state FAILED, so the platform cannot start it$/,
+    );
   });
 
   it("masks a secret of the run in what the platform says about a refused droplet", async () => {
@@ -146,7 +173,11 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     fake.downloads = false;
     const t = await target();
     await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toMatchObject({ exitCode: 1 });
-    await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toThrow(`downloading the bits of droplet ${old.guid}`);
-    await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toMatchObject({ output: "Downloading droplets is not supported by this platform" });
+    await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toThrow(
+      `downloading the bits of droplet ${old.guid}`,
+    );
+    await expect(t.saveDroplet?.(old.guid, join(root, "droplet.bin"))).rejects.toMatchObject({
+      output: "Downloading droplets is not supported by this platform",
+    });
   });
 });

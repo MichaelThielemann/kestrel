@@ -30,10 +30,13 @@ function corrected(value: unknown, place: Place | undefined, tell: Tell | undefi
   }
   if (Array.isArray(value)) return value.map((item, key) => corrected(item, { within: place, key }, tell));
   if (!isPlain(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, corrected(item, { within: place, key }, tell)]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, corrected(item, { within: place, key }, tell)]),
+  );
 }
 
-const correctIn = <T>(value: T, place?: Place, tell?: Tell): T => (nestsTooDeep(value) || storable(value) ? value : boundaryCast<T>(corrected(value, place, tell), "host"));
+const correctIn = <T>(value: T, place?: Place, tell?: Tell): T =>
+  nestsTooDeep(value) || storable(value) ? value : boundaryCast<T>(corrected(value, place, tell), "host");
 
 const CHANGES: CorrectedValue["changes"] = ["control-characters"];
 
@@ -43,7 +46,9 @@ const CHANGES: CorrectedValue["changes"] = ["control-characters"];
  */
 export function correctText(text: string): CorrectedValue {
   const value = withoutUnstorableCharacters(text);
-  return value === text ? { value, changes: [] } : { value, changes: CHANGES, removed: removedCharacters(unstorableCharactersIn(text)) };
+  return value === text
+    ? { value, changes: [] }
+    : { value, changes: CHANGES, removed: removedCharacters(unstorableCharactersIn(text)) };
 }
 
 /** `value` with {@link correctText} applied to every text in it, however deep it stands, and the corrected ones with their places below the JSON Pointer `path`. The names of members stay, and so does a value that is no JSON, and one over `JSON_DEPTH_LIMIT` of `helpers/json-depth`, which no write takes. */
@@ -62,7 +67,10 @@ export function storableTexts<T>(value: T): T {
  * {@link noteCorrections} notes it, about `document` in the run of an import. A value only the query carries is no text
  * to store and stays, and so do the members in `except`, which the caller corrects by another rule.
  */
-export function correctSentTexts(ctx: Context, { except = [], document }: { except?: readonly string[]; document?: string } = {}): Context {
+export function correctSentTexts(
+  ctx: Context,
+  { except = [], document }: { except?: readonly string[]; document?: string } = {},
+): Context {
   const notes = correctionNotes(ctx, document);
   const payload = Object.fromEntries(
     Object.entries(ctx.payload).map(([key, value]) => {

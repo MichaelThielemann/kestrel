@@ -21,26 +21,63 @@ interface Kept {
   schema: Record<string, unknown>;
 }
 
-async function booted(content: Content, migrate?: () => Migrations, { db, schema }: Kept = { db: soleStore(), schema: {} }): Promise<Kestrel> {
+async function booted(
+  content: Content,
+  migrate?: () => Migrations,
+  { db, schema }: Kept = { db: soleStore(), schema: {} },
+): Promise<Kestrel> {
   const media = createFakeMedia();
   const configSchema = z.object({}).strict();
   const kestrel = await boot({
     config: {
       http: { port: 0, host: "127.0.0.1" },
-      modules: [{ use: "store", config: {} }, { use: "content", config: {} }, { use: "media", config: {} }, { use: "references", config: { targets, schemas: { "pages.body": schema } } }, ...(migrate === undefined ? [] : [{ use: "migrations", config: {} }])],
+      modules: [
+        { use: "store", config: {} },
+        { use: "content", config: {} },
+        { use: "media", config: {} },
+        { use: "references", config: { targets, schemas: { "pages.body": schema } } },
+        ...(migrate === undefined ? [] : [{ use: "migrations", config: {} }]),
+      ],
       triggers: [
         { http: "GET /used/:id", pipeline: "used" },
         { http: "DELETE /files/:id", pipeline: "removeFile" },
       ],
     },
     modules: {
-      store: defineModule({ name: "persistence/test", provides: [PERSISTENCE], requires: [], configSchema, setup: async () => db }),
-      content: defineModule({ name: "content/test", provides: [CONTENT], requires: [], configSchema, setup: async () => content }),
-      media: defineModule({ name: "media/test", provides: [MEDIA], requires: [], configSchema, setup: async () => media }),
+      store: defineModule({
+        name: "persistence/test",
+        provides: [PERSISTENCE],
+        requires: [],
+        configSchema,
+        setup: async () => db,
+      }),
+      content: defineModule({
+        name: "content/test",
+        provides: [CONTENT],
+        requires: [],
+        configSchema,
+        setup: async () => content,
+      }),
+      media: defineModule({
+        name: "media/test",
+        provides: [MEDIA],
+        requires: [],
+        configSchema,
+        setup: async () => media,
+      }),
       references,
-      migrations: defineModule({ name: "migrations/test", provides: [MIGRATIONS], requires: [CONTENT], configSchema, setup: async () => migrate?.() ?? Promise.reject(new Error("not configured")) }),
+      migrations: defineModule({
+        name: "migrations/test",
+        provides: [MIGRATIONS],
+        requires: [CONTENT],
+        configSchema,
+        setup: async () => migrate?.() ?? Promise.reject(new Error("not configured")),
+      }),
     },
-    pipelines: [definePipeline({ name: "used", steps: ["references.referrers:media"] }), definePipeline({ name: "removeFile", steps: ["references.guard:media"] })],
+    pipelines: [
+      definePipeline({ name: "used", steps: ["references.referrers:media"] }),
+      definePipeline({ name: "removeFile", steps: ["references.guard:media"] }),
+    ],
     logger: silentLogger,
   });
   closers.push(() => kestrel.stop());
@@ -76,15 +113,25 @@ describe("a server whose reference index has to be built", () => {
 
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({ ok: true, restartRequired: false, progress: [{ what: "reference index", percent: 50 }] });
+    expect(await health.json()).toEqual({
+      ok: true,
+      restartRequired: false,
+      progress: [{ what: "reference index", percent: 50 }],
+    });
 
     const refused = await fetch(`${base}/used/m1`);
     expect(refused.status).toBe(503);
     expect(refused.headers.get("retry-after")).toBe("5");
-    expect(await refused.json()).toMatchObject({ code: "TRANSIENT", retryable: true, details: { reason: "reference-index-building", done: 20, total: 40 } });
+    expect(await refused.json()).toMatchObject({
+      code: "TRANSIENT",
+      retryable: true,
+      details: { reason: "reference-index-building", done: 20, total: 40 },
+    });
 
     gate.open();
-    await vi.waitFor(async () => expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false }));
+    await vi.waitFor(async () =>
+      expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false }),
+    );
     const used = await fetch(`${base}/used/m1`);
     expect(used.status).toBe(200);
     expect(await used.json()).toMatchObject({ referrers: expect.objectContaining({ length: 40 }) as unknown });
@@ -97,12 +144,26 @@ describe("a server whose reference index has to be built", () => {
     const db = soleStore();
     const answers: number[] = [];
     for (const size of [{ enum: ["s", "l"] }, { const: "s" }]) {
-      const image = { type: "object", properties: { type: { const: "image" }, size, file: { type: "string", "x-kestrel-ref": "media" } } };
-      const kestrel = await booted(content, undefined, { db, schema: { type: "array", items: { oneOf: [image, { type: "object", properties: { type: { const: "note" } } }] } } });
+      const image = {
+        type: "object",
+        properties: { type: { const: "image" }, size, file: { type: "string", "x-kestrel-ref": "media" } },
+      };
+      const kestrel = await booted(content, undefined, {
+        db,
+        schema: {
+          type: "array",
+          items: { oneOf: [image, { type: "object", properties: { type: { const: "note" } } }] },
+        },
+      });
       const { http } = await kestrel.start();
       const base = `http://127.0.0.1:${http?.port ?? 0}`;
-      await vi.waitFor(async () => expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false }));
-      answers.push((await fetch(`${base}/files/m9`, { method: "DELETE" })).status, (await fetch(`${base}/files/m8`, { method: "DELETE" })).status);
+      await vi.waitFor(async () =>
+        expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false }),
+      );
+      answers.push(
+        (await fetch(`${base}/files/m9`, { method: "DELETE" })).status,
+        (await fetch(`${base}/files/m8`, { method: "DELETE" })).status,
+      );
       await kestrel.stop();
     }
     expect(answers).toEqual([409, 200, 409, 200]);
@@ -113,7 +174,11 @@ describe("a server whose reference index has to be built", () => {
     const kestrel = await booted(content, () => {
       for (const [id, doc] of docs) docs.set(id, { ...doc, hero: "m2" });
       const notNeeded = () => Promise.reject(new Error("not needed"));
-      return { list: async () => ok({ applied: [{ id: "move", appliedAt: 1, documents: 5, durationMs: 1 }], pending: [] }), check: notNeeded, apply: notNeeded };
+      return {
+        list: async () => ok({ applied: [{ id: "move", appliedAt: 1, documents: 5, durationMs: 1 }], pending: [] }),
+        check: notNeeded,
+        apply: notNeeded,
+      };
     });
     const used = await kestrel.run("used", { trigger: { kind: "http", name: "GET /used/:id" }, params: { id: "m2" } });
     expect(used.result).toMatchObject({ referrers: expect.objectContaining({ length: 5 }) as unknown });

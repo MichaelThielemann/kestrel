@@ -25,9 +25,12 @@ const config: KestrelConfigInput = {
   http: { ...boundaryCast<Record<string, unknown>>(loaded.http, "host"), port, host: "127.0.0.1" },
   modules: loaded.modules.map((entry) => {
     const own = boundaryCast<Record<string, unknown>>(entry.config, "host");
-    if (entry.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...entry, config: { ...own, file: join(dataDir, "kestrel.db") } };
-    if (entry.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...entry, config: { ...own, file: join(dataDir, "replication.db") } };
-    if (entry.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...entry, config: { ...own, root: join(dataDir, "blobs") } };
+    if (entry.use === "@michaelthielemann/kestrel-persistence-sqlite")
+      return { ...entry, config: { ...own, file: join(dataDir, "kestrel.db") } };
+    if (entry.use === "@michaelthielemann/kestrel-replication-sqlite")
+      return { ...entry, config: { ...own, file: join(dataDir, "replication.db") } };
+    if (entry.use === "@michaelthielemann/kestrel-blobstore-filesystem")
+      return { ...entry, config: { ...own, root: join(dataDir, "blobs") } };
     return entry;
   }),
 };
@@ -35,7 +38,10 @@ const modules = await loadModules(root, config);
 const pipelines = await loadPipelines(root, "pipelines");
 const kestrel = await boot({ config, modules: modules, pipelines, root, logger: consoleLogger });
 mkdirSync(dirname(openapiFile), { recursive: true });
-writeFileSync(openapiFile, JSON.stringify(generateOpenApi(kestrel, { title: "Kestrel reference instance", version: "0.0.0" })));
+writeFileSync(
+  openapiFile,
+  JSON.stringify(generateOpenApi(kestrel, { title: "Kestrel reference instance", version: "0.0.0" })),
+);
 await kestrel.start();
 
 const stop = (): void => {

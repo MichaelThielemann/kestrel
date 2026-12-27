@@ -8,7 +8,9 @@ describe("audit/persistence: anonymising while other entries come and go", () =>
   it("clears the user from every entry, although two are pruned and one is recorded meanwhile", async () => {
     const entry = (at: number) => ({ eventId: null, event: "auth.loggedIn", at, identityId: "u1", params: {} });
     const db = createFakePersistence();
-    const store = changedMeanwhile(db, COLLECTION, () => db.createOne(COLLECTION, { ...entry(5_000), id: "0", ip: null }));
+    const store = changedMeanwhile(db, COLLECTION, () =>
+      db.createOne(COLLECTION, { ...entry(5_000), id: "0", ip: null }),
+    );
     const audit = await createAuditPersistence(store.db, () => 5_000);
     for (let at = 1; at <= 230; at++) expectOk(await audit.record(entry(at)));
     store.start();

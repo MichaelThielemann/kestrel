@@ -26,7 +26,9 @@ export default {
 };
 `;
 
-const slowPersistence = (delayMs: number): string => `import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
+const slowPersistence = (
+  delayMs: number,
+): string => `import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 export default {
   ...persistence,
   async setup(config, deps) {
@@ -60,27 +62,72 @@ export default {
 };
 `;
 
-function project(label: string, extra: readonly Entry[], persistenceUse = PERSISTENCE_USE, mfaUse = "@michaelthielemann/kestrel-mfa-totp"): string {
+function project(
+  label: string,
+  extra: readonly Entry[],
+  persistenceUse = PERSISTENCE_USE,
+  mfaUse = "@michaelthielemann/kestrel-mfa-totp",
+): string {
   const dir = tempDir(label);
   symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
-  writeFileSync(join(dir, "failing-audit.js"), customAudit(`record: (ctx) => ctx.fail("TRANSIENT", "the audit store is full")`));
+  writeFileSync(
+    join(dir, "failing-audit.js"),
+    customAudit(`record: (ctx) => ctx.fail("TRANSIENT", "the audit store is full")`),
+  );
   writeFileSync(join(dir, "other-audit.js"), customAudit(""));
-  writeFileSync(join(dir, "throwing-audit.js"), customAudit(`record: () => { throw new Error("the audit disk is gone"); }`));
-  writeFileSync(join(dir, "silent-audit.js"), customAudit(`record: () => new Promise(() => { setInterval(() => {}, 1000); })`));
-  writeFileSync(join(dir, "stuck-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  teardown: () => new Promise(() => {}),`));
+  writeFileSync(
+    join(dir, "throwing-audit.js"),
+    customAudit(`record: () => { throw new Error("the audit disk is gone"); }`),
+  );
+  writeFileSync(
+    join(dir, "silent-audit.js"),
+    customAudit(`record: () => new Promise(() => { setInterval(() => {}, 1000); })`),
+  );
+  writeFileSync(
+    join(dir, "stuck-audit.js"),
+    customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  teardown: () => new Promise(() => {}),`),
+  );
   writeFileSync(join(dir, "slow-persistence.js"), slowPersistence(11_000));
-  writeFileSync(join(dir, "hanging-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  setup: () => new Promise(() => { setInterval(() => {}, 1000); }),`));
+  writeFileSync(
+    join(dir, "hanging-audit.js"),
+    customAudit(
+      `record: (ctx) => ({ ok: true, value: ctx })`,
+      `\n  setup: () => new Promise(() => { setInterval(() => {}, 1000); }),`,
+    ),
+  );
   writeFileSync(join(dir, "once-persistence.js"), secondSetupFails);
   writeFileSync(join(dir, "slow-mfa.js"), slowMfa);
-  writeFileSync(join(dir, "stuck-failing-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  attach: () => { throw new Error("attach refused"); },\n  teardown: () => ${HOLD},`));
+  writeFileSync(
+    join(dir, "stuck-failing-audit.js"),
+    customAudit(
+      `record: (ctx) => ({ ok: true, value: ctx })`,
+      `\n  attach: () => { throw new Error("attach refused"); },\n  teardown: () => ${HOLD},`,
+    ),
+  );
   const modules = [
     { use: persistenceUse, config: { file: "./data/kestrel.db" } },
-    { use: AUTHN_USE, config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
+    {
+      use: AUTHN_USE,
+      config: {
+        identifier: "username",
+        minPasswordLength: 8,
+        sessionTtlSeconds: 3600,
+        bootstrap: {
+          username: "admin",
+          passwordHash:
+            "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd",
+          roles: ["admin"],
+        },
+      },
+    },
     { use: mfaUse, config: { secretKey: "ab".repeat(32), requireEnrollmentCode: true } },
     ...extra,
   ];
-  writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
+  writeFileSync(
+    join(dir, "kestrel.config.ts"),
+    `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`,
+  );
   return dir;
 }
 
@@ -90,7 +137,18 @@ async function stored(dir: string): Promise<{ rows: Record<string, unknown>[]; a
   try {
     const config = await loadConfig(join(dir, "kestrel.config.ts"));
     const modules = await loadModules(dir, config);
-    const server = await boot({ config: { ...config, modules: config.modules.filter((m) => m.use === PERSISTENCE_USE || m.use === "./slow-persistence.js" || m.use === AUTHN_USE) }, modules, pipelines: [], root: dir, logger: silentLogger });
+    const server = await boot({
+      config: {
+        ...config,
+        modules: config.modules.filter(
+          (m) => m.use === PERSISTENCE_USE || m.use === "./slow-persistence.js" || m.use === AUTHN_USE,
+        ),
+      },
+      modules,
+      pipelines: [],
+      root: dir,
+      logger: silentLogger,
+    });
     try {
       const db = server.contracts.get(PERSISTENCE);
       await createAuditPersistence(db);
@@ -107,7 +165,8 @@ async function stored(dir: string): Promise<{ rows: Record<string, unknown>[]; a
   }
 }
 
-const setPassword = (dir: string, password = PASSWORD, name = "admin") => runWithInput(["user", "set-password", name], `${password}\n`, dir);
+const setPassword = (dir: string, password = PASSWORD, name = "admin") =>
+  runWithInput(["user", "set-password", name], `${password}\n`, dir);
 const resetMfa = (dir: string) => runWithInput(["user", "reset-mfa", "admin"], "", dir);
 
 const COMMANDS = [
@@ -185,7 +244,9 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("sessions are ended");
         if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
-        expect(result.stderr).toContain(`${done}, but the audit entry was not confirmed within 5 s; it may still have been written`);
+        expect(result.stderr).toContain(
+          `${done}, but the audit entry was not confirmed within 5 s; it may still have been written`,
+        );
         expect(result.stderr).not.toContain("no audit entry was written");
       } finally {
         removeDir(dir);
@@ -199,7 +260,9 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("recorded in the audit log");
         if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
-        expect(result.stderr).toContain("audit/custom did not shut down within 5 s; the command ends without waiting for it");
+        expect(result.stderr).toContain(
+          "audit/custom did not shut down within 5 s; the command ends without waiting for it",
+        );
       } finally {
         removeDir(dir);
       }
@@ -214,7 +277,9 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("sessions are ended");
         if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
-        expect(result.stderr).toContain(`${done}, but no audit entry was written: boot failed in audit/custom: setup() threw: it did not finish within 10 s`);
+        expect(result.stderr).toContain(
+          `${done}, but no audit entry was written: boot failed in audit/custom: setup() threw: it did not finish within 10 s`,
+        );
         expect(readdirSync(join(dir, "data")).filter((file) => file.includes("lock"))).toEqual([]);
       } finally {
         removeDir(dir);
@@ -286,7 +351,11 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
   it("prints what it always printed without an audit module", async () => {
     const dir = project("audit-absent", []);
     try {
-      expect(await setPassword(dir)).toEqual({ code: 0, stdout: 'password set for "admin"; its sessions are ended\n', stderr: "" });
+      expect(await setPassword(dir)).toEqual({
+        code: 0,
+        stdout: 'password set for "admin"; its sessions are ended\n',
+        stderr: "",
+      });
     } finally {
       removeDir(dir);
     }

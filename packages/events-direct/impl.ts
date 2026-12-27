@@ -1,4 +1,9 @@
-import { eventOrigin, failedRunData, failedRunLine, withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
+import {
+  eventOrigin,
+  failedRunData,
+  failedRunLine,
+  withEventIdentity,
+} from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { DeliveryStatus, RelayEntry } from "@michaelthielemann/kestrel-contracts/events.steps";
 import type { ContextInput } from "@michaelthielemann/kestrel/context";
@@ -100,7 +105,11 @@ export function holdEvents(events: Events, names: readonly string[], logger: Log
         held.push({ name, data: withEventIdentity(name, data) });
         return;
       }
-      if (overflowed.size === 0) logWarn(logger, `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`);
+      if (overflowed.size === 0)
+        logWarn(
+          logger,
+          `events/direct: holds ${HELD_LIMIT} events raised before start(), further ones are dropped, the first one "${name}"`,
+        );
       overflowed.set(name, (overflowed.get(name) ?? 0) + 1);
     }),
   );
@@ -126,14 +135,27 @@ export function holdEvents(events: Events, names: readonly string[], logger: Log
  * those pipelines one event at a time; what is left of it when the returned stop function runs is dropped
  * with one `warn` naming the events.
  */
-export function startEventTriggers(events: Events, entries: readonly EventEntry[], run: Runner, logger: Logger, reports?: RelayReports, dead?: DeadDeliveries, backlog: readonly HeldEvent[] = []): () => void {
+export function startEventTriggers(
+  events: Events,
+  entries: readonly EventEntry[],
+  run: Runner,
+  logger: Logger,
+  reports?: RelayReports,
+  dead?: DeadDeliveries,
+  backlog: readonly HeldEvent[] = [],
+): () => void {
   const pipelinesByEvent = new Map<string, string[]>();
   for (const entry of entries) {
     const pipelines = pipelinesByEvent.get(entry.event) ?? [];
     pipelines.push(entry.pipeline);
     pipelinesByEvent.set(entry.event, pipelines);
   }
-  const deliver = async (name: string, data: EventData, pipelines: readonly string[], report: RelayReports | undefined): Promise<void> => {
+  const deliver = async (
+    name: string,
+    data: EventData,
+    pipelines: readonly string[],
+    report: RelayReports | undefined,
+  ): Promise<void> => {
     const payload = withEventIdentity(name, data);
     const origin = eventOrigin(payload);
     const input: ContextInput = { trigger: { kind: "event", name }, payload, ...origin };
@@ -143,26 +165,59 @@ export function startEventTriggers(events: Events, entries: readonly EventEntry[
       try {
         const res = await run(pipeline, input);
         const failed = res.status >= 400;
-        if (failed && res.status < 500) logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, { ...origin, pipeline, ...failedRunLine(failedRunData(res)) });
+        if (failed && res.status < 500)
+          logger.error(`event "${name}" pipeline "${pipeline}" ended with ${res.status}`, {
+            ...origin,
+            pipeline,
+            ...failedRunLine(failedRunData(res)),
+          });
         if (failed) dead?.record();
-        if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: failed ? "error" : "done", attempts: 1, dead: failed, error: failed ? (res.error ?? res.code ?? `status ${res.status}`) : null });
+        if (runId !== undefined)
+          report?.record(runId, {
+            event: name,
+            pipeline,
+            status: failed ? "error" : "done",
+            attempts: 1,
+            dead: failed,
+            error: failed ? (res.error ?? res.code ?? `status ${res.status}`) : null,
+          });
       } catch (error) {
         const type = thrownName(error);
-        logger.error(`event "${name}" pipeline "${pipeline}" threw ${type}`, { ...origin, pipeline, ...errorData(error) });
+        logger.error(`event "${name}" pipeline "${pipeline}" threw ${type}`, {
+          ...origin,
+          pipeline,
+          ...errorData(error),
+        });
         dead?.record();
-        if (runId !== undefined) report?.record(runId, { event: name, pipeline, status: "error", attempts: 1, dead: true, error: `${pipeline}: unexpected ${type}` });
+        if (runId !== undefined)
+          report?.record(runId, {
+            event: name,
+            pipeline,
+            status: "error",
+            attempts: 1,
+            dead: true,
+            error: `${pipeline}: unexpected ${type}`,
+          });
         thrown.push(error);
       }
     }
-    if (thrown.length > 0) throw thrown.length === 1 ? thrown[0] : new AggregateError(thrown, `events/direct: ${thrown.length} pipeline(s) threw for "${name}"`);
+    if (thrown.length > 0)
+      throw thrown.length === 1
+        ? thrown[0]
+        : new AggregateError(thrown, `events/direct: ${thrown.length} pipeline(s) threw for "${name}"`);
   };
-  const offs = [...pipelinesByEvent].map(([event, pipelines]) => events.on(event, (name, data) => deliver(name, data, pipelines, reports)));
+  const offs = [...pipelinesByEvent].map(([event, pipelines]) =>
+    events.on(event, (name, data) => deliver(name, data, pipelines, reports)),
+  );
   let stopped = false;
   const drain = async (): Promise<void> => {
     for (const [index, { name, data }] of backlog.entries()) {
       if (stopped) {
         const left = backlog.slice(index).map((event) => event.name);
-        logWarn(logger, `events/direct: stopped, dropped ${left.length} event(s) raised before start(): ${countedNames(left)}`);
+        logWarn(
+          logger,
+          `events/direct: stopped, dropped ${left.length} event(s) raised before start(): ${countedNames(left)}`,
+        );
         return;
       }
       try {

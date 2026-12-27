@@ -35,7 +35,10 @@ export interface PublishedInstance {
 /** What an app's start and stop use of the published package's module: setup, attach and teardown, as the app host calls them. */
 export interface PublishedModule {
   configSchema: { parse(value: unknown): unknown };
-  setup(config: unknown, deps: { get(token: unknown): unknown; logger: PublishedLogger; bootStartedAt: number }): Promise<PublishedInstance>;
+  setup(
+    config: unknown,
+    deps: { get(token: unknown): unknown; logger: PublishedLogger; bootStartedAt: number },
+  ): Promise<PublishedInstance>;
   attach?(instance: PublishedInstance, kestrel: { describe(): { pipelines: [] } }): unknown;
   teardown(instance: PublishedInstance): Promise<void>;
 }
@@ -52,25 +55,54 @@ export interface PublishedLogger {
 export interface PublishedReplication {
   version: string;
   module: PublishedModule;
-  restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string): Promise<Result<{ generation: string; at: number }, KestrelError>>;
+  restoreFromBlobs(
+    blobs: Blobstore,
+    prefix: string,
+    target: { generation?: string; at?: number },
+    outFile: string,
+  ): Promise<Result<{ generation: string; at: number }, KestrelError>>;
   createReplicationSqlite(config: ReplicationSettings, blobs: Blobstore): PublishedInstance;
 }
 
-const SILENT: PublishedLogger = { step: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
+const SILENT: PublishedLogger = {
+  step: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+};
 
 /** Loads the replication package installed under `dir` and refuses one whose version is not the previous-release fixture's. */
 export async function loadPublishedReplication(dir: string): Promise<PublishedReplication> {
   const root = join(dir, "node_modules", "@michaelthielemann", "kestrel-replication-sqlite");
-  const version = boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(root, "package.json"), "utf8")), "json").version;
-  if (version !== previousRelease.version) throw new Error(`${root} holds version ${version}, the fixture was written by ${previousRelease.version}`);
+  const version = boundaryCast<{ version: string }>(
+    JSON.parse(readFileSync(join(root, "package.json"), "utf8")),
+    "json",
+  ).version;
+  if (version !== previousRelease.version)
+    throw new Error(`${root} holds version ${version}, the fixture was written by ${previousRelease.version}`);
   const impl: unknown = await import(pathToFileURL(join(root, "dist", "impl.js")).href);
   const loaded: unknown = await import(pathToFileURL(join(root, "dist", "module.js")).href);
   const restore: unknown = typeof impl === "object" && impl !== null ? Reflect.get(impl, "restoreFromBlobs") : null;
-  const create: unknown = typeof impl === "object" && impl !== null ? Reflect.get(impl, "createReplicationSqlite") : null;
-  const replicationModule: unknown = typeof loaded === "object" && loaded !== null ? Reflect.get(loaded, "default") : null;
-  if (typeof restore !== "function" || typeof create !== "function") throw new Error(`${root} exports no restoreFromBlobs and createReplicationSqlite`);
-  if (typeof replicationModule !== "object" || replicationModule === null || typeof Reflect.get(replicationModule, "setup") !== "function" || typeof Reflect.get(replicationModule, "teardown") !== "function") throw new Error(`${root} has no module with setup and teardown`);
-  return { version, ...boundaryCast<Omit<PublishedReplication, "version">>({ module: replicationModule, restoreFromBlobs: restore, createReplicationSqlite: create }, "host") };
+  const create: unknown =
+    typeof impl === "object" && impl !== null ? Reflect.get(impl, "createReplicationSqlite") : null;
+  const replicationModule: unknown =
+    typeof loaded === "object" && loaded !== null ? Reflect.get(loaded, "default") : null;
+  if (typeof restore !== "function" || typeof create !== "function")
+    throw new Error(`${root} exports no restoreFromBlobs and createReplicationSqlite`);
+  if (
+    typeof replicationModule !== "object" ||
+    replicationModule === null ||
+    typeof Reflect.get(replicationModule, "setup") !== "function" ||
+    typeof Reflect.get(replicationModule, "teardown") !== "function"
+  )
+    throw new Error(`${root} has no module with setup and teardown`);
+  return {
+    version,
+    ...boundaryCast<Omit<PublishedReplication, "version">>(
+      { module: replicationModule, restoreFromBlobs: restore, createReplicationSqlite: create },
+      "host",
+    ),
+  };
 }
 
 /**
@@ -91,16 +123,19 @@ export class PublishedRuntimeApp implements Target {
   private readonly store: ObjectStore;
   private readonly published: PublishedReplication;
 
-  constructor(
-    store: ObjectStore,
-    published: PublishedReplication,
-  ) {
+  constructor(store: ObjectStore, published: PublishedReplication) {
     this.store = store;
     this.published = published;
   }
 
   async describe(): Promise<TargetFacts> {
-    return { kind: "fixture", packages: { ...previousRelease.packages, "@michaelthielemann/kestrel-replication-sqlite": this.published.version } };
+    return {
+      kind: "fixture",
+      packages: {
+        ...previousRelease.packages,
+        "@michaelthielemann/kestrel-replication-sqlite": this.published.version,
+      },
+    };
   }
 
   async status(): Promise<TargetStatus> {
@@ -115,7 +150,16 @@ export class PublishedRuntimeApp implements Target {
     const blobs = blobstoreOf(this.store);
     const newest = (await listGenerations(this.store, FIXTURE_REPLICA)).at(-1);
     const replication = this.published.module;
-    const config = replication.configSchema.parse({ file: this.file, prefix: FIXTURE_REPLICA, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true, allowConcurrentProcesses: true });
+    const config = replication.configSchema.parse({
+      file: this.file,
+      prefix: FIXTURE_REPLICA,
+      checkpointBytes: 4 * 1024 * 1024,
+      checkpointSeconds: 300,
+      snapshotSeconds: 86400,
+      retentionSeconds: 172800,
+      restoreOnStart: true,
+      allowConcurrentProcesses: true,
+    });
     this.instance = await replication.setup(config, { get: () => blobs, logger: SILENT, bootStartedAt: Date.now() });
     replication.attach?.(this.instance, { describe: () => ({ pipelines: [] }) });
     this.restoredFrom = existsSync(this.file) ? (newest?.name ?? null) : null;

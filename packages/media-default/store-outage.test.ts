@@ -9,12 +9,27 @@ import { err } from "@michaelthielemann/kestrel/result";
 import { createMediaDefault, type Config } from "./impl.ts";
 
 const FILES = 12;
-const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900_000, anonymousList: "ids" };
-const refusal = (fields: Record<string, unknown>) => storageFailure("store: could not write the file", Object.assign(new Error("refused"), fields));
+const CONFIG: Config = {
+  allowedTypes: ["*"],
+  deniedTypes: [],
+  maxBytes: 1000,
+  locales: [],
+  prefix: "media/",
+  publicPath: "/media",
+  publicCopy: { prefix: "site/" },
+  uploadStaleAfterMs: 900_000,
+  anonymousList: "ids",
+};
+const refusal = (fields: Record<string, unknown>) =>
+  storageFailure("store: could not write the file", Object.assign(new Error("refused"), fields));
 
 async function withoutCopies() {
   const store = createFakeBlobstore();
-  const state: { refused: KestrelError<"TRANSIENT"> | null; only: string; calls: number } = { refused: null, only: "", calls: 0 };
+  const state: { refused: KestrelError<"TRANSIENT"> | null; only: string; calls: number } = {
+    refused: null,
+    only: "",
+    calls: 0,
+  };
   const refuses = (key: string): KestrelError<"TRANSIENT"> | null => {
     if (state.refused === null || !key.startsWith("site/") || !key.includes(state.only)) return null;
     state.calls += 1;
@@ -32,10 +47,20 @@ async function withoutCopies() {
     },
   };
   const lines: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
-  const logger = { step: () => {}, info: () => {}, error: (message: string, data?: Record<string, unknown>) => { lines.push({ message, data }); } };
+  const logger = {
+    step: () => {},
+    info: () => {},
+    error: (message: string, data?: Record<string, unknown>) => {
+      lines.push({ message, data });
+    },
+  };
   const media = await createMediaDefault(CONFIG, blobs, createFakePersistence(), logger);
   const ids: string[] = [];
-  for (let i = 0; i < FILES; i += 1) ids.push(expectOk(await media.upload({ filename: `f${i}.png`, contentType: "image/png", data: new Uint8Array([1, 2, 3]) })).item.id);
+  for (let i = 0; i < FILES; i += 1)
+    ids.push(
+      expectOk(await media.upload({ filename: `f${i}.png`, contentType: "image/png", data: new Uint8Array([1, 2, 3]) }))
+        .item.id,
+    );
   const copies = async () => expectOk(await store.list("site/")).map((info) => info.key);
   const all = await copies();
   for (const key of all) expectOk(await store.remove(key));
@@ -51,12 +76,15 @@ describe("media.syncPublic while the store refuses to write", () => {
     expect(expectOk(await w.media.syncPublic())).toEqual({ written: FILES - 1, removed: 0, missing: 1 });
     expect(await w.copies()).toEqual(w.all.filter((key) => !key.includes(id)));
     expect(w.lines).toHaveLength(1);
-    expect(w.lines[0]).toMatchObject({ data: { id, error: "store: could not write the file: access denied", reason: "storage-access-denied" } });
+    expect(w.lines[0]).toMatchObject({
+      data: { id, error: "store: could not write the file: access denied", reason: "storage-access-denied" },
+    });
   });
 
   it("goes on past a foreign file it may not remove", async () => {
     const w = await withoutCopies();
-    for (const name of ["ghost-a", "ghost-b", "ghost-c"]) expectOk(await w.store.put(`site/media/${name}/x.png`, new Uint8Array([1])));
+    for (const name of ["ghost-a", "ghost-b", "ghost-c"])
+      expectOk(await w.store.put(`site/media/${name}/x.png`, new Uint8Array([1])));
     w.state.refused = refusal({ code: "EACCES" });
     w.state.only = "ghost-a";
     expect(expectOk(await w.media.syncPublic())).toEqual({ written: FILES, removed: 2, missing: 1 });

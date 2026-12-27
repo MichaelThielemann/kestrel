@@ -9,7 +9,10 @@ const model: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
   types: {
-    speakers: { kind: "multi", fields: { name: { type: "text", localized: true }, status: { type: "enum", options: ["draft", "published"] } } },
+    speakers: {
+      kind: "multi",
+      fields: { name: { type: "text", localized: true }, status: { type: "enum", options: ["draft", "published"] } },
+    },
     settings: { kind: "single", fields: { title: { type: "text", localized: true } } },
   },
 };
@@ -60,7 +63,12 @@ describe("content/default notes what it answers inside a read scope", () => {
       expectOk(await content.list("speakers"));
     });
     expect(reads[0]).toEqual({ kind: "query", type: "speakers", filter: {}, locale: "de" });
-    expect(reads.slice(1).map((r) => (r.kind === "document" ? r.id : "")).sort()).toEqual([ada.id, grace.id].sort());
+    expect(
+      reads
+        .slice(1)
+        .map((r) => (r.kind === "document" ? r.id : ""))
+        .sort(),
+    ).toEqual([ada.id, grace.id].sort());
   });
 
   it("the noted filter is a copy: changing the caller's object afterwards changes nothing", async () => {

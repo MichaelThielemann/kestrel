@@ -22,7 +22,10 @@ describe("resolveSchema", () => {
   });
 
   it("keeps keywords next to a $ref, over the target's", () => {
-    expect(resolveSchema(root, { $ref: "#/$defs/id", "x-marker": "media", type: "integer" })).toEqual({ type: "integer", "x-marker": "media" });
+    expect(resolveSchema(root, { $ref: "#/$defs/id", "x-marker": "media", type: "integer" })).toEqual({
+      type: "integer",
+      "x-marker": "media",
+    });
   });
 
   it("answers undefined for a remote ref, an unknown pointer, a cycle and a non-object", () => {
@@ -47,6 +50,13 @@ describe("typeTag and declaresType", () => {
   });
 
   it("names the JSON type of a value", () => {
-    expect([null, [], {}, "a", 1, true].map(jsonTypeOf)).toEqual(["null", "array", "object", "string", "number", "boolean"]);
+    expect([null, [], {}, "a", 1, true].map(jsonTypeOf)).toEqual([
+      "null",
+      "array",
+      "object",
+      "string",
+      "number",
+      "boolean",
+    ]);
   });
 });

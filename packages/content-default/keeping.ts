@@ -16,14 +16,25 @@ export interface KeepingOptions {
 }
 
 /** The refusal of a write to `type` because a value nests too deep, see `depthRefusal`. It names no field the write must leave as it is. */
-export function tooDeepRefusal(type: string, data: Readonly<Record<string, unknown>>, kept: KeptFields | undefined, fromTrash = false): KestrelError<"VALIDATION"> | undefined {
+export function tooDeepRefusal(
+  type: string,
+  data: Readonly<Record<string, unknown>>,
+  kept: KeptFields | undefined,
+  fromTrash = false,
+): KestrelError<"VALIDATION"> | undefined {
   const refusal = depthRefusal("content/default", type, data, fromTrash);
   const field = refusal?.details?.field;
   if (refusal === undefined || typeof field !== "string" || !isKept(kept, field)) return refusal;
-  return keptFailure("kept-invalid", fromTrash ? "content/default: the entry stays in the trash" : `${type}: nothing was written`, [field], { refusal: refusal.message });
+  return keptFailure(
+    "kept-invalid",
+    fromTrash ? "content/default: the entry stays in the trash" : `${type}: nothing was written`,
+    [field],
+    { refusal: refusal.message },
+  );
 }
 
-const listed = (errors: readonly FieldError[]): string => errors.map(({ field, message }) => `${field} ${message}`).join("; ");
+const listed = (errors: readonly FieldError[]): string =>
+  errors.map(({ field, message }) => `${field} ${message}`).join("; ");
 
 /** The refusal of a write to `type` for `errors`, naming each field. */
 export function fieldFailure(type: string, errors: FieldError[]): Err<KestrelError<"VALIDATION">> {
@@ -31,8 +42,20 @@ export function fieldFailure(type: string, errors: FieldError[]): Err<KestrelErr
 }
 
 /** {@link fieldFailure}, which names no field of `fields` the write must leave as it is. */
-export function refusedFields(type: string, fields: Readonly<Record<string, unknown>>, errors: FieldError[], kept: KeptFields | undefined): Err<KestrelError<"VALIDATION">> {
+export function refusedFields(
+  type: string,
+  fields: Readonly<Record<string, unknown>>,
+  errors: FieldError[],
+  kept: KeptFields | undefined,
+): Err<KestrelError<"VALIDATION">> {
   const hidden = errors.filter(({ field }) => Object.hasOwn(fields, field) && isKept(kept, field));
   if (hidden.length === 0) return fieldFailure(type, errors);
-  return err(keptFailure(hidden.every(({ message }) => message === "required") ? "kept-required" : "kept-invalid", `${type}: nothing was written`, hidden.map(({ field }) => field), { refusal: listed(hidden) }));
+  return err(
+    keptFailure(
+      hidden.every(({ message }) => message === "required") ? "kept-required" : "kept-invalid",
+      `${type}: nothing was written`,
+      hidden.map(({ field }) => field),
+      { refusal: listed(hidden) },
+    ),
+  );
 }

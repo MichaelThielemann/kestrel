@@ -31,18 +31,48 @@ function contentWith(body: unknown): Content {
 }
 
 const setup = (schema: Schema, body: unknown = null): References =>
-  createReferencesDefault({ targets: { pages: { content: "pages" } }, schemas: { "pages.body": { schema } } }, contentWith(body), createFakePersistence(), () => 1);
+  createReferencesDefault(
+    { targets: { pages: { content: "pages" } }, schemas: { "pages.body": { schema } } },
+    contentWith(body),
+    createFakePersistence(),
+    () => 1,
+  );
 
 const FOUND: Record<string, { schema: Schema; body: (id: string) => unknown }> = {
-  "a member of allOf": { schema: { allOf: [{ type: "object" }, { properties: { page } }] }, body: (id) => ({ page: id }) },
+  "a member of allOf": {
+    schema: { allOf: [{ type: "object" }, { properties: { page } }] },
+    body: (id) => ({ page: id }),
+  },
   prefixItems: { schema: { type: "array", prefixItems: [text, page] }, body: (id) => ["plain", id] },
-  patternProperties: { schema: { type: "object", patternProperties: { "^page_[a-z]+$": page } }, body: (id) => ({ page_a: id }) },
-  "additionalProperties for a member named like a method of every object": { schema: { type: "object", additionalProperties: page }, body: (id) => ({ constructor: id }) },
+  patternProperties: {
+    schema: { type: "object", patternProperties: { "^page_[a-z]+$": page } },
+    body: (id) => ({ page_a: id }),
+  },
+  "additionalProperties for a member named like a method of every object": {
+    schema: { type: "object", additionalProperties: page },
+    body: (id) => ({ constructor: id }),
+  },
   "the second branch of a type": { schema: { anyOf: [{ type: "string", maxLength: 3 }, page] }, body: (id) => id },
-  "a union by type for a value without one": { schema: { anyOf: [{ type: "object", properties: { type: { const: "link" }, page } }] }, body: (id) => ({ page: id }) },
-  "the target of a $ref that has properties beside it": { schema: { $ref: "#/$defs/base", properties: { title: text }, $defs: { base: { properties: { page } } } }, body: (id) => ({ page: id }) },
-  "a $ref to the whole schema": { schema: { type: "object", properties: { page, child: { $ref: "#" } } }, body: (id) => ({ child: { child: { page: id } } }) },
-  "a $ref to an anchor": { schema: { type: "object", properties: { page: { $ref: "#target" } }, $defs: { target: { $anchor: "target", ...page } } }, body: (id) => ({ page: id }) },
+  "a union by type for a value without one": {
+    schema: { anyOf: [{ type: "object", properties: { type: { const: "link" }, page } }] },
+    body: (id) => ({ page: id }),
+  },
+  "the target of a $ref that has properties beside it": {
+    schema: { $ref: "#/$defs/base", properties: { title: text }, $defs: { base: { properties: { page } } } },
+    body: (id) => ({ page: id }),
+  },
+  "a $ref to the whole schema": {
+    schema: { type: "object", properties: { page, child: { $ref: "#" } } },
+    body: (id) => ({ child: { child: { page: id } } }),
+  },
+  "a $ref to an anchor": {
+    schema: {
+      type: "object",
+      properties: { page: { $ref: "#target" } },
+      $defs: { target: { $anchor: "target", ...page } },
+    },
+    body: (id) => ({ page: id }),
+  },
 };
 
 describe("references in a composed schema", () => {
@@ -51,7 +81,9 @@ describe("references in a composed schema", () => {
       const refs = setup(schema, body(TARGET));
       expect(expectOk(await refs.index("pages", "from"))).toBe(1);
       expect(expectOk(await refs.referrers("pages", TARGET)).map(({ id }) => id)).toEqual(["from"]);
-      expect(expectOk(await refs.remap("pages", { body: body(TARGET) }, { [`pages:${TARGET}`]: NEXT })).data).toEqual({ body: body(NEXT) });
+      expect(expectOk(await refs.remap("pages", { body: body(TARGET) }, { [`pages:${TARGET}`]: NEXT })).data).toEqual({
+        body: body(NEXT),
+      });
     });
   }
 
@@ -61,14 +93,29 @@ describe("references in a composed schema", () => {
     ["a member that tells the branches apart moved to another branch", { type: "hero", size: "m", page: TARGET }],
   ])("are found in content saved before %s", async (_change, block) => {
     const hero = { type: "object", properties: { type: { const: "hero" }, size: { enum: ["s"] }, page } };
-    const large = { type: "object", properties: { type: { const: "hero" }, size: { enum: ["m"] } }, additionalProperties: false };
-    const refs = setup({ type: "array", items: { oneOf: [hero, large, { type: "object", properties: { type: { const: "note" }, text } }] } }, [block]);
+    const large = {
+      type: "object",
+      properties: { type: { const: "hero" }, size: { enum: ["m"] } },
+      additionalProperties: false,
+    };
+    const refs = setup(
+      {
+        type: "array",
+        items: { oneOf: [hero, large, { type: "object", properties: { type: { const: "note" }, text } }] },
+      },
+      [block],
+    );
     expect(expectOk(await refs.index("pages", "from"))).toBe(1);
     expect(expectOk(await refs.referrers("pages", TARGET)).map(({ id }) => id)).toEqual(["from"]);
   });
 
   it("are found also in an entry or a member a more specific schema describes, since it may have been saved before that one", async () => {
-    const schema = { type: "object", properties: { list: { prefixItems: [text], items: page } }, patternProperties: { "^plain_": text }, additionalProperties: page };
+    const schema = {
+      type: "object",
+      properties: { list: { prefixItems: [text], items: page } },
+      patternProperties: { "^plain_": text },
+      additionalProperties: page,
+    };
     expect(expectOk(await setup(schema, { list: ["a"], plain_a: "b" }).index("pages", "from"))).toBe(2);
   });
 });
@@ -92,21 +139,33 @@ describe("a reference at a place of a schema the index does not read", () => {
   }
 
   it("fails the setup for file types the check would not read", () => {
-    expect(() => setup({ type: "object", if: {}, then: { properties: { page: { ...page, "x-kestrel-accept": ["video/*"] } } } })).toThrow("x-kestrel-accept at #/then/properties/page is not read");
+    expect(() =>
+      setup({ type: "object", if: {}, then: { properties: { page: { ...page, "x-kestrel-accept": ["video/*"] } } } }),
+    ).toThrow("x-kestrel-accept at #/then/properties/page is not read");
   });
 
   it("fails the setup for a pattern of patternProperties that does not compile", () => {
-    expect(() => setup({ patternProperties: { "(?=a)": page } })).toThrow('the pattern "(?=a)" of patternProperties at # does not compile');
+    expect(() => setup({ patternProperties: { "(?=a)": page } })).toThrow(
+      'the pattern "(?=a)" of patternProperties at # does not compile',
+    );
   });
 
   it("accepts the condition itself, a $defs entry nothing names and the data of an example", () => {
-    const schema = { type: "object", properties: { page }, if: { properties: { page: { minLength: 1 } } }, then: { required: ["page"] }, examples: [page], $defs: { unused: { if: page } } };
+    const schema = {
+      type: "object",
+      properties: { page },
+      if: { properties: { page: { minLength: 1 } } },
+      then: { required: ["page"] },
+      examples: [page],
+      $defs: { unused: { if: page } },
+    };
     expect(() => setup(schema)).not.toThrow();
   });
 });
 
 describe("the extraction hash", () => {
-  const hash = (schema: Schema): string => extractionHash({ targets: { pages: { content: "pages" } }, schemas: { "pages.body": { schema } } }, model);
+  const hash = (schema: Schema): string =>
+    extractionHash({ targets: { pages: { content: "pages" } }, schemas: { "pages.body": { schema } } }, model);
 
   it("changes with a marker under prefixItems and patternProperties", () => {
     expect(hash({ prefixItems: [page] })).not.toBe(hash({ prefixItems: [text] }));
@@ -115,26 +174,41 @@ describe("the extraction hash", () => {
 
   it("changes with every keyword that changes what is found", () => {
     const ids = (schema: Schema, value: unknown): string => JSON.stringify(schemaRefPositions(schema, value));
-    const values = [{ type: "gone", size: "s", page: TARGET }, { type: "a", page: TARGET }, { page: TARGET }, [TARGET, TARGET], TARGET];
+    const values = [
+      { type: "gone", size: "s", page: TARGET },
+      { type: "a", page: TARGET },
+      { page: TARGET },
+      [TARGET, TARGET],
+      TARGET,
+    ];
     const branch = (type: Schema): Schema => ({ type: "object", properties: { type, page } });
     const sized = (sizes: string[]): Schema => ({ properties: { size: { enum: sizes } } });
     const pairs: Array<[Schema, Schema]> = [
       [{ oneOf: [branch({ const: "a" }), sized(["s"])] }, { oneOf: [branch({ const: "a" }), sized(["m"])] }],
       [{ oneOf: [branch({ const: "a" }), {}] }, { oneOf: [branch({ const: "b" }), {}] }],
       [{ anyOf: [{ ...branch({}), type: "object" }] }, { anyOf: [{ ...branch({}), type: "array" }] }],
-      [{ properties: { page: { $ref: "#a" }, x: { $anchor: "a", ...page } } }, { properties: { page: { $ref: "#a" }, x: { ...page }, y: { $anchor: "a" } } }],
+      [
+        { properties: { page: { $ref: "#a" }, x: { $anchor: "a", ...page } } },
+        { properties: { page: { $ref: "#a" }, x: { ...page }, y: { $anchor: "a" } } },
+      ],
       [{ prefixItems: [text, page] }, { prefixItems: [page] }],
       [{ items: page }, { prefixItems: [page] }],
       [{ additionalProperties: page }, { patternProperties: { "^k": page } }],
     ];
     for (const [before, after] of pairs) {
-      expect(values.some((value) => ids(before, value) !== ids(after, value)), JSON.stringify(after)).toBe(true);
+      expect(
+        values.some((value) => ids(before, value) !== ids(after, value)),
+        JSON.stringify(after),
+      ).toBe(true);
       expect(hash(before), JSON.stringify(after)).not.toBe(hash(after));
     }
   });
 
   it("changes with a marker a $ref leads to, wherever it is kept, and not with a title there", () => {
-    const kept = (target: Schema): Schema => ({ properties: { page: { $ref: "#/components/page" } }, components: { page: target } });
+    const kept = (target: Schema): Schema => ({
+      properties: { page: { $ref: "#/components/page" } },
+      components: { page: target },
+    });
     expect(hash(kept(page))).not.toBe(hash(kept(text)));
     expect(hash(kept({ ...page, title: "A page" }))).toBe(hash(kept(page)));
   });
