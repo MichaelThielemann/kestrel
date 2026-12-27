@@ -78,7 +78,7 @@ export function* htmlGenerator({ seed, count }: { seed: number; count: number })
     state = (Math.imul(state, 1103515245) + 12345) >>> 0;
     return (state >>> 8) % end;
   };
-  const pick = <T>(from: readonly [T, ...T[]] | readonly T[]): T => {
+  const pick = <T>(from: readonly T[]): T => {
     const picked = from[below(from.length)];
     if (picked === undefined) throw new Error("nothing to pick from");
     return picked;
