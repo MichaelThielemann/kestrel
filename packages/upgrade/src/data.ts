@@ -93,14 +93,13 @@ const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }>
   { rule: "data/site-media-leftovers", modules: ["blobstore-filesystem", "delivery-static"] },
   { rule: "data/blobstore-tmp-suffix", modules: ["blobstore-filesystem"] },
   { rule: "data/undelivered-outputs", modules: ["delivery-static"] },
-  { rule: "data/inherited-noindex", modules: ["delivery-static"] },
-  { rule: "data/inherited-values", modules: ["delivery-static"] },
   ...["data/unclean-html", "data/deep-html", "data/undeclared-content"].map((rule) => ({ rule, modules: ["validate-jsonschema"] })),
 ];
 
 const MODEL_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }> = [
   { rule: "data/underscore-field-stored", modules: ["content-default"] },
   { rule: "data/translation-slug", modules: ["content-default", "site-default"] },
+  ...["data/inherited-noindex", "data/inherited-values"].map((rule) => ({ rule, modules: ["content-default", "delivery-static"] })),
 ];
 
 function configLoadFailedFinding(problem: string, plugin: UpgradePlugin | undefined): Finding {

@@ -120,6 +120,7 @@ describe("runDataStep with a config that loads only through the host plugin", ()
     const failed = result.report?.findings.find((f) => f.rule === "data/config-load-failed");
     expect(failed?.message).toContain("redirects-default");
     expect(failed?.message).not.toContain("content-default");
+    expect(failed?.message).not.toContain("data/inherited-");
     expect(result.report?.underscoreFields).toEqual({ "page._hint": { unlocalized: 1 } });
   });
 

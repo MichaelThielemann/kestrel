@@ -3126,9 +3126,9 @@ import only a host package resolves) or is absent. When neither loads, the check
 config do not run, and this finding names the cause and each check with the modules whose config it
 reads: `data/redirect-reserved-paths` (`redirects-default`), `data/site-media-leftovers`
 (`blobstore-filesystem`, `delivery-static`), `data/blobstore-tmp-suffix` (`blobstore-filesystem`),
-`data/undelivered-outputs`, `data/inherited-noindex` and `data/inherited-values` (`delivery-static`) and,
-unless the host plugin provides a `dataModel` hook, the underscore-field count and
-`data/translation-slug` (`content-default`, `site-default`). A project with no `kestrel.config.ts` and
+`data/undelivered-outputs` (`delivery-static`) and, unless the host plugin provides a `dataModel` hook, the
+underscore-field count, `data/translation-slug` (`content-default`, `site-default`), `data/inherited-noindex` and
+`data/inherited-values` (`content-default`, `delivery-static`). A project with no `kestrel.config.ts` and
 no host plugin is unaffected; those checks simply have nothing to read. Error severity, with or without
 a host plugin, so the run exits with `1` instead of passing with checks left out; the finding names the
 plugin when one was detected. A path in a module config that the host plugin resolved inside its scratch
