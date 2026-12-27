@@ -159,6 +159,8 @@ export interface EntryRow extends EntryState {
   started: boolean;
   /** Set in the transaction that writes the document; for a medium, once its event was raised. */
   written: boolean;
+  /** Set in the transaction that brings the document of an entry from the trash, or a translation of it, back, and kept through every later run of the entry. */
+  broughtBack?: boolean | null;
   /** How many entries of the job were deleted when this one last went to the end of the order, since others referred to it. */
   deferredAt: number | null;
   /** Whether a failed entry may be tried again. */
@@ -194,6 +196,7 @@ export const ENTRIES_SCHEMA: Schema = {
   runId: "string",
   started: "boolean",
   written: "boolean",
+  broughtBack: "boolean",
   deferredAt: "number",
   retryable: "boolean",
   failure: "json",

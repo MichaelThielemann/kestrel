@@ -362,7 +362,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       const next = routes.get(job.value?.pipeline ?? "")?.translations === undefined ? [] : [...translations];
-      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: follow ?? { current: null, next, failed: [] }, corrected: correctedWith(held.value.corrected, corrected, locale), incomplete: gapsWith(held.value.incomplete, incomplete), unoffered: gapsWith(held.value.unoffered, unoffered), undeclared: undeclaredWith(held.value.undeclared, undeclared), replaced: replacedWith(held.value.replaced, replaced) });
+      const recorded = await entries.end(held.value, runId, { written: true, broughtBack: true, documentId, follow: follow ?? { current: null, next, failed: [] }, corrected: correctedWith(held.value.corrected, corrected, locale), incomplete: gapsWith(held.value.incomplete, incomplete), unoffered: gapsWith(held.value.unoffered, unoffered), undeclared: undeclaredWith(held.value.undeclared, undeclared), replaced: replacedWith(held.value.replaced, replaced) });
       if (isErr(recorded)) return recorded;
       if (!recorded.value) return entryLost("bulk.recordRestore");
       if (follow === null || found === undefined || left === undefined) return ok(undefined);

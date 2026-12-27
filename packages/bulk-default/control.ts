@@ -419,7 +419,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (isErr(undeclared)) return undeclared;
       const replaced = await db.findMany<EntryRow>(ENTRIES, { jobId: id, replaced: { ne: null } }, { ...page, withTotal: true });
       if (isErr(replaced)) return replaced;
-      const restored = routes.get(job.value.pipeline)?.kind === "restore" ? await db.findMany<EntryRow>(ENTRIES, { jobId: id, written: true }, { ...page, withTotal: true }) : undefined;
+      const restored = routes.get(job.value.pipeline)?.kind === "restore" ? await db.findMany<EntryRow>(ENTRIES, { jobId: id, broughtBack: true }, { ...page, withTotal: true }) : undefined;
       if (restored !== undefined && isErr(restored)) return restored;
       const gaps = {
         ...(restored === undefined ? {} : { restored: { items: restored.value.items.map(({ targetId, documentId }) => ({ id: targetId, documentId: documentId ?? targetId })), total: restored.value.total } }),

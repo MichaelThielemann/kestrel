@@ -266,6 +266,17 @@ describe("a restore that does not bring every translation back", () => {
     expect(await trash(site)).toMatchObject([{ id: german, kind: "translation" }]);
   });
 
+  it("names the document as restored also when the last translation is the one that fails", async () => {
+    const site = await bootSite();
+    const note = await addNote(site);
+    const [entry] = await trashed(site, note);
+    refuseRun(site, 3, "VALIDATION");
+    const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry?.id ?? "" }]);
+    const job = await site.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 0, failed: 1 });
+    expect(job.restored).toEqual({ items: [{ id: entry?.id, documentId: note.id }], total: 1 });
+  });
+
   it("goes on with those alone when it is tried again", async () => {
     const site = await bootSite({ bulk: { maxAttempts: 1 } });
     const note = await addNote(site);
