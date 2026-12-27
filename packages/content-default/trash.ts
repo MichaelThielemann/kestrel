@@ -98,6 +98,8 @@ export interface TrashRef {
   documentId: string;
   kind: "document" | "translation";
   locale: string | null;
+  /** The `document` entry it goes with, whose deletion left it; `null` for one a list shows by itself. */
+  parentEntry: string | null;
 }
 
 /** A translation of a restored document that is still in the trash, with when it goes for good. */
@@ -194,7 +196,7 @@ function entryOf(row: Row, recordsActor: boolean): TrashEntry {
 }
 
 function refOf(row: Row): TrashRef {
-  return { id: row.id, type: row.type, documentId: row.documentId, kind: row.kind === "translation" ? "translation" : "document", locale: row.locale === NO_LOCALE ? null : row.locale };
+  return { id: row.id, type: row.type, documentId: row.documentId, kind: row.kind === "translation" ? "translation" : "document", locale: row.locale === NO_LOCALE ? null : row.locale, parentEntry: row.parentEntry === NO_PARENT ? null : row.parentEntry };
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {

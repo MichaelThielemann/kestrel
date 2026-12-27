@@ -1277,7 +1277,10 @@ section and later are checked against the rule reference.
 - `site-default`: a page with subpages or a mounted collection can be deleted with `?breakAddresses=<n>`, the number of documents that
   lose their address. The delete withdraws their addresses in its transaction. They stay editable, `site.readTree`,
   `site.attachPaths` and `site.previewPath` name the page that is missing, and the return of the page or another parent gives them an address again.
-  `site.refusals` answers the number in `losingAddress`.
+  `site.refusals` answers the number in `losingAddress`, and names a delete that would move more than `maxCascade` paths ahead as
+  `cascadeTooLarge`, without `consent`. A document from the trash gets its addresses back also above that limit.
+- `site-default`: `site.indexPath:<type>?origin=revision` in the pipeline that restores an older version lets the version come back under
+  a parent that was deleted since. Without it the restore is refused with `parentMissing`.
 - `bulk-default`: `selection.entries[]` of `bulk.start` takes `breakReferences` and `breakAddresses`, the consent the single delete takes as a query
   parameter, for each entry. In `query` they are refused with `reference-consent`.
 - `transfer-default`: `includeBroken` imports entries whose `ref` fields point at nothing as well. The derived import pipelines run

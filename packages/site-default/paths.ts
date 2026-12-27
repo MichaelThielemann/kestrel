@@ -6,7 +6,7 @@ import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helper
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { blockedRemoval, blockersIn, type AddressLoss } from "./blockers.ts";
+import { blockedRemoval, blockersIn, cascadeCost, withLimit, type AddressLoss } from "./blockers.ts";
 import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
 import { liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { untitledRefusal } from "./untitledRefusal.ts";
@@ -89,6 +89,8 @@ export interface IndexOptions {
   breakAddresses?: number;
   /** Whether the document may hang on a parent that is not stored, as one that comes back from the trash or an import that accepts references to nothing. */
   mayHang?: boolean;
+  /** Whether the document may move more paths than `maxCascade`, as one from the trash, which nothing else gives its addresses back. */
+  unbounded?: boolean;
 }
 
 /** A document by its type and id. */
@@ -249,12 +251,6 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     throw fieldError(field, `${[...new Set(named)].join(", ")} ${below} would lose ${lost.length === 1 ? "its" : "their"} path; give the page a slug in that locale${saved?.unstated === true ? "" : " or withdraw them first"}`, "publishedBelowLosePath", { affected });
   }
 
-  function cascadeCost(change: Diff, rows: readonly DocRow[], saved: { key: string } | undefined): number {
-    const counted = new Set(change.changed.map((c) => (c.after ?? c.before)!.id));
-    if (saved !== undefined) for (const row of rows) if (docKey(row.type, row.docId) === saved.key) counted.add(row.id);
-    return counted.size;
-  }
-
   function recompute(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, reach: ReadonlySet<string>): { rows: DocRow[]; conflicts: RebuildConflict[]; change: Diff } {
     const held = [...reach].sort().flatMap((key) => stored.rowsOf(splitKey(key).type, splitKey(key).id));
     const bases = [...held.filter((row) => !changed.has(docKey(row.type, row.docId))).map(baseOf), ...[...changed.values()].flat()];
@@ -262,12 +258,15 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return { ...derived, change: diff(held, held.flatMap((row) => claimOf(row) ?? []), derived.rows) };
   }
 
-  async function settleMoving(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, { saved, loses = false }: { saved?: SavedPath; loses?: boolean } = {}): Promise<Move[]> {
+  function settle(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>): ReturnType<typeof recompute> {
     const reach = new Set([...moving, ...changed.keys()]);
-    let settled = recompute(stored, changed, mounts, reach);
+    const settled = recompute(stored, changed, mounts, reach);
     const waiting = settled.change.removedClaims.length > 0 ? stored.waiting() : [];
-    if (waiting.length > 0) settled = recompute(stored, changed, mounts, new Set([...reach, ...descendants(format, stored, mounts, waiting)]));
-    const { rows, conflicts, change } = settled;
+    return waiting.length === 0 ? settled : recompute(stored, changed, mounts, new Set([...reach, ...descendants(format, stored, mounts, waiting)]));
+  }
+
+  async function settleMoving(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, { saved, loses = false, unbounded = false }: { saved?: SavedPath; loses?: boolean; unbounded?: boolean } = {}): Promise<Move[]> {
+    const { rows, conflicts, change } = settle(stored, changed, mounts, moving);
     const pathConflicts: PathConflict[] = [];
     const fieldErrors: PathFieldError[] = [];
     for (const conflict of conflicts) {
@@ -293,7 +292,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (fieldErrors.length > 0) throw new Abort(failure("VALIDATION", text, { details: { fields: fieldErrors } }));
     if (!loses) refuseLostPaths(rows, stored, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
     const cost = cascadeCost(change, rows, saved);
-    if (cost > config.maxCascade) {
+    if (!unbounded && cost > config.maxCascade) {
       const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade}; a larger change blocks every request while it runs`;
       throw fieldError(cascade.field, stall, "cascadeTooLarge", { cost, maxCascade: config.maxCascade });
     }
@@ -351,7 +350,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return { moves: await settleMoving(stored, new Map([[key, []]]), mounts, descendants(format, stored, mounts, [key]), () => slugField, { field: slugField, publishing: false }, runId, { loses: true }) };
   }
 
-  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined, { breakAddresses, mayHang = false }: IndexOptions = {}): Promise<{ moves: Move[] }> {
+  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined, { breakAddresses, mayHang = false, unbounded = false }: IndexOptions = {}): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
     const stored = await currentForSave();
@@ -378,7 +377,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const publishing = !slugChanged && !parentChanged && liveChanged && liveField !== undefined;
     const cascade = { field: publishing ? liveField : structural, publishing };
     const aboveField = route.parentField !== null && parent !== null ? route.parentField : route.slugField;
-    return { moves: await settleMoving(stored, new Map([[key, fresh]]), mounts, moving, () => structural, cascade, runId, { saved: { key, locale: written, field: aboveField, unstated } }) };
+    return { moves: await settleMoving(stored, new Map([[key, fresh]]), mounts, moving, () => structural, cascade, runId, { saved: { key, locale: written, field: aboveField, unstated }, unbounded }) };
   }
 
   async function indexMounts(runId: string): Promise<{ moves: Move[] }> {
@@ -486,7 +485,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     blockersOf: (type, ids) =>
       guarded(async () => {
         const { rows, mounts } = await view();
-        return lossOf(type, ids, rows, mounts);
+        return withLimit(lossOf(type, ids, rows, mounts), config.maxCascade, (id) => {
+          const key = docKey(type, id);
+          return settle(rows, new Map([[key, []]]), mounts, descendants(format, rows, mounts, [key])).change;
+        });
       }),
 
     index: (type, id, runId, locale, kept, options) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale, kept, options)),

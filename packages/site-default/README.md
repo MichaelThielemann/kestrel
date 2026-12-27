@@ -131,7 +131,9 @@ a page below it, gets its address from it. `site.indexPath` refuses such a delet
 `details: { reason: "addressesLost", consent: "breakAddresses", total, children, mounted }`, until the request carries
 `?breakAddresses=<n>` with `n` at least `total`, the number of documents that have an address and lose it. It also refuses a page
 with subpages or a mounted collection where `total` is 0. With the consent the delete withdraws all of these addresses in
-its own transaction, announces each with `to: null`, and stays within `maxCascade`.
+its own transaction and announces each with `to: null`. A delete that would move more than `maxCascade` paths is refused
+whatever it agrees to; `site.refusals` names it ahead as `cascadeTooLarge`, without `consent`. Give some of the
+documents another parent or mount page first, or raise `maxCascade`.
 
 The documents keep the parent, and the collection its mount page, although it is not stored. They have no address in any
 locale, and they can be saved, published, translated and deleted as before; a save that chooses the missing page, or a page below
@@ -279,7 +281,7 @@ refuse once the translation is gone, computed without removing it:
 - `taken`, `reserved`, `locale`: a path of the document or of one below it cannot be used. One refusal per reason,
   type and locale with `count` and `ids`, as for `publishedBelowLosePath`.
 
-`maxCascade` is left to the delete. Boot warns (`translation-refusals-without-paths`)
+`maxCascade` is left to the delete of a translation. Boot warns (`translation-refusals-without-paths`)
 for a started answer that lacks this step while the delete pipeline runs `site.indexPath:<t>` for a routed type.
 
 `site.readTree:<t>` lists every document of the mount target type with its parent, label, valid
@@ -367,7 +369,8 @@ changed since that table was last brought up to date, and recomputes the documen
 writes only the rows that changed, in bulk calls of up to 500 rows. The group holds the store's write lock, so
 public requests wait for it. A save that would change more than `maxCascade` rows is rejected with a
 field error before anything is written; raising the limit lets larger sections move in one save, at
-the price of every request waiting for that long. The cost of a save grows with the size of the change and
+the price of every request waiting for that long. A document that comes back from the trash is not held to the limit,
+because nothing else gives it and the documents below it their addresses back. The cost of a save grows with the size of the change and
 not with the number of stored rows (documents × locales). Only a save that frees a path also recomputes the
 documents that have a slug and no path. A process that brought its table up to date more than 3.5 days ago
 reads every row again. Measured on SQLite in memory with the default persistence settings:
@@ -414,7 +417,7 @@ again without a pause: 0.1 s with 10,000 entries and 0.7 s with 50,000.
 | `site.resolve:<arg>` | Resolve a site path to a <arg> document (default locale unprefixed) | `params.path` | `result` | – | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, _locale?: string, _links?: object, … } | 404 no page at this path | – | no |
 | `site.resolveLinks:<arg>` | Replace internal kestrel:<type>:<id> references in the <arg> document with public paths (_links map added) | `result` | `result` | ?locale: string | { _links?: object, … } | – | – | no |
 | `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?`, `unofferedRestore?` | – | ?locale: string, breakAddresses: integer | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`); 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
-| `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?`, `result.losingAddress?` | – | { losingAddress?: integer \| object, … } | 503 the store is unavailable | – | yes |
+| `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?`, `result.losingAddress?` | – | { losingAddress?: integer \| object, … } | 503 the store is unavailable | – | yes |
 | `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
 | `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |

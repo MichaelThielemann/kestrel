@@ -56,7 +56,7 @@ export interface DeleteRefusal {
   /**
    * An open string: a client treats one it does not know as a block. For the delete of the entry
    * `references/default` answers `"reference"` (a document refers to it), `site/default` `"child"` (a page
-   * below it) and `"mount"` (a collection mounted on it). For the delete of a translation it is the
+   * below it), `"mount"` (a collection mounted on it) and `"cascadeTooLarge"` (it would move more paths than allowed). For the delete of a translation it is the
    * `details.reason` of that delete: `"lastTranslation"` (`content/default`), `"live"` (`workflow/default`),
    * `"publishedBelowLosePath"`, `"ownSlugMissing"`, `"translationIncomplete"`, the parent reasons such as
    * `"parentMissing"` and `"cycle"`, and `"taken"`, `"reserved"` and `"locale"` (`site/default`).
@@ -74,6 +74,9 @@ export interface DeleteRefusal {
   count?: number;
   /** A sample of those documents: the first {@link DELETE_REFUSAL_IDS} ids at most, in the order of their paths. */
   ids?: string[];
+  /** How many paths the delete would move, and the most the configuration allows; present for `"cascadeTooLarge"` only. */
+  cost?: number;
+  maxCascade?: number;
   /** The mounted collection; present for a mount only. */
   collection?: string;
   /** The query parameter by which the delete can agree to it, {@link BREAK_REFERENCES} or {@link BREAK_ADDRESSES}; without it the refusal is final. */
@@ -84,13 +87,15 @@ export interface DeleteRefusal {
 export const DELETE_REFUSAL_SCHEMA = {
   type: "object",
   properties: {
-    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete", "parentMissing", "cycle" and the other parent reasons, "taken", "reserved", "locale" (for a translation), or a reason of another step' },
+    reason: { type: "string", description: 'why the delete is refused: "reference" (a document refers to the entry), "child" (a page below it), "mount" (a collection mounted on it), "cascadeTooLarge" (it would move more paths than allowed), "lastTranslation", "live", "publishedBelowLosePath", "ownSlugMissing", "translationIncomplete", "parentMissing", "cycle" and the other parent reasons, "taken", "reserved", "locale" (for a translation), or a reason of another step' },
     step: { type: "string", description: "the step of the delete pipeline that refuses" },
     type: { type: "string", description: "the type of the blocking document; for a mount, the single type that stores the assignment" },
     id: { type: "string", description: 'the id of the blocking document; absent for a mount and for a refusal that stands for several documents' },
     locale: { type: "string", description: "the locale concerned, for the delete of a translation" },
     count: { type: "integer", description: "how many documents of this type the refusal stands for" },
     ids: { type: "array", items: { type: "string" }, maxItems: DELETE_REFUSAL_IDS, description: "a sample of them, the first in the order of their paths" },
+    cost: { type: "integer", description: "how many paths the delete would move; for cascadeTooLarge only" },
+    maxCascade: { type: "integer", description: "the most paths one change may move; for cascadeTooLarge only" },
     collection: { type: "string", description: "the mounted collection; present for a mount only" },
     consent: { type: "string", description: "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final" },
   },

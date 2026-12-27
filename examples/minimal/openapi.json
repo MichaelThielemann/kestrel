@@ -10367,7 +10367,7 @@
     "/admin/pages/{id}/revisions/{revisionId}/restore": {
       "post": {
         "operationId": "restorePageRevision",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Referenced ids of pages from an older version may name what is missing, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document and take the broken mark off those to it → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Referenced ids of pages from an older version may name what is missing, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document and take the broken mark off those to it → Index external links of pages → Recompute the public paths of the saved pages?origin=revision (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -10387,7 +10387,7 @@
           "revisions.record:pages",
           "references.index:pages",
           "links.extract:pages",
-          "site.indexPath:pages",
+          "site.indexPath:pages?origin=revision",
           "site.announcePaths",
           "revisions.reportRestore",
           "events.emit:page.restored",
@@ -13660,7 +13660,7 @@
                           "properties": {
                             "reason": {
                               "type": "string",
-                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                             },
                             "step": {
                               "type": "string",
@@ -13689,6 +13689,14 @@
                               },
                               "maxItems": 5,
                               "description": "a sample of them, the first in the order of their paths"
+                            },
+                            "cost": {
+                              "type": "integer",
+                              "description": "how many paths the delete would move; for cascadeTooLarge only"
+                            },
+                            "maxCascade": {
+                              "type": "integer",
+                              "description": "the most paths one change may move; for cascadeTooLarge only"
                             },
                             "collection": {
                               "type": "string",
@@ -13884,7 +13892,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -13913,6 +13921,14 @@
                             },
                             "maxItems": 5,
                             "description": "a sample of them, the first in the order of their paths"
+                          },
+                          "cost": {
+                            "type": "integer",
+                            "description": "how many paths the delete would move; for cascadeTooLarge only"
+                          },
+                          "maxCascade": {
+                            "type": "integer",
+                            "description": "the most paths one change may move; for cascadeTooLarge only"
                           },
                           "collection": {
                             "type": "string",
@@ -14020,7 +14036,7 @@
     "/admin/references/to/pages": {
       "get": {
         "operationId": "pageReferrersMany",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 pages ids and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 pages ids and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
         "tags": [
           "admin"
         ],
@@ -14119,7 +14135,7 @@
                           "properties": {
                             "reason": {
                               "type": "string",
-                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                              "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                             },
                             "step": {
                               "type": "string",
@@ -14148,6 +14164,14 @@
                               },
                               "maxItems": 5,
                               "description": "a sample of them, the first in the order of their paths"
+                            },
+                            "cost": {
+                              "type": "integer",
+                              "description": "how many paths the delete would move; for cascadeTooLarge only"
+                            },
+                            "maxCascade": {
+                              "type": "integer",
+                              "description": "the most paths one change may move; for cascadeTooLarge only"
                             },
                             "collection": {
                               "type": "string",
@@ -14274,7 +14298,7 @@
     "/admin/references/to/pages/{id}": {
       "get": {
         "operationId": "pageReferrers",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without → With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for → Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without → With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for → Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used",
         "tags": [
           "admin"
         ],
@@ -14372,7 +14396,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -14401,6 +14425,14 @@
                             },
                             "maxItems": 5,
                             "description": "a sample of them, the first in the order of their paths"
+                          },
+                          "cost": {
+                            "type": "integer",
+                            "description": "how many paths the delete would move; for cascadeTooLarge only"
+                          },
+                          "maxCascade": {
+                            "type": "integer",
+                            "description": "the most paths one change may move; for cascadeTooLarge only"
                           },
                           "collection": {
                             "type": "string",
@@ -14449,7 +14481,7 @@
                             "properties": {
                               "reason": {
                                 "type": "string",
-                                "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                                "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                               },
                               "step": {
                                 "type": "string",
@@ -14478,6 +14510,14 @@
                                 },
                                 "maxItems": 5,
                                 "description": "a sample of them, the first in the order of their paths"
+                              },
+                              "cost": {
+                                "type": "integer",
+                                "description": "how many paths the delete would move; for cascadeTooLarge only"
+                              },
+                              "maxCascade": {
+                                "type": "integer",
+                                "description": "the most paths one change may move; for cascadeTooLarge only"
                               },
                               "collection": {
                                 "type": "string",

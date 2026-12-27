@@ -99,10 +99,10 @@ type Instance = SiteDefault & { deletePipelineRuns?: DeletePipelineRuns };
 
 const indexSpec = (type: string): string => `site.indexPath:${type}`;
 
-function pathRefusals(type: string, mountsType: string, { children, mounted }: AddressLoss): DeleteRefusal[] {
+function pathRefusals(type: string, mountsType: string, { children, mounted, exceeds }: AddressLoss): DeleteRefusal[] {
   const step = indexSpec(type);
   const consent = BREAK_ADDRESSES;
-  return [...children.map((id) => ({ reason: "child" satisfies SiteReason, step, type, id, consent })), ...mounted.map((collection) => ({ reason: "mount" satisfies SiteReason, step, type: mountsType, collection, consent }))];
+  return [...children.map((id) => ({ reason: "child" satisfies SiteReason, step, type, id, consent })), ...mounted.map((collection) => ({ reason: "mount" satisfies SiteReason, step, type: mountsType, collection, consent })), ...(exceeds === undefined ? [] : [{ reason: "cascadeTooLarge" satisfies SiteReason, step, type, ...exceeds }])];
 }
 
 function translationPathRefusals(type: string, id: string, locale: string, { ownSlugMissing, translationIncomplete, parent, unusable, losing }: TranslationBlockers): DeleteRefusal[] {
@@ -115,17 +115,18 @@ function translationPathRefusals(type: string, id: string, locale: string, { own
   ];
 }
 
-function indexOptions(ctx: Context): Result<IndexOptions, KestrelError> {
+function indexOptions(ctx: Context, origin: "import" | "revision" | undefined): Result<IndexOptions, KestrelError> {
   const agreed = consentCount(ctx.query[BREAK_ADDRESSES]);
   if (agreed === "malformed") return ctx.fail("VALIDATION", `site/default: ${BREAK_ADDRESSES} is not a whole number`, { parameter: BREAK_ADDRESSES });
-  return ok({ ...(agreed === undefined ? {} : { breakAddresses: agreed }), ...(ctx.unofferedRestore === undefined && ctx.acceptsBroken !== true ? {} : { mayHang: true }) });
+  const fromTrash = ctx.unofferedRestore !== undefined;
+  return ok({ ...(agreed === undefined ? {} : { breakAddresses: agreed }), mayHang: fromTrash || origin === "revision" || ctx.acceptsBroken === true, unbounded: fromTrash });
 }
 
-function indexArgument(arg: string): { type: string; imports: boolean } {
+function indexArgument(arg: string): { type: string; origin?: "import" | "revision" } {
   const { target: type, raw } = parseStepArgument(arg);
   const { origin, ...others } = raw;
-  if (Object.keys(others).length > 0 || (origin !== undefined && origin !== "import")) throw new KestrelBootError("site/default", `site.indexPath:${arg}: the argument after the type is origin=import`, "step-argument");
-  return { type, imports: origin === "import" };
+  if (Object.keys(others).length > 0 || (origin !== undefined && origin !== "import" && origin !== "revision")) throw new KestrelBootError("site/default", `site.indexPath:${arg}: the argument after the type is origin=import or origin=revision`, "step-argument");
+  return origin === undefined ? { type } : { type, origin };
 }
 
 const DOCUMENT_REF_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" } }, required: ["type", "id"] };
@@ -175,7 +176,7 @@ function describeSite(site: Instance) {
       const { target: type, raw } = parseStepArgument(arg);
       return {
         effect: "read" as const,
-        summary: `Add what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses over, a child page or a mounted collection, to result.refusals of the ${type} referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without`,
+        summary: `Add what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the ${type} referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without`,
         reads: ["params.id?", "result.referrers", "result.refusals?"],
         writes: ["result.refusals?", "result.losingAddress?"],
         extendsOutput: { type: "object", properties: { losingAddress: { anyOf: [LOSING, { type: "object", additionalProperties: LOSING }], description: "one number, or one per id when the referrers are listed per id" } }, required: [] },
@@ -198,7 +199,7 @@ function describeSite(site: Instance) {
     indexPath: (arg: string) => ({
       effect: "write" as const,
       summary: `Recompute the public paths of the saved ${arg} (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs ${BREAK_ADDRESSES} for the documents that lose their address with it; a document from the trash gives them back`,
-      reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?", "unofferedRestore?", ...(indexArgument(arg).imports ? ["acceptsBroken?"] : [])],
+      reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?", "unofferedRestore?", ...(indexArgument(arg).origin === "import" ? ["acceptsBroken?"] : [])],
       writes: [],
       query: { locale: { type: "string" }, [BREAK_ADDRESSES]: consentSchema("may lose their address with a delete") },
       errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: `another document holds the path, or more documents lose their address with a delete than ${BREAK_ADDRESSES} agrees to (\`details.reason\` \`addressesLost\`)`, 503: UNAVAILABLE_OR_BUILDING },
@@ -396,13 +397,13 @@ export default defineModule({
       };
     }),
     indexPath: stepFactory((arg: string) => {
-      const type = indexArgument(arg).type;
+      const { type, origin } = indexArgument(arg);
       const paths = routedPaths(site, "site.indexPath", type);
       return async (ctx: Context) => {
         const result = isRecord(ctx.result) ? ctx.result : {};
         const id = typeof result.id === "string" ? result.id : ctx.params.id;
         if (id === undefined || id === "") throw new Error(`site/default: site.indexPath:${type} found no document id in result.id or params.id`);
-        const options = indexOptions(ctx);
+        const options = indexOptions(ctx, origin);
         if (isErr(options)) return options;
         const indexed = await paths.index(type, id, ctx.runId, ctx.params.locale ?? first(ctx.payload.locale), ctx.keptFields, options.value);
         if (isErr(indexed)) return ctx.fail(refusedPath(ctx, type, paths, indexed.error));

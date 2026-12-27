@@ -20173,7 +20173,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -20202,6 +20202,14 @@
                         },
                         "maxItems": 5,
                         "description": "a sample of them, the first in the order of their paths"
+                      },
+                      "cost": {
+                        "type": "integer",
+                        "description": "how many paths the delete would move; for cascadeTooLarge only"
+                      },
+                      "maxCascade": {
+                        "type": "integer",
+                        "description": "the most paths one change may move; for cascadeTooLarge only"
                       },
                       "collection": {
                         "type": "string",
@@ -20461,7 +20469,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
+        "summary": "Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
         "reads": [
           "params.id?",
           "result.referrers",
@@ -42975,7 +42983,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -43004,6 +43012,14 @@
                         },
                         "maxItems": 5,
                         "description": "a sample of them, the first in the order of their paths"
+                      },
+                      "cost": {
+                        "type": "integer",
+                        "description": "how many paths the delete would move; for cascadeTooLarge only"
+                      },
+                      "maxCascade": {
+                        "type": "integer",
+                        "description": "the most paths one change may move; for cascadeTooLarge only"
                       },
                       "collection": {
                         "type": "string",
@@ -43180,7 +43196,7 @@
                       "properties": {
                         "reason": {
                           "type": "string",
-                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                         },
                         "step": {
                           "type": "string",
@@ -43209,6 +43225,14 @@
                           },
                           "maxItems": 5,
                           "description": "a sample of them, the first in the order of their paths"
+                        },
+                        "cost": {
+                          "type": "integer",
+                          "description": "how many paths the delete would move; for cascadeTooLarge only"
+                        },
+                        "maxCascade": {
+                          "type": "integer",
+                          "description": "the most paths one change may move; for cascadeTooLarge only"
                         },
                         "collection": {
                           "type": "string",
@@ -44230,7 +44254,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -44259,6 +44283,14 @@
                         },
                         "maxItems": 5,
                         "description": "a sample of them, the first in the order of their paths"
+                      },
+                      "cost": {
+                        "type": "integer",
+                        "description": "how many paths the delete would move; for cascadeTooLarge only"
+                      },
+                      "maxCascade": {
+                        "type": "integer",
+                        "description": "the most paths one change may move; for cascadeTooLarge only"
                       },
                       "collection": {
                         "type": "string",
@@ -44293,7 +44325,7 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
+            "summary": "Add what site.indexPath of deletePage refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
             "reads": [
               "params.id?",
               "result.referrers",
@@ -44369,7 +44401,7 @@
                         "properties": {
                           "reason": {
                             "type": "string",
-                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                           },
                           "step": {
                             "type": "string",
@@ -44398,6 +44430,14 @@
                             },
                             "maxItems": 5,
                             "description": "a sample of them, the first in the order of their paths"
+                          },
+                          "cost": {
+                            "type": "integer",
+                            "description": "how many paths the delete would move; for cascadeTooLarge only"
+                          },
+                          "maxCascade": {
+                            "type": "integer",
+                            "description": "the most paths one change may move; for cascadeTooLarge only"
                           },
                           "collection": {
                             "type": "string",
@@ -44604,7 +44644,7 @@
                       "properties": {
                         "reason": {
                           "type": "string",
-                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
+                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"cascadeTooLarge\" (it would move more paths than allowed), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\", \"translationIncomplete\", \"parentMissing\", \"cycle\" and the other parent reasons, \"taken\", \"reserved\", \"locale\" (for a translation), or a reason of another step"
                         },
                         "step": {
                           "type": "string",
@@ -44633,6 +44673,14 @@
                           },
                           "maxItems": 5,
                           "description": "a sample of them, the first in the order of their paths"
+                        },
+                        "cost": {
+                          "type": "integer",
+                          "description": "how many paths the delete would move; for cascadeTooLarge only"
+                        },
+                        "maxCascade": {
+                          "type": "integer",
+                          "description": "the most paths one change may move; for cascadeTooLarge only"
                         },
                         "collection": {
                           "type": "string",
@@ -44672,7 +44720,7 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
+            "summary": "Add what site.indexPath of deletePage refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
             "reads": [
               "params.id?",
               "result.referrers",
@@ -52538,12 +52586,12 @@
           "atomic": 1
         },
         {
-          "spec": "site.indexPath:pages",
+          "spec": "site.indexPath:pages?origin=revision",
           "name": "site.indexPath",
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
+            "summary": "Recompute the public paths of the saved pages?origin=revision (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
             "reads": [
               "result.id?",
               "params.id?",

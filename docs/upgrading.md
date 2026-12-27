@@ -769,6 +769,8 @@ What changes in own pipelines:
   `references.scan`, and `kestrel check` names the pipeline (`media-change-without-reference-recheck`).
 - A step that writes back what was stored before needs to say so: `references.check:<type>?origin=trash` in a restore from the trash and
   `?origin=revision` in one of an older version. Without it a value from there that refers to something deleted is refused.
+  Give `site.indexPath` of the pipeline that restores an older version `?origin=revision` as well, or a version whose parent page
+  was deleted since is refused with `parentMissing`.
 - `references.dropReferenced:<target>` in front of `content.purgeTrash` or `media.purge` leaves used items in the trash. For the runs
   that a person starts that is the safe choice; the body may name `breakReferences: { "<id>": <n> }` to purge them all the same.
   In a run that purges what expired it keeps used items beyond their retention time. The retention time is

@@ -56,8 +56,6 @@ const BUILDING = { 503: `the reference index is being built after an update, a c
 
 const REFUSED_USE = `more documents refer to it than ${BREAK_REFERENCES} agrees to (\`details.reason\` \`${REFERENCED}\`, with \`total\`, \`hidden\` and the \`referrers\` the caller may read)`;
 
-const identityRead = (refs: Pick<Instance, "reportAccess">): string[] => (refs.reportAccess === undefined ? [] : ["identity?"]);
-
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
 function guardRefusals(target: string, referrers: readonly Referrer[]): DeleteRefusal[] {
@@ -166,6 +164,7 @@ interface Selected {
   id: string;
   targetId: string;
   item: unknown;
+  partOf?: string;
 }
 
 const selectionKey = (refs: Pick<Instance, "contentTargets">, target: string): "entries" | "ids" => (refs.contentTargets.has(target) ? "entries" : "ids");
@@ -173,7 +172,8 @@ const selectionKey = (refs: Pick<Instance, "contentTargets">, target: string): "
 function selectedIn(selection: readonly unknown[]): Selected[] {
   return selection.flatMap((item): Selected[] => {
     if (typeof item === "string") return [{ id: item, targetId: item, item }];
-    return isRecord(item) && typeof item.id === "string" && typeof item.documentId === "string" ? [{ id: item.id, targetId: item.documentId, item }] : [];
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.documentId !== "string") return [];
+    return [{ id: item.id, targetId: item.documentId, item, ...(typeof item.parentEntry === "string" ? { partOf: item.parentEntry } : {}) }];
   });
 }
 
@@ -400,10 +400,13 @@ export default defineModule({
       const present = key === "ids" ? ok(new Set<string>()) : await refs.existing(target, targets);
       if (isErr(present)) return ctx.fail(present.error);
       const kept: unknown[] = [];
-      for (const { id, targetId, item } of selected) {
+      const agreedFor = new Map<string, number>();
+      for (const { id, targetId } of selected) agreedFor.set(targetId, Math.max(agreedFor.get(targetId) ?? 0, agreed.value.get(id) ?? 0));
+      const chosen = new Set(selected.map(({ id }) => id));
+      for (const { id, targetId, item, partOf } of selected) {
         const total = present.value.has(targetId) ? 0 : documentsIn(found.value.get(targetId) ?? []);
-        if (total > (agreed.value.get(id) ?? 0)) skipped.push({ id, reason: REFERENCED, total });
-        else kept.push(item);
+        if (total <= (agreedFor.get(targetId) ?? 0)) kept.push(item);
+        else if (partOf === undefined || !chosen.has(partOf)) skipped.push({ id, reason: REFERENCED, total });
       }
       return ok({ ...ctx, result: { ...result, [key]: kept, skipped } });
     }),
@@ -472,7 +475,7 @@ export default defineModule({
     guard: (target: string) => ({
       effect: "read" as const,
       summary: `Refuse deletion while ${target} is referenced by more documents than ${BREAK_REFERENCES} agrees to`,
-      reads: ["params.id", ...identityRead(refs)],
+      reads: ["params.id", ...(refs.reportAccess === undefined ? [] : ["identity?"])],
       writes: [],
       query: { [BREAK_REFERENCES]: CONSENT_SCHEMA },
       errors: { 400: `missing id, or ${BREAK_REFERENCES} is not a whole number`, 409: REFUSED_USE, ...BUILDING },
@@ -483,7 +486,7 @@ export default defineModule({
       return {
         effect: "read" as const,
         summary: `Documents referencing a ${target}${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
-        reads: ["params.id", ...identityRead(refs)],
+        reads: ["params.id", ...(refs.reportAccess === undefined ? [] : ["identity?"])],
         writes: ["result"],
         errors: { 400: "missing id", ...BUILDING },
         output: answerSchema(false, raw.deletedBy !== undefined),
@@ -495,7 +498,7 @@ export default defineModule({
       return {
         effect: "read" as const,
         summary: `Documents referencing each of up to 200 ${target} ids${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
-        reads: identityRead(refs),
+        reads: refs.reportAccess === undefined ? [] : ["identity?"],
         writes: ["result"],
         query: { ids: { type: "string" } },
         output: answerSchema(true, raw.deletedBy !== undefined),
@@ -506,7 +509,7 @@ export default defineModule({
     guardAll: (target: string) => ({
       effect: "read" as const,
       summary: `Refuse while more documents than ${BREAK_REFERENCES} agrees to refer to the ${target} ids in result.ids`,
-      reads: ["result.ids", ...identityRead(refs)],
+      reads: ["result.ids", ...(refs.reportAccess === undefined ? [] : ["identity?"])],
       writes: [],
       query: { [BREAK_REFERENCES]: CONSENT_SCHEMA },
       errors: { 400: `${BREAK_REFERENCES} is not a whole number`, 409: REFUSED_USE, ...BUILDING },
@@ -515,7 +518,7 @@ export default defineModule({
       const key = selectionKey(refs, target);
       return {
         effect: "read" as const,
-        summary: `Keep only the ${target} in ${key === "entries" ? "result.entries, by documentId," : "result.ids"} that no more documents refer to than body.${BREAK_REFERENCES} names for its id, none without it, and add each other one to result.skipped as { id, reason: "${REFERENCED}", total }, so a following delete leaves it alone${key === "entries" ? "; an entry whose document is stored passes" : ""}`,
+        summary: `Keep only the ${target} in ${key === "entries" ? "result.entries, by documentId," : "result.ids"} that no more documents refer to than body.${BREAK_REFERENCES} names for its id${key === "entries" ? " or for another entry of its document" : ""}, none without it, and add each other one to result.skipped as { id, reason: "${REFERENCED}", total }, so a following delete leaves it alone${key === "entries" ? ", an entry that goes with another one by that one; an entry whose document is stored passes" : ""}`,
         reads: [`result.${key}`, "result.skipped?"],
         writes: [`result.${key}`, "result.skipped"],
         input: { type: "object", properties: { [BREAK_REFERENCES]: REFERENCES_CONSENT_PER_ID } },
@@ -527,7 +530,7 @@ export default defineModule({
     report: {
       effect: "read",
       summary: "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-      reads: identityRead(refs),
+      reads: refs.reportAccess === undefined ? [] : ["identity?"],
       writes: ["result"],
       query: { target: { type: "string" } },
       errors: { 400: "unknown target", ...BUILDING },
@@ -541,7 +544,7 @@ export default defineModule({
       },
       atomicSafe: true,
     },
-    reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: identityRead(refs), writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
+    reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: refs.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
     rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], errors: { 503: `another process has taken the index over meanwhile (\`details.reason\` \`${INDEX_TAKEN_OVER}\`)` }, output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

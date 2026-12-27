@@ -3,7 +3,8 @@ import { ADDRESSES_LOST, BREAK_ADDRESSES } from "@michaelthielemann/kestrel-cont
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { SiteReason } from "./reasons.ts";
 import type { Mounts } from "./routes.ts";
-import { pathOfTail, type DocRow, type Formatter } from "./table.ts";
+import type { Diff } from "./runs.ts";
+import { docKey, pathOfTail, type DocRow, type Formatter } from "./table.ts";
 
 /** What keeps `site.indexPath` from letting a document of a routed type be removed. */
 export interface PathBlockers {
@@ -16,6 +17,23 @@ export interface PathBlockers {
 /** {@link PathBlockers} with the number of documents that lose their address with the removal. */
 export interface AddressLoss extends PathBlockers {
   losing: number;
+  /** The paths the removal moves, when they are more than `maxCascade` allows: it is then refused whatever it agrees to. */
+  exceeds?: { cost: number; maxCascade: number };
+}
+
+/** How many path rows `change` moves, each row of the document `saved` counted also when it stays. */
+export function cascadeCost(change: Diff, rows: readonly DocRow[], saved: { key: string } | undefined): number {
+  const counted = new Set(change.changed.map((c) => (c.after ?? c.before)!.id));
+  if (saved !== undefined) for (const row of rows) if (docKey(row.type, row.docId) === saved.key) counted.add(row.id);
+  return counted.size;
+}
+
+/** `losses` with `exceeds` where the removal, whose rows `changeOf` answers, moves more paths than `maxCascade`; asked only about a document others hang on. */
+export function withLimit(losses: ReadonlyMap<string, AddressLoss>, maxCascade: number, changeOf: (id: string) => Diff): Map<string, AddressLoss> {
+  return new Map([...losses].map(([id, loss]) => {
+    const cost = loss.children.length === 0 && loss.mounted.length === 0 ? 0 : cascadeCost(changeOf(id), [], undefined);
+    return [id, cost > maxCascade ? { ...loss, exceeds: { cost, maxCascade } } : loss];
+  }));
 }
 
 /** The collections mounted on `type/id`, which only documents of `mountTarget` hold. */

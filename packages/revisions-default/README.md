@@ -202,7 +202,7 @@ boot logs their number, and `remove` still deletes them with the document.
 **Steps.** `revisions.record:<collection>` after `content.create`/`content.update`,
 `revisions.restore:<collection>` before the ordinary update chain (it only fills the body, the
 existing steps validate, sanitize, save, index and publish; `validate.check` and `validate.sanitize` take
-`?origin=revision` there), `revisions.reportRestore` at its end,
+`?origin=revision` there, and so do `references.check` and `site.indexPath`), `revisions.reportRestore` at its end,
 `revisions.reportCopy` at the end of a pipeline that runs `applyCopy`, for callers that see the document in part,
 plus `list`, `read`, `label`, `prune`, `reassignAuthor`, `remove`, `removeTranslation` and `removeTrashed`.
 `revisions.removeTrashed:<collection>` takes the entries a select step of the `content-default` trash put in
