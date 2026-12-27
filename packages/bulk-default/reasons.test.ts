@@ -14,7 +14,7 @@ const literals = (pattern: RegExp): string[] =>
 
 describe("the reasons of bulk/default", () => {
   it("are those the source refuses a request with", () => {
-    const refused = [...literals(/\brefuse\("[A-Z]+", "([^"]+)"/g), ...literals(/\bcode: "(local-start)"/g)];
+    const refused = [...literals(/\brefuse\(\s*"[A-Z]+",\s*"([^"]+)"/g), ...literals(/\bcode: "(local-start)"/g)];
     expect(refused.sort()).toEqual(Object.keys(BULK_REQUEST_REASONS).sort());
   });
 
@@ -33,8 +33,8 @@ describe("the reasons of bulk/default", () => {
 
   it("each go with a fix", () => {
     const refusals = [
-      ...sources.matchAll(/\brefuse\(((?:"[A-Z]+", "[^"]+", )(?:`[^`]*`|"[^"]*"), (?:"[^"]*"|'[^']*'|hint))/g),
+      ...sources.matchAll(/\brefuse\(\s*("[A-Z]+",\s*"[^"]+",\s*(?:`[^`]*`|"[^"]*"),\s*(?:"[^"]*"|'[^']*'|hint))/g),
     ];
-    expect(refusals).toHaveLength([...sources.matchAll(/\brefuse\("/g)].length);
+    expect(refusals).toHaveLength([...sources.matchAll(/\brefuse\(\s*"/g)].length);
   });
 });

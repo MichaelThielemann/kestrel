@@ -33,8 +33,8 @@ describe("transfer/default: the reasons", () => {
       ...sources.matchAll(/\breason:(?!\s*\{)\s*((?:[^,}\n]|\n(?=\s*[?:|&])|(?<=[?|&]\s*)\n)*)/g),
     ].flatMap((match) => literals((match[1] ?? "").replace(/[=!]== "[^"]*"/g, ""), /"([^"]*)"/g));
     written.push(
-      ...literals(sources, /\b(?:skip|refuse|refusal)\("([^"]*)"/g),
-      ...literals(sources, /\binvalid\(check, "([^"]*)"/g),
+      ...literals(sources, /\b(?:skip|refuse|refusal)\(\s*"([^"]*)"/g),
+      ...literals(sources, /\binvalid\(\s*check,\s*"([^"]*)"/g),
       ...literals(sources, /(?<!\bskipped: [\w.]*)\breason \?\? "([^"]*)"/g),
     );
     const constants = new Map(
