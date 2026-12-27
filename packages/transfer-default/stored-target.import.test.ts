@@ -305,7 +305,7 @@ describe("transfer/default importing a language of a document that is stored und
     const checked = await job.report();
     const written = await job.confirm(conflictMode);
     expect(await texts()).toEqual(before);
-    expect(outcomes(written)).toEqual(["skipped: unique", "skipped: unique", "skipped: missing-target"]);
+    expect(outcomes(written)).toEqual(["skipped: unique", "skipped: unique", "skipped: broken-reference"]);
     expect(checked.slice(0, 2).map((entry) => [entry.check, entry.problems.matches, entry.overwrite?.action])).toEqual([["conflict", [id, other], "skip"], ["conflict", [id, other], "skip"]]);
   });
 
@@ -398,7 +398,7 @@ describe("transfer/default finding the stored document of a refused entry", () =
     const kestrel = await boot();
     await store(kestrel, { de: OTHER });
     await store(kestrel, { de: GERMAN });
-    expect(await imported(kestrel, { ...FIRST.conflict, status: "archived" })).toEqual({ outcome: "skipped: missing-target", post: null });
+    expect(await imported(kestrel, { ...FIRST.conflict, status: "archived" })).toEqual({ outcome: "skipped: broken-reference", post: null });
   });
 
   it.each(MODES)("tells somebody who may not write the collection nothing about a value they guess, mode %s", async (mode) => {
@@ -409,7 +409,7 @@ describe("transfer/default finding the stored document of a refused entry", () =
       const job = await check(kestrel, { de: { ...FIRST.changed, code: 1 }, en: NEW_ENGLISH }, mode, "linker");
       expect((await job.report())[0]?.failure?.code).toBe("FORBIDDEN");
       const entries = await job.confirm("overwrite");
-      expect(outcomes(entries)).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "skipped: missing-target"]);
+      expect(outcomes(entries)).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "skipped: broken-reference"]);
       reports.push(entries.map((entry) => ({ ...entry, targetId: null })));
     }
     expect(reports[0]).toEqual(reports[1]);

@@ -186,7 +186,7 @@ describe("the return of a page others get their address from", () => {
       const stored = expectOk(await s.db.findOne("pages", { id: row.id }))!;
       expectOk(await s.db.deleteOne("pages", row.id));
       expectOk(await s.db.createOne("pages", { ...stored, id }));
-      return s.save("pages", id, { restores: true });
+      return s.save("pages", id, { mayHang: true });
     };
     expectOk(await s.remove("pages", top, 1));
     return { ...s, top, child, back };

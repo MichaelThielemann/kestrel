@@ -163,6 +163,10 @@ section and later are checked against the rule reference.
 - `references-default`: `references.dropReferenced:<type>` for a content type reads the selection of the trash in `result.entries` and
   leaves entries whose document something refers to out of it. An entry of `result.skipped` with the reason `referenced` has `total`.
   Upgrade rule: none, by hand
+- `transfer-default`: an entry whose `ref` field points at nothing is not `invalid` any more. The check names the places in
+  `problems.missing`, and the entry is skipped with `broken-reference`, and one that refers to it with `missing-target`, unless the import runs with
+  `includeBroken`: then it is stored with the reference. `blocking` does not count it.
+  Upgrade rule: none, by hand
 - `site-default`: an address refusal of a delete has `details.reason` `addressesLost` with `total`, and its message names at most five documents.
   `readTree` answers `missingAbove`, and a page whose parent is not stored can be saved.
   Upgrade rule: none, by hand
@@ -1276,6 +1280,8 @@ section and later are checked against the rule reference.
   `site.refusals` answers the number in `losingAddress`.
 - `bulk-default`: `selection.entries[]` of `bulk.start` takes `breakReferences` and `breakAddresses`, the consent the single delete takes as a query
   parameter, for each entry. In `query` they are refused with `reference-consent`.
+- `transfer-default`: `includeBroken` imports entries whose `ref` fields point at nothing as well. The derived import pipelines run
+  `references.check` and `site.indexPath` with `origin=import`; a site that writes these pipelines by hand adds the argument.
 - `content-default`: restoring a deleted document names the translations that are still in the trash, with their entry and when they go, in `_translationsInTrash`.
 - `authz-roles`: the boot and `kestrel check` report (`restricted-write`) a role that may write entries, or sees a text of files it
   may write, and whose field grant leaves out the `updatedAt` its pipelines ask back as `expectedUpdatedAt`. Each such write

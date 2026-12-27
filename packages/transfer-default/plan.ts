@@ -4,6 +4,7 @@ import type { TransferRoute } from "./derive.ts";
 import type { Area, ConflictMode, EntryCheck, MissingRef, Outcome, Summary } from "./store.ts";
 
 const PART = 100;
+const REFERENCES = ["broken-reference", "missing-target"];
 
 /** What the planning reads of one entry row: never a document's fields, only a medium's texts and a user's flag. */
 export interface PlanRow {
@@ -121,7 +122,7 @@ function sccs(nodes: readonly string[], edges: ReadonlyMap<string, readonly stri
 
 /**
  * Completes the verdicts of a finished check pass with what only the whole file shows: `ref` fields whose target is
- * neither in the file nor stored make an entry invalid, such links and media ids in a body are named as broken, a cycle
+ * neither in the file nor stored are named as missing, such links and media ids in a body as broken, a cycle
  * of `ref` fields is cut at its optional fields (written by the relink pass) or, made of required fields only, makes its
  * members invalid, and two entries that would get the same path collide. `stored` holds the keys of the references
  * outside the file that the target system holds; `canRelink` tells whether a collection has a route the relink pass can
@@ -146,12 +147,8 @@ export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlyS
         if (target !== undefined ? lands(view(target)) : stored.has(key)) continue;
         (ref.via === "field" ? missing : broken).push({ field: ref.field, target: ref.target, id: ref.id, via: ref.via });
       }
-      if (missing.length > 0) {
-        changed.set(row.n, { ...invalid(check, "missing-target"), missing, ...(broken.length > 0 ? { broken } : {}) });
-        if (inFile.get(targetKey(row) ?? "") === row) again = true;
-      } else if (broken.length > 0 && JSON.stringify(broken) !== JSON.stringify(check.broken ?? [])) {
-        changed.set(row.n, { ...check, broken });
-      }
+      if (missing.length + broken.length === 0 || JSON.stringify([missing, broken]) === JSON.stringify([check.missing ?? [], check.broken ?? []])) continue;
+      changed.set(row.n, { ...check, ...(missing.length > 0 ? { missing } : {}), ...(broken.length > 0 ? { broken } : {}) });
     }
     yield;
     const docs = [...inFile.values()].filter((row) => row.area === "content" && row.sourceId !== null && checkOf(row)?.status !== "invalid");
@@ -276,7 +273,7 @@ export interface OverwriteSummary {
   areas: Record<string, OverwriteCounts>;
 }
 
-/** Entries an import without `includeBroken` skips with reason `broken-reference`. */
+/** Entries an import without `includeBroken` skips with reason `broken-reference` or `missing-target`. */
 export interface BrokenCounts {
   /** Skipped by an import with `conflictMode` `skip` or `stop`. */
   skipped: number;
@@ -362,9 +359,9 @@ function replaces(decisions: Decisions, n: number): boolean {
   return decision?.run === true && decision.replaces === true;
 }
 
-function leftFor(reason: string, decisions: Decisions, n: number): number {
+function leftFor(reasons: readonly string[], decisions: Decisions, n: number): number {
   const decision = decisions.get(n);
-  return decision?.run === false && decision.reason === reason ? 1 : 0;
+  return decision?.run === false && reasons.some((reason) => reason === decision.reason) ? 1 : 0;
 }
 
 const noParts = (): UndeclaredCounts => ({ entries: 0, parts: 0, unhidden: 0 });
@@ -386,12 +383,12 @@ function* countParts(rows: readonly PlanRow[], plans: PerChoice, kept: PerChoice
   for (const [index, row] of rows.entries()) {
     if (index % PART === 0) yield;
     const area = areaOf(row);
-    addCounts({ skipped: leftFor("broken-reference", kept.neither, row.n), skippedOverwrite: leftFor("broken-reference", plans.neither, row.n) }, broken.total, () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }));
+    addCounts({ skipped: leftFor(REFERENCES, kept.neither, row.n), skippedOverwrite: leftFor(REFERENCES, plans.neither, row.n) }, broken.total, () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }));
     const offline = row.check?.incomplete?.action === "offline";
     for (const choice of CHOICES) {
       const found = {
-        skipped: leftFor("incomplete", kept[choice], row.n),
-        skippedOverwrite: leftFor("incomplete", plans[choice], row.n),
+        skipped: leftFor(["incomplete"], kept[choice], row.n),
+        skippedOverwrite: leftFor(["incomplete"], plans[choice], row.n),
         offline: offline && runs(kept[choice], row.n) ? 1 : 0,
         offlineOverwrite: offline && runs(plans[choice], row.n) ? 1 : 0,
       };
@@ -412,7 +409,7 @@ function* countParts(rows: readonly PlanRow[], plans: PerChoice, kept: PerChoice
 /**
  * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImportParts} itself under
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
- * differ. `broken` counts the entries skipped with reason `broken-reference` without `includeBroken` the same way, per
+ * differ. `broken` counts the entries skipped with reason `broken-reference` or `missing-target` without `includeBroken` the same way, per
  * conflict mode, and `incomplete` the entries with empty required fields, per choice and conflict mode. Under one choice
  * an entry is skipped for its references, left out for its gaps or written offline, never two of them. Where the languages
  * of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: the
@@ -495,7 +492,7 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
     const decision = byVerdict(row, write, change, wave);
     if (!decision.run) return decision;
     if (row.check?.incomplete?.action === "skip") return skip("incomplete");
-    if ((row.check?.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
+    if ((row.check?.broken ?? []).length + (row.check?.missing ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
     if (decision.replaces === true && (row.check?.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
     if (decision.replaces === true && row.check?.undeclared !== undefined && choices.removeUndeclared !== true) return skip("undeclared-content");
     if (row.check?.undeclaredInFile !== undefined && choices.removeUndeclared !== true) return skip("undeclared-in-file");
@@ -550,6 +547,19 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
     decisions.set(row.n, decision.run && defer !== undefined ? { ...decision, defer } : decision);
   }
   yield;
+  const landsNot = (row: PlanRow | undefined): boolean => row !== undefined && decisions.get(row.n)?.run !== true && row.check?.existingId === undefined;
+  for (let again = !choices.includeBroken; again; ) {
+    again = false;
+    for (const [index, row] of docs.entries()) {
+      if (index % PART === 0) yield;
+      if (decisions.get(row.n)?.run !== true) continue;
+      const primary = primaryOf(row);
+      const reason = primary !== row && landsNot(primary) ? "parent-not-imported" : (row.check?.refs ?? []).some((ref) => ref.via === "field" && landsNot(firsts.get(`${ref.target}:${ref.id}`))) ? "missing-target" : undefined;
+      if (reason === undefined) continue;
+      decisions.set(row.n, skip(reason));
+      again = true;
+    }
+  }
   const refsOf = documentRefs(rows, (row) => row.check);
   yield;
   const running = docs.filter((row) => primaryOf(row) === row && decisions.get(row.n)?.run === true);

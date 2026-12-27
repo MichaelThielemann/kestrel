@@ -11,8 +11,8 @@ import { SITE, type SiteRules } from "@michaelthielemann/kestrel-contracts/site"
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { createSiteDefault, type SiteDefault } from "./impl.ts";
 import type { AddressLoss } from "./blockers.ts";
 import { createSitePaths, type IndexOptions, type PathPreview, type RebuildPlan, type SitePaths } from "./paths.ts";
@@ -118,7 +118,14 @@ function translationPathRefusals(type: string, id: string, locale: string, { own
 function indexOptions(ctx: Context): Result<IndexOptions, KestrelError> {
   const agreed = consentCount(ctx.query[BREAK_ADDRESSES]);
   if (agreed === "malformed") return ctx.fail("VALIDATION", `site/default: ${BREAK_ADDRESSES} is not a whole number`, { parameter: BREAK_ADDRESSES });
-  return ok({ ...(agreed === undefined ? {} : { breakAddresses: agreed }), ...(ctx.unofferedRestore === undefined ? {} : { restores: true }) });
+  return ok({ ...(agreed === undefined ? {} : { breakAddresses: agreed }), ...(ctx.unofferedRestore === undefined && ctx.acceptsBroken !== true ? {} : { mayHang: true }) });
+}
+
+function indexArgument(arg: string): { type: string; imports: boolean } {
+  const { target: type, raw } = parseStepArgument(arg);
+  const { origin, ...others } = raw;
+  if (Object.keys(others).length > 0 || (origin !== undefined && origin !== "import")) throw new KestrelBootError("site/default", `site.indexPath:${arg}: the argument after the type is origin=import`, "step-argument");
+  return { type, imports: origin === "import" };
 }
 
 const DOCUMENT_REF_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" } }, required: ["type", "id"] };
@@ -191,7 +198,7 @@ function describeSite(site: Instance) {
     indexPath: (arg: string) => ({
       effect: "write" as const,
       summary: `Recompute the public paths of the saved ${arg} (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs ${BREAK_ADDRESSES} for the documents that lose their address with it; a document from the trash gives them back`,
-      reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?", "unofferedRestore?"],
+      reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?", "unofferedRestore?", ...(indexArgument(arg).imports ? ["acceptsBroken?"] : [])],
       writes: [],
       query: { locale: { type: "string" }, [BREAK_ADDRESSES]: consentSchema("may lose their address with a delete") },
       errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: `another document holds the path, or more documents lose their address with a delete than ${BREAK_ADDRESSES} agrees to (\`details.reason\` \`addressesLost\`)`, 503: UNAVAILABLE_OR_BUILDING },
@@ -388,7 +395,8 @@ export default defineModule({
         return ok({ ...ctx, result: resolved.value });
       };
     }),
-    indexPath: stepFactory((type: string) => {
+    indexPath: stepFactory((arg: string) => {
+      const type = indexArgument(arg).type;
       const paths = routedPaths(site, "site.indexPath", type);
       return async (ctx: Context) => {
         const result = isRecord(ctx.result) ? ctx.result : {};

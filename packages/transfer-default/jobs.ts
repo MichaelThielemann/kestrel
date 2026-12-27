@@ -563,7 +563,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const report = (line: TransferReportLine) => {
         reported.set(runId, [...(reported.get(runId) ?? []), line]);
       };
-      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...(job.value.removeUndeclared === true && job.value.conflictMode === "overwrite" ? { removeUndeclared: true } : {}), ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
+      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...(job.value.removeUndeclared === true && job.value.conflictMode === "overwrite" ? { removeUndeclared: true } : {}), ...(job.value.includeBroken ? { acceptsBroken: true } : {}), ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
     },
   };
 }

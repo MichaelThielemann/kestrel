@@ -56,7 +56,7 @@ export const TRANSFER_JOB_REASONS = {
 
 /** What the report says about an entry: the values `reason`, `check.reason`, `overwrite.reason`, the `reason` of a note and, when no run left a cause, `failure.reason` take, with the situation each one stands for. */
 export const TRANSFER_ENTRY_REASONS = {
-  "missing-target": "a ref field points at something neither the file nor the site holds",
+  "missing-target": "a ref field points at an entry of the file that is not imported, and includeBroken is off",
   "required-cycle": "entries refer to each other in required fields, so none of them can be written first",
   "path-duplicate": "another entry of the file gets the same public path",
   "no-route": "the site has no import pipeline that writes entries of this kind",
@@ -71,7 +71,7 @@ export const TRANSFER_ENTRY_REASONS = {
   "changed-since-check": "somebody changed the stored document after the check, so the import leaves it alone",
   "version-not-noted": "the check noted no version of the stored document, so nobody can tell whether it was changed since, and the import leaves it alone",
   "not-checked": "the check pass has no result for the entry",
-  "broken-reference": "a link or media id in the entry points at nothing, and includeBroken is off",
+  "broken-reference": "a ref field, link or media id in the entry points at something neither the file nor the site holds, and includeBroken is off",
   "hidden-blocks": "the stored document has hidden blocks the file lacks, and removeHiddenBlocks is off",
   "undeclared-content": "the stored document has parts the site no longer declares, which the write would delete, and removeUndeclared is off",
   "undeclared-in-file": "the entry has parts in the file that the site does not declare, and removeUndeclared, which imports it without them, is off",

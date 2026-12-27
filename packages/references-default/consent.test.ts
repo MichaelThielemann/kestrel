@@ -250,7 +250,7 @@ describe("references.check: a stored reference to something deleted", () => {
 
   it("takes no other argument", async () => {
     const { check } = await deleted();
-    expect(() => check("pages?origin=import", {})).toThrow("origin=trash or origin=revision");
+    expect(() => check("pages?origin=draft", {})).toThrow("origin=trash, origin=revision or origin=import");
   });
 });
 

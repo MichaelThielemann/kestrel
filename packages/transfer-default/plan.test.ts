@@ -109,7 +109,7 @@ describe("completeChecks", () => {
     const required = completeChecks([page(0, 1, [field(2, "owner", true)]), page(1, 2, [field(1, "owner", true)]), page(2, 3, [field(1, "parent")])], new Set(), always);
     expect(required.get(0)).toMatchObject({ status: "invalid", reason: "required-cycle", cycle: ["owner"] });
     expect(required.get(1)).toMatchObject({ status: "invalid", reason: "required-cycle" });
-    expect(required.get(2)).toMatchObject({ status: "invalid", reason: "missing-target", missing: [{ field: "parent", target: "pages", id: id(1), via: "field" }] });
+    expect(required.get(2)).toMatchObject({ status: "new", missing: [{ field: "parent", target: "pages", id: id(1), via: "field" }] });
   });
 
   it("does not cut a cycle in a collection the relink pass cannot write", () => {
@@ -121,7 +121,7 @@ describe("completeChecks", () => {
     const rows = [page(0, 1, [field(7, "parent"), body(8)]), page(1, 2, [body(9)]), page(2, 3, [field(9, "parent")])];
     expect(outsideRefs(rows).sort()).toEqual([`media:${id(8)}`, `media:${id(9)}`, `pages:${id(7)}`, `pages:${id(9)}`]);
     const changed = completeChecks(rows, new Set([`pages:${id(9)}`, `media:${id(9)}`]), always);
-    expect(changed.get(0)).toMatchObject({ status: "invalid", missing: [{ field: "parent", id: id(7) }], broken: [{ field: "body", id: id(8) }] });
+    expect(changed.get(0)).toMatchObject({ status: "new", missing: [{ field: "parent", id: id(7) }], broken: [{ field: "body", id: id(8) }] });
     expect(changed.has(1)).toBe(false);
     expect(changed.has(2)).toBe(false);
   });
@@ -420,12 +420,21 @@ describe("planOverwrite", () => {
     agreesWithPlanImport(rows, ROUTES);
   });
 
+  it("skips what refers to an entry that is skipped for its references, and its other languages, and writes all of them with includeBroken", () => {
+    const missing = [{ field: "parent", target: "pages", id: id(9), via: "field" as const }];
+    const rows = [page(0, 3, [field(2, "parent")]), page(1, 2, [field(1, "parent")]), page(2, 1, [field(9, "parent")], { missing }), page(3, 1, [], {}, "en"), page(4, 4, [field(5, "parent")]), page(5, 5, [], { status: "conflict", existingId: id(5) })];
+    const reasons = (includeBroken: boolean) => [...planImport(rows, ROUTES, { conflictMode: "skip", includeBroken }).decisions.values()].map((decision) => (decision.run ? "run" : decision.reason));
+    expect(reasons(false)).toEqual(["missing-target", "missing-target", "broken-reference", "parent-not-imported", "run", "conflict"]);
+    expect(reasons(true)).toEqual(["run", "run", "run", "run", "run", "conflict"]);
+    expect(planOverwrite(rows, ROUTES).broken.total.skipped).toBe(3);
+  });
+
   it("counts the entries skipped for references to nothing as the import without includeBroken skips them, in every conflict mode", () => {
     const rows: PlanRow[] = [
       page(0, 1, [], { status: "changed", existingId: id(1), broken }),
       page(1, 2, [], { broken }),
       page(2, 2, [], {}, "en"),
-      page(3, 3, [], { status: "invalid", reason: "missing-target", broken }),
+      page(3, 3, [], { status: "invalid", reason: "required-cycle", broken }),
       page(4, 4, [], { status: "unchanged", existingId: id(4), broken }),
       page(5, 5),
       { n: 6, area: "media", collection: null, locale: null, sourceId: id(50), check: { status: "new", broken } },
@@ -502,7 +511,7 @@ describe("entries with empty required fields", () => {
       page(0, 1, [], { status: "changed", existingId: id(1), incomplete: gaps("de", "skip") }),
       page(1, 2, [], { incomplete: gaps("de") }),
       page(2, 3, [], { status: "changed", existingId: id(3), incomplete: gaps("de") }),
-      page(3, 4, [], { status: "invalid", reason: "missing-target", incomplete: gaps("de") }),
+      page(3, 4, [], { status: "invalid", reason: "required-cycle", incomplete: gaps("de") }),
       page(4, 5),
       page(5, 6, [], { existingId: id(6), incomplete: gaps("de", "skip") }),
       page(6, 7, [], { status: "unchanged", existingId: id(7), incomplete: gaps("de", "skip") }),

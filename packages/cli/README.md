@@ -151,11 +151,11 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   collection names block fields, the server refuses and the command prints its reason. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), goes on
   where an earlier upload of the same file broke off, as long as the server keeps it (`uploadTtlSeconds`), stages and checks it,
   prints the check's overview per area and what the import will do (with `--include-broken`, first the entries it
-  imports although a link or media id in them points at nothing), and starts it with `--conflict` (default
+  imports although a relation, link or media id in them points at nothing), and starts it with `--conflict` (default
   `skip`). Before it replaces stored entries (`--conflict overwrite`) it says how many and asks; without a terminal it
   needs `--yes` and otherwise imports nothing. The numbers follow the plan of the check, so a changed or conflicting entry
   that the chosen options leave alone counts as left, and there is no question when nothing is replaced. It also says how
-  many entries are left out because a link or media id in them points at nothing (without `--include-broken`) or because
+  many entries are left out because a relation, link or media id in them points at nothing (without `--include-broken`) or because
   they would put an empty required field into live content, and how many are imported offline because of one; an entry left
   out for either does not count as left once more. With `--conflict stop` it says none of this when the server refuses to
   start the import. On import,

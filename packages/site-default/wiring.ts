@@ -60,6 +60,11 @@ function agrees(expected: unknown, actual: string): boolean {
   return !isStatable(expected) || stated(expected, actual);
 }
 
+/** The type a step `site.indexPath:<type>[?origin=import]` keeps the paths of, `undefined` for another step. */
+export function pathIndexOf(spec: string): string | undefined {
+  return spec.startsWith("site.indexPath:") ? argumentOf(spec).target : undefined;
+}
+
 /**
  * Boot errors for a pipeline that writes a routed type without keeping its paths, reads one with rules that contradict its route,
  * or resolves one without the route's `liveWhen` filter. A resolve step after `authn.requireUser` serves a signed-in preview and may stay unfiltered.
@@ -81,7 +86,7 @@ export function checkPathWiring(manifest: ReturnType<Introspection["describe"]>,
           let end = i;
           while (steps[end + 1]?.atomic === step.atomic) end++;
           const last = steps[end];
-          if (last?.spec !== index) problems.push(`pipeline "${pipeline.name}": the atomic group with ${step.spec} must end with ${index} (it ends with ${last?.spec ?? "nothing"})`);
+          if (last === undefined || pathIndexOf(last.spec) !== writtenType) problems.push(`pipeline "${pipeline.name}": the atomic group with ${step.spec} must end with ${index} (it ends with ${last?.spec ?? "nothing"})`);
           else if (steps[end + 1]?.spec !== "site.announcePaths") problems.push(`pipeline "${pipeline.name}": site.announcePaths must follow the atomic group that ends with ${index}`);
         }
       }

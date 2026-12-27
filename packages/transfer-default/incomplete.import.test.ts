@@ -581,7 +581,17 @@ describe("transfer/default importing a type whose completeWhen refuses what its 
     expect(await job.report()).toMatchObject([{ check: "invalid" }, { check: "new" }]);
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "created"]);
     const missing = await Job.checked(await boot(), { posts: { [ONE]: { de: CLEARED_LIVE } }, links: { [TWO]: link } });
-    expect(await missing.report()).toMatchObject([{ check: "invalid" }, { check: "invalid", reason: "missing-target" }]);
+    expect(await missing.report()).toMatchObject([{ check: "invalid" }, { check: "new", problems: { missing: [{ field: "post", target: "posts", id: ONE }] }, overwrite: { action: "write", requires: ["includeBroken"] } }]);
+  });
+
+  it("stores a relation to nothing with includeBroken and keeps the id, and without it skips the entry and what refers to it", async () => {
+    const link = { de: { title: "Verweis", post: ONE } };
+    const without = await Job.checked(await boot(), { links: { [TWO]: link } }, "migration");
+    expect(outcomes(await without.confirm())).toEqual(["skipped: broken-reference"]);
+    const job = await Job.checked(await boot(), { links: { [TWO]: link } }, "migration");
+    const [entry] = await job.confirm("skip", { includeBroken: true });
+    expect(entry).toMatchObject({ outcome: "created", problems: { missing: [{ field: "post", target: "posts", id: ONE }] } });
+    expect(await job.stored("links", TWO)).toMatchObject({ post: ONE });
   });
 
   it("leaves it to the import where workflow.guard still decides the state", async () => {
@@ -636,7 +646,7 @@ describe("transfer/default refusing an entry in the check whose document is stor
   it("names the target as missing when nothing is stored", async () => {
     for (const mode of ["migration", "import"]) {
       const job = await Job.checked(await boot(), { posts: { [TWO]: { de: REFUSED_VALUE, en: { title: "New", status: "draft" } } }, links: LINK }, mode);
-      expect(outcomes(await job.confirm())).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "skipped: missing-target"]);
+      expect(outcomes(await job.confirm())).toEqual(["skipped: check-failed", "skipped: parent-not-imported", "skipped: broken-reference"]);
     }
   });
 });

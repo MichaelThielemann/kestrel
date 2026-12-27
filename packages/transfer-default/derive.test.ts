@@ -49,7 +49,7 @@ describe("deriveTransferPipelines", () => {
       "authz.require:pages.write",
       "validate.check:pages.body",
       "project.audit",
-      { atomic: ["workflow.guard:pages?origin=import", "references.check:pages", "content.createWithId:pages?origin=import", "transfer.recordWrite", "site.indexPath:pages"] },
+      { atomic: ["workflow.guard:pages?origin=import", "references.check:pages?origin=import", "content.createWithId:pages?origin=import", "transfer.recordWrite", "site.indexPath:pages?origin=import"] },
       "site.announcePaths",
       "events.emit:page.created",
     ]);
@@ -125,7 +125,7 @@ describe("deriveTransferPipelines", () => {
     ];
     const derived = deriveTransferPipelines(save, routes, { moduleOf }).pipelines;
     const of = (name: string) => derived.find((pipeline) => pipeline.name === name)?.steps;
-    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages?origin=import", "transfer.recordWrite", "site.indexPath:pages"] }]);
+    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages?origin=import", "transfer.recordWrite", "site.indexPath:pages?origin=import"] }]);
     expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings?origin=import", "transfer.recordWrite"]);
     expect(of("checkUpdatePage")).toContain("content.planImport:pages");
     expect(of("checkSetSettings")).toContain("content.planImport:settings?completeWhen=true");

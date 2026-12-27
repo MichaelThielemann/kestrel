@@ -138,7 +138,7 @@ function unlimitedPages(manifest: Manifest, pipelines: readonly string[], chunks
     .map((pipeline) => pipeline.name);
 }
 
-const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "importedDocument?", "removeUndeclared?", "result?"];
+const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "importedDocument?", "removeUndeclared?", "acceptsBroken?", "result?"];
 
 export default defineModule({
   name: "transfer/default",
@@ -429,7 +429,7 @@ export default defineModule({
     },
     confirm: {
       effect: "write",
-      summary: "Start the import of the checked job params.id, which is planned and run in the background once the step has answered; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks); removeUndeclared imports an entry of the file without what the site does not declare, and lets overwrite delete such parts of stored documents; it otherwise skips these entries (reasons undeclared-in-file, undeclared-content)",
+      summary: "Start the import of the checked job params.id, which is planned and run in the background once the step has answered; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose ref fields, links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks); removeUndeclared imports an entry of the file without what the site does not declare, and lets overwrite delete such parts of stored documents; it otherwise skips these entries (reasons undeclared-in-file, undeclared-content)",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
       input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" }, removeUndeclared: { type: "boolean" } }, additionalProperties: false },

@@ -444,16 +444,16 @@ describe("kestrel transfer", () => {
     const refused = await run("--conflict", "overwrite");
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("1 existing entry will be replaced.");
-    expect(refused.stderr).toContain("2 entries are left out because a link or media id in them points at nothing; --include-broken imports them.");
+    expect(refused.stderr).toContain("3 entries are left out because a relation, link or media id in them points at nothing; --include-broken imports them.");
     expect(refused.stderr).not.toMatch(/left as (they are|it is)/);
     expect(listed(refused.stderr)).toEqual([]);
 
     const kept = await run("--include-broken");
     expect(kept.code, kept.stderr).toBe(0);
     expect(kept.stderr).toContain("2 changed or conflicting entries are left as they are.");
-    expect(kept.stderr).toContain("1 entry is imported although it points at something neither the file nor the site holds:");
-    expect(listed(kept.stderr)).toEqual([`  content.pages Added (de): body → pages ${nowhere}`]);
-    expect(kept.stdout).toBe("imported 1 of 5 entries, 1 unchanged, 3 skipped\n");
+    expect(kept.stderr).toContain("2 entries are imported although they point at something neither the file nor the site holds:");
+    expect(listed(kept.stderr)).toEqual([`  content.pages Added (de): body → pages ${nowhere}`, `  content.pages Orphan (de): related → pages ${nowhere}`]);
+    expect(kept.stdout).toBe("imported 2 of 5 entries, 1 unchanged, 2 skipped\n");
     expect(await titles()).toEqual(["Old", "Before", "Added"]);
 
     const replaced = await run("--include-broken", "--conflict", "overwrite", "--yes");
@@ -461,7 +461,7 @@ describe("kestrel transfer", () => {
     expect(replaced.stderr).toContain("2 existing entries will be replaced.");
     expect(replaced.stderr).not.toContain("left as they are");
     expect(listed(replaced.stderr)).toEqual([`  content.pages Edited (de): body → pages ${nowhere}`]);
-    expect(replaced.stdout).toBe("imported 2 of 5 entries, 2 unchanged, 1 skipped\n");
+    expect(replaced.stdout).toBe("imported 2 of 5 entries, 3 unchanged\n");
     expect(await titles()).toEqual(["Edited", "Renamed", "Added"]);
   });
 

@@ -36,6 +36,15 @@ export const consentSchema = (what: string) => ({ type: "integer", minimum: 0, d
 /** The JSON Schema of {@link BREAK_REFERENCES} in the body of a request that purges several items: one number per id. */
 export const REFERENCES_CONSENT_PER_ID = { type: "object", additionalProperties: consentSchema("may be left with a broken reference") } as const;
 
+declare global {
+  namespace Kestrel {
+    interface ContextExtensions {
+      /** Set by a step that loads the work of a run whose user agreed to store references to something that does not exist. */
+      acceptsBroken?: true;
+    }
+  }
+}
+
 /** How many ids a refusal that stands for several documents names at most. */
 export const DELETE_REFUSAL_IDS = 5;
 

@@ -111,8 +111,8 @@ describe("what an import announces before it starts", () => {
   describe("about entries with a link to nothing", () => {
     const broken = { total: { skipped: 1, skippedOverwrite: 4 }, areas: {} };
     const about = (progress: string): string[] => progress.split("\n").filter((line) => line.includes("points at nothing"));
-    const several = (n: number, also = ""): string => `${n} entries are left out because a link or media id in them points at nothing; --include-broken imports them${also}.`;
-    const single = "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it.";
+    const several = (n: number, also = ""): string => `${n} entries are left out because a relation, link or media id in them points at nothing; --include-broken imports them${also}.`;
+    const single = "1 entry is left out because a relation, link or media id in it points at nothing; --include-broken imports it.";
 
     it.each([
       [{}, [single], [others(7)]],
@@ -169,7 +169,7 @@ describe("what an import announces before it starts", () => {
         "2 entries are left as they are because replacing them deletes parts of their stored documents that the site no longer declares; --remove-undeclared replaces them as well, 1 of them only together with --remove-hidden-blocks:",
         start,
         both,
-        "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it, only together with --remove-undeclared.",
+        "1 entry is left out because a relation, link or media id in it points at nothing; --include-broken imports it, only together with --remove-undeclared.",
       ]);
       expect(risk).toHaveLength(2);
     });
@@ -183,7 +183,7 @@ describe("what an import announces before it starts", () => {
         start,
         "1 block that is hidden in the stored content becomes visible to visitors, because the mark that hides it is among these parts.",
       ]);
-      expect(lines(progress)).toEqual([hidden(1), "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it."]);
+      expect(lines(progress)).toEqual([hidden(1), "1 entry is left out because a relation, link or media id in it points at nothing; --include-broken imports it."]);
       expect((await imported(found, items, { conflictMode: "overwrite", removeUndeclared: true, includeBroken: true, removeHiddenBlocks: true })).risk.filter((line) => line.startsWith("  "))).toEqual([start, both, "  content.pages Broken (de): /body (all of it)"]);
     });
 
@@ -197,7 +197,7 @@ describe("what an import announces before it starts", () => {
       ];
       const checkedFile = { summary: { "content.pages": { new: 2, changed: 3 } }, overwrite: total(1, 1, 1, 1), broken: { total: { skipped: 1, skippedOverwrite: 1 }, areas: {} }, incomplete: noGaps, undeclared: { ...found.undeclared, entries: 1, overwrite: total(3, 3, 3, 3), broken: { total: { skipped: 1, skippedOverwrite: 1 }, areas: {} } } };
       const parts = "/body/0 (block teaser), /body/1/hidden; 1 hidden block becomes visible to visitors";
-      const nowhere = "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it";
+      const nowhere = "1 entry is left out because a relation, link or media id in it points at nothing; --include-broken imports it";
 
       it("leaves the entries out with their places and the option that imports them without the parts", async () => {
         expect(lines((await imported(checkedFile, report, {})).progress)).toEqual([

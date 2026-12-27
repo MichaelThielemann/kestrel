@@ -43,14 +43,14 @@ const OVERWRITE_PLAN: JsonSchema = {
 const BROKEN_COUNTS: JsonSchema = {
   type: "object",
   properties: {
-    skipped: { type: "integer", description: "entries an import with conflictMode skip or stop skips with reason broken-reference" },
+    skipped: { type: "integer", description: "entries an import with conflictMode skip or stop skips with reason broken-reference or missing-target" },
     skippedOverwrite: { type: "integer", description: "the same with conflictMode overwrite" },
   },
   required: ["skipped", "skippedOverwrite"],
 };
 const BROKEN_SUMMARY: JsonSchema = {
   type: ["object", "null"],
-  description: "After the check pass of an import: how many entries an import without includeBroken skips with reason broken-reference (links or media ids that point at nothing), in total and per area of summary; null before it and for an export",
+  description: "After the check pass of an import: how many entries an import without includeBroken skips with reason broken-reference (ref fields, links or media ids that point at nothing) or missing-target (ref fields that point at such an entry), in total and per area of summary; null before it and for an export",
   properties: { total: BROKEN_COUNTS, areas: { type: "object", additionalProperties: BROKEN_COUNTS } },
   required: ["total", "areas"],
 };

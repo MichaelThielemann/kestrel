@@ -205,7 +205,7 @@ export interface EntryCheck {
   failure?: EntryFailure;
   /** References the entry would write broken: links and media ids inside a body, which a save does not check. */
   broken?: MissingRef[];
-  /** `ref` fields whose target is missing; the entry would fail its save. */
+  /** `ref` fields whose target neither the file nor the site holds; the import writes them only with `includeBroken`. */
   missing?: MissingRef[];
   /** The fields of a cycle of required references the entry is in. */
   cycle?: string[];

@@ -39,6 +39,8 @@ export interface LoadedEntry {
   remap: Remap;
   /** The creator of the job agreed that its writes delete undeclared parts of stored entries. */
   removeUndeclared?: true;
+  /** The creator of the job agreed that its writes store references to something that does not exist. */
+  acceptsBroken?: true;
   /** For an entry of a content collection: what the file holds of its document. */
   importedDocument?: ImportedDocument;
 }

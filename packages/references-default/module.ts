@@ -110,17 +110,18 @@ function answerSchema(many: boolean, asksRefusals: boolean) {
   return { type: "object", properties: { referrers: of(REFERRERS_SCHEMA), total: of(TOTAL), hidden: of(HIDDEN), ...(asksRefusals ? { refusals: of(REFUSALS_SCHEMA) } : {}) }, required: ["referrers", "total", "hidden", ...(asksRefusals ? ["refusals"] : [])] };
 }
 
-type CheckArgument = { type: string; origin?: "trash" | "revision" };
+type CheckArgument = { type: string; origin?: "trash" | "revision" | "import" };
 
 function checkArgument(arg: string): CheckArgument {
   const { target: type, raw } = parseStepArgument(arg);
   const { origin, ...others } = raw;
-  if (Object.keys(others).length > 0 || (origin !== undefined && origin !== "trash" && origin !== "revision")) throw new KestrelBootError("references/default", `references.check:${arg}: the argument after the type is origin=trash or origin=revision`, "step-argument");
+  if (Object.keys(others).length > 0 || (origin !== undefined && origin !== "trash" && origin !== "revision" && origin !== "import")) throw new KestrelBootError("references/default", `references.check:${arg}: the argument after the type is origin=trash, origin=revision or origin=import`, "step-argument");
   return origin === undefined ? { type } : { type, origin };
 }
 
 function checkSummary({ type, origin }: CheckArgument): string {
   if (origin === undefined) return `Referenced ids of ${type} must exist, except one the stored document holds in the same field and language`;
+  if (origin === "import") return `Referenced ids of ${type} from a transfer file must exist, unless the user of the job accepted references to nothing`;
   return `Referenced ids of ${type} from ${origin === "trash" ? "the trash" : "an older version"} may name what is missing`;
 }
 
@@ -260,7 +261,7 @@ export default defineModule({
     check: stepFactory((arg: string) => {
       const { type, origin } = checkArgument(arg);
       return async (ctx: Context) => {
-      const missing = origin === undefined ? await refs.missing(type, ctx.payload, replacedBy(ctx)) : ok([]);
+      const missing = origin === undefined || (origin === "import" && ctx.acceptsBroken !== true) ? await refs.missing(type, ctx.payload, replacedBy(ctx)) : ok([]);
       if (isErr(missing)) return ctx.fail(missing.error);
       if (missing.value.length > 0) {
         const message = missing.value.map((m) => `${m.field} references ${m.to}/${m.id} which does not exist`).join("; ");
@@ -441,7 +442,7 @@ export default defineModule({
     check: (arg: string) => ({
       effect: "read" as const,
       summary: `${checkSummary(checkArgument(arg))}, and a referenced media file must have a type its field accepts`,
-      reads: [],
+      reads: checkArgument(arg).origin === "import" ? ["acceptsBroken?"] : [],
       writes: [],
       input: { type: "object", additionalProperties: true },
       errors: { 400: `a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (${MEDIA_TYPE_NOT_ACCEPTED})` },

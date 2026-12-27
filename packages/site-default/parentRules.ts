@@ -25,8 +25,8 @@ export interface TreeCheck {
   mountTarget: string;
   defaultLocale: string;
   maxDepth: number;
-  /** Whether the document comes back as it was stored before, so its parent is no new choice. */
-  restores?: boolean;
+  /** Whether the document may hang on a parent that is not stored. */
+  mayHang?: boolean;
 }
 
 /**
@@ -42,7 +42,7 @@ export function collectionNewlyOnHome(home: { before: boolean; after: boolean },
  * rows already hold is not refused: only a save that newly reaches it, or makes a too deep tree deeper, is. So a parent
  * that is gone keeps the document below it from no save, while it cannot be chosen anew.
  */
-export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts, mountTarget, defaultLocale, maxDepth, restores = false }: TreeCheck): TreeRefusal | undefined {
+export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts, mountTarget, defaultLocale, maxDepth, mayHang = false }: TreeCheck): TreeRefusal | undefined {
   const stored = (docId: string): DocRow | undefined => rows.row(type, docId, defaultLocale);
   const before = stored(id);
   const isHome = (slug: string | null): boolean => route.home !== null && slug === route.home;
@@ -59,7 +59,7 @@ export function treeRefusal({ type, id, parent, ownDefault, route, rows, mounts,
     const parentRef = { type, id: parent };
     if (parent === id) return { on: "parent", reason: "ownParent", message: "a page cannot be its own parent", values: {} };
     const parentRow = stored(parent);
-    if (parentChanged && !restores && [...chain(parent)].some((above) => stored(above) === undefined)) return { on: "parent", reason: "parentMissing", message: "the parent does not exist or has no path", values: { parent: parentRef } };
+    if (parentChanged && !mayHang && [...chain(parent)].some((above) => stored(above) === undefined)) return { on: "parent", reason: "parentMissing", message: "the parent does not exist or has no path", values: { parent: parentRef } };
     if (parentChanged && parentRow?.parent === null && parentRow.tail === "") return { on: "parent", reason: "homeHasNoChildren", message: "the home page cannot have subpages", values: { parent: parentRef } };
     if (home.after && !(home.before && before?.parent !== null)) return { on: "parent", reason: "homeHasNoParent", message: "the home page cannot have a parent", values: {} };
     if (chain(parent).has(id)) return { on: "parent", reason: "cycle", message: "that parent lies below this page and would make a cycle", values: { parent: parentRef } };

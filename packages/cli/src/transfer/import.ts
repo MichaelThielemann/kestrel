@@ -83,7 +83,8 @@ function entryName(line: Record<string, unknown>): string {
 
 function brokenLines(report: readonly unknown[], choice: ImportChoice): string[] {
   return report.filter(isRecord).flatMap((line) => {
-    const broken = isRecord(line.problems) && Array.isArray(line.problems.broken) ? line.problems.broken.filter(isRecord) : [];
+    const problems = isRecord(line.problems) ? line.problems : {};
+    const broken = [problems.missing, problems.broken].flatMap((refs) => (Array.isArray(refs) ? refs.filter(isRecord) : []));
     if (broken.length === 0 || !isWritten(line, choice)) return [];
     return [`  ${entryName(line)}: ${broken.map((ref) => `${String(ref.field)} → ${String(ref.target)} ${String(ref.id)}`).join(", ")}`];
   });
@@ -239,7 +240,7 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   if (!refused) {
     notices.push(...leaving.inFile);
     const also = `${onlyWith(broken.hidden, broken.skipped, "--remove-hidden-blocks")}${onlyWith(onlyBroken, broken.skipped, "--remove-undeclared")}`;
-    if (broken.skipped > 0) notices.push(counted(broken.skipped, `entry is left out because a link or media id in it points at nothing; --include-broken imports it${also}.`, `entries are left out because a link or media id in them points at nothing; --include-broken imports them${also}.`));
+    if (broken.skipped > 0) notices.push(counted(broken.skipped, `entry is left out because a relation, link or media id in it points at nothing; --include-broken imports it${also}.`, `entries are left out because a relation, link or media id in them points at nothing; --include-broken imports them${also}.`));
     if (incomplete.skipped > 0) notices.push(counted(incomplete.skipped, "entry is left out because it would put an empty required field into live content.", "entries are left out because they would put an empty required field into live content."));
     if (incomplete.offline > 0) notices.push(`${counted(incomplete.offline, "entry is", "entries are")} imported offline because of an empty required field.`);
     notices.push(...cutFromFile(report, choice));

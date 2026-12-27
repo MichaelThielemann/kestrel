@@ -87,8 +87,8 @@ interface SavedPath {
 export interface IndexOptions {
   /** How many documents may lose their address with the removal of the document. */
   breakAddresses?: number;
-  /** Whether the document comes back as it was stored before: it may hang on a parent that is gone. */
-  restores?: boolean;
+  /** Whether the document may hang on a parent that is not stored, as one that comes back from the trash or an import that accepts references to nothing. */
+  mayHang?: boolean;
 }
 
 /** A document by its type and id. */
@@ -351,7 +351,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return { moves: await settleMoving(stored, new Map([[key, []]]), mounts, descendants(format, stored, mounts, [key]), () => slugField, { field: slugField, publishing: false }, runId, { loses: true }) };
   }
 
-  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined, { breakAddresses, restores = false }: IndexOptions = {}): Promise<{ moves: Move[] }> {
+  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined, { breakAddresses, mayHang = false }: IndexOptions = {}): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
     const stored = await currentForSave();
@@ -362,7 +362,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (!fresh) return removed(type, id, runId, stored, mounts, breakAddresses);
 
     const parent = fresh[0]?.parent ?? null;
-    const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: stored, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth, restores });
+    const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: stored, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth, mayHang });
     if (refused) throw fieldError((refused.on === "parent" ? route.parentField : null) ?? route.slugField, refused.message, refused.reason, refused.values);
 
     const unstated = Object.keys(route.liveWhen).some((field) => isKept(kept, field));
