@@ -1305,7 +1305,8 @@ section and later are checked against the rule reference.
   example in the logo of the settings.
 - `upgrade`: `kestrel upgrade data` names the published translations that only the default language's `noindex` hides from search
   engines (`data/inherited-noindex`) and those with fields only the default language fills (`data/inherited-values`).
-  `kestrel upgrade` names a `delivery-static` without `fallback` over more than one language (`delivery/page-fallback`).
+  A type whose entries cannot be read is an error with the cause. `kestrel upgrade` names a `delivery-static` without
+  `fallback` over more than one language, with the `site.resolve` steps that carry `fallback=true` (`delivery/page-fallback`).
 - `upgrade`: `kestrel upgrade data` lists the stored values of `ref` fields that are not an id and keep an export from being
   written (`data/not-a-reference`). `DataContentField.reference` marks such a field in a plugin's `dataModel`.
 - `contracts`: `WriteCompanion` of `./helpers/content-writes` takes `before`, for a step that has to run ahead of the save,

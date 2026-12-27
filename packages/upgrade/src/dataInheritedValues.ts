@@ -1,11 +1,11 @@
-import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Document, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import { isRecord } from "./guards.ts";
+import { errorText, isRecord } from "./guards.ts";
 import type { DataContentModel, DataContentType, DataRoute } from "./plugin.ts";
 import type { Finding, Severity } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
@@ -49,7 +49,7 @@ function deliveredPages(delivery: unknown): Record<string, DataRoute> {
   );
 }
 
-async function hitsOf(db: Persistence, typeName: string, { fields }: DataContentType, route: DataRoute, locales: readonly string[], defaultLocale: string, seoField: string): Promise<{ hidden: Hit[]; empty: Hit[] }> {
+async function hitsOf(db: Persistence, typeName: string, { fields }: DataContentType, route: DataRoute, locales: readonly string[], defaultLocale: string, seoField: string): Promise<Result<{ hidden: Hit[]; empty: Hit[] }, PersistenceError | KestrelError>> {
   const columnOf = (field: string, locale: string): string => (fields[field]?.localized === true ? localizedColumn(field, locale) : field);
   const slugField = route.slugField ?? "slug";
   const liveWhen = Object.entries(route.liveWhen ?? {});
@@ -60,25 +60,23 @@ async function hitsOf(db: Persistence, typeName: string, { fields }: DataContent
     for (const [field, value] of liveWhen) columns[columnOf(field, locale)] = fields[field]?.type ?? (typeof value === "boolean" ? "boolean" : "string");
   }
   const found: { hidden: Hit[]; empty: Hit[] } = { hidden: [], empty: [] };
-  try {
-    if (isErr(await db.ensureCollection(typeName, columns))) return found;
-  } catch {
-    return found;
-  }
+  const ensured = await db.ensureCollection(typeName, columns);
+  if (isErr(ensured)) return ensured;
   const eachLive = (locale: string, visit: (row: Document) => void) =>
     eachPage<Document>(db, typeName, { filter: boundaryCast<Filter>(Object.fromEntries(liveWhen.map(([field, value]) => [columnOf(field, locale), value])), "host"), pageSize: PAGE }, (rows) => {
       rows.forEach(visit);
       return ok();
     });
   const sources = new Map<string, Source>();
-  await eachLive(defaultLocale, (row) => {
+  const read = await eachLive(defaultLocale, (row) => {
     const valueOf = (field: string): unknown => parsed(row[columnOf(field, defaultLocale)]);
     const seo = fields[seoField]?.localized === true ? valueOf(seoField) : undefined;
     sources.set(row.id, { fields: localized.filter((field) => shows(valueOf(field))), hidden: isRecord(seo) && seo.noindex === true });
   });
+  if (isErr(read)) return read;
   for (const locale of locales) {
     if (locale === defaultLocale) continue;
-    await eachLive(locale, (row) => {
+    const translated = await eachLive(locale, (row) => {
       const source = sources.get(row.id);
       const isStored = localized.some((field) => shows(parsed(row[columnOf(field, locale)])));
       if (source === undefined || !isStored || !shows(row[columnOf(slugField, locale)])) return;
@@ -88,9 +86,19 @@ async function hitsOf(db: Persistence, typeName: string, { fields }: DataContent
       const others = isHidden ? empty.filter((field) => field !== seoField) : empty;
       if (others.length > 0) found.empty.push({ id: row.id, locale, fields: others });
     });
+    if (isErr(translated)) return translated;
   }
-  return found;
+  return ok(found);
 }
+
+function notRun(type: string, cause: string): Finding {
+  return {
+    ...finding("data/inherited-noindex", "error", type, `the published entries of "${type}" could not be read (${cause}), so data/inherited-noindex and data/inherited-values did not run for this type`, "remove the cause, then run data again on a new copy of the database"),
+    id: `data/inherited-noindex:${type}:not-run`,
+  };
+}
+
+const nameOf = ({ id, locale }: Hit): string => `${id} (${locale})`;
 
 function listed(hits: readonly Hit[], text: (hit: Hit) => string): string {
   return `${hits.slice(0, SHOWN).map(text).join("; ")}${hits.length > SHOWN ? `; and ${hits.length - SHOWN} more` : ""}`;
@@ -105,7 +113,7 @@ function finding(rule: string, severity: Severity, type: string, message: string
  * while the published default language fills it with more than an empty text, list or object or `false`. 6.x shows the value
  * of the default language there; 7.0 shows what is stored in the page's own language. A translation without SEO details of its
  * own under a default language with `noindex: true` is reported by the first rule, since search engines get it from 7.0 on.
- * The pages are the types `delivery-static` delivers, none while its `fallback` is `true`, or, where a host plugin gives the
+ * A type whose entries cannot be read is an error of the first rule. The pages are the types `delivery-static` delivers, none while its `fallback` is `true`, or, where a host plugin gives the
  * content model (`isHosted`), the types of its `routes`.
  */
 export async function inheritedValueFindings(db: Persistence, model: DataContentModel | undefined, delivery: unknown, isHosted: boolean): Promise<Finding[]> {
@@ -118,14 +126,25 @@ export async function inheritedValueFindings(db: Persistence, model: DataContent
   for (const [type, route] of Object.entries(isHosted ? (model.routes ?? {}) : deliveredPages(delivery))) {
     const declared = model.types[type];
     if (declared === undefined) continue;
-    const { hidden, empty } = await hitsOf(db, type, declared, route, locales, defaultLocale, seoField);
+    let hits: Awaited<ReturnType<typeof hitsOf>>;
+    try {
+      hits = await hitsOf(db, type, declared, route, locales, defaultLocale, seoField);
+    } catch (thrown) {
+      findings.push(notRun(type, errorText(thrown)));
+      continue;
+    }
+    if (isErr(hits)) {
+      findings.push(notRun(type, hits.error.message));
+      continue;
+    }
+    const { hidden, empty } = hits.value;
     if (hidden.length > 0) {
       findings.push(
         finding(
           "data/inherited-noindex",
           "warning",
           type,
-          `${hidden.length} published translation(s) of "${type}" have no "${seoField}" of their own, while the default language "${defaultLocale}" hides the page from search engines: ${listed(hidden, ({ id, locale }) => `${id} (${locale})`)}; 6.x hides them as well, and from 7.0 on search engines, sitemap.xml and llms.txt get them`,
+          `${hidden.length} published translation(s) of "${type}" have no "${seoField}" of their own, while the default language "${defaultLocale}" hides the page from search engines: ${hidden.map(nameOf).join("; ")}; 6.x hides them as well, and from 7.0 on search engines, sitemap.xml and llms.txt get them`,
           `hide each translation that is to stay hidden from search engines (noindex in "${seoField}" of that language) and save it before the update`,
         ),
       );
@@ -136,7 +155,7 @@ export async function inheritedValueFindings(db: Persistence, model: DataContent
           "data/inherited-values",
           "info",
           type,
-          `${empty.length} published translation(s) of "${type}" have fields without a value that the default language "${defaultLocale}" fills: ${listed(empty, ({ id, locale, fields }) => `${id} (${locale}): ${fields.join(", ")}`)}; 6.x shows the value of "${defaultLocale}" there, and from 7.0 on the page shows none`,
+          `${empty.length} published translation(s) of "${type}" have fields without a value that the default language "${defaultLocale}" fills: ${listed(empty, (hit) => `${nameOf(hit)}: ${hit.fields.join(", ")}`)}; 6.x shows the value of "${defaultLocale}" there, and from 7.0 on the page shows none`,
           "fill the fields in the translation, before the update for a page without a gap, or leave them empty on purpose; nothing is copied",
         ),
       );

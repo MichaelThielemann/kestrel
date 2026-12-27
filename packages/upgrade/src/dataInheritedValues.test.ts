@@ -3,7 +3,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
+import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { runDataStep } from "./data.ts";
+import { inheritedValueFindings } from "./dataInheritedValues.ts";
 import type { DataContentModel, UpgradePlugin } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
@@ -92,6 +94,38 @@ describe("published translations with fields only the default language fills", (
     expect(findings[0]?.message).toContain('23 published translation(s) of "pages"');
     expect(findings[0]?.message).toContain("p19 (en): teaser, body; and 3 more;");
     expect(findings[0]?.message).not.toContain("p20");
+  });
+
+  it("names every translation that search engines get, however many there are", async () => {
+    await store(Array.from({ length: 23 }, (_, i) => ({ id: `p${String(i).padStart(2, "0")}`, ...GERMAN, ...ENGLISH, slug__de: `preise-${i}`, slug__en: `prices-${i}`, seo__de: { noindex: true } })));
+    const hidden = (await found(await project([CONTENT, delivery()]))).findings.find(({ rule }) => rule === HIDDEN);
+    expect(hidden?.message.match(/p\d\d \(en\)/g)).toHaveLength(23);
+    expect(hidden?.message).not.toContain("more;");
+  });
+
+  it("says that a type was not checked, and why, when its entries cannot be read", async () => {
+    await store([{ id: "gap", ...GERMAN, ...ENGLISH }]);
+    const model: DataContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { fields: { slug: { localized: true }, title: { localized: true }, teaser: { localized: true }, status: { localized: true } } } } };
+    const db = createPersistenceSqlite({ file });
+    const refused = () => Promise.resolve(err(failure("TRANSIENT", "disk image is malformed")));
+    let reads = 0;
+    const findMany = () => (reads++ === 0 ? Promise.resolve(ok({ items: [], total: 0 })) : refused());
+    const broken: Array<typeof db> = [
+      { ...db, ensureCollection: refused },
+      { ...db, ensureCollection: () => Promise.reject(new Error("disk image is malformed")) },
+      { ...db, findMany: refused },
+      { ...db, findMany },
+    ];
+    try {
+      for (const one of broken) {
+        const findings = await inheritedValueFindings(one, model, { types: { pages: {} } }, false);
+        expect(findings).toMatchObject([{ rule: HIDDEN, severity: "error", where: { path: "pages" } }]);
+        expect(findings[0]?.message).toContain("disk image is malformed");
+        expect(findings[0]?.message).toContain("data/inherited-noindex and data/inherited-values did not run");
+      }
+    } finally {
+      db.close();
+    }
   });
 
   it("reads the slug, status and SEO field the delivery config names", async () => {

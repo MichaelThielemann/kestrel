@@ -7,9 +7,9 @@ import { pageFallbackRule } from "./rulePageFallback.ts";
 
 const DELIVERY = "@michaelthielemann/kestrel-delivery-static";
 
-function contextOf(delivery: Record<string, unknown> | undefined, locales: string[] = ["de", "en"], pluginKind?: string): RuleContext {
+function contextOf(delivery: Record<string, unknown> | undefined, locales: string[] = ["de", "en"], pluginKind?: string, pipelines: Array<{ name: string; steps: string[] }> = []): RuleContext {
   const modules = [{ use: "@michaelthielemann/kestrel-content-default", config: { locales, types: {} } }, ...(delivery === undefined ? [] : [{ use: DELIVERY, config: delivery }])];
-  return boundaryCast<RuleContext>({ project: { input: { config: { modules } } }, ...(pluginKind === undefined ? {} : { pluginKind }) }, "host");
+  return boundaryCast<RuleContext>({ project: { input: { config: { modules }, pipelines } }, ...(pluginKind === undefined ? {} : { pluginKind }) }, "host");
 }
 
 describe("delivery/page-fallback", () => {
@@ -19,6 +19,14 @@ describe("delivery/page-fallback", () => {
     expect(findings[0]?.message).toContain("noindex included");
     expect(findings[0]?.suggestion).toContain("fallback: true keeps the behaviour of 6.x");
     expect(JUMP_RULES).toContain(pageFallbackRule);
+  });
+
+  it("names each step that resolves a page with the default language as well, so that both answers agree", async () => {
+    const step = "site.resolve:pages?home=home&fallback=true";
+    const [finding] = await pageFallbackRule.check(contextOf({}, ["de", "en"], undefined, [{ name: "resolvePage", steps: ["authn.identifyUser", step] }, { name: "listPages", steps: ["content.list:pages"] }]));
+    expect(finding?.suggestion).toContain(`"${step}" of the pipeline "resolvePage"`);
+    expect(finding?.suggestion).toContain("fallback: true keeps the behaviour of 6.x");
+    expect((await pageFallbackRule.check(contextOf({})))[0]?.suggestion).not.toContain("pipeline");
   });
 
   it("is silent once fallback is set, with one language, without the module and under a host plugin", async () => {

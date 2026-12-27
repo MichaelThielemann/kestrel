@@ -2329,7 +2329,8 @@ below 6.1.0 those accounts cannot sign in until their password is set again. Kee
 `delivery-static` in the config has no `fallback`, and the content model has more than one language. From 7.0.0 on the
 option is `false` by default, so an empty field of a translation stays empty on its page and in the index files, where 6.x showed
 the value of the default language. Set `fallback: true` to keep the behaviour of 6.x, or `fallback: false` to state the one of
-7.0; either ends this notice. See [a page shows only the values of its own
+7.0; either ends this notice. With the one of 7.0, take `fallback=true` out of each `site.resolve` step the notice names, so that
+the live answer and the static files agree. See [a page shows only the values of its own
 language](#delivery-static-a-page-shows-only-the-values-of-its-own-language). A project a host plugin loads gets no notice, since
 the host sets the option.
 
@@ -2887,7 +2888,8 @@ outputs online; otherwise they go offline, and `delivery.publishAll` for the typ
 `data/inherited-noindex` names the published translations whose SEO field holds nothing while the published default language
 has `noindex: true` in it. 6.x takes that value for the translation too and keeps it from search engines; [7.0 does
 not](#delivery-static-a-page-shows-only-the-values-of-its-own-language), so search engines, `sitemap.xml` and `llms.txt` get the
-page with the update. One warning per type names the first twenty as `id (language)` and the number of the others.
+page with the update. One warning per type names every one of them as `id (language)`. A type whose entries cannot be read is an
+error that names the cause: this rule and the next one did not run for it.
 
 There is no fix, because only an editor knows whether the translation is to be found. Set `noindex` in the SEO field of each
 language that is to stay hidden and save it before the update. The SEO field is `llms.seoField` of `delivery-static`,
