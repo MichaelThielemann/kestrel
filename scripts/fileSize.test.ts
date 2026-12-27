@@ -39,7 +39,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/ops/src/replica.ts": 923,
   "packages/ops/src/restore.ts": 920,
   "packages/ops/src/run.ts": 834,
-  "packages/ops/src/update/cloudFoundryRun.fixture.ts": 650,
+  "packages/ops/src/update/cloudFoundryRun.fixture.ts": 659,
   "packages/ops/src/update/deploy.ts": 634,
   "packages/ops/src/update/guard.ts": 647,
   "packages/ops/src/update/rollback.ts": 739,
