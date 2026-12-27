@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type DatabaseSyncOptions } from "node:sqlite";
 import type { NamedTables } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { STORAGE_VERSIONS } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
@@ -51,8 +51,10 @@ function replaceVersions(db: DatabaseSync, modules: readonly string[]): void {
   }
 }
 
+const JOURNAL_MAY_BE_OFF: DatabaseSyncOptions & { defensive: boolean } = { defensive: false };
+
 function copyTables(into: string, from: string, names: readonly string[], modules: readonly string[] = []): void {
-  const db = new DatabaseSync(into);
+  const db = new DatabaseSync(into, JOURNAL_MAY_BE_OFF);
   try {
     db.exec("PRAGMA foreign_keys = OFF; PRAGMA journal_mode = OFF");
     db.prepare(`ATTACH DATABASE ? AS "source"`).run(from);
