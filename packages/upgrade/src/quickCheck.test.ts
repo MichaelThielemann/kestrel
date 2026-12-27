@@ -1,5 +1,5 @@
 import { rmSync, writeFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type DatabaseSyncOptions } from "node:sqlite";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { quickCheck } from "./quickCheck.ts";
@@ -17,7 +17,8 @@ afterEach(() => {
 
 function databaseWithNulls(count: number): string {
   const file = join(dir, "notes.db");
-  const db = new DatabaseSync(file);
+  const options: DatabaseSyncOptions & { defensive: boolean } = { defensive: false };
+  const db = new DatabaseSync(file, options);
   db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
   for (let i = 0; i < count; i++) db.exec("INSERT INTO notes (body) VALUES (NULL)");
   db.exec("PRAGMA writable_schema = ON");

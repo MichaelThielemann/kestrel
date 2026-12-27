@@ -9,7 +9,8 @@ export const SAMPLE_MS = 60_000;
 
 const RECENT = 60;
 const SINCE_START = 360;
-const LOOP_TIMER_MS = 50;
+/** How often the timer runs whose lateness is the delay of the event loop. */
+export const LOOP_TIMER_MS = 50;
 
 type Field = keyof LoadSample;
 const FIELDS = [

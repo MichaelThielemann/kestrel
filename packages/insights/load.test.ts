@@ -13,7 +13,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { LoadSample } from "@michaelthielemann/kestrel-contracts/insights2";
 import { z } from "zod";
 import { createInsights } from "./impl.ts";
-import { LoadHistory, memoryLimit, processReadings, SAMPLE_MS, type ProcessReadings } from "./load.ts";
+import { LOOP_TIMER_MS, LoadHistory, memoryLimit, processReadings, SAMPLE_MS, type ProcessReadings } from "./load.ts";
 
 const MINUTE = 60_000;
 
@@ -142,11 +142,11 @@ describe("the readings of the process", () => {
     const watch = processReadings.watchLoopDelay();
     expect(watch.read()).toEqual({ p99Ms: 0, maxMs: 0 });
     await new Promise((resolve) => setTimeout(resolve, 60));
-    const until = performance.now() + 120;
+    const until = performance.now() + 200;
     while (performance.now() < until);
     await new Promise((resolve) => setTimeout(resolve, 40));
     const { p99Ms, maxMs } = watch.read();
-    expect(maxMs).toBeGreaterThan(80);
+    expect(maxMs).toBeGreaterThan(200 - LOOP_TIMER_MS - 5);
     expect(p99Ms).toBeGreaterThan(0);
     watch.stop();
     expect(processReadings.memory().rss).toBeGreaterThan(0);

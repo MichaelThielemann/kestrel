@@ -1,4 +1,13 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -235,7 +244,7 @@ const versionsOf = (release: StandInRelease, dir: string): Record<string, string
  * than the newest one added while an update's promoted generation was the newest.
  */
 export class CloudFoundryRun {
-  readonly root = tempDir("kestrel-ops-cf-run-");
+  readonly root = realpathSync(tempDir("kestrel-ops-cf-run-"));
   readonly cf = new FakeCloudFoundry();
   readonly releases = new Map<string, StandInRelease>();
   readonly starts: Array<{ version: string; origin: string | null }> = [];

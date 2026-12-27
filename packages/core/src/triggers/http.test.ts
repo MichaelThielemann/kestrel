@@ -1347,7 +1347,12 @@ describe("handleHttp", () => {
   });
 
   it("says in the log why a finished run is answered with 500", async () => {
-    const seo: unknown = JSON.parse(`${"[".repeat(100_000)}${"]".repeat(100_000)}`);
+    let seo: unknown = {
+      toJSON: () => {
+        throw new RangeError("Maximum call stack size exceeded");
+      },
+    };
+    for (let level = 0; level < 1000; level += 1) seo = [seo];
     const handled = await handleHttp(
       requestOf("GET", "/echo/7", {
         run: async () => Promise.resolve({ runId: "run-6", status: 200, result: { id: "7", seo } }),

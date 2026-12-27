@@ -54,7 +54,7 @@ if (scenario === "opened-elsewhere") {
 } else if (scenario === "opened-while-writing") {
   const { spawn } = await import("node:child_process");
   let done = false;
-  const reader = spawn(process.execPath, ["--no-warnings", "-e", "const {DatabaseSync,backup}=require('node:sqlite');(async()=>{for(let i=0;i<8;i++){const d=new DatabaseSync(process.argv[1],{readOnly:i%2===0});await backup(d,process.argv[1]+'.copy',{rate:-1});d.close();}})()", file], { stdio: "inherit" });
+  const reader = spawn(process.execPath, ["--no-warnings", "-e", "const {DatabaseSync,backup}=require('node:sqlite');(async()=>{for(let i=0;i<8;i++){const d=new DatabaseSync(process.argv[1],{readOnly:i%2===0});await backup(d,process.argv[1]+'.copy',{rate:1e6});d.close();}})()", file], { stdio: "inherit" });
   reader.on("exit", (code) => {
     done = code;
   });
