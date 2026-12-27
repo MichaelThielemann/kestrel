@@ -26,7 +26,7 @@ const refs = createReferencesDefault({ targets: { pages: { content: "pages" }, f
 need(await refs.reconcile());
 const ids = need(await content.list("pages", {}, { sort: { id: "asc" } })).items.map(({ id }) => id);
 
-const saves = { least: 1500, done: `${file}.saves-done` };
+const saves = { least: 3000, done: `${file}.saves-done` };
 const enough = `${file}.${name}-has-worked`;
 const others = peers.split(",").filter((peer) => peer !== name);
 const every = (sign: string): boolean => others.every((peer) => existsSync(`${file}.${peer}-${sign}`));
@@ -64,7 +64,10 @@ async function save(asked: StatementSync): Promise<void> {
 if (name === "save") {
   const stored = new DatabaseSync(file, { readOnly: true });
   const asked = stored.prepare(MISSING);
-  while (runs < saves.least || !every("has-worked")) await save(asked);
+  while (runs < saves.least || !every("has-worked")) {
+    await save(asked);
+    if (runs > saves.least / 2 && runs % 5 === 0) await pause(1);
+  }
   stored.close();
   writeFileSync(saves.done, "");
 } else if (name === "ask") {

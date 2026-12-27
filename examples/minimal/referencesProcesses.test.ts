@@ -15,8 +15,10 @@ import { tempDir } from "../../test-fixtures/tempDir.ts";
 const PROCESS = fileURLToPath(new URL("./referencesProcess.fixture.ts", import.meta.url));
 const PAGES = 30;
 
+const running: AbortController[] = [];
 const sites: Array<{ dir: string; close: () => void }> = [];
 afterEach(() => {
+  for (const ending of running.splice(0)) ending.abort();
   for (const { dir, close } of sites.splice(0)) {
     close();
     rmSync(dir, { recursive: true, force: true });
@@ -33,15 +35,12 @@ interface Work {
 async function together(file: string, processes: Record<string, "plain" | "marked">): Promise<Record<string, Work>> {
   const names = Object.keys(processes);
   const ending = new AbortController();
+  running.push(ending);
   const work = names.map(async (name): Promise<[string, Work]> => {
     const { stdout } = await promisify(execFile)(process.execPath, ["--no-warnings", PROCESS, file, name, names.join(","), processes[name] ?? "plain"], { signal: ending.signal });
     return [name, boundaryCast<Work>(JSON.parse(stdout), "json")];
   });
-  try {
-    return Object.fromEntries(await Promise.all(work));
-  } finally {
-    ending.abort();
-  }
+  return Object.fromEntries(await Promise.all(work));
 }
 
 async function siteFile(): Promise<string> {

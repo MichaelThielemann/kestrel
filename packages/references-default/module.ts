@@ -521,7 +521,7 @@ export default defineModule({
         summary: `Keep only the ${target} in ${key === "entries" ? "result.entries, by documentId," : "result.ids"} that no more documents refer to than body.${BREAK_REFERENCES} names for its id${key === "entries" ? " or for another entry of its document" : ""}, none without it, and add each other one to result.skipped as { id, reason: "${REFERENCED}", total }, so a following delete leaves it alone${key === "entries" ? ", an entry that goes with another one by that one; an entry whose document is stored passes" : ""}`,
         reads: [`result.${key}`, "result.skipped?"],
         writes: [`result.${key}`, "result.skipped"],
-        input: { type: "object", properties: { [BREAK_REFERENCES]: REFERENCES_CONSENT_PER_ID } },
+        input: { type: "object", properties: { [BREAK_REFERENCES]: REFERENCES_CONSENT_PER_ID }, additionalProperties: true },
         extendsOutput: { type: "object", properties: { ...(key === "ids" ? { ids: { type: "array", items: { type: "string" } } } : {}), skipped: { type: "array", items: SKIPPED_ITEM } }, required: [...(key === "ids" ? ["ids"] : []), "skipped"] },
         errors: { 400: `body.${BREAK_REFERENCES} does not name a whole number for each id`, ...BUILDING },
       };
