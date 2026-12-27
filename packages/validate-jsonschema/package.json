@@ -45,7 +45,7 @@
     "ajv-formats": "^3.0.1",
     "zod": "^4.6.6",
     "sanitize-html": "^2.19.0",
-    "re2js": "2.12.0"
+    "re2js": "2.13.0"
   },
   "devDependencies": {
     "@michaelthielemann/kestrel": "workspace:*",
