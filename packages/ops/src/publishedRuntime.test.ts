@@ -150,20 +150,14 @@ describe.skipIf(runtimeDir === undefined)(
       });
     };
 
-    it("holds a failed verification of a release that filled a table it added, and rolls it back by hand: the published release starts only on the cutover state promoted again and acknowledges it", async () => {
+    it("rolls back by itself a failed verification of a release that filled only a table of instance state: the published release starts only on the cutover state promoted again and acknowledges it", async () => {
       run.addRelease({ version: "7.0.0", modules: true, ready: "not-ready" });
       expect((await run.update(["prepare"])).code).toBe(UPDATE_EXIT.done);
       const deployed = await run.update(["deploy"], { host: { instanceStateTables: ["render_status"] } });
-      expect(deployed.code, String(deployed.json.message)).toBe(UPDATE_EXIT.refused);
-      expect(deployed.json).toMatchObject({ state: "halted" });
+      expect(deployed.code, String(deployed.json.message)).toBe(UPDATE_EXIT.rolledBack);
       expect(deployed.json.message).toMatch(
-        /but the new release wrote since its start: render_status \(\d+ added\); nothing was rolled back automatically/,
+        /rolled back to the cutover state; it discarded nothing but login sessions and render_status \(\d+ added\), and the pre-restore backup \S+ holds the stopped state/,
       );
-      const back = await run.update(["rollback", "--run", String(deployed.json.runId)], {
-        answers: { "rollback-accepted": "prod", "access-changes": "accept" },
-        update: { syncWindowSeconds: 30 },
-      });
-      expect(back.code, String(back.json.message)).toBe(UPDATE_EXIT.done);
       await expectCutoverStateOnThePublishedRelease(String(deployed.json.runId));
     }, 300_000);
 
