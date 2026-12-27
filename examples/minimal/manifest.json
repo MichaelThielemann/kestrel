@@ -2741,6 +2741,7 @@
       ],
       "optional": [
         "media@1",
+        "media-view@1",
         "authz@1",
         "migrations@1"
       ],
@@ -2820,7 +2821,7 @@
             "reportVerb": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]+$",
-              "description": "With it, references.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"
+              "description": "With it, references.report and the answers of the guards and referrer steps name only documents of collections the caller may <fromType>.<reportVerb> under the loaded authz module; what they leave out they count"
             },
             "accept": {
               "type": "object",
@@ -2917,6 +2918,8 @@
         "references.remap",
         "references.index",
         "references.unindex",
+        "references.recheck",
+        "references.nameMissing",
         "references.guard",
         "references.referrers",
         "references.referrersMany",
@@ -12751,6 +12754,14 @@
               },
               "minItems": 1,
               "maxItems": 200
+            },
+            "breakReferences": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
             }
           },
           "required": [
@@ -12918,6 +12929,14 @@
               },
               "minItems": 1,
               "maxItems": 200
+            },
+            "breakReferences": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
             }
           },
           "additionalProperties": false
@@ -19419,7 +19438,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed and what the entry held in fields the site does not declare; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them",
+        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed and what the entry held in fields the site does not declare; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them, result._translationsInTrash with when they expire",
         "reads": [
           "params.entry",
           "incompleteRestore?",
@@ -19433,7 +19452,8 @@
           "result._incomplete?",
           "result._unoffered?",
           "result._replaced?",
-          "result._undeclared?"
+          "result._undeclared?",
+          "result._translationsInTrash?"
         ],
         "query": {
           "omitFields": {
@@ -19444,6 +19464,34 @@
         "extendsOutput": {
           "type": "object",
           "properties": {
+            "_translationsInTrash": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "the trash entry"
+                  },
+                  "locale": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "expiresAt": {
+                    "type": "number",
+                    "description": "when it is removed for good"
+                  }
+                },
+                "required": [
+                  "id",
+                  "locale",
+                  "expiresAt"
+                ]
+              },
+              "description": "the translations of the restored document that are still in the trash; missing when there is none"
+            },
             "_incomplete": {
               "type": "object",
               "description": "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see",
@@ -19661,6 +19709,14 @@
               },
               "minItems": 1,
               "maxItems": 200
+            },
+            "breakReferences": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
             }
           },
           "required": [
@@ -19718,6 +19774,11 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "how many documents refer to it, with the reason referenced"
                   }
                 },
                 "required": [
@@ -19799,6 +19860,11 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "how many documents refer to it, with the reason referenced"
                   }
                 },
                 "required": [
@@ -19877,6 +19943,11 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "how many documents refer to it, with the reason referenced"
                   }
                 },
                 "required": [
@@ -19926,6 +19997,11 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "how many documents refer to it, with the reason referenced"
                   }
                 },
                 "required": [
@@ -20130,6 +20206,10 @@
                       "collection": {
                         "type": "string",
                         "description": "the mounted collection; present for a mount only"
+                      },
+                      "consent": {
+                        "type": "string",
+                        "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                       }
                     },
                     "required": [
@@ -20348,22 +20428,28 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group",
+        "summary": "Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
         "reads": [
           "result.id?",
           "params.id?",
           "params.locale?",
-          "payload.locale?"
+          "payload.locale?",
+          "unofferedRestore?"
         ],
         "writes": [],
         "query": {
           "locale": {
             "type": "string"
+          },
+          "breakAddresses": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
           }
         },
         "errors": {
           "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
-          "409": "another document holds the path",
+          "409": "another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
           "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
         },
         "atomicSafe": true
@@ -20375,18 +20461,38 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers; a result without refusals stays without",
+        "summary": "Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
         "reads": [
           "params.id?",
           "result.referrers",
           "result.refusals?"
         ],
         "writes": [
-          "result.refusals?"
+          "result.refusals?",
+          "result.losingAddress?"
         ],
         "extendsOutput": {
           "type": "object",
-          "properties": {},
+          "properties": {
+            "losingAddress": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                  }
+                }
+              ],
+              "description": "one number, or one per id when the referrers are listed per id"
+            }
+          },
           "required": []
         },
         "errors": {
@@ -20631,6 +20737,29 @@
                   "type": "boolean"
                 },
                 "description": "per locale: whether the document passes its route's liveWhen there"
+              },
+              "missingAbove": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "id"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
               }
             },
             "required": [
@@ -20638,7 +20767,8 @@
               "parent",
               "label",
               "paths",
-              "live"
+              "live",
+              "missingAbove"
             ]
           }
         },
@@ -20937,7 +21067,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Add _paths (locale → path) to the <arg> result, every valid path including drafts",
+        "summary": "Add _paths (locale → path) to the <arg> result, every valid path including drafts, and _missingAbove, the page above that is not stored",
         "reads": [
           "result"
         ],
@@ -20956,6 +21086,29 @@
                 ]
               },
               "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+            },
+            "_missingAbove": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
             }
           },
           "required": [
@@ -22627,7 +22780,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Referenced ids of <arg> must exist, and a referenced media file must have a type its field accepts",
+        "summary": "Referenced ids of <arg> must exist, except one the stored document holds in the same field and language, and a referenced media file must have a type its field accepts",
         "reads": [],
         "writes": [],
         "input": {
@@ -22673,7 +22826,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Index the references of a <arg> document",
+        "summary": "Index the references of a <arg> document and take the broken mark off those to it",
         "reads": [
           "result.id"
         ],
@@ -22687,7 +22840,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Drop indexed references of a <arg> document",
+        "summary": "Drop indexed references of a <arg> document and mark those to it as broken",
         "reads": [
           "params.id"
         ],
@@ -22699,19 +22852,111 @@
       }
     },
     {
+      "name": "references.recheck",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Mark the references to the <arg> of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+        "reads": [
+          "result.ids?",
+          "result.id?",
+          "params.id?"
+        ],
+        "writes": [],
+        "errors": {
+          "503": "the store is unavailable"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.nameMissing",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Name what the <arg> document of result.id refers to although it is not there, up to 50 references, as result._missingReferences; for a file it says whether it lies in the trash; nothing when all is there",
+        "reads": [
+          "result.id",
+          "keptFields?"
+        ],
+        "writes": [
+          "result._missingReferences?"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_missingReferences": {
+              "type": "object",
+              "properties": {
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "the target, such as media"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "inTrash": {
+                        "type": "boolean",
+                        "description": "whether it is a file that can be restored from the trash"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "to",
+                      "id",
+                      "inTrash"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "references",
+                "total"
+              ]
+            }
+          },
+          "required": []
+        },
+        "errors": {
+          "503": "the store is unavailable"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "references.guard",
       "module": "references/default",
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Refuse deletion while <arg> is referenced",
+        "summary": "Refuse deletion while <arg> is referenced by more documents than breakReferences agrees to",
         "reads": [
           "params.id"
         ],
         "writes": [],
+        "query": {
+          "breakReferences": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+          }
+        },
         "errors": {
-          "400": "missing id",
-          "409": "still referenced",
+          "400": "missing id, or breakReferences is not a whole number",
+          "409": "more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read)",
           "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         },
         "atomicSafe": true
@@ -22777,10 +23022,22 @@
                   "locales"
                 ]
               }
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents refer to it, those the caller may not read included"
+            },
+            "hidden": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many of them the caller may not read; referrers leaves them out"
             }
           },
           "required": [
-            "referrers"
+            "referrers",
+            "total",
+            "hidden"
           ]
         },
         "atomicSafe": true
@@ -22848,10 +23105,28 @@
                   ]
                 }
               }
+            },
+            "total": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents refer to it, those the caller may not read included"
+              }
+            },
+            "hidden": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many of them the caller may not read; referrers leaves them out"
+              }
             }
           },
           "required": [
-            "referrers"
+            "referrers",
+            "total",
+            "hidden"
           ]
         },
         "errors": {
@@ -22867,13 +23142,21 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Refuse while any of result.ids of <arg> is referenced",
+        "summary": "Refuse while more documents than breakReferences agrees to refer to the <arg> ids in result.ids",
         "reads": [
           "result.ids"
         ],
         "writes": [],
+        "query": {
+          "breakReferences": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+          }
+        },
         "errors": {
-          "409": "still referenced",
+          "400": "breakReferences is not a whole number",
+          "409": "more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read)",
           "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         }
       }
@@ -22884,7 +23167,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone",
+        "summary": "Keep only the <arg> in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone",
         "reads": [
           "result.ids",
           "result.skipped?"
@@ -22893,6 +23176,19 @@
           "result.ids",
           "result.skipped"
         ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "breakReferences": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
+            }
+          }
+        },
         "extendsOutput": {
           "type": "object",
           "properties": {
@@ -22912,6 +23208,11 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents refer to it, those the caller may not read included"
                   }
                 },
                 "required": [
@@ -22927,6 +23228,7 @@
           ]
         },
         "errors": {
+          "400": "body.breakReferences does not name a whole number for each id",
           "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         }
       }
@@ -30858,7 +31160,7 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Referenced ids of pages must exist, and a referenced media file must have a type its field accepts",
+            "summary": "Referenced ids of pages must exist, except one the stored document holds in the same field and language, and a referenced media file must have a type its field accepts",
             "reads": [],
             "writes": [],
             "input": {
@@ -31253,7 +31555,7 @@
           "module": "references/default",
           "description": {
             "effect": "write",
-            "summary": "Index the references of a pages document",
+            "summary": "Index the references of a pages document and take the broken mark off those to it",
             "reads": [
               "result.id"
             ],
@@ -31283,22 +31585,28 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group",
+            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
             "reads": [
               "result.id?",
               "params.id?",
               "params.locale?",
-              "payload.locale?"
+              "payload.locale?",
+              "unofferedRestore?"
             ],
             "writes": [],
             "query": {
               "locale": {
                 "type": "string"
+              },
+              "breakAddresses": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
               }
             },
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
-              "409": "another document holds the path",
+              "409": "another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
               "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
@@ -32062,14 +32370,21 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Refuse deletion while media is referenced",
+            "summary": "Refuse deletion while media is referenced by more documents than breakReferences agrees to",
             "reads": [
               "params.id"
             ],
             "writes": [],
+            "query": {
+              "breakReferences": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
+            },
             "errors": {
-              "400": "missing id",
-              "409": "still referenced",
+              "400": "missing id, or breakReferences is not a whole number",
+              "409": "more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read)",
               "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "atomicSafe": true
@@ -32102,6 +32417,25 @@
             "errors": {
               "400": "missing id"
             }
+          }
+        },
+        {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -32327,13 +32661,21 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Refuse while any of result.ids of media is referenced",
+            "summary": "Refuse while more documents than breakReferences agrees to refer to the media ids in result.ids",
             "reads": [
               "result.ids"
             ],
             "writes": [],
+            "query": {
+              "breakReferences": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
+            },
             "errors": {
-              "409": "still referenced",
+              "400": "breakReferences is not a whole number",
+              "409": "more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read)",
               "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
@@ -32378,6 +32720,25 @@
               "404": "folder not found",
               "409": "folder not empty or still referenced"
             }
+          }
+        },
+        {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -33124,14 +33485,21 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Refuse deletion while pages is referenced",
+            "summary": "Refuse deletion while pages is referenced by more documents than breakReferences agrees to",
             "reads": [
               "params.id"
             ],
             "writes": [],
+            "query": {
+              "breakReferences": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+              }
+            },
             "errors": {
-              "400": "missing id",
-              "409": "still referenced",
+              "400": "missing id, or breakReferences is not a whole number",
+              "409": "more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read)",
               "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "atomicSafe": true
@@ -33193,7 +33561,7 @@
           "module": "references/default",
           "description": {
             "effect": "write",
-            "summary": "Drop indexed references of a pages document",
+            "summary": "Drop indexed references of a pages document and mark those to it as broken",
             "reads": [
               "params.id"
             ],
@@ -33229,22 +33597,28 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group",
+            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
             "reads": [
               "result.id?",
               "params.id?",
               "params.locale?",
-              "payload.locale?"
+              "payload.locale?",
+              "unofferedRestore?"
             ],
             "writes": [],
             "query": {
               "locale": {
                 "type": "string"
+              },
+              "breakAddresses": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
               }
             },
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
-              "409": "another document holds the path",
+              "409": "another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
               "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
@@ -33593,7 +33967,7 @@
           "module": "references/default",
           "description": {
             "effect": "write",
-            "summary": "Index the references of a pages document",
+            "summary": "Index the references of a pages document and take the broken mark off those to it",
             "reads": [
               "result.id"
             ],
@@ -33623,22 +33997,28 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group",
+            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
             "reads": [
               "result.id?",
               "params.id?",
               "params.locale?",
-              "payload.locale?"
+              "payload.locale?",
+              "unofferedRestore?"
             ],
             "writes": [],
             "query": {
               "locale": {
                 "type": "string"
+              },
+              "breakAddresses": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
               }
             },
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
-              "409": "another document holds the path",
+              "409": "another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
               "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
@@ -34776,7 +35156,7 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone",
+            "summary": "Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone",
             "reads": [
               "result.ids",
               "result.skipped?"
@@ -34785,6 +35165,19 @@
               "result.ids",
               "result.skipped"
             ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "breakReferences": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                  }
+                }
+              }
+            },
             "extendsOutput": {
               "type": "object",
               "properties": {
@@ -34804,6 +35197,11 @@
                       },
                       "reason": {
                         "type": "string"
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many documents refer to it, those the caller may not read included"
                       }
                     },
                     "required": [
@@ -34819,6 +35217,7 @@
               ]
             },
             "errors": {
+              "400": "body.breakReferences does not name a whole number for each id",
               "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
@@ -34847,6 +35246,14 @@
                   },
                   "minItems": 1,
                   "maxItems": 200
+                },
+                "breakReferences": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                  }
                 }
               },
               "additionalProperties": false
@@ -34917,6 +35324,25 @@
             "errors": {
               "400": "no ids selected and no body.ids, or more than 200 body.ids"
             }
+          }
+        },
+        {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -39274,7 +39700,7 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add _paths (locale → path) to the pages result, every valid path including drafts",
+            "summary": "Add _paths (locale → path) to the pages result, every valid path including drafts, and _missingAbove, the page above that is not stored",
             "reads": [
               "result"
             ],
@@ -39293,6 +39719,29 @@
                     ]
                   },
                   "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+                },
+                "_missingAbove": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
                 }
               },
               "required": [
@@ -42509,6 +42958,16 @@
                     ]
                   }
                 },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "how many documents refer to it, those the caller may not read included"
+                },
+                "hidden": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "how many of them the caller may not read; referrers leaves them out"
+                },
                 "refusals": {
                   "type": "array",
                   "items": {
@@ -42549,6 +43008,10 @@
                       "collection": {
                         "type": "string",
                         "description": "the mounted collection; present for a mount only"
+                      },
+                      "consent": {
+                        "type": "string",
+                        "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                       }
                     },
                     "required": [
@@ -42561,6 +43024,8 @@
               },
               "required": [
                 "referrers",
+                "total",
+                "hidden",
                 "refusals"
               ]
             },
@@ -42690,6 +43155,22 @@
                     }
                   }
                 },
+                "total": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents refer to it, those the caller may not read included"
+                  }
+                },
+                "hidden": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many of them the caller may not read; referrers leaves them out"
+                  }
+                },
                 "refusals": {
                   "type": "object",
                   "additionalProperties": {
@@ -42732,6 +43213,10 @@
                         "collection": {
                           "type": "string",
                           "description": "the mounted collection; present for a mount only"
+                        },
+                        "consent": {
+                          "type": "string",
+                          "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                         }
                       },
                       "required": [
@@ -42745,6 +43230,8 @@
               },
               "required": [
                 "referrers",
+                "total",
+                "hidden",
                 "refusals"
               ]
             },
@@ -43726,6 +44213,16 @@
                     ]
                   }
                 },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "how many documents refer to it, those the caller may not read included"
+                },
+                "hidden": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "how many of them the caller may not read; referrers leaves them out"
+                },
                 "refusals": {
                   "type": "array",
                   "items": {
@@ -43766,6 +44263,10 @@
                       "collection": {
                         "type": "string",
                         "description": "the mounted collection; present for a mount only"
+                      },
+                      "consent": {
+                        "type": "string",
+                        "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                       }
                     },
                     "required": [
@@ -43778,6 +44279,8 @@
               },
               "required": [
                 "referrers",
+                "total",
+                "hidden",
                 "refusals"
               ]
             },
@@ -43790,18 +44293,38 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without",
+            "summary": "Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
             "reads": [
               "params.id?",
               "result.referrers",
               "result.refusals?"
             ],
             "writes": [
-              "result.refusals?"
+              "result.refusals?",
+              "result.losingAddress?"
             ],
             "extendsOutput": {
               "type": "object",
-              "properties": {},
+              "properties": {
+                "losingAddress": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                      }
+                    }
+                  ],
+                  "description": "one number, or one per id when the referrers are listed per id"
+                }
+              },
               "required": []
             },
             "errors": {
@@ -43879,6 +44402,10 @@
                           "collection": {
                             "type": "string",
                             "description": "the mounted collection; present for a mount only"
+                          },
+                          "consent": {
+                            "type": "string",
+                            "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                           }
                         },
                         "required": [
@@ -44052,6 +44579,22 @@
                     }
                   }
                 },
+                "total": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents refer to it, those the caller may not read included"
+                  }
+                },
+                "hidden": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many of them the caller may not read; referrers leaves them out"
+                  }
+                },
                 "refusals": {
                   "type": "object",
                   "additionalProperties": {
@@ -44094,6 +44637,10 @@
                         "collection": {
                           "type": "string",
                           "description": "the mounted collection; present for a mount only"
+                        },
+                        "consent": {
+                          "type": "string",
+                          "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                         }
                       },
                       "required": [
@@ -44107,6 +44654,8 @@
               },
               "required": [
                 "referrers",
+                "total",
+                "hidden",
                 "refusals"
               ]
             },
@@ -44123,18 +44672,38 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without",
+            "summary": "Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
             "reads": [
               "params.id?",
               "result.referrers",
               "result.refusals?"
             ],
             "writes": [
-              "result.refusals?"
+              "result.refusals?",
+              "result.losingAddress?"
             ],
             "extendsOutput": {
               "type": "object",
-              "properties": {},
+              "properties": {
+                "losingAddress": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                      }
+                    }
+                  ],
+                  "description": "one number, or one per id when the referrers are listed per id"
+                }
+              },
               "required": []
             },
             "errors": {
@@ -44712,6 +45281,29 @@
                       "type": "boolean"
                     },
                     "description": "per locale: whether the document passes its route's liveWhen there"
+                  },
+                  "missingAbove": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "id"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
                   }
                 },
                 "required": [
@@ -44719,7 +45311,8 @@
                   "parent",
                   "label",
                   "paths",
-                  "live"
+                  "live",
+                  "missingAbove"
                 ]
               }
             },
@@ -46229,59 +46822,6 @@
           }
         },
         {
-          "spec": "references.dropReferenced:media",
-          "name": "references.dropReferenced",
-          "module": "references/default",
-          "description": {
-            "effect": "read",
-            "summary": "Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone",
-            "reads": [
-              "result.ids",
-              "result.skipped?"
-            ],
-            "writes": [
-              "result.ids",
-              "result.skipped"
-            ],
-            "extendsOutput": {
-              "type": "object",
-              "properties": {
-                "ids": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "skipped": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "reason": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "reason"
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "ids",
-                "skipped"
-              ]
-            },
-            "errors": {
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
-            }
-          }
-        },
-        {
           "spec": "media.purge",
           "name": "media.purge",
           "module": "media/default",
@@ -46305,6 +46845,14 @@
                   },
                   "minItems": 1,
                   "maxItems": 200
+                },
+                "breakReferences": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                  }
                 }
               },
               "additionalProperties": false
@@ -46375,6 +46923,25 @@
             "errors": {
               "400": "no ids selected and no body.ids, or more than 200 body.ids"
             }
+          }
+        },
+        {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -46487,6 +47054,14 @@
                   },
                   "minItems": 1,
                   "maxItems": 200
+                },
+                "breakReferences": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                  }
                 }
               },
               "required": [
@@ -46540,7 +47115,7 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone",
+            "summary": "Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone",
             "reads": [
               "result.ids",
               "result.skipped?"
@@ -46549,6 +47124,19 @@
               "result.ids",
               "result.skipped"
             ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "breakReferences": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                  }
+                }
+              }
+            },
             "extendsOutput": {
               "type": "object",
               "properties": {
@@ -46568,6 +47156,11 @@
                       },
                       "reason": {
                         "type": "string"
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many documents refer to it, those the caller may not read included"
                       }
                     },
                     "required": [
@@ -46583,6 +47176,7 @@
               ]
             },
             "errors": {
+              "400": "body.breakReferences does not name a whole number for each id",
               "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
@@ -46611,6 +47205,14 @@
                   },
                   "minItems": 1,
                   "maxItems": 200
+                },
+                "breakReferences": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                  }
                 }
               },
               "additionalProperties": false
@@ -46681,6 +47283,25 @@
             "errors": {
               "400": "no ids selected and no body.ids, or more than 200 body.ids"
             }
+          }
+        },
+        {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -46997,7 +47618,7 @@
           "module": "site/default",
           "description": {
             "effect": "read",
-            "summary": "Add _paths (locale → path) to the pages result, every valid path including drafts",
+            "summary": "Add _paths (locale → path) to the pages result, every valid path including drafts, and _missingAbove, the page above that is not stored",
             "reads": [
               "result"
             ],
@@ -47016,6 +47637,29 @@
                     ]
                   },
                   "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+                },
+                "_missingAbove": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
                 }
               },
               "required": [
@@ -51131,6 +51775,25 @@
           }
         },
         {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
           "spec": "images.showMany",
           "name": "images.showMany",
           "module": "images/default",
@@ -51424,12 +52087,12 @@
           }
         },
         {
-          "spec": "references.check:pages",
+          "spec": "references.check:pages?origin=revision",
           "name": "references.check",
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Referenced ids of pages must exist, and a referenced media file must have a type its field accepts",
+            "summary": "Referenced ids of pages from an older version may name what is missing, and a referenced media file must have a type its field accepts",
             "reads": [],
             "writes": [],
             "input": {
@@ -51850,7 +52513,7 @@
           "module": "references/default",
           "description": {
             "effect": "write",
-            "summary": "Index the references of a pages document",
+            "summary": "Index the references of a pages document and take the broken mark off those to it",
             "reads": [
               "result.id"
             ],
@@ -51880,22 +52543,28 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group",
+            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
             "reads": [
               "result.id?",
               "params.id?",
               "params.locale?",
-              "payload.locale?"
+              "payload.locale?",
+              "unofferedRestore?"
             ],
             "writes": [],
             "query": {
               "locale": {
                 "type": "string"
+              },
+              "breakAddresses": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
               }
             },
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
-              "409": "another document holds the path",
+              "409": "another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
               "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
@@ -58106,6 +58775,25 @@
           }
         },
         {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
           "spec": "images.hideMany",
           "name": "images.hideMany",
           "module": "images/default",
@@ -58366,6 +59054,25 @@
               "400": "missing or invalid path",
               "404": "neither a folder nor a trashed item at this path"
             }
+          }
+        },
+        {
+          "spec": "references.recheck:media",
+          "name": "references.recheck",
+          "module": "references/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not",
+            "reads": [
+              "result.ids?",
+              "result.id?",
+              "params.id?"
+            ],
+            "writes": [],
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -60043,7 +60750,7 @@
           "module": "references/default",
           "description": {
             "effect": "read",
-            "summary": "Referenced ids of pages must exist, and a referenced media file must have a type its field accepts",
+            "summary": "Referenced ids of pages must exist, except one the stored document holds in the same field and language, and a referenced media file must have a type its field accepts",
             "reads": [],
             "writes": [],
             "input": {
@@ -60463,7 +61170,7 @@
           "module": "references/default",
           "description": {
             "effect": "write",
-            "summary": "Index the references of a pages document",
+            "summary": "Index the references of a pages document and take the broken mark off those to it",
             "reads": [
               "result.id"
             ],
@@ -60493,22 +61200,28 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group",
+            "summary": "Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back",
             "reads": [
               "result.id?",
               "params.id?",
               "params.locale?",
-              "payload.locale?"
+              "payload.locale?",
+              "unofferedRestore?"
             ],
             "writes": [],
             "query": {
               "locale": {
                 "type": "string"
+              },
+              "breakAddresses": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
               }
             },
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
-              "409": "another document holds the path",
+              "409": "another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
               "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true

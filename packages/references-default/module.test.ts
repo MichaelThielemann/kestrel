@@ -6,6 +6,7 @@ import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import { MIGRATIONS } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
@@ -114,7 +115,7 @@ describe("references/default module steps", () => {
     expect(indexed.status).toBe(200);
     const referrers = await run(["references.referrers:media"], { params: { id: "m1" } }, instance);
     expect(referrers.status).toBe(200);
-    expect(referrers.result).toEqual({ referrers: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] });
+    expect(referrers.result).toEqual({ referrers: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }], total: 1, hidden: 0 });
   });
 
   it("referrersMany reports referrers per id from the query", async () => {
@@ -123,7 +124,7 @@ describe("references/default module steps", () => {
     await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }));
     const res = await run(["references.referrersMany:media"], { query: { ids: "m1" } }, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ referrers: { m1: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] } });
+    expect(res.result).toEqual({ referrers: { m1: [{ type: "pages", fields: ["hero"], id: page.id, via: "field", locales: [] }] }, total: { m1: 1 }, hidden: { m1: 0 } });
   });
 
   it("guard refuses while referenced; unindex then allows removal", async () => {
@@ -157,7 +158,7 @@ describe("references/default module steps", () => {
     const res = await run(["test.seed", "references.dropReferenced:media"], {}, instance, seed({ ids: ["m1", "m2", "gone"], skipped: [{ id: "x", reason: "not_trashed" }], total: 3 }));
 
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ ids: ["m2", "gone"], skipped: [{ id: "x", reason: "not_trashed" }, { id: "m1", reason: "referenced" }], total: 3 });
+    expect(res.result).toEqual({ ids: ["m2", "gone"], skipped: [{ id: "x", reason: "not_trashed" }, { id: "m1", reason: "referenced", total: 1 }], total: 3 });
   });
 
   it("dropReferenced starts result.skipped when an earlier step left none and passes an empty selection on", async () => {
@@ -166,7 +167,7 @@ describe("references/default module steps", () => {
     await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }));
 
     const referenced = await run(["test.seed", "references.dropReferenced:media"], {}, instance, seed({ ids: ["m1"] }));
-    expect(referenced.result).toEqual({ ids: [], skipped: [{ id: "m1", reason: "referenced" }] });
+    expect(referenced.result).toEqual({ ids: [], skipped: [{ id: "m1", reason: "referenced", total: 1 }] });
 
     const empty = await run(["test.seed", "references.dropReferenced:media"], {}, instance, seed({ ids: [] }));
     expect(empty.result).toEqual({ ids: [], skipped: [] });
@@ -238,8 +239,8 @@ describe("references/default: a media target", () => {
     expect(await reasons({ media: false })).toEqual(["invalid config: targets.page.media: invalid_value"]);
   });
 
-  it("declares media@1, authz@1 and migrations@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
-    expect(module.optional).toEqual([MEDIA, AUTHZ, MIGRATIONS]);
+  it("declares media@1, media-view@1, authz@1 and migrations@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
+    expect(module.optional).toEqual([MEDIA, MEDIA_VIEW, AUTHZ, MIGRATIONS]);
     const deps = depsWith(new Map<string, unknown>([[CONTENT.name, fakeContent()], [PERSISTENCE.name, createFakePersistence()]]));
     const config = configSchema.parse({ targets: { media: { media: true } } });
     await expect(module.setup(config, deps)).rejects.toThrow('references/default: target "media" reads media@1, but no module provides it');
@@ -403,6 +404,7 @@ describe("references/default: atomicSafe is pinned", () => {
       check: true,
       index: true,
       unindex: true,
+      recheck: true,
       guard: true,
       referrers: true,
       referrersMany: true,
@@ -448,9 +450,9 @@ function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Man
   );
 }
 
-function attachWarnings(manifest: Manifest, refTypes: readonly string[] = []): ModuleWarningInput[] {
+function attachWarnings(manifest: Manifest, refTypes: readonly string[] = [], { mediaTargets = [], seesTrash = true }: { mediaTargets?: readonly string[]; seesTrash?: boolean } = {}): ModuleWarningInput[] {
   const warnings: ModuleWarningInput[] = [];
-  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({ refTypes }, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
+  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({ refTypes, mediaTargets, seesTrash }, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
   return warnings;
 }
 
@@ -468,6 +470,15 @@ describe("references/default: content writes without an index step", () => {
     expect(attachWarnings(writeManifest(steps), ["pages", "settings"]).filter((warning) => warning.check !== "write-without-reference-index")).toEqual([
       { check: "write-without-reference-check", pipeline: "setSettings", message: 'pipeline "setSettings" runs content.set:settings without references.check:settings before it; a ref field stores any text, also one that is the id of no document', hint: "add references.check:settings before content.set:settings" },
     ]);
+  });
+
+  it("warns for a change of files that runs no references.recheck of the media target after it, and for a site without media-view@1", () => {
+    const manifest = writeManifest({ trashMedia: [["references.recheck:media"], ["media.trash"]], purgeMedia: [["media.purge"], ["references.recheck:media"]] });
+    expect(attachWarnings(manifest, [], { mediaTargets: ["media"] })).toEqual([
+      { check: "media-change-without-reference-recheck", pipeline: "trashMedia", message: 'pipeline "trashMedia" runs media.trash without references.recheck:media after it; references to the files keep their old state in the report of missing targets until references.scan runs', hint: "add references.recheck:media after media.trash" },
+    ]);
+    expect(attachWarnings(writeManifest({}), [], { mediaTargets: ["media"], seesTrash: false })).toMatchObject([{ check: "references-without-media-view" }]);
+    expect(attachWarnings(writeManifest({}), [], { seesTrash: false })).toEqual([]);
   });
 
   it("names the types of the content model that have a ref field", async () => {
@@ -516,7 +527,7 @@ describe("references/default: what a referrer answer refuses", () => {
   it("lists one refusal per referring document when the named delete pipeline runs the guard", async () => {
     const { instance, page } = await referenced();
     attach(instance, writeManifest({ deleteMedia: [["references.guard:media"]] }));
-    const refusals = [{ reason: "reference", step: "references.guard:media", type: "pages", id: page.id }];
+    const refusals = [{ reason: "reference", step: "references.guard:media", type: "pages", id: page.id, consent: "breakReferences" }];
     const single = await run(["references.referrers:media?deletedBy=deleteMedia"], { params: { id: "m1" } }, instance);
     expect(single.result).toMatchObject({ refusals });
     const many = await run(["references.referrersMany:media?deletedBy=deleteMedia"], { query: { ids: "m1,unused" } }, instance);

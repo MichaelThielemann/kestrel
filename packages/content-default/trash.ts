@@ -100,6 +100,11 @@ export interface TrashRef {
   locale: string | null;
 }
 
+/** A translation of a restored document that is still in the trash, with when it goes for good. */
+export interface LeftTranslation extends DetachedTranslation {
+  expiresAt: number;
+}
+
 /** The entries a selection names, and the ids it left out with the reason. */
 export interface TrashSelection {
   entries: TrashRef[];
@@ -125,7 +130,7 @@ export interface ContentTrash {
   /** Writes what `place` gave a place beside the schema into the stored document of `entry`, and keeps what belongs to other languages as entries of their own that name it as their parent. */
   writeBack(entry: TrashEntry, places: PlacedEntry): Promise<Result<void, ContentError>>;
   /** Removes the entry; the entries of a document's other locales stay, no longer belong to it and are answered in the order of the model's locales. */
-  drop(id: string): Promise<Result<DetachedTranslation[], ContentError>>;
+  drop(id: string): Promise<Result<LeftTranslation[], ContentError>>;
   select(type: string, ids: readonly string[]): Promise<Result<TrashSelection, ContentError>>;
   selectAll(type: string): Promise<Result<TrashSelection, ContentError>>;
   selectExpired(type: string): Promise<Result<TrashSelection, ContentError>>;
@@ -421,7 +426,7 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       if (isErr(detached)) return detached;
       const removed = await db.deleteOne(TRASH_COLLECTION, id);
       if (isErr(removed)) return removed;
-      return ok(siblings.value.items.map(({ id, locale }) => ({ id, locale: locale === NO_LOCALE ? null : locale })).sort((a, b) => locales.indexOf(a.locale ?? "") - locales.indexOf(b.locale ?? "")));
+      return ok(siblings.value.items.map(({ id, locale, expiresAt }) => ({ id, locale: locale === NO_LOCALE ? null : locale, expiresAt })).sort((a, b) => locales.indexOf(a.locale ?? "") - locales.indexOf(b.locale ?? "")));
     },
 
     async select(typeName, ids) {

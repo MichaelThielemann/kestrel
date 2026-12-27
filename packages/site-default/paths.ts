@@ -6,7 +6,7 @@ import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helper
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
+import { blockedRemoval, blockersIn, type AddressLoss } from "./blockers.ts";
 import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
 import { liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { untitledRefusal } from "./untitledRefusal.ts";
@@ -28,6 +28,7 @@ import {
   DOCS,
   DOC_SCHEMA,
   docKey,
+  missingAbove,
   META,
   META_SCHEMA,
   PathTable,
@@ -82,6 +83,20 @@ interface SavedPath {
   unstated: boolean;
 }
 
+/** What a run that stores or removes a document says about it. */
+export interface IndexOptions {
+  /** How many documents may lose their address with the removal of the document. */
+  breakAddresses?: number;
+  /** Whether the document comes back as it was stored before: it may hang on a parent that is gone. */
+  restores?: boolean;
+}
+
+/** A document by its type and id. */
+export interface DocumentRef {
+  type: string;
+  id: string;
+}
+
 export interface TreeNode {
   id: string;
   parent: string | null;
@@ -89,6 +104,8 @@ export interface TreeNode {
   paths: Record<string, string | null>;
   /** Per locale: whether the document passes its route's `liveWhen` there. */
   live: Record<string, boolean>;
+  /** The parent, or a page above it, that is not stored, so that the document has no address in any locale; `null` when all are there. */
+  missingAbove: DocumentRef | null;
 }
 
 export interface SitePaths {
@@ -102,9 +119,12 @@ export interface SitePaths {
    * Recomputes `type/id` and every document whose path depends on it, inside the caller's atomic group. `locale` is the
    * locale the write changed (the default locale when absent): a `VALIDATION` error on the slug field refuses the save
    * when the document passes `liveWhen` there, has a translation there and no slug of its own. No refusal names an empty
-   * field that `kept` withholds.
+   * field that `kept` withholds. The removal of a document others get their address from needs `breakAddresses`; the
+   * documents below it are left without one then.
    */
-  index(type: string, id: string, runId: string, locale?: string, kept?: KeptFields): Promise<Result<{ moves: Move[] }, PathsError>>;
+  index(type: string, id: string, runId: string, locale?: string, kept?: KeptFields, options?: IndexOptions): Promise<Result<{ moves: Move[] }, PathsError>>;
+  /** The page `type/id` gets its address from, or one above that, which is not stored; `null` when all are there. */
+  missingAbove(type: string, id: string): DocumentRef | null;
   /** Brings memory up to the committed rows and raises the run's moves; never fails. */
   announce(runId: string | null): Promise<void>;
   /**
@@ -118,7 +138,7 @@ export interface SitePaths {
   /** What keeps the `locale` translation of `type/id` from being removed, computed without removing it. */
   translationBlockers(type: string, id: string, locale: string): Promise<Result<TranslationBlockers, PathsError>>;
   /** The blockers of each of `ids`, from one read of the path rows and mounts. */
-  blockersOf(type: string, ids: readonly string[]): Promise<Result<Map<string, PathBlockers>, PathsError>>;
+  blockersOf(type: string, ids: readonly string[]): Promise<Result<Map<string, AddressLoss>, PathsError>>;
   preview(type: string, input: { id?: string; locale?: string; slug: string; parent?: string | null }): Promise<Result<PathPreview, PathsError>>;
   /** Re-reads the mount assignment, validates it and moves every document of each type whose mount changed, inside the caller's atomic group. */
   indexMounts(runId: string): Promise<Result<{ moves: Move[] }, PathsError>>;
@@ -185,6 +205,11 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return rows;
   }
 
+  function goneAbove(row: DocRow | undefined): DocumentRef | null {
+    const key = row === undefined ? undefined : missingAbove(format, row, table, table.mounts);
+    return key === undefined ? null : splitKey(key);
+  }
+
   async function labelOf(type: string, id: string, locale: string): Promise<string> {
     const route = config.routes[type];
     if (!route) return id;
@@ -210,7 +235,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   function refuseLostPaths(rows: readonly DocRow[], stored: PathRows, mounts: Mounts, moving: ReadonlySet<string>, saved: SavedPath | undefined, field: string): void {
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const lost = lostRows(rows, stored, moving, saved);
+    const lost = lostRows(rows, stored, moving, saved).filter((row) => saved === undefined || missingAbove(format, row, stored, mounts) === undefined);
     if (lost.length === 0) return;
     const self = saved === undefined ? undefined : lost.find((r) => docKey(r.type, r.docId) === saved.key);
     if (self && saved) {
@@ -237,7 +262,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return { ...derived, change: diff(held, held.flatMap((row) => claimOf(row) ?? []), derived.rows) };
   }
 
-  async function settleMoving(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, saved?: SavedPath): Promise<Move[]> {
+  async function settleMoving(stored: PathRows, changed: ReadonlyMap<string, readonly Base[]>, mounts: Mounts, moving: ReadonlySet<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, { saved, loses = false }: { saved?: SavedPath; loses?: boolean } = {}): Promise<Move[]> {
     const reach = new Set([...moving, ...changed.keys()]);
     let settled = recompute(stored, changed, mounts, reach);
     const waiting = settled.change.removedClaims.length > 0 ? stored.waiting() : [];
@@ -266,7 +291,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const text = [...new Set(fieldErrors.map((e) => e.message))].join("; ");
     if (pathConflicts.length > 0) throw new Abort(failure("CONFLICT", text, { details: { fields: fieldErrors, conflicts: pathConflicts } }));
     if (fieldErrors.length > 0) throw new Abort(failure("VALIDATION", text, { details: { fields: fieldErrors } }));
-    refuseLostPaths(rows, stored, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
+    if (!loses) refuseLostPaths(rows, stored, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
     const cost = cascadeCost(change, rows, saved);
     if (cost > config.maxCascade) {
       const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade}; a larger change blocks every request while it runs`;
@@ -307,7 +332,26 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     throw new Abort(failure("VALIDATION", message, { details: { fields: locales.map((refused): PathRefusal => ({ field: route.slugField, reason: "translationIncomplete", ...refused })), ...details }, hint }));
   }
 
-  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined): Promise<{ moves: Move[] }> {
+  function lossOf(type: string, ids: readonly string[], rows: PathRows, mounts: Mounts): Map<string, AddressLoss> {
+    const below = ids.flatMap((id) => rows.childrenOf(type, id).sort().flatMap((child) => rows.rowsOf(type, child)));
+    const holds = (key: string): boolean => rows.rowsOf(splitKey(key).type, splitKey(key).id).some((row) => row.tail !== null);
+    return new Map([...blockersIn(type, below, mounts, config.mountTarget, ids)].map(([id, blockers]) => {
+      const key = docKey(type, id);
+      const blocked = blockers.children.length > 0 || blockers.mounted.length > 0;
+      return [id, { ...blockers, losing: blocked ? [...descendants(format, rows, mounts, [key])].filter((other) => other !== key && holds(other)).length : 0 }];
+    }));
+  }
+
+  async function removed(type: string, id: string, runId: string, stored: PathRows, mounts: Mounts, agreed: number | undefined): Promise<{ moves: Move[] }> {
+    const key = docKey(type, id);
+    const loss = lossOf(type, [id], stored, mounts).get(id);
+    const blocked = loss === undefined ? undefined : blockedRemoval(type, id, loss, agreed);
+    if (blocked) throw new Abort(blocked);
+    const { slugField } = routeOf(type);
+    return { moves: await settleMoving(stored, new Map([[key, []]]), mounts, descendants(format, stored, mounts, [key]), () => slugField, { field: slugField, publishing: false }, runId, { loses: true }) };
+  }
+
+  async function index(type: string, id: string, runId: string, written: string, kept: KeptFields | undefined, { breakAddresses, restores = false }: IndexOptions = {}): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
     const stored = await currentForSave();
@@ -315,30 +359,26 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const key = docKey(type, id);
     const before = stored.row(type, id, defaultLocale);
 
-    const blocked = fresh ? undefined : blockedRemoval(type, id, blockersIn(type, stored.childrenOf(type, id).sort().flatMap((child) => stored.rowsOf(type, child)), mounts, config.mountTarget, [id]).get(id));
-    if (blocked) throw new Abort(blocked);
+    if (!fresh) return removed(type, id, runId, stored, mounts, breakAddresses);
 
-    const parent = fresh?.[0]?.parent ?? null;
-    if (fresh) {
-      const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: stored, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth });
-      if (refused) throw fieldError((refused.on === "parent" ? route.parentField : null) ?? route.slugField, refused.message, refused.reason, refused.values);
-    }
+    const parent = fresh[0]?.parent ?? null;
+    const refused = treeRefusal({ type, id, parent, ownDefault: fresh.find((b) => b.locale === defaultLocale)?.own ?? null, route, rows: stored, mounts, mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth, restores });
+    if (refused) throw fieldError((refused.on === "parent" ? route.parentField : null) ?? route.slugField, refused.message, refused.reason, refused.values);
 
     const unstated = Object.keys(route.liveWhen).some((field) => isKept(kept, field));
-    if (fresh) await refuseLiveWithoutSlug(type, id, fresh, written, route, unstated);
-    if (fresh && route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, stored.rowsOf(type, id), route, kept, unstated);
+    await refuseLiveWithoutSlug(type, id, fresh, written, route, unstated);
+    if (route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, stored.rowsOf(type, id), route, kept, unstated);
 
-    const moving = fresh ? descendants(format, stored, mounts, [key]) : new Set<string>();
-    const slugChanged = fresh !== null && fresh.some((b) => (stored.row(type, id, b.locale)?.own ?? null) !== b.own);
-    const parentChanged = fresh !== null && before !== undefined && before.parent !== parent;
+    const moving = descendants(format, stored, mounts, [key]);
+    const slugChanged = fresh.some((b) => (stored.row(type, id, b.locale)?.own ?? null) !== b.own);
+    const parentChanged = before !== undefined && before.parent !== parent;
     const liveField = Object.keys(route.liveWhen)[0];
-    const liveChanged = fresh !== null && fresh.some((b) => stored.row(type, id, b.locale)?.live !== b.live);
+    const liveChanged = fresh.some((b) => stored.row(type, id, b.locale)?.live !== b.live);
     const structural = parentChanged && route.parentField !== null ? route.parentField : route.slugField;
     const publishing = !slugChanged && !parentChanged && liveChanged && liveField !== undefined;
     const cascade = { field: publishing ? liveField : structural, publishing };
     const aboveField = route.parentField !== null && parent !== null ? route.parentField : route.slugField;
-    const saved = fresh ? { key, locale: written, field: aboveField, unstated } : undefined;
-    return { moves: await settleMoving(stored, new Map([[key, fresh ?? []]]), mounts, moving, () => structural, cascade, runId, saved) };
+    return { moves: await settleMoving(stored, new Map([[key, fresh]]), mounts, moving, () => structural, cascade, runId, { saved: { key, locale: written, field: aboveField, unstated } }) };
   }
 
   async function indexMounts(runId: string): Promise<{ moves: Move[] }> {
@@ -359,6 +399,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       if (page === null) continue;
       const row = stored.row(config.mountTarget, page, defaultLocale);
       const home = row?.parent === null && row.tail === "";
+      if (row === undefined && previous[type] === page) continue;
       if (!row) refuse(`${type}: the page it is assigned to does not exist`, "mountTargetMissing", { collection: type });
       else if (collectionNewlyOnHome({ before: home, after: home }, { before: previous[type] === page ? [type] : [], after: [type] }) !== undefined) refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
       const other = seen.get(page);
@@ -445,11 +486,12 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     blockersOf: (type, ids) =>
       guarded(async () => {
         const { rows, mounts } = await view();
-        const below = ids.flatMap((id) => rows.childrenOf(type, id).sort().flatMap((child) => rows.rowsOf(type, child)));
-        return blockersIn(type, below, mounts, config.mountTarget, ids);
+        return lossOf(type, ids, rows, mounts);
       }),
 
-    index: (type, id, runId, locale, kept) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale, kept)),
+    index: (type, id, runId, locale, kept, options) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale, kept, options)),
+
+    missingAbove: (type, id) => goneAbove(table.row(type, id, defaultLocale)),
 
     async announce(runId) {
       try {
@@ -502,8 +544,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         const prefix = sourceKey === undefined ? undefined : (source?.tail ?? null);
         const tail = prefix === undefined ? tailOf(input.slug, route) : prefix === null ? null : prefix === "" ? input.slug : `${prefix}/${input.slug}`;
         if (tail === null) {
-          const missing = sourceKey !== undefined && table.rowsOf(splitKey(sourceKey).type, splitKey(sourceKey).id).length === 0;
-          if (missing) return { path: "", reachable: false, reason: "the page above is not stored", reasonDetail: { code: "parentMissing" }, conflict: null, shadows: [], exposesParentSlug: null };
+          if (missingAbove(format, { type, parent }, table, table.mounts) !== undefined) return { path: "", reachable: false, reason: "the page above is not stored", reasonDetail: { code: "parentMissing" }, conflict: null, shadows: [], exposesParentSlug: null };
           return { path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" }, conflict: null, shadows: [], exposesParentSlug: null };
         }
         const path = pathOfTail(format, tail, locale);
@@ -549,7 +590,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
             paths[l] = row && row.tail !== null && row.valid ? pathOfTail(format, row.tail, l) : null;
             live[l] = row?.live ?? false;
           }
-          return { id, parent: table.row(type, id, defaultLocale)?.parent ?? null, label: name, paths, live };
+          return { id, parent: table.row(type, id, defaultLocale)?.parent ?? null, label: name, paths, live, missingAbove: goneAbove(table.row(type, id, defaultLocale)) };
         });
       }),
   };

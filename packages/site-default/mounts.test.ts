@@ -70,8 +70,8 @@ describe("site/default: what keeps a page from being removed", () => {
     const blockers = expectOk(await s.paths.blockersOf("pages", [blog, child, ...Array.from({ length: 198 }, (_, i) => `id-${i}`)]));
     expect(reads.mock.calls.map(([collection]) => collection)).toEqual(["site_meta", "site_runs"]);
     expect(blockers.size).toBe(200);
-    expect(blockers.get(blog)).toEqual({ children: [child], mounted: ["posts"] });
-    expect(blockers.get(child)).toEqual({ children: [], mounted: [] });
+    expect(blockers.get(blog)).toEqual({ children: [child], mounted: ["posts"], losing: 1 });
+    expect(blockers.get(child)).toEqual({ children: [], mounted: [], losing: 0 });
   });
 
   it("leaves a referrer answer without refusals as it is, and fails on a result that is no referrer answer", async () => {

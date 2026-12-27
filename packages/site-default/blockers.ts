@@ -1,4 +1,5 @@
 import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import { ADDRESSES_LOST, BREAK_ADDRESSES } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { SiteReason } from "./reasons.ts";
 import type { Mounts } from "./routes.ts";
@@ -10,6 +11,11 @@ export interface PathBlockers {
   children: string[];
   /** The collections mounted on it. */
   mounted: string[];
+}
+
+/** {@link PathBlockers} with the number of documents that lose their address with the removal. */
+export interface AddressLoss extends PathBlockers {
+  losing: number;
 }
 
 /** The collections mounted on `type/id`, which only documents of `mountTarget` hold. */
@@ -27,11 +33,19 @@ export function blockersIn(type: string, rows: readonly DocRow[], mounts: Mounts
   return new Map(ids.map((id) => [id, { children: [...(children.get(id) ?? [])], mounted: mountedOn(type, id, mounts, mountTarget) }]));
 }
 
-/** The `CONFLICT` a removal of `type/id` answers, `undefined` when nothing blocks it. */
-export function blockedRemoval(type: string, id: string, { children, mounted }: PathBlockers = { children: [], mounted: [] }): KestrelError<"CONFLICT"> | undefined {
+const NAMED = 5;
+
+/** The `CONFLICT` a removal of `type/id` answers without the consent `agreed` for as many documents as lose their address, `undefined` when nothing blocks it. */
+export function blockedRemoval(type: string, id: string, { children, mounted, losing }: AddressLoss, agreed: number | undefined): KestrelError<"CONFLICT"> | undefined {
   if (children.length === 0 && mounted.length === 0) return undefined;
+  if (agreed !== undefined && losing <= agreed) return undefined;
   const named = [...children.map((c) => `${type}/${c}`), ...mounted.map((t) => `every ${t} (mounted here)`)];
-  return failure("CONFLICT", `${type}/${id} still has subpages or mounted collections: ${named.join(", ")}`, { details: { children: children.map((c) => ({ type, id: c })), mounted } });
+  const more = named.length - NAMED;
+  const asked = agreed === undefined ? "" : `, and ${BREAK_ADDRESSES}=${agreed} was sent for fewer`;
+  return failure("CONFLICT", `${type}/${id} was not deleted, because ${losing === 1 ? "1 document loses its" : `${losing} documents lose their`} address with it${asked}: ${named.slice(0, NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`, {
+    details: { reason: ADDRESSES_LOST satisfies SiteReason, consent: BREAK_ADDRESSES, total: losing, children: children.map((c) => ({ type, id: c })), mounted },
+    hint: `move the documents and collections elsewhere, or send ${BREAK_ADDRESSES}=${losing} to delete it and leave them without an address`,
+  });
 }
 
 /** The words of a refusal that names the claimed `paths`, or none of them. */

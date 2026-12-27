@@ -119,7 +119,7 @@ describe("a value of a field the site no longer declares, in the trash", () => {
     };
     const back = await restore(content, "document", {}, { after: ["test.note"], more: { "test.note": noting } });
     expect([back.status, back.error]).toEqual([200, undefined]);
-    expect(left).toEqual([{ id: expect.any(String) as unknown, locale: "en" }]);
+    expect(left).toEqual([{ id: expect.any(String) as unknown, locale: "en", expiresAt: expect.any(Number) as unknown }]);
     expect(expectOk(await content.get("notes", id, { locale: "en" }))).toMatchObject({ title: null });
     expect(await restore(content, "translation")).toMatchObject({ status: 200 });
     expect(expectOk(await content.get("notes", id, { locale: "en" }))).toMatchObject(ENGLISH);

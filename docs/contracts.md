@@ -539,18 +539,22 @@ format; the steps-only module `references-default` takes care of the rest with i
 (`references_index`):
 
 - `references.check:<type>` runs before `content.create`/`content.update` and confirms the target
-  exists.
+  exists, except for a reference the stored document already holds. With `?origin=trash` or `?origin=revision`, for what
+  comes back, it lets a missing target pass.
 - `references.index:<type>` runs afterwards and adds the reference to the index.
 - `references.unindex:<type>` runs after `content.remove` and removes it from the index.
+  Both also keep the mark `broken` of the references to that document.
+- `references.recheck:<target>` does that for files after a `media.*` step moved or deleted them.
 - `references.guard:<target>` reads the index before deletion and answers 409 if something still
-  refers to the target.
+  refers to the target, unless the request agrees with `breakReferences=<n>` to leave that many documents with a broken
+  reference.
 - `references.referrers:<target>` and `referrersMany` list who refers to an entry. With `?deletedBy=<pipeline>`
   they also answer `refusals`, what the delete of that pipeline refuses over, and `site.refusals:<type>` adds the
   child pages and mounted collections `site.indexPath` refuses over. The shape is the helper
   `helpers/deleteRefusals`, not a contract. With `?locale=`, `content.translationRefusals`,
   `workflow.translationRefusals` and `site.translationRefusals` answer under `translation` what the removal of that
   one translation is refused for.
-- `references.scan` marks broken references via cron.
+- `references.scan` checks every reference again via cron.
 - `references.report` lists them.
 - `references.rebuild` reindexes every document in place and drops the entries of documents that no
   longer exist. From its call until it succeeds, the guards and every other step that reads the index

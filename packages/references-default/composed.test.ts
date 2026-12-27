@@ -21,7 +21,7 @@ function contentWith(body: unknown): Content {
     model: () => model,
     validate: () => ({ ok: true, data: {} }),
     get: async (_type, id) => ok(boundaryCast<ContentDocument>({ id, body, createdAt: 1, updatedAt: 1 }, "host")),
-    list: notNeeded,
+    list: async () => ok({ items: [], total: 0 }),
     create: notNeeded,
     set: notNeeded,
     update: notNeeded,

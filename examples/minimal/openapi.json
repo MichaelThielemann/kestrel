@@ -8907,7 +8907,7 @@
     "/admin/pages": {
       "get": {
         "operationId": "listAllPages",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → List pages → Add _paths (locale → path) to the pages result, every valid path including drafts",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → List pages → Add _paths (locale → path) to the pages result, every valid path including drafts, and _missingAbove, the page above that is not stored",
         "tags": [
           "admin"
         ],
@@ -9081,6 +9081,29 @@
                               ]
                             },
                             "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+                          },
+                          "_missingAbove": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "id"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
                           }
                         },
                         "required": [
@@ -9182,7 +9205,7 @@
     "/admin/pages/{id}": {
       "get": {
         "operationId": "readAnyPage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → One pages document → Add _paths (locale → path) to the pages result, every valid path including drafts",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → One pages document → Add _paths (locale → path) to the pages result, every valid path including drafts, and _missingAbove, the page above that is not stored",
         "tags": [
           "admin"
         ],
@@ -9331,6 +9354,29 @@
                         ]
                       },
                       "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+                    },
+                    "_missingAbove": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "id"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
                     }
                   },
                   "required": [
@@ -10321,7 +10367,7 @@
     "/admin/pages/{id}/revisions/{revisionId}/restore": {
       "post": {
         "operationId": "restorePageRevision",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already → Referenced ids of pages from an older version may name what is missing, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document and take the broken mark off those to it → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -10335,7 +10381,7 @@
           "validate.check:pages.body?origin=revision",
           "validate.sanitize:pages.body?origin=revision",
           "validate.check:pages.body?origin=revision",
-          "references.check:pages",
+          "references.check:pages?origin=revision",
           "content.complete:pages?status=published&initial=draft&origin=revision",
           "content.update:pages",
           "revisions.record:pages",
@@ -10390,6 +10436,16 @@
               "type": "integer",
               "minimum": 0,
               "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
+          },
+          {
+            "name": "breakAddresses",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -10803,7 +10859,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the revision carries no snapshot; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`); another document holds the path",
+            "description": "the session belongs to another account than the one the request names; the revision carries no snapshot; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`); another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11289,6 +11345,29 @@
                           "type": "boolean"
                         },
                         "description": "per locale: whether the document passes its route's liveWhen there"
+                      },
+                      "missingAbove": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there"
                       }
                     },
                     "required": [
@@ -11296,7 +11375,8 @@
                       "parent",
                       "label",
                       "paths",
-                      "live"
+                      "live",
+                      "missingAbove"
                     ]
                   }
                 }
@@ -13555,6 +13635,22 @@
                         }
                       }
                     },
+                    "total": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many documents refer to it, those the caller may not read included"
+                      }
+                    },
+                    "hidden": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many of them the caller may not read; referrers leaves them out"
+                      }
+                    },
                     "refusals": {
                       "type": "object",
                       "additionalProperties": {
@@ -13597,6 +13693,10 @@
                             "collection": {
                               "type": "string",
                               "description": "the mounted collection; present for a mount only"
+                            },
+                            "consent": {
+                              "type": "string",
+                              "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                             }
                           },
                           "required": [
@@ -13610,6 +13710,8 @@
                   },
                   "required": [
                     "referrers",
+                    "total",
+                    "hidden",
                     "refusals"
                   ]
                 }
@@ -13765,6 +13867,16 @@
                         ]
                       }
                     },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many documents refer to it, those the caller may not read included"
+                    },
+                    "hidden": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many of them the caller may not read; referrers leaves them out"
+                    },
                     "refusals": {
                       "type": "array",
                       "items": {
@@ -13805,6 +13917,10 @@
                           "collection": {
                             "type": "string",
                             "description": "the mounted collection; present for a mount only"
+                          },
+                          "consent": {
+                            "type": "string",
+                            "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                           }
                         },
                         "required": [
@@ -13817,6 +13933,8 @@
                   },
                   "required": [
                     "referrers",
+                    "total",
+                    "hidden",
                     "refusals"
                   ]
                 }
@@ -13902,7 +14020,7 @@
     "/admin/references/to/pages": {
       "get": {
         "operationId": "pageReferrersMany",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 pages ids and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing each of up to 200 pages ids and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without",
         "tags": [
           "admin"
         ],
@@ -13976,6 +14094,22 @@
                         }
                       }
                     },
+                    "total": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many documents refer to it, those the caller may not read included"
+                      }
+                    },
+                    "hidden": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "how many of them the caller may not read; referrers leaves them out"
+                      }
+                    },
                     "refusals": {
                       "type": "object",
                       "additionalProperties": {
@@ -14018,6 +14152,10 @@
                             "collection": {
                               "type": "string",
                               "description": "the mounted collection; present for a mount only"
+                            },
+                            "consent": {
+                              "type": "string",
+                              "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                             }
                           },
                           "required": [
@@ -14027,11 +14165,31 @@
                           ]
                         }
                       }
+                    },
+                    "losingAddress": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                          }
+                        }
+                      ],
+                      "description": "one number, or one per id when the referrers are listed per id"
                     }
                   },
                   "required": [
+                    "hidden",
                     "referrers",
-                    "refusals"
+                    "refusals",
+                    "total"
                   ]
                 }
               }
@@ -14116,7 +14274,7 @@
     "/admin/references/to/pages/{id}": {
       "get": {
         "operationId": "pageReferrers",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers; a result without refusals stays without → With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for → Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Documents referencing a pages and what the guard of deletePage refuses over → Add what site.indexPath of deletePage refuses over, a child page or a mounted collection, to result.refusals of the pages referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without → With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for → Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used",
         "tags": [
           "admin"
         ],
@@ -14197,6 +14355,16 @@
                         ]
                       }
                     },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many documents refer to it, those the caller may not read included"
+                    },
+                    "hidden": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many of them the caller may not read; referrers leaves them out"
+                    },
                     "refusals": {
                       "type": "array",
                       "items": {
@@ -14237,6 +14405,10 @@
                           "collection": {
                             "type": "string",
                             "description": "the mounted collection; present for a mount only"
+                          },
+                          "consent": {
+                            "type": "string",
+                            "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                           }
                         },
                         "required": [
@@ -14245,6 +14417,24 @@
                           "type"
                         ]
                       }
+                    },
+                    "losingAddress": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "how many documents lose their address with the delete; the number breakAddresses has to name"
+                          }
+                        }
+                      ],
+                      "description": "one number, or one per id when the referrers are listed per id"
                     },
                     "translation": {
                       "type": "object",
@@ -14292,6 +14482,10 @@
                               "collection": {
                                 "type": "string",
                                 "description": "the mounted collection; present for a mount only"
+                              },
+                              "consent": {
+                                "type": "string",
+                                "description": "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final"
                               }
                             },
                             "required": [
@@ -14310,8 +14504,10 @@
                     }
                   },
                   "required": [
+                    "hidden",
                     "referrers",
-                    "refusals"
+                    "refusals",
+                    "total"
                   ]
                 }
               }
@@ -18777,7 +18973,7 @@
     "/media/{id}": {
       "delete": {
         "operationId": "deleteMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Refuse deletion while media is referenced → Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep → Delete one media item's variants and retired paths (blob + rows) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Refuse deletion while media is referenced by more documents than breakReferences agrees to → Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete one media item's variants and retired paths (blob + rows) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -18788,6 +18984,7 @@
           "authz.require:media.delete",
           "references.guard:media",
           "media.remove",
+          "references.recheck:media",
           "images.remove",
           "events.emit:media.deleted",
           "events.relay"
@@ -18799,6 +18996,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "breakReferences",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -18884,7 +19091,7 @@
             }
           },
           "400": {
-            "description": "missing id",
+            "description": "missing id, or breakReferences is not a whole number; missing id",
             "content": {
               "application/json": {
                 "schema": {
@@ -18914,7 +19121,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; still referenced",
+            "description": "the session belongs to another account than the one the request names; more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18934,7 +19141,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20785,7 +20992,7 @@
     "/media/folders/{path}": {
       "delete": {
         "operationId": "deleteMediaFolder",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Item ids in a folder, for use with references.guardAll:media before removeFolder → Refuse while any of result.ids of media is referenced → Delete a folder and everything in it (each item as media.remove) → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Item ids in a folder, for use with references.guardAll:media before removeFolder → Refuse while more documents than breakReferences agrees to refer to the media ids in result.ids → Delete a folder and everything in it (each item as media.remove) → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -20797,6 +21004,7 @@
           "media.listFolderItems",
           "references.guardAll:media",
           "media.removeFolder",
+          "references.recheck:media",
           "images.removeMany",
           "events.emit:media.deleted",
           "events.relay"
@@ -20817,6 +21025,16 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "breakReferences",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -20913,7 +21131,7 @@
             }
           },
           "400": {
-            "description": "missing or invalid path; invalid path",
+            "description": "missing or invalid path; breakReferences is not a whole number; invalid path",
             "content": {
               "application/json": {
                 "schema": {
@@ -20953,7 +21171,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`); still referenced; folder not empty or still referenced",
+            "description": "the session belongs to another account than the one the request names; folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`); more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read); folder not empty or still referenced",
             "content": {
               "application/json": {
                 "schema": {
@@ -20973,7 +21191,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21649,7 +21867,7 @@
       },
       "post": {
         "operationId": "trashMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -21659,6 +21877,7 @@
           "authz.requireRole",
           "authz.require:media.delete",
           "media.trash",
+          "references.recheck:media",
           "images.hideMany",
           "events.emit:media.trashed",
           "events.relay"
@@ -21875,7 +22094,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21927,7 +22146,7 @@
     "/media/trash/empty": {
       "post": {
         "operationId": "emptyMediaTrash",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge → Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge → Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -21939,6 +22158,7 @@
           "media.selectAllTrash",
           "references.dropReferenced:media",
           "media.purge",
+          "references.recheck:media",
           "images.removeMany",
           "events.emit:media.deleted",
           "events.relay"
@@ -22078,7 +22298,7 @@
             }
           },
           "400": {
-            "description": "no ids selected and no body.ids, or more than 200 body.ids",
+            "description": "body.breakReferences does not name a whole number for each id; no ids selected and no body.ids, or more than 200 body.ids",
             "content": {
               "application/json": {
                 "schema": {
@@ -22128,7 +22348,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22153,6 +22373,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "breakReferences": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                    }
+                  },
                   "ids": {
                     "type": "array",
                     "items": {
@@ -22177,7 +22405,7 @@
     "/media/trash/folders/{path}": {
       "post": {
         "operationId": "trashMediaFolder",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22187,6 +22415,7 @@
           "authz.requireRole",
           "authz.require:media.delete",
           "media.trashFolder",
+          "references.recheck:media",
           "images.hideMany",
           "events.emit:media.trashed",
           "events.relay"
@@ -22405,7 +22634,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
+            "description": "the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22433,7 +22662,7 @@
     "/media/trash/purge": {
       "post": {
         "operationId": "purgeMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select the trashed items among body.ids, and those whose purge stopped halfway, into result.ids for media.purge, reporting the others in result.skipped → Keep only the media ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select the trashed items among body.ids, and those whose purge stopped halfway, into result.ids for media.purge, reporting the others in result.skipped → Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22445,6 +22674,7 @@
           "media.selectTrash",
           "references.dropReferenced:media",
           "media.purge",
+          "references.recheck:media",
           "images.removeMany",
           "events.emit:media.deleted",
           "events.relay"
@@ -22584,7 +22814,7 @@
             }
           },
           "400": {
-            "description": "no ids or more than 200; no ids selected and no body.ids, or more than 200 body.ids",
+            "description": "no ids or more than 200; body.breakReferences does not name a whole number for each id; no ids selected and no body.ids, or more than 200 body.ids",
             "content": {
               "application/json": {
                 "schema": {
@@ -22634,7 +22864,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22666,6 +22896,14 @@
                     },
                     "minItems": 1,
                     "maxItems": 200
+                  },
+                  "breakReferences": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+                    }
                   }
                 },
                 "required": [
@@ -22686,7 +22924,7 @@
     "/media/trash/restore": {
       "post": {
         "operationId": "restoreMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error → Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden → Emit event \"media.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden → Emit event \"media.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22696,6 +22934,7 @@
           "authz.requireRole",
           "authz.require:media.write",
           "media.restore",
+          "references.recheck:media",
           "images.showMany",
           "events.emit:media.restored",
           "events.relay"
@@ -22936,7 +23175,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23154,7 +23393,7 @@
       },
       "post": {
         "operationId": "createPage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Create a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, except one the stored document holds in the same field and language, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Create a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document and take the broken mark off those to it → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -23184,6 +23423,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "breakAddresses",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -23496,7 +23745,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; a document with that id already exists; another document holds the path",
+            "description": "the session belongs to another account than the one the request names; a document with that id already exists; another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23630,7 +23879,7 @@
     "/pages/{id}": {
       "delete": {
         "operationId": "deletePage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.delete → Refuse deletion while pages is referenced → Delete a pages → Drop every revision of a pages document, in every locale → Drop indexed references of a pages document → Drop indexed links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.delete → Refuse deletion while pages is referenced by more documents than breakReferences agrees to → Delete a pages → Drop every revision of a pages document, in every locale → Drop indexed references of a pages document and mark those to it as broken → Drop indexed links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -23659,11 +23908,31 @@
             }
           },
           {
+            "name": "breakReferences",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
+            }
+          },
+          {
             "name": "locale",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "breakAddresses",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -23749,7 +24018,7 @@
             }
           },
           "400": {
-            "description": "missing id; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "missing id, or breakReferences is not a whole number; missing id; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -23779,7 +24048,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; still referenced; another document holds the path",
+            "description": "the session belongs to another account than the one the request names; more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read); another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23971,7 +24240,7 @@
       },
       "patch": {
         "operationId": "updatePage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, except one the stored document holds in the same field and language, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document and take the broken mark off those to it → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -24029,6 +24298,16 @@
               "type": "integer",
               "minimum": 0,
               "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
+          },
+          {
+            "name": "breakAddresses",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -24355,7 +24634,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`); another document holds the path",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`); another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24737,7 +25016,7 @@
     "/pages/{id}/translations/{locale}": {
       "delete": {
         "operationId": "deletePageTranslation",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.delete → Remove one translation of a pages (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a pages document → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.delete → Remove one translation of a pages (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a pages document → Index the references of a pages document and take the broken mark off those to it → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -24788,6 +25067,16 @@
               "type": "integer",
               "minimum": 0,
               "description": "updatedAt of the document as last read; a different stored value answers 409"
+            }
+          },
+          {
+            "name": "breakAddresses",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many documents may lose their address with a delete at most, as the refusal names it in details.total; with more of them the delete is refused again"
             }
           }
         ],
@@ -25010,7 +25299,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path",
+            "description": "the session belongs to another account than the one the request names; last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`)",
             "content": {
               "application/json": {
                 "schema": {

@@ -4,6 +4,7 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import { MIGRATIONS } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
@@ -14,15 +15,16 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { customFailure } from "@michaelthielemann/kestrel/errors";
-import { createReferencesDefault, INDEX_BUILDING, INDEX_TAKEN_OVER, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
+import { customFailure, KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { createReferencesDefault, INDEX_BUILDING, INDEX_TAKEN_OVER, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type Replaced, type SchemaSource } from "./impl.ts";
+import { consentPerId, documentsIn, referencesConsent, refusedUse, usesFor, type HiddenTypes, type Uses } from "./deletes.ts";
 import { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 import { INDEX_MIGRATION_PENDING, keepBuilt, pendingText, type Upkeep } from "./rebuild.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
+import { BREAK_REFERENCES, consentSchema, DELETE_REFUSAL_SCHEMA, deletePipelineSteps, REFERENCED, REFERENCES_CONSENT_PER_ID, type DeletePipelineRuns, type DeleteRefusal, type RefusalPipelines } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
-import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { isKept, refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { missingWriteCompanions, splitWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 export { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 
@@ -36,7 +38,7 @@ export const configSchema = z
       .string()
       .regex(/^[A-Za-z0-9_-]+$/)
       .optional()
-      .describe("With it, references.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"),
+      .describe("With it, references.report and the answers of the guards and referrer steps name only documents of collections the caller may <fromType>.<reportVerb> under the loaded authz module; what they leave out they count"),
     accept: z
       .record(z.string(), z.array(z.string().min(1)).min(1))
       .optional()
@@ -48,15 +50,19 @@ function refusalReason(refused: Refused): string {
   return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
 }
 
-type Instance = References & { upkeep: Upkeep; refTypes: readonly string[]; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
+type Instance = References & { upkeep: Upkeep; refTypes: readonly string[]; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; seesTrash: boolean; mediaTargets: readonly string[]; contentTargets: ReadonlySet<string>; deletePipelineRuns?: DeletePipelineRuns };
 
 const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`), another process on the same store has changed it (the same reason, with \`cause\`), or a migration is not applied (\`${INDEX_MIGRATION_PENDING}\`, with the ids in \`migrations\`)` };
+
+const REFUSED_USE = `more documents refer to it than ${BREAK_REFERENCES} agrees to (\`details.reason\` \`${REFERENCED}\`, with \`total\`, \`hidden\` and the \`referrers\` the caller may read)`;
+
+const identityRead = (refs: Pick<Instance, "reportAccess">): string[] => (refs.reportAccess === undefined ? [] : ["identity?"]);
 
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
 function guardRefusals(target: string, referrers: readonly Referrer[]): DeleteRefusal[] {
   const documents = new Map(referrers.map((r) => [`${r.type}\u0000${r.id}`, r]));
-  return [...documents.values()].map((r) => ({ reason: "reference", step: guardSpec(target), type: r.type, id: r.id }));
+  return [...documents.values()].map((r) => ({ reason: "reference", step: guardSpec(target), type: r.type, id: r.id, consent: BREAK_REFERENCES }));
 }
 
 function refusalsFor(refs: Instance, deletedBy: string | undefined, target: string): ((referrers: readonly Referrer[]) => DeleteRefusal[]) | undefined {
@@ -80,8 +86,54 @@ const REFERRER_SCHEMA = {
 const REFERRERS_SCHEMA = { type: "array", items: REFERRER_SCHEMA };
 const REFUSALS_SCHEMA = { type: "array", items: DELETE_REFUSAL_SCHEMA };
 
-function answerSchema(referrers: Record<string, unknown>, refusals: Record<string, unknown>, asksRefusals: boolean) {
-  return { type: "object", properties: { referrers, ...(asksRefusals ? { refusals } : {}) }, required: asksRefusals ? ["referrers", "refusals"] : ["referrers"] };
+const COUNT_SCHEMA = { type: "integer", minimum: 0 };
+const TOTAL = { ...COUNT_SCHEMA, description: "how many documents refer to it, those the caller may not read included" };
+const HIDDEN = { ...COUNT_SCHEMA, description: "how many of them the caller may not read; referrers leaves them out" };
+/** The member of an answer that names what a restored document refers to although it is not there. */
+export const MISSING_ANSWER = "_missingReferences";
+const MISSING_LIMIT = 50;
+const MISSING_SCHEMA = {
+  type: "object",
+  properties: {
+    references: { type: "array", items: { type: "object", properties: { field: { type: "string" }, to: { type: "string", description: "the target, such as media" }, id: { type: "string" }, inTrash: { type: "boolean", description: "whether it is a file that can be restored from the trash" } }, required: ["field", "to", "id", "inTrash"] } },
+    total: { type: "integer" },
+  },
+  required: ["references", "total"],
+};
+const CONSENT_SCHEMA = consentSchema("may be left with a broken reference");
+const SKIPPED_ITEM = { type: "object", properties: { id: { type: "string" }, reason: { type: "string" }, total: TOTAL }, required: ["id", "reason"] };
+
+const perId = (schema: Record<string, unknown>) => ({ type: "object", additionalProperties: schema });
+
+function answerSchema(many: boolean, asksRefusals: boolean) {
+  const of = many ? perId : (schema: Record<string, unknown>) => schema;
+  return { type: "object", properties: { referrers: of(REFERRERS_SCHEMA), total: of(TOTAL), hidden: of(HIDDEN), ...(asksRefusals ? { refusals: of(REFUSALS_SCHEMA) } : {}) }, required: ["referrers", "total", "hidden", ...(asksRefusals ? ["refusals"] : [])] };
+}
+
+type CheckArgument = { type: string; origin?: "trash" | "revision" };
+
+function checkArgument(arg: string): CheckArgument {
+  const { target: type, raw } = parseStepArgument(arg);
+  const { origin, ...others } = raw;
+  if (Object.keys(others).length > 0 || (origin !== undefined && origin !== "trash" && origin !== "revision")) throw new KestrelBootError("references/default", `references.check:${arg}: the argument after the type is origin=trash or origin=revision`, "step-argument");
+  return origin === undefined ? { type } : { type, origin };
+}
+
+function checkSummary({ type, origin }: CheckArgument): string {
+  if (origin === undefined) return `Referenced ids of ${type} must exist, except one the stored document holds in the same field and language`;
+  return `Referenced ids of ${type} from ${origin === "trash" ? "the trash" : "an older version"} may name what is missing`;
+}
+
+function replacedBy(ctx: Context): Replaced {
+  const locale = ctx.params.locale ?? first(ctx.payload.locale);
+  return { ...(ctx.params.id === undefined ? {} : { id: ctx.params.id }), ...(locale === undefined || locale === "" ? {} : { locale }) };
+}
+
+function recheckedIds(ctx: Context): string[] | undefined {
+  const result = isRecord(ctx.result) ? ctx.result : {};
+  const ids = Array.isArray(result.ids) ? result.ids : [result.id ?? ctx.params.id];
+  const named = ids.filter((id): id is string => typeof id === "string" && id !== "");
+  return Array.isArray(result.ids) || named.length > 0 ? named : undefined;
 }
 
 async function hiddenTypes(refs: Instance, identity: Identity | undefined, types: Iterable<string>): Promise<Result<Set<string>, AuthzError>> {
@@ -102,11 +154,46 @@ async function visibleRows(refs: Instance, identity: Identity | undefined, rows:
   return ok(rows.filter((row) => !hidden.value.has(row.fromType)));
 }
 
+const hiddenIn = (refs: Instance): HiddenTypes => (identity, types) => hiddenTypes(refs, identity, types);
+
+async function usesOf(refs: Instance, identity: Identity | undefined, target: string, id: string): Promise<Result<Uses, KestrelError>> {
+  const referrers = await refs.referrers(target, id);
+  return isErr(referrers) ? referrers : usesFor(hiddenIn(refs), identity, referrers.value);
+}
+
+interface Selected {
+  id: string;
+  targetId: string;
+  item: unknown;
+}
+
+const selectionKey = (refs: Pick<Instance, "contentTargets">, target: string): "entries" | "ids" => (refs.contentTargets.has(target) ? "entries" : "ids");
+
+function selectedIn(selection: readonly unknown[]): Selected[] {
+  return selection.flatMap((item): Selected[] => {
+    if (typeof item === "string") return [{ id: item, targetId: item, item }];
+    return isRecord(item) && typeof item.id === "string" && typeof item.documentId === "string" ? [{ id: item.id, targetId: item.documentId, item }] : [];
+  });
+}
+
+const MEDIA_CHANGES = new Set(["media.trash", "media.trashFolder", "media.restore", "media.remove", "media.removeTrashed", "media.removeFolder", "media.purge"]);
+
+function unrecheckedMedia(manifest: RefusalPipelines, targets: readonly string[]) {
+  return manifest.pipelines.flatMap((pipeline) => {
+    const change = pipeline.steps.filter((step) => MEDIA_CHANGES.has(step.name)).at(-1);
+    if (change === undefined) return [];
+    const after = new Set(pipeline.steps.slice(pipeline.steps.indexOf(change) + 1).map((step) => step.spec));
+    return targets
+      .filter((target) => !after.has(`references.recheck:${target}`))
+      .map((target) => ({ check: "media-change-without-reference-recheck", pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${change.name} without references.recheck:${target} after it; references to the files keep their old state in the report of missing targets until references.scan runs`, hint: `add references.recheck:${target} after ${change.name}` }));
+  });
+}
+
 export default defineModule({
   name: "references/default",
   provides: [],
   requires: [CONTENT, PERSISTENCE],
-  optional: [MEDIA, AUTHZ, MIGRATIONS],
+  optional: [MEDIA, MEDIA_VIEW, AUTHZ, MIGRATIONS],
   instanceState: REFERENCES_INSTANCE_STATE,
   configSchema,
 
@@ -127,10 +214,13 @@ export default defineModule({
       deps.find(MEDIA),
       (message, data) => logWarn(deps.logger, message, data),
       deps.find(MIGRATIONS),
+      deps.find(MEDIA_VIEW),
     );
     const types = Object.entries(content.model().types);
     const refTypes = types.filter(([, type]) => Object.values(type.fields).some((field) => (typeof field === "string" ? field : field.type) === "ref")).map(([name]) => name);
-    const instance = Object.assign(refs, { upkeep: await keepBuilt(refs, deps.logger), refTypes });
+    const mediaTargets = Object.entries(config.targets).flatMap(([name, target]) => ("media" in target ? [name] : []));
+    const contentTargets = new Set(Object.entries(config.targets).flatMap(([name, target]) => ("content" in target ? [name] : [])));
+    const instance = Object.assign(refs, { contentTargets, upkeep: await keepBuilt(refs, deps.logger), refTypes, mediaTargets, seesTrash: deps.find(MEDIA_VIEW) !== undefined });
     if (verb === undefined || authz === undefined) return instance;
     return Object.assign(instance, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },
@@ -152,7 +242,8 @@ export default defineModule({
       remove: { step: "references.unindex", after: false, consequence: "when the process ends between the two, the reference index keeps the references of a deleted document, or lacks those of one that is still there, until it is rebuilt" },
       removeTranslation: { step: "references.index", after: true, consequence: "when the process ends between the two, the reference index keeps the references of the removed translation until it is rebuilt" },
     });
-    for (const warning of [...missing, ...unchecked, ...apart]) kestrel.warn?.(warning);
+    const blind = refs.mediaTargets.length === 0 || refs.seesTrash ? [] : [{ check: "references-without-media-view", message: `no module provides media-view@1, so references to a file in the trash count as intact until the file is deleted for good`, hint: "load a media module that provides media-view@1" }];
+    for (const warning of [...missing, ...unchecked, ...apart, ...blind, ...unrecheckedMedia(manifest, refs.mediaTargets)]) kestrel.warn?.(warning);
   },
 
   health(refs) {
@@ -166,8 +257,10 @@ export default defineModule({
   teardown: (refs) => refs.upkeep.end(),
 
   steps: (refs) => ({
-    check: stepFactory((type: string) => async (ctx: Context) => {
-      const missing = await refs.missing(type, ctx.payload);
+    check: stepFactory((arg: string) => {
+      const { type, origin } = checkArgument(arg);
+      return async (ctx: Context) => {
+      const missing = origin === undefined ? await refs.missing(type, ctx.payload, replacedBy(ctx)) : ok([]);
       if (isErr(missing)) return ctx.fail(missing.error);
       if (missing.value.length > 0) {
         const message = missing.value.map((m) => `${m.field} references ${m.to}/${m.id} which does not exist`).join("; ");
@@ -194,6 +287,7 @@ export default defineModule({
         );
       }
       return ok(ctx);
+      };
     }),
     remap: stepFactory((type: string) => async (ctx: Context) => {
       const ids = ctx.remap?.ids ?? {};
@@ -220,21 +314,38 @@ export default defineModule({
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok(ctx);
     }),
+    recheck: stepFactory((target: string) => async (ctx: Context) => {
+      const ids = recheckedIds(ctx);
+      if (ids === undefined) throw new Error(`references.recheck:${target}: no id in result.ids, result.id or params.id`);
+      const rechecked = await refs.recheck(target, ids);
+      if (isErr(rechecked)) return ctx.fail(rechecked.error);
+      return ok(ctx);
+    }),
+    nameMissing: stepFactory((type: string) => async (ctx: Context) => {
+      const result = isRecord(ctx.result) ? ctx.result : {};
+      if (typeof result.id !== "string") throw new Error(`references.nameMissing:${type}: no document id in result`);
+      const broken = await refs.brokenIn(type, result.id);
+      if (isErr(broken)) return ctx.fail(broken.error);
+      const shown = broken.value.filter(({ field }) => !isKept(ctx.keptFields, field));
+      return ok(shown.length === 0 ? ctx : { ...ctx, result: { ...result, [MISSING_ANSWER]: { references: shown.slice(0, MISSING_LIMIT), total: shown.length } } });
+    }),
     guard: stepFactory((target: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const referrers = await refs.referrers(target, ctx.params.id);
-      if (isErr(referrers)) return ctx.fail(referrers.error);
-      if (referrers.value.length > 0) return ctx.fail("CONFLICT", `${target}/${ctx.params.id} is referenced by ${referrers.value.map((r) => `${r.type}/${r.id} (${r.fields.join(", ")})`).join(", ")}`, { referrers: referrers.value });
-      return ok(ctx);
+      const agreed = referencesConsent(ctx);
+      if (isErr(agreed)) return agreed;
+      const uses = await usesOf(refs, ctx.identity, target, ctx.params.id);
+      if (isErr(uses)) return ctx.fail(uses.error);
+      const refusal = refusedUse({ kept: `${target}/${ctx.params.id} was not deleted`, it: "it" }, uses.value, agreed.value);
+      return refusal === undefined ? ok(ctx) : ctx.fail(refusal);
     }),
     referrers: stepFactory((arg: string) => {
       const { target, raw: { deletedBy } } = parseStepArgument(arg);
       return async (ctx: Context) => {
         if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const referrers = await refs.referrers(target, ctx.params.id);
-        if (isErr(referrers)) return ctx.fail(referrers.error);
+        const uses = await usesOf(refs, ctx.identity, target, ctx.params.id);
+        if (isErr(uses)) return ctx.fail(uses.error);
         const refusals = refusalsFor(refs, deletedBy, target);
-        return ok({ ...ctx, result: { referrers: referrers.value, ...(refusals === undefined ? {} : { refusals: refusals(referrers.value) }) } });
+        return ok({ ...ctx, result: { ...uses.value, ...(refusals === undefined ? {} : { refusals: refusals(uses.value.referrers) }) } });
       };
     }),
     referrersMany: stepFactory((arg: string) => {
@@ -247,35 +358,53 @@ export default defineModule({
         if (ids.length > 200) return ctx.fail("VALIDATION", "references: at most 200 ids");
         const found = await refs.referrersMany(target, ids);
         if (isErr(found)) return ctx.fail(found.error);
-        const result: Record<string, Referrer[]> = Object.fromEntries(found.value);
+        const uses = new Map<string, Uses>();
+        for (const [id, referrers] of found.value) {
+          const seen = await usesFor(hiddenIn(refs), ctx.identity, referrers);
+          if (isErr(seen)) return ctx.fail(seen.error);
+          uses.set(id, seen.value);
+        }
+        const each = <T>(of: (uses: Uses) => T): Record<string, T> => Object.fromEntries([...uses].map(([id, use]) => [id, of(use)]));
         const refusals = refusalsFor(refs, deletedBy, target);
-        return ok({ ...ctx, result: { referrers: result, ...(refusals === undefined ? {} : { refusals: Object.fromEntries(Object.entries(result).map(([id, referrers]) => [id, refusals(referrers)])) }) } });
+        return ok({ ...ctx, result: { referrers: each((use) => use.referrers), total: each((use) => use.total), hidden: each((use) => use.hidden), ...(refusals === undefined ? {} : { refusals: each((use) => refusals(use.referrers)) }) } });
       };
     }),
     guardAll: stepFactory((target: string) => async (ctx: Context) => {
       const result = boundaryCast<{ ids?: unknown } | undefined>(ctx.result, "json");
       const ids = result?.ids;
       if (!Array.isArray(ids)) throw new Error(`references.guardAll:${target}: no ids in result`);
+      const agreed = referencesConsent(ctx);
+      if (isErr(agreed)) return agreed;
       const wanted = boundaryCast<string[]>(ids, "json");
       const found = await refs.referrersMany(target, wanted);
       if (isErr(found)) return ctx.fail(found.error);
       const referenced = wanted.filter((id) => (found.value.get(id) ?? []).length > 0);
-      if (referenced.length > 0) return ctx.fail("CONFLICT", `${referenced.length} ${target} item(s) are still referenced: ${referenced.slice(0, 5).map((id) => `${target}/${id}`).join(", ")}${referenced.length > 5 ? ", …" : ""}`, { referenced });
-      return ok(ctx);
+      const uses = await usesFor(hiddenIn(refs), ctx.identity, [...found.value.values()].flat());
+      if (isErr(uses)) return ctx.fail(uses.error);
+      const refusal = refusedUse({ kept: `none of ${wanted.length} ${target} item(s) was deleted`, it: "them" }, uses.value, agreed.value, { referenced });
+      return refusal === undefined ? ok(ctx) : ctx.fail(refusal);
     }),
     dropReferenced: stepFactory((target: string) => async (ctx: Context) => {
-      const result = isRecord(ctx.result) ? ctx.result : undefined;
-      if (!Array.isArray(result?.ids)) throw new Error(`references.dropReferenced:${target}: no ids in result`);
-      const kept: string[] = [];
+      const key = selectionKey(refs, target);
+      const result = isRecord(ctx.result) ? ctx.result : {};
+      const selection = result[key];
+      if (!Array.isArray(selection)) throw new Error(`references.dropReferenced:${target}: no ${key} in result`);
+      const selected = selectedIn(selection);
+      const agreed = consentPerId(ctx);
+      if (isErr(agreed)) return agreed;
       const skipped: unknown[] = Array.isArray(result.skipped) ? result.skipped.map((entry: unknown) => entry) : [];
-      const wanted = result.ids.filter((value): value is string => typeof value === "string");
-      const found = await refs.referrersMany(target, wanted);
+      const targets = [...new Set(selected.map(({ targetId }) => targetId))];
+      const found = await refs.referrersMany(target, targets);
       if (isErr(found)) return ctx.fail(found.error);
-      for (const id of wanted) {
-        if ((found.value.get(id) ?? []).length > 0) skipped.push({ id, reason: "referenced" });
-        else kept.push(id);
+      const present = key === "ids" ? ok(new Set<string>()) : await refs.existing(target, targets);
+      if (isErr(present)) return ctx.fail(present.error);
+      const kept: unknown[] = [];
+      for (const { id, targetId, item } of selected) {
+        const total = present.value.has(targetId) ? 0 : documentsIn(found.value.get(targetId) ?? []);
+        if (total > (agreed.value.get(id) ?? 0)) skipped.push({ id, reason: REFERENCED, total });
+        else kept.push(item);
       }
-      return ok({ ...ctx, result: { ...result, ids: kept, skipped } });
+      return ok({ ...ctx, result: { ...result, [key]: kept, skipped } });
     }),
     scan: async (ctx: Context) => {
       const result = await refs.scan();
@@ -309,9 +438,9 @@ export default defineModule({
   }),
 
   describe: (refs) => ({
-    check: (type: string) => ({
+    check: (arg: string) => ({
       effect: "read" as const,
-      summary: `Referenced ids of ${type} must exist, and a referenced media file must have a type its field accepts`,
+      summary: `${checkSummary(checkArgument(arg))}, and a referenced media file must have a type its field accepts`,
       reads: [],
       writes: [],
       input: { type: "object", additionalProperties: true },
@@ -327,18 +456,36 @@ export default defineModule({
       errors: { 400: "remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID" },
       atomicSafe: true,
     }),
-    index: (type: string) => ({ effect: "write" as const, summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
-    unindex: (type: string) => ({ effect: "write" as const, summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
-    guard: (target: string) => ({ effect: "read" as const, summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced", ...BUILDING }, atomicSafe: true }),
+    index: (type: string) => ({ effect: "write" as const, summary: `Index the references of a ${type} document and take the broken mark off those to it`, reads: ["result.id"], writes: [], atomicSafe: true }),
+    unindex: (type: string) => ({ effect: "write" as const, summary: `Drop indexed references of a ${type} document and mark those to it as broken`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
+    recheck: (target: string) => ({ effect: "write" as const, summary: `Mark the references to the ${target} of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not`, reads: ["result.ids?", "result.id?", "params.id?"], writes: [], errors: { 503: "the store is unavailable" }, atomicSafe: true }),
+    nameMissing: (type: string) => ({
+      effect: "read" as const,
+      summary: `Name what the ${type} document of result.id refers to although it is not there, up to ${MISSING_LIMIT} references, as result.${MISSING_ANSWER}; for a file it says whether it lies in the trash; nothing when all is there`,
+      reads: ["result.id", "keptFields?"],
+      writes: [`result.${MISSING_ANSWER}?`],
+      extendsOutput: { type: "object", properties: { [MISSING_ANSWER]: MISSING_SCHEMA }, required: [] },
+      errors: { 503: "the store is unavailable" },
+      atomicSafe: true,
+    }),
+    guard: (target: string) => ({
+      effect: "read" as const,
+      summary: `Refuse deletion while ${target} is referenced by more documents than ${BREAK_REFERENCES} agrees to`,
+      reads: ["params.id", ...identityRead(refs)],
+      writes: [],
+      query: { [BREAK_REFERENCES]: CONSENT_SCHEMA },
+      errors: { 400: `missing id, or ${BREAK_REFERENCES} is not a whole number`, 409: REFUSED_USE, ...BUILDING },
+      atomicSafe: true,
+    }),
     referrers: (arg: string) => {
       const { target, raw } = parseStepArgument(arg);
       return {
         effect: "read" as const,
         summary: `Documents referencing a ${target}${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
-        reads: ["params.id"],
+        reads: ["params.id", ...identityRead(refs)],
         writes: ["result"],
         errors: { 400: "missing id", ...BUILDING },
-        output: answerSchema(REFERRERS_SCHEMA, REFUSALS_SCHEMA, raw.deletedBy !== undefined),
+        output: answerSchema(false, raw.deletedBy !== undefined),
         atomicSafe: true,
       };
     },
@@ -347,28 +494,39 @@ export default defineModule({
       return {
         effect: "read" as const,
         summary: `Documents referencing each of up to 200 ${target} ids${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
-        reads: [],
+        reads: identityRead(refs),
         writes: ["result"],
         query: { ids: { type: "string" } },
-        output: answerSchema({ type: "object", additionalProperties: REFERRERS_SCHEMA }, { type: "object", additionalProperties: REFUSALS_SCHEMA }, raw.deletedBy !== undefined),
+        output: answerSchema(true, raw.deletedBy !== undefined),
         errors: { 400: "missing ids or more than 200 ids", ...BUILDING },
         atomicSafe: true,
       };
     },
-    guardAll: (target: string) => ({ effect: "read" as const, summary: `Refuse while any of result.ids of ${target} is referenced`, reads: ["result.ids"], writes: [], errors: { 409: "still referenced", ...BUILDING } }),
-    dropReferenced: (target: string) => ({
+    guardAll: (target: string) => ({
       effect: "read" as const,
-      summary: `Keep only the ${target} ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone`,
-      reads: ["result.ids", "result.skipped?"],
-      writes: ["result.ids", "result.skipped"],
-      extendsOutput: { type: "object", properties: { ids: { type: "array", items: { type: "string" } }, skipped: { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string" } }, required: ["id", "reason"] } } }, required: ["ids", "skipped"] },
-      errors: BUILDING,
+      summary: `Refuse while more documents than ${BREAK_REFERENCES} agrees to refer to the ${target} ids in result.ids`,
+      reads: ["result.ids", ...identityRead(refs)],
+      writes: [],
+      query: { [BREAK_REFERENCES]: CONSENT_SCHEMA },
+      errors: { 400: `${BREAK_REFERENCES} is not a whole number`, 409: REFUSED_USE, ...BUILDING },
     }),
+    dropReferenced: (target: string) => {
+      const key = selectionKey(refs, target);
+      return {
+        effect: "read" as const,
+        summary: `Keep only the ${target} in ${key === "entries" ? "result.entries, by documentId," : "result.ids"} that no more documents refer to than body.${BREAK_REFERENCES} names for its id, none without it, and add each other one to result.skipped as { id, reason: "${REFERENCED}", total }, so a following delete leaves it alone${key === "entries" ? "; an entry whose document is stored passes" : ""}`,
+        reads: [`result.${key}`, "result.skipped?"],
+        writes: [`result.${key}`, "result.skipped"],
+        input: { type: "object", properties: { [BREAK_REFERENCES]: REFERENCES_CONSENT_PER_ID } },
+        extendsOutput: { type: "object", properties: { ...(key === "ids" ? { ids: { type: "array", items: { type: "string" } } } : {}), skipped: { type: "array", items: SKIPPED_ITEM } }, required: [...(key === "ids" ? ["ids"] : []), "skipped"] },
+        errors: { 400: `body.${BREAK_REFERENCES} does not name a whole number for each id`, ...BUILDING },
+      };
+    },
     scan: { effect: "write", summary: "Re-check every reference", reads: [], writes: ["result"], errors: BUILDING, output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
     report: {
       effect: "read",
       summary: "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-      reads: refs.reportAccess === undefined ? [] : ["identity?"],
+      reads: identityRead(refs),
       writes: ["result"],
       query: { target: { type: "string" } },
       errors: { 400: "unknown target", ...BUILDING },
@@ -382,7 +540,7 @@ export default defineModule({
       },
       atomicSafe: true,
     },
-    reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: refs.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
+    reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: identityRead(refs), writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
     rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], errors: { 503: `another process has taken the index over meanwhile (\`details.reason\` \`${INDEX_TAKEN_OVER}\`)` }, output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

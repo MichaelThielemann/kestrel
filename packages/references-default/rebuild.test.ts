@@ -66,7 +66,10 @@ describe("the rebuild gives the event loop its turn", () => {
     const refs = referencesOf(content, db);
     for (const id of docs.keys()) docs.set(id, { ...docs.get(id)!, parent: randomUUID(), hero: null });
     expectOk(await refs.rebuild());
-    hooks.get = () => busyFor(2);
+    hooks.list = () => {
+      busyFor(2);
+      return ok();
+    };
     const scan = refs.scan();
     const removing = (async () => {
       await new Promise((resolve) => setImmediate(resolve));

@@ -340,10 +340,11 @@ stored value its schema does not declare any more, a block whose `type` is gone 
 of the stored value (`declaredRest`); a value that only breaks an `enum` or a bound is
 declared), `helpers/schema-marks` (`HTML_MARK`,
 `REFERENCE_MARKS`, `FILLED_MARKS` — the keywords such a walk looks for and what follows where one is not read), `helpers/links` (`collectInternalRefs`),
-`helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `DELETE_REFUSAL_IDS`, `TranslationRefusals`,
+`helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `DELETE_REFUSAL_IDS`, `BREAK_REFERENCES`,
+`BREAK_ADDRESSES`, `REFERENCED`, `ADDRESSES_LOST`, `consentCount`, `consentSchema`, `TranslationRefusals`,
 `TRANSLATION_REFUSALS_SCHEMA`, `translationOf`, `deletePipelineSteps`, `missingTranslationAnswers`,
 `unstartedTranslationAnswers` — the shape of a referrer answer's `refusals` and `translation`, the lookup of which
-steps a delete pipeline runs and the warnings for an answer that is not wired completely),
+steps a delete pipeline runs, the query parameters by which a delete agrees to what it leaves behind, and the warnings for an answer that is not wired completely),
 `helpers/storage-reason` (`storageReasonOf`, `storageFailure`, `storageErrorText`, `wroteNothing`, `STORAGE_REASONS`,
 `StorageReason` — the cause of a file system, S3 or SQLite error as one of fourteen words, the failure a store answers for
 it, its message with the cause where Node has no name for the error, and whether a failed write left nothing behind for

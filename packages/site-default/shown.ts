@@ -61,6 +61,7 @@ export function shownTree(kept: KeptFields | undefined, route: Route, nodes: Tre
     label: hidden(route.labelField) ? node.id : node.label,
     paths: addressed ? node.paths : Object.fromEntries(Object.keys(node.paths).map((locale) => [locale, null])),
     live: judged ? node.live : {},
+    missingAbove: placed ? node.missingAbove : null,
   }));
 }
 

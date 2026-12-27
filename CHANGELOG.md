@@ -148,6 +148,24 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `references-default`: the refusal of `references.guard` and `guardAll` and the answers of `referrers` and `referrersMany` name only the
+  documents the caller may read. `total` is the number of all of them and `hidden` of those left out; `details.reason` of the refusal is `referenced`.
+  See `docs/upgrading.md` § Deleting what is used.
+  Upgrade rule: none, by hand
+- `references-default`: a file in the trash counts as missing. `references.report` lists the places that use it, and a save that
+  newly refers to it is refused. A pipeline that trashes, restores or purges files needs `references.recheck:<target>` after that step; without it `references.report` shows
+  the change after the next `references.scan`, and `kestrel check` names the pipeline (`media-change-without-reference-recheck`).
+  Upgrade rule: none, by hand
+- `references-default`: a run that purges what expired deletes used files as well, unless `references.dropReferenced` stands in front of
+  `media.purge`; the pipelines of the reference instance leave that step out, so `trashRetentionDays` holds for everything in the trash.
+  `kestrel upgrade data` lists the used files whose time is already over.
+  Upgrade rule: `data/expired-used-files`
+- `references-default`: `references.dropReferenced:<type>` for a content type reads the selection of the trash in `result.entries` and
+  leaves entries whose document something refers to out of it. An entry of `result.skipped` with the reason `referenced` has `total`.
+  Upgrade rule: none, by hand
+- `site-default`: an address refusal of a delete has `details.reason` `addressesLost` with `total`, and its message names at most five documents.
+  `readTree` answers `missingAbove`, and a page whose parent is not stored can be saved.
+  Upgrade rule: none, by hand
 - `authn-multi`, `mfa-totp`, `authz-roles`: **nobody changes an account that has a right they lack, and nobody gives a role that grants more than
   they have.** Setting a password, renaming, changing roles, activating, deactivating, deleting, ending the sessions and resetting the second factor of such an account
   answer 403 with `details.reason` `account-beyond-rights`; creating an account with such a role, giving it, also to the
@@ -1243,6 +1261,20 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `references-default`: what is used can be deleted. `references.guard` and `guardAll` let a delete through whose request carries
+  `?breakReferences=<n>`, the number of documents that may be left with a broken reference, and `references.dropReferenced` a purge with
+  `breakReferences: { "<id>": <n> }` in its body. When more documents refer to it by then, the delete is refused with the new number. The places are listed by `references.report` at
+  once, without a scan, and leave the list when the target comes back from the trash.
+- `references-default`: a document that refers to something deleted can still be saved, published and translated: `references.check` passes
+  a missing reference that the stored document holds in the same field and language, and with `?origin=trash` or `?origin=revision` every one. A new
+  one is refused as before.
+- `references-default`: `references.recheck:<target>` marks the references to the files or documents of a run as broken or intact, and
+  `references.nameMissing:<type>` names in `_missingReferences` what a restored document refers to although it is not there, and which files the trash still holds.
+- `site-default`: a page with subpages or a mounted collection can be deleted with `?breakAddresses=<n>`, the number of documents that
+  lose their address. The delete withdraws their addresses in its transaction. They stay editable, `site.readTree`,
+  `site.attachPaths` and `site.previewPath` name the page that is missing, and the return of the page or another parent gives them an address again.
+  `site.refusals` answers the number in `losingAddress`.
+- `content-default`: restoring a deleted document names the translations that are still in the trash, with their entry and when they go, in `_translationsInTrash`.
 - `authz-roles`: the boot and `kestrel check` report (`restricted-write`) a role that may write entries, or sees a text of files it
   may write, and whose field grant leaves out the `updatedAt` its pipelines ask back as `expectedUpdatedAt`. Each such write
   answers 400, since the role never reads the value it has to send. Add `updatedAt` to the grant.

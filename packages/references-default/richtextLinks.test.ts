@@ -95,7 +95,7 @@ describe("references/default richtextLinks", () => {
     expect(expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: LINKER, toId: PAGE })).items.map((row) => `${row.field}/${row.locale}`).sort()).toEqual(["lead/", "text/de", "text/en"]);
     const steps = module.steps!(refs);
     const guarded = expectErr(await steps.guard("pages")(createContext({ trigger: { kind: "http", name: "t" }, params: { id: PAGE } })), "CONFLICT");
-    expect(guarded.message).toMatch(/is referenced by pages\/2222/);
+    expect(guarded.details).toMatchObject({ referrers: [{ type: "pages", id: LINKER }] });
     expectOk(await refs.scan());
     expect(expectOk(await refs.report()).map((row) => [row.field, row.locale, row.toId, row.broken])).toEqual([["text", "en", "p-en", true]]);
 

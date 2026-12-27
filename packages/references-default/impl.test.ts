@@ -299,8 +299,8 @@ describe("references/default", () => {
     const okResult = expectOk(await guardAll("media")(ctxWithResult({ ids: ["unused"] })));
     expect(okResult.result).toEqual({ ids: ["unused"] });
     const error = expectErr(await guardAll("media")(ctxWithResult({ ids: ["m1", "unused"] })), "CONFLICT");
-    expect(error.message).toBe("1 media item(s) are still referenced: media/m1");
-    expect(error.status).toBe(409);
+    expect(error.message).toBe("none of 2 media item(s) was deleted, because 1 document refers to them");
+    expect(error).toMatchObject({ status: 409, details: { referenced: ["m1"], referrers: [{ type: "pages", id: page.id, fields: ["hero"] }] } });
   });
 
   it("index and guardAll throw when the required id is missing at runtime (bug path)", async () => {
@@ -324,7 +324,7 @@ describe("references/default", () => {
 
     const guard = module.steps!(refs).guard;
     const guardError = expectErr(await guard("media")(ctxWithParams({ id: "m1" })), "CONFLICT");
-    expect(guardError.message).toMatch(/^media\/m1 is referenced by pages\//);
+    expect(guardError.details).toMatchObject({ referrers: [{ type: "pages", id: page.id, fields: ["body"] }] });
     expect(expectOk(await refs.referrers("pages", other.id))).toEqual([{ type: "pages", fields: ["body"], id: page.id, via: "body", locales: ["de"] }]);
 
     expect(expectOk(await refs.unindex("pages", page.id))).toBe(2);
@@ -374,7 +374,7 @@ describe("references/default", () => {
       expect(expectOk(await refs.missing("pages", { title: "x", hero: "m1" }))).toEqual([]);
       expect(expectOk(await refs.missing("pages", { title: "x", hero: "m2" }))).toEqual([{ field: "hero", to: "media", id: "m2" }]);
       expect(expectOk(await refs.missing("pages", { title: "x", hero: "nope" }))).toEqual([{ field: "hero", to: "media", id: "nope" }]);
-      expect(media.calls.map((call) => call.method)).toEqual(["file", "file", "file"]);
+      expect(media.calls.map((call) => call.method)).toEqual(["files", "files", "files"]);
     });
 
     it("scan marks a reference broken once its file stops being ready", async () => {

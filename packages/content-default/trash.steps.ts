@@ -1,3 +1,4 @@
+import { BREAK_REFERENCES, REFERENCES_CONSENT_PER_ID } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -12,7 +13,7 @@ import { UNDECLARED_ANSWER, undeclaredRestored } from "@michaelthielemann/kestre
 import { isKept, withheldNotice, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import { LANGUAGE_REMOVED, languageRemovedFix, REPLACED_ANSWER, withoutOmissions, type ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
-import { NOT_NAMED } from "./complete.step.ts";
+import { LEFT_ANSWER, NOT_NAMED } from "./complete.step.ts";
 import { addressOf, createJudge, judged, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { joinedOmissions, refusedOmissions } from "./trash.omit.ts";
 import type { PlacedEntry } from "./trash.places.ts";
@@ -295,11 +296,12 @@ export function dropTrashStep(content: Instance) {
       const unoffered = unofferedIn(content.model(), type, fields, stored, ctx.unofferedRestore ?? [], language, ctx.keptFields);
       const replaced = replacedIn(content.model(), type, fields, stored, language, ctx.keptFields);
       const undeclared = undeclaredRestored(ctx.undeclaredRestore, ctx.keptFields, language);
-      if (ctx.incompleteRestore === undefined && unoffered === undefined && replaced.length === 0 && undeclared === undefined) return ok(left);
+      if (ctx.incompleteRestore === undefined && unoffered === undefined && replaced.length === 0 && undeclared === undefined && dropped.value.length === 0) return ok(left);
       return ok({
         ...left,
         result: {
           ...stored,
+          ...(dropped.value.length === 0 ? {} : { [LEFT_ANSWER]: dropped.value }),
           ...(ctx.incompleteRestore === undefined ? {} : { _incomplete: ctx.incompleteRestore }),
           ...(unoffered === undefined ? {} : { _unoffered: unoffered }),
           ...(replaced.length === 0 ? {} : { [REPLACED_ANSWER]: replaced }),
@@ -347,15 +349,17 @@ export function purgeTrashStep(content: Instance) {
   });
 }
 
+/** The body of a purge: the ids, and how many documents may be left with a broken reference per entry. */
+export const PURGE_INPUT: JsonSchema = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: TRASH_MAX_IDS }, [BREAK_REFERENCES]: REFERENCES_CONSENT_PER_ID }, required: ["ids"], additionalProperties: false };
+
 const REF_SCHEMA: JsonSchema = {
   type: "object",
   properties: { id: { type: "string" }, type: { type: "string" }, documentId: { type: "string" }, kind: { type: "string", enum: [...KINDS] }, locale: { type: ["string", "null"] } },
   required: ["id", "type", "documentId", "kind", "locale"],
 };
-const SKIPPED_SCHEMA: JsonSchema = { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string" } }, required: ["id", "reason"] } };
+const SKIPPED_SCHEMA: JsonSchema = { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string" }, total: { type: "integer", minimum: 1, description: "how many documents refer to it, with the reason referenced" } }, required: ["id", "reason"] } };
 export const SELECTION_SCHEMA: JsonSchema = { type: "object", properties: { entries: { type: "array", items: REF_SCHEMA }, skipped: SKIPPED_SCHEMA }, required: ["entries", "skipped"] };
 export const PURGED_SCHEMA: JsonSchema = { type: "object", properties: { ids: { type: "array", items: { type: "string" } }, skipped: SKIPPED_SCHEMA }, required: ["ids", "skipped"] };
-export const IDS_INPUT: JsonSchema = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: TRASH_MAX_IDS } }, required: ["ids"], additionalProperties: false };
 const ACTOR_SCHEMA: JsonSchema = { type: "object", properties: { id: { type: ["string", "null"] }, name: { type: ["string", "null"] } }, required: ["id", "name"] };
 export const ITEM_SCHEMA: JsonSchema = {
   type: "object",

@@ -10,14 +10,15 @@ before `via` existed read as `"field"`.
 and `references.remap` then see them too. The switch is part of the extraction config, so the first boot
 after turning it on or off rebuilds the index. The default becomes `true` in the next major.
 Only `ref` fields are checked for existence when a document is saved: `references.check` answers `DANGLING_REF` (400) for a
-`ref` field whose target does not exist. A pipeline that saves a type with a `ref` field, a single such as the settings
+`ref` field whose target does not exist, unless the stored document holds the same id in the same field and language: a
+target deleted later never keeps the document that refers to it from being saved. A pipeline that saves a type with a `ref` field, a single such as the settings
 included, and does not run it before the save stores any text there; the boot and `kestrel check` name it
 (`write-without-reference-check`). References inside a `json` field are soft: a media id in a block, a
 `kestrel:<type>:<id>` link in rich text and an internal link object are indexed, but an unknown id is stored
 without an error. The rich-text link is later served as `href="#" data-kestrel-broken="<type>:<id>"`, a link
 object as `broken: true`, and a missing media id shows as a missing file. Deleting is guarded either way: the
 index holds every body reference, so `references.guard` refuses (CONFLICT) to delete a target that a body still
-references, and `references.scan` lists a body reference whose target has gone as `broken`.
+references without the consent of the request, and `references.report` lists a body reference whose target has gone.
 A bare id inside a `json` field is indexed (as `"body"`) when `schemas` gives that field a JSON
 Schema: `schemas: { "pages.body": "schemas/pages.body.json" }` (a path relative to the project root,
 or an inline schema). Every non-empty string at a position marked `"x-kestrel-ref": "<target>"` is an
@@ -102,9 +103,11 @@ every `ref` field must point to a configured target (checked at boot). A target 
 collection of the consumer's own (`{ collection: "<name>" }`) — never another module's collection,
 whose storage is that module's alone. A media target counts a file as existing exactly while
 `media@1` reports it as ready, so an upload still in flight or a file being deleted is a dangling
-reference for `references.check` and `references.scan`, while a file in `media-default`'s trash,
-which `media@1` still reports as ready, is not; `media@1` is an optional dependency, and
-setup fails, naming the target, when a media target is configured and no module provides it.
+reference for `references.check` and `references.scan`. `media@1` is an optional dependency, and
+setup fails, naming the target, when a media target is configured and no module provides it. A file in the trash is
+still ready for `media@1`; that it is missing for visitors says `media-view@1`, which `media-default` provides.
+Without a module that provides it a reference to such a file counts as intact until the file is deleted for good, and
+the boot and `kestrel check` name that (`references-without-media-view`).
 A media reference can also be held to the types its field accepts. For a `ref` field to a media target the
 `accept` config lists the patterns, keyed like `schemas`: `accept: { "pages.hero": ["video/*"] }`. For an id
 inside a `json` field the schema lists them in `"x-kestrel-accept"` next to the marker (or next to a `$ref` to it):
@@ -136,15 +139,16 @@ wiring bugs throw (unknown type, unknown target).
 
 | Step | reads | writes | codes |
 |---|---|---|---|
-| `references.check:<type>` | – | – | DANGLING_REF (`details.fields`, `details.refs`), MEDIA_TYPE_NOT_ACCEPTED (`details.fields`, `details.refs`), TRANSIENT |
+| `references.check:<type>[?origin=trash\|revision]` | `params.id?`, `params.locale?`, `payload` | – | DANGLING_REF (`details.fields`, `details.refs`), MEDIA_TYPE_NOT_ACCEPTED (`details.fields`, `details.refs`), TRANSIENT |
 | `references.remap:<type>` | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | VALIDATION (`remap.defer` names a field that is not an optional `ref` field) |
 | `references.index:<type>` | `result.id` | – | TRANSIENT |
 | `references.unindex:<type>` | `params.id` | – | VALIDATION (missing id), TRANSIENT |
-| `references.guard:<target>` | `params.id` | – | VALIDATION (missing id), CONFLICT (`details.referrers`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
-| `references.referrers:<target>` | `params.id` | `result` | VALIDATION (missing id), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
-| `references.referrersMany:<target>` | – | `result` | VALIDATION, TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
-| `references.guardAll:<target>` | `result.ids` | – | CONFLICT (`details.referenced`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
-| `references.dropReferenced:<target>` | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
+| `references.recheck:<target>` | `result.ids?`, `result.id?`, `params.id?` | – | TRANSIENT |
+| `references.guard:<target>` | `params.id`, `query.breakReferences?`, `identity?` (with `reportVerb`) | – | VALIDATION (missing id, `breakReferences` is no whole number), CONFLICT (`details`: `reason` `referenced`, `consent`, `total`, `hidden`, `referrers`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
+| `references.referrers:<target>` | `params.id`, `identity?` (with `reportVerb`) | `result` | VALIDATION (missing id), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
+| `references.referrersMany:<target>` | `identity?` (with `reportVerb`) | `result` | VALIDATION, TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
+| `references.guardAll:<target>` | `result.ids`, `query.breakReferences?`, `identity?` (with `reportVerb`) | – | VALIDATION (`breakReferences` is no whole number), CONFLICT (as `references.guard`, with the ids in `details.referenced`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
+| `references.dropReferenced:<target>` | `result.ids` (`result.entries` for a content target), `result.skipped?`, `body.breakReferences?` | what it read of `result` | VALIDATION (`body.breakReferences` is no map of whole numbers), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
 | `references.scan` | – | `result` | TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
 | `references.reportScope` | `identity?` (with `reportVerb`) | `result` | TRANSIENT |
 | `references.report` | `identity?` (with `reportVerb`) | `result` | VALIDATION (unknown `?target=`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
@@ -153,43 +157,64 @@ wiring bugs throw (unknown type, unknown target).
 `references.check:<type>` runs before `content.create/update/set` (DANGLING_REF when a referenced id
 does not exist, MEDIA_TYPE_NOT_ACCEPTED when a referenced media file has a type its field does not accept); `references.index:<type>` after `content.create/update` and
 `references.unindex:<type>` after `content.remove` keep the index current; `references.guard:<target>`
-before a delete (CONFLICT when the index still holds referrers); `references.scan` (cron) re-checks
-every entry and marks `broken`; `references.report` lists broken entries (optional `target` in the
+before a delete (CONFLICT when the index still holds referrers the request does not agree to); `references.scan` (cron)
+re-checks every entry and repairs `broken`; `references.report` lists broken entries (optional `target` in the
 payload); `references.rebuild` reindexes every document of all content one by one and then removes the
 entries whose document no longer exists or whose type has no `ref` or `json` field any more. From its call until it
 succeeds the steps that read the index refuse with 503, and a failed run leaves the entries it did not reach as they
 were. Two rebuilds or scans never run at the same time: the later one waits and then reads every entry itself. A
 rebuild that is still running or waiting when another one is asked for is answered together with it, so the step
 behind it in the pipeline, such as `references.scan`, finds the index complete.
-Reindexed entries start unchecked (`broken: false`), so `references.report` lists nothing for them until
-the next `references.scan`;
 `references.referrers:<target>` answers "who references `params.id`" (for delete dialogs) with
-`{ referrers: Referrer[], refusals? }`;
+`{ referrers: Referrer[], total, hidden, refusals? }`;
 `references.referrersMany:<target>` answers the same question for up to 200 comma-separated
-`payload.ids` at once, `{ referrers: { [id]: Referrer[] }, refusals?: { [id]: DeleteRefusal[] } }`. A `Referrer` is
+`payload.ids` at once, `{ referrers, total, hidden, refusals? }`, each a map by id. A `Referrer` is
 `{ type, fields, id, via, locales }`, one per document and `via`; `fields` lists every field holding such a reference
 and `locales` the locales under which the document references the target, both sorted and unique. `locales`
 is `[]` when any of its references sits in a field that is not localized, since the use then holds in every language.
 
+**What is broken.** The index knows at once what a delete leaves behind. `references.unindex` marks the references to
+the deleted document as broken, `references.index` takes the mark off when the document is stored again, by a restore
+for example, and marks its own references by whether their targets exist, as `references.rebuild` does.
+`references.recheck:<target>` does the same for files: put it after every `media.*` step that moves files into the trash,
+back out of it or deletes them; the boot names a pipeline without it (`media-change-without-reference-recheck`). A target in
+a collection of your own (`{ collection }`) is judged by `references.scan`, or by `references.recheck` in your pipelines.
+No stored content changes in any of these cases, so a target that comes back heals every reference to it.
+
+**Deleting what is used.** Without a word from the request the guards refuse. The request agrees with the query parameter
+`breakReferences=<n>`, the number of documents that may be left with a broken reference; `details.total` of the refusal and
+`total` of the referrer answers name it. That many or fewer pass; with more the answer is CONFLICT again, so nobody
+deletes over a reference that was added after the question. A document counts once, however many fields refer to the
+target, and a document that refers to itself does not count.
+
+`references.check:<type>?origin=trash` belongs before the write of a restored entry and `?origin=revision` before that of an
+older version: there a `ref` field may name what is missing, since the entry held it before; the files' types are checked
+as always. Everywhere else a new reference to something missing is refused.
+
 **What a delete would refuse.** With `?deletedBy=<pipeline>`, as in
 `references.referrers:pages?deletedBy=deletePage`, the answer also carries `refusals`: one
-`{ reason: "reference", step: "references.guard:<target>", type, id }` per referring document when that pipeline
+`{ reason: "reference", step: "references.guard:<target>", type, id, consent: "breakReferences" }` per referring document when that pipeline
 runs `references.guard:<target>`, and an empty list when it does not, so referrers of an unguarded delete are listed
 without refusing it. Boot fails for a pipeline name that does not exist. Without `deletedBy` there is no
 `refusals`, which means unknown, not allowed. An id nothing refers to, such as an unknown or already deleted one,
 answers `refusals: []`. `DeleteRefusal`, its JSON Schema and the manifest lookup are in
 `@michaelthielemann/kestrel-contracts/helpers/deleteRefusals`; `reason` is an open string, and another step may add
-entries with reasons of its own. A guard step of your own is not predicted. The answer is a snapshot that ignores
+entries with reasons of its own. `consent` names the query parameter by which the delete can agree; a refusal without it is
+final. A guard step of your own is not predicted. The answer is a snapshot that ignores
 permissions, recent password checks and rate limits, and `refusals` speaks for the delete of the whole entry: the delete itself decides. What
 keeps a single translation is answered separately under `translation`, by `content.translationRefusals` of
 `content/default` and the steps that add to it.
-`references.guardAll:<target>` refuses a whole batch when one of `result.ids` is referenced;
+`references.guardAll:<target>` refuses a whole batch when one of `result.ids` is referenced, and takes the same
+`breakReferences`, counted over the documents that refer to any of them;
 `references.dropReferenced:<target>` lets the batch go on without them instead: it keeps the
-unreferenced ids in `result.ids` and appends `{ id, reason: "referenced" }` per referenced one to
+unreferenced ids in `result.ids` and appends `{ id, reason: "referenced", total }` per referenced one to
 `result.skipped` (started when the result has none), leaving every other field of the result as it
-is. Between `media.selectTrash` (or `media.selectAllTrash`, `media.selectExpiredTrash`) and
+is. The body agrees per id, `{ "breakReferences": { "<id>": <n> } }`, and an id used by no more documents than that stays in.
+For a content target it reads `result.entries` of the trash steps of `content/default` and judges each entry by its
+`documentId`; the entry of a removed translation whose document is still stored passes. Between `media.selectTrash` (or `media.selectAllTrash`) and
 `media.purge` it keeps a purge from deleting a file that a page still uses and reports that file to
-the caller.
+the caller. A nightly run that removes what has been in the trash long enough leaves the step out, so the retention time
+holds for used items too.
 `references.remap:<type>` rewrites the references of an entry about to be written to new ids: every
 `<target>:<old id>` that `remap.ids` lists is replaced in `body` and `payload`, at exactly the positions
 `references.index` indexes (`ref` fields, `kestrel:` links and internal link objects in `json` fields, ids
@@ -205,9 +230,10 @@ Not included: cascading deletes, automatic clearing of dangling references, expa
 only the rows whose collection the caller may `<fromType>.<reportVerb>`: it asks the module that provides
 `authz@1` once for each collection in the report, keeps no row when the pipeline has no identity, and fails with
 the error `can` answers. With `reportVerb` set and no module providing `authz@1`, setup fails. The pipeline's own
-`authz.require` step still decides who may call the report at all. `references.referrers` and
-`references.referrersMany` are not filtered, since a delete dialog has to see every referrer, and
-`references.rebuild` stays one global operation.
+`authz.require` step still decides who may call the report at all. The guards, `references.referrers` and
+`references.referrersMany` name only such documents too, in `referrers`, `refusals` and the refusal of a delete; `total` counts
+all of them and `hidden` those left out, so a delete dialog can say that there are more. `references.rebuild` stays one
+global operation.
 
 `references.reportScope` answers `{ filtered }` for `ctx.identity`, by the rule `references.report` filters with:
 `filtered` is `true` when there is no identity or when the caller may not `<type>.<reportVerb>` one of the
@@ -216,7 +242,7 @@ collections of the content model, whether or not that collection has a row to re
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@2`; optional `media@1`, `authz@1`, `migrations@1`.
+`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@2`; optional `media@1`, `media-view@1`, `authz@1`, `migrations@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -229,21 +255,23 @@ collections of the content model, whether or not that collection has a row to re
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `references.check:<arg>` | Referenced ids of <arg> must exist, and a referenced media file must have a type its field accepts | – | – | object | – | 400 a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED) | – | yes |
+| `references.check:<arg>` | Referenced ids of <arg> must exist, except one the stored document holds in the same field and language, and a referenced media file must have a type its field accepts | – | – | object | – | 400 a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED) | – | yes |
 | `references.remap:<arg>` | Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | object | – | 400 remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID | – | yes |
-| `references.index:<arg>` | Index the references of a <arg> document | `result.id` | – | – | – | – | – | yes |
-| `references.unindex:<arg>` | Drop indexed references of a <arg> document | `params.id` | – | – | – | 400 missing id | – | yes |
-| `references.guard:<arg>` | Refuse deletion while <arg> is referenced | `params.id` | – | – | – | 400 missing id; 409 still referenced; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
-| `references.referrers:<arg>` | Documents referencing a <arg> | `params.id` | `result` | – | { referrers: object[], … } | 400 missing id; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
-| `references.referrersMany:<arg>` | Documents referencing each of up to 200 <arg> ids | – | `result` | ?ids: string | { referrers: object, … } | 400 missing ids or more than 200 ids; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
-| `references.guardAll:<arg>` | Refuse while any of result.ids of <arg> is referenced | `result.ids` | – | – | – | 409 still referenced; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | no |
-| `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | no |
+| `references.index:<arg>` | Index the references of a <arg> document and take the broken mark off those to it | `result.id` | – | – | – | – | – | yes |
+| `references.unindex:<arg>` | Drop indexed references of a <arg> document and mark those to it as broken | `params.id` | – | – | – | 400 missing id | – | yes |
+| `references.recheck:<arg>` | Mark the references to the <arg> of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not | `result.ids?`, `result.id?`, `params.id?` | – | – | – | 503 the store is unavailable | – | yes |
+| `references.nameMissing:<arg>` | Name what the <arg> document of result.id refers to although it is not there, up to 50 references, as result._missingReferences; for a file it says whether it lies in the trash; nothing when all is there | `result.id`, `keptFields?` | `result._missingReferences?` | – | { _missingReferences?: object, … } | 503 the store is unavailable | – | yes |
+| `references.guard:<arg>` | Refuse deletion while <arg> is referenced by more documents than breakReferences agrees to | `params.id` | – | ?breakReferences: integer | – | 400 missing id, or breakReferences is not a whole number; 409 more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read); 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
+| `references.referrers:<arg>` | Documents referencing a <arg> | `params.id` | `result` | – | { referrers: object[], total: integer, hidden: integer, … } | 400 missing id; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
+| `references.referrersMany:<arg>` | Documents referencing each of up to 200 <arg> ids | – | `result` | ?ids: string | { referrers: object, total: object, hidden: object, … } | 400 missing ids or more than 200 ids; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
+| `references.guardAll:<arg>` | Refuse while more documents than breakReferences agrees to refer to the <arg> ids in result.ids | `result.ids` | – | ?breakReferences: integer | – | 400 breakReferences is not a whole number; 409 more documents refer to it than breakReferences agrees to (`details.reason` `referenced`, with `total`, `hidden` and the `referrers` the caller may read); 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | no |
+| `references.dropReferenced:<arg>` | Keep only the <arg> in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: "referenced", total }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | { breakReferences?: object, … } | { ids: string[], skipped: object[], … } | 400 body.breakReferences does not name a whole number for each id; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | no |
 | `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | no |
 | `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?target: string | object[] | 400 unknown target; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`) | – | yes |
 | `references.reportScope` | Whether references.report leaves rows out for the caller, as result.filtered | – | `result` | – | { filtered: boolean, … } | – | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | 503 another process has taken the index over meanwhile (`details.reason` `reference-index-taken-over`) | – | no |
 
-Used by 18 of 150 pipelines in `examples/minimal`.
+Used by 21 of 150 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

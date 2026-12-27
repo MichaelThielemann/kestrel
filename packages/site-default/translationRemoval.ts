@@ -6,7 +6,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Mounts, Route } from "./routes.ts";
 import { treeRefusal } from "./parentRules.ts";
-import { baseOf, deriveWithin, descendants, docKey, rowId, splitKey, type Base, type DocRow, type Formatter, type PathRows } from "./table.ts";
+import { baseOf, deriveWithin, descendants, docKey, missingAbove, rowId, splitKey, type Base, type DocRow, type Formatter, type PathRows } from "./table.ts";
 
 /**
  * The rows among `moving` that are published, have a slug of their own and would be left without a path: those
@@ -105,7 +105,7 @@ export async function translationBlockers({ content, format, route, rows: known,
     const keyOf = (d: T): string => `${known.row(d.type, d.id, d.locale)?.tail ?? ""}\u0000${d.id}`;
     return documents.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   };
-  const lost = lostRows(rows, known, moving, { key, locale }).filter((row) => !conflicted.has(row.id)).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
+  const lost = lostRows(rows, known, moving, { key, locale }).filter((row) => !conflicted.has(row.id) && missingAbove(format, row, known, mounts) === undefined).map((row) => ({ reason: "publishedBelowLosePath", type: row.type, id: row.docId, locale: row.locale }));
   const ownDefault = locale === defaultLocale ? own : (known.row(type, id, defaultLocale)?.own ?? null);
   const refused = treeRefusal({ type, id, parent: route.parentField === null ? null : stored.parent, ownDefault, route, rows: known, mounts, mountTarget, defaultLocale, maxDepth });
   return {

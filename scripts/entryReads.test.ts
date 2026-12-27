@@ -53,7 +53,7 @@ const SHOWS_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
   "answers what the public site serves, or how many of its files are behind": [...of("delivery", "readStaleStatus readIndexFile readSearchIndex readData"), ...of("redirects", "match coveredPaths render listAuto")],
   "adds to the answer in front of it what the cut behind it covers, or ends the run without one": [
     ...["authz.fields", "authz.describePipelineAccess", "authz.listRoles", "replication.checkRestored", "backup.checkRestored", "mfa.check"],
-    ...["events.relay", "media.syncPublic", "images.reframe", "images.attach", "images.syncPublic", "images.export", "content.translationRefusals", "content.dropUndeclared", "revisions.markCopies", "references.dropReferenced"],
+    ...["events.relay", "media.syncPublic", "images.reframe", "images.attach", "images.syncPublic", "images.export", "content.translationRefusals", "content.dropUndeclared", "revisions.markCopies", "references.dropReferenced", "references.nameMissing"],
     ...of("site", "resolveLinks refusals translationRefusals planRebuild omitHiddenBlocks attachPaths route"),
     ...of("delivery", "markPaths publish exportIndexes exportLlmsFull exportSearchIndex exportData markDependents markMoved markAll retryStale"),
     ...of("redirects", "recordMoves lookup export skipCurrent"),

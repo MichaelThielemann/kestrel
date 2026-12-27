@@ -19,7 +19,7 @@ import { deepJsonFindings } from "./dataDeepJson.ts";
 import { emptyTextFindings } from "./dataEmptyTexts.ts";
 import { inheritedValueFindings } from "./dataInheritedValues.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
-import { mediaLengthFindings } from "./dataMediaLength.ts";
+import { mediaFindings } from "./dataMedia.ts";
 import { slugLengthFindings } from "./dataSlugLength.ts";
 import { notAReferenceFindings } from "./dataNotAReference.ts";
 import { queueFindings } from "./dataQueue.ts";
@@ -439,7 +439,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...(await undeclaredContentFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete)), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
+      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...(await undeclaredContentFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete)), ...notAReferenceFindings(copy, contentModel), ...mediaFindings(copy, configs.configs.get("media-default")), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       inheritedValues = await inheritedValueFindings(db, contentModel, configs.configs.get("delivery-static"), plugin?.dataModel !== undefined);
       translationSlugs = await translationSlugFindings(db, contentModel);

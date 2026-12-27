@@ -120,7 +120,7 @@ describe("examples/minimal revisions wiring", () => {
     const update = pipelines.get("updatePage")!;
     expect(restore.indexOf("revisions.restore:pages")).toBe(3);
     expect(restore.indexOf("migrations.upgrade:pages")).toBe(4);
-    const judged = (step: string): string => (/^validate\.(check|sanitize):/.test(step) ? `${step}?origin=revision` : step.startsWith("content.complete:") ? `${step}&origin=revision` : step);
+    const judged = (step: string): string => (/^(validate\.(check|sanitize)|references\.check):/.test(step) ? `${step}?origin=revision` : step.startsWith("content.complete:") ? `${step}&origin=revision` : step);
     expect(restore.slice(5, -3)).toEqual(update.slice(3, -2).map(judged));
     expect(restore.slice(-3)).toEqual(["revisions.reportRestore", "events.emit:page.restored", "events.relay"]);
     expect(pipelines.get("pageRevisions")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "revisions.list:pages"]);
@@ -312,7 +312,7 @@ describe("media folders wiring", () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
     expect(pipelines.get("createMediaFolder")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.createFolder"]);
     expect(pipelines.get("renameMediaFolder")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.renameFolder"]);
-    expect(pipelines.get("deleteMediaFolder")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.delete", "media.listFolderItems", "references.guardAll:media", "media.removeFolder", "images.removeMany", "events.emit:media.deleted", "events.relay"]);
+    expect(pipelines.get("deleteMediaFolder")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.delete", "media.listFolderItems", "references.guardAll:media", "media.removeFolder", "references.recheck:media", "images.removeMany", "events.emit:media.deleted", "events.relay"]);
   });
 });
 
@@ -337,16 +337,16 @@ describe("media trash wiring", () => {
     expect(crons).toEqual(expect.arrayContaining([["0 4 * * *", "purgeExpiredMedia"]]));
   });
 
-  it("guards moving and purging with media.delete, viewing and restoring with media.write, and purges only unreferenced items before their variants", async () => {
+  it("guards moving and purging with media.delete, viewing and restoring with media.write, purges only unreferenced items by hand, and every expired one at night", async () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
     const signedIn = ["authn.requireUser", "authz.requireRole"];
-    const purge = ["references.dropReferenced:media", "media.purge", "images.removeMany", "events.emit:media.deleted"];
-    expect(pipelines.get("trashMedia")).toEqual([...signedIn, "authz.require:media.delete", "media.trash", "images.hideMany", "events.emit:media.trashed", "events.relay"]);
-    expect(pipelines.get("trashMediaFolder")).toEqual([...signedIn, "authz.require:media.delete", "media.trashFolder", "images.hideMany", "events.emit:media.trashed", "events.relay"]);
-    expect(pipelines.get("restoreMedia")).toEqual([...signedIn, "authz.require:media.write", "media.restore", "images.showMany", "events.emit:media.restored", "events.relay"]);
+    const purge = ["media.purge", "references.recheck:media", "images.removeMany", "events.emit:media.deleted"];
+    expect(pipelines.get("trashMedia")).toEqual([...signedIn, "authz.require:media.delete", "media.trash", "references.recheck:media", "images.hideMany", "events.emit:media.trashed", "events.relay"]);
+    expect(pipelines.get("trashMediaFolder")).toEqual([...signedIn, "authz.require:media.delete", "media.trashFolder", "references.recheck:media", "images.hideMany", "events.emit:media.trashed", "events.relay"]);
+    expect(pipelines.get("restoreMedia")).toEqual([...signedIn, "authz.require:media.write", "media.restore", "references.recheck:media", "images.showMany", "events.emit:media.restored", "events.relay"]);
     expect(pipelines.get("listMediaTrash")).toEqual([...signedIn, "authz.require:media.write", "media.listTrash"]);
-    expect(pipelines.get("purgeMedia")).toEqual([...signedIn, "authz.require:media.delete", "media.selectTrash", ...purge, "events.relay"]);
-    expect(pipelines.get("emptyMediaTrash")).toEqual([...signedIn, "authz.require:media.delete", "media.selectAllTrash", ...purge, "events.relay"]);
+    expect(pipelines.get("purgeMedia")).toEqual([...signedIn, "authz.require:media.delete", "media.selectTrash", "references.dropReferenced:media", ...purge, "events.relay"]);
+    expect(pipelines.get("emptyMediaTrash")).toEqual([...signedIn, "authz.require:media.delete", "media.selectAllTrash", "references.dropReferenced:media", ...purge, "events.relay"]);
     expect(pipelines.get("purgeExpiredMedia")).toEqual(["media.selectExpiredTrash", ...purge]);
   });
 });
@@ -409,7 +409,7 @@ describe("image variants wiring", () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
     expect(pipelines.get("getMedia")).toEqual(["authn.identifyUser", "authz.require:media.read", "media.get", "images.attach", "authz.fields:media?shape=item"]);
     expect(pipelines.get("listMedia")).toEqual(["authn.identifyUser", "authz.require:media.read", "media.list", "images.attach", "authz.fields:media?shape=list"]);
-    expect(pipelines.get("deleteMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.delete", "references.guard:media", "media.remove", "images.remove", "events.emit:media.deleted", "events.relay"]);
+    expect(pipelines.get("deleteMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.delete", "references.guard:media", "media.remove", "references.recheck:media", "images.remove", "events.emit:media.deleted", "events.relay"]);
     expect(pipelines.get("exportMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.manage", "media.export:./data/export", "images.export:./data/export"]);
     expect(pipelines.get("stripStoredMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.manage", "media.stripStored", "events.emit:media.updated", "events.relay"]);
   });

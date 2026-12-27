@@ -305,7 +305,7 @@ describe("a read by an account that sees an entry in part", () => {
   it("finds a page in the tree and in the preview of an address by its id where the label is hidden", async () => {
     const { id } = await done("owner", "createPage", { body: { locale: "de", name: "Seite", title: "Hidden title", proof: "x", slug: "hidden-slug" } });
     const tree = boundaryCast<Row[]>(await done("editor", "readTree"), "json");
-    expect(tree.find((page) => page.id === id)).toEqual({ id, parent: null, label: id, paths: { de: null, en: null }, live: { de: false, en: false } });
+    expect(tree.find((page) => page.id === id)).toEqual({ id, parent: null, label: id, paths: { de: null, en: null }, live: { de: false, en: false }, missingAbove: null });
     const preview = await run("editor", "previewPath", { body: { locale: "de", slug: "hidden-slug" } });
     expect(preview.result).toMatchObject({ path: "", reachable: false, reason: "the address is taken", conflict: { path: "", id, label: id }, notice: LEFT_OUT });
     const { id: below } = await done("owner", "createPage", { body: { locale: "de", name: "Unterseite", title: "Hidden title", proof: "x", slug: "one", parent: id } });

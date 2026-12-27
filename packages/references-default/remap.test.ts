@@ -55,7 +55,7 @@ function fakeContent(): Content & { docs: Map<string, Record<string, Record<stri
       const doc = locales?.[options?.locale ?? "de"];
       return ok(doc === undefined ? null : boundaryCast<ContentDocument>({ id, ...doc }, "host"));
     },
-    list: notNeeded,
+    list: async () => ok({ items: [], total: 0 }),
     create: notNeeded,
     set: notNeeded,
     update: notNeeded,
@@ -67,7 +67,7 @@ function fakeContent(): Content & { docs: Map<string, Record<string, Record<stri
 function setup() {
   const content = fakeContent();
   const db = createFakePersistence();
-  const refs = createReferencesDefault({ targets: TARGETS, schemas: { "pages.body": { schema: bodySchema } } }, content, db);
+  const refs = createReferencesDefault({ targets: TARGETS, schemas: { "pages.body": { schema: bodySchema } } }, content, db, () => 1);
   return { content, db, refs };
 }
 
@@ -149,7 +149,7 @@ describe("references/default: one walk for index and remap", () => {
       content.docs.set(id, doc);
       expectOk(await refs.index("pages", id));
       const rows = expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: id }, { limit: 1000 })).items.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "id")));
-      expect(rows, id).toEqual(legacyEntries("pages", id, (locale) => doc[locale ?? "de"]));
+      expect(rows, id).toEqual(legacyEntries("pages", id, (locale) => doc[locale ?? "de"]).map((row) => (row.toTarget === "pages" ? { ...row, broken: true, checkedAt: 1 } : row)));
       compared += rows.length;
     }
     expect(compared).toBeGreaterThan(10);

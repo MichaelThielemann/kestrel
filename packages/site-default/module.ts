@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { ADDS_TO_TRANSLATION, DELETE_REFUSAL_IDS, missingTranslationAnswers, translationOf, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
+import { ADDS_TO_TRANSLATION, BREAK_ADDRESSES, consentCount, consentSchema, DELETE_REFUSAL_IDS, missingTranslationAnswers, translationOf, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { documentSchema, SLUG_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
@@ -12,10 +12,10 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createSiteDefault, type SiteDefault } from "./impl.ts";
-import type { PathBlockers } from "./blockers.ts";
-import { createSitePaths, type PathPreview, type RebuildPlan, type SitePaths } from "./paths.ts";
+import type { AddressLoss } from "./blockers.ts";
+import { createSitePaths, type IndexOptions, type PathPreview, type RebuildPlan, type SitePaths } from "./paths.ts";
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
 import { COLLECTIONS, reachablePath } from "./table.ts";
@@ -25,6 +25,7 @@ import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/backg
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { isKept, refusedKept, WITHHELD_NOTICE } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type {} from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { checkLeftOutOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 import { SITE_INSTANCE_STATE } from "./instanceState.ts";
@@ -98,9 +99,10 @@ type Instance = SiteDefault & { deletePipelineRuns?: DeletePipelineRuns };
 
 const indexSpec = (type: string): string => `site.indexPath:${type}`;
 
-function pathRefusals(type: string, mountsType: string, { children, mounted }: PathBlockers): DeleteRefusal[] {
+function pathRefusals(type: string, mountsType: string, { children, mounted }: AddressLoss): DeleteRefusal[] {
   const step = indexSpec(type);
-  return [...children.map((id) => ({ reason: "child" satisfies SiteReason, step, type, id })), ...mounted.map((collection) => ({ reason: "mount" satisfies SiteReason, step, type: mountsType, collection }))];
+  const consent = BREAK_ADDRESSES;
+  return [...children.map((id) => ({ reason: "child" satisfies SiteReason, step, type, id, consent })), ...mounted.map((collection) => ({ reason: "mount" satisfies SiteReason, step, type: mountsType, collection, consent }))];
 }
 
 function translationPathRefusals(type: string, id: string, locale: string, { ownSlugMissing, translationIncomplete, parent, unusable, losing }: TranslationBlockers): DeleteRefusal[] {
@@ -112,6 +114,16 @@ function translationPathRefusals(type: string, id: string, locale: string, { own
     ...[...unusable, ...losing.map((group) => ({ reason: "publishedBelowLosePath", ...group }))].map((group) => ({ reason: group.reason, step, type: group.type, locale: group.locale, count: group.ids.length, ids: group.ids.slice(0, DELETE_REFUSAL_IDS) })),
   ];
 }
+
+function indexOptions(ctx: Context): Result<IndexOptions, KestrelError> {
+  const agreed = consentCount(ctx.query[BREAK_ADDRESSES]);
+  if (agreed === "malformed") return ctx.fail("VALIDATION", `site/default: ${BREAK_ADDRESSES} is not a whole number`, { parameter: BREAK_ADDRESSES });
+  return ok({ ...(agreed === undefined ? {} : { breakAddresses: agreed }), ...(ctx.unofferedRestore === undefined ? {} : { restores: true }) });
+}
+
+const DOCUMENT_REF_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" } }, required: ["type", "id"] };
+const MISSING_ABOVE = { anyOf: [DOCUMENT_REF_SCHEMA, { type: "null" }], description: "the page the address hangs on, a parent, a mount page or one above it, that is not stored, so there is no address; null when all are there" };
+const LOSING = { type: "integer", minimum: 0, description: `how many documents lose their address with the delete; the number ${BREAK_ADDRESSES} has to name` };
 
 const PATHS_SCHEMA = { type: "object", additionalProperties: { type: ["string", "null"] }, description: "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)" };
 const UNAVAILABLE_OR_BUILDING = "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)";
@@ -156,10 +168,10 @@ function describeSite(site: Instance) {
       const { target: type, raw } = parseStepArgument(arg);
       return {
         effect: "read" as const,
-        summary: `Add what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses over, a child page or a mounted collection, to result.refusals of the ${type} referrers; a result without refusals stays without`,
+        summary: `Add what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses over, a child page or a mounted collection, to result.refusals of the ${type} referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without`,
         reads: ["params.id?", "result.referrers", "result.refusals?"],
-        writes: ["result.refusals?"],
-        extendsOutput: { type: "object", properties: {}, required: [] },
+        writes: ["result.refusals?", "result.losingAddress?"],
+        extendsOutput: { type: "object", properties: { losingAddress: { anyOf: [LOSING, { type: "object", additionalProperties: LOSING }], description: "one number, or one per id when the referrers are listed per id" } }, required: [] },
         errors: { 503: "the store is unavailable" },
         atomicSafe: true,
       };
@@ -178,11 +190,11 @@ function describeSite(site: Instance) {
     },
     indexPath: (arg: string) => ({
       effect: "write" as const,
-      summary: `Recompute the public paths of the saved ${arg} (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group`,
-      reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?"],
+      summary: `Recompute the public paths of the saved ${arg} (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs ${BREAK_ADDRESSES} for the documents that lose their address with it; a document from the trash gives them back`,
+      reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?", "unofferedRestore?"],
       writes: [],
-      query: { locale: { type: "string" } },
-      errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: "another document holds the path", 503: UNAVAILABLE_OR_BUILDING },
+      query: { locale: { type: "string" }, [BREAK_ADDRESSES]: consentSchema("may lose their address with a delete") },
+      errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: `another document holds the path, or more documents lose their address with a delete than ${BREAK_ADDRESSES} agrees to (\`details.reason\` \`addressesLost\`)`, 503: UNAVAILABLE_OR_BUILDING },
       atomicSafe: true,
     }),
     announcePaths: { effect: "write" as const, summary: `After the write's atomic group: ${MOVES_SUMMARY}; never fails the run`, reads: [], writes: [] },
@@ -231,7 +243,7 @@ function describeSite(site: Instance) {
       summary: `Every ${arg} with its parent, label, valid paths and live state per locale`,
       reads: [],
       writes: ["result"],
-      output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, parent: { type: ["string", "null"] }, label: { type: "string" }, paths: PATHS_SCHEMA, live: { type: "object", additionalProperties: { type: "boolean" }, description: "per locale: whether the document passes its route's liveWhen there" } }, required: ["id", "parent", "label", "paths", "live"] } },
+      output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, parent: { type: ["string", "null"] }, label: { type: "string" }, paths: PATHS_SCHEMA, live: { type: "object", additionalProperties: { type: "boolean" }, description: "per locale: whether the document passes its route's liveWhen there" }, missingAbove: MISSING_ABOVE }, required: ["id", "parent", "label", "paths", "live", "missingAbove"] } },
       errors: { 503: "the store is unavailable" },
     }),
     route: (arg: string) => ({
@@ -281,10 +293,10 @@ function describeSite(site: Instance) {
     }),
     attachPaths: (arg: string) => ({
       effect: "read" as const,
-      summary: `Add _paths (locale → path) to the ${typeOf(arg)} result${arg.includes("reachable") ? ", reachable paths only" : ", every valid path including drafts"}`,
+      summary: `Add _paths (locale → path) to the ${typeOf(arg)} result${arg.includes("reachable") ? ", reachable paths only" : ", every valid path including drafts, and _missingAbove, the page above that is not stored"}`,
       reads: ["result"],
       writes: ["result"],
-      extendsItems: { type: "object", properties: { _paths: PATHS_SCHEMA }, required: ["_paths"] },
+      extendsItems: { type: "object", properties: { _paths: PATHS_SCHEMA, ...(arg.includes("reachable") ? {} : { _missingAbove: MISSING_ABOVE }) }, required: ["_paths"] },
     }),
   };
 }
@@ -382,7 +394,9 @@ export default defineModule({
         const result = isRecord(ctx.result) ? ctx.result : {};
         const id = typeof result.id === "string" ? result.id : ctx.params.id;
         if (id === undefined || id === "") throw new Error(`site/default: site.indexPath:${type} found no document id in result.id or params.id`);
-        const indexed = await paths.index(type, id, ctx.runId, ctx.params.locale ?? first(ctx.payload.locale), ctx.keptFields);
+        const options = indexOptions(ctx);
+        if (isErr(options)) return options;
+        const indexed = await paths.index(type, id, ctx.runId, ctx.params.locale ?? first(ctx.payload.locale), ctx.keptFields, options.value);
         if (isErr(indexed)) return ctx.fail(refusedPath(ctx, type, paths, indexed.error));
         return ok(ctx);
       };
@@ -404,9 +418,11 @@ export default defineModule({
         const blockers = await paths.blockersOf(type, ids);
         if (isErr(blockers)) return ctx.fail(blockers.error);
         const mountsType = paths.config.mounts?.type ?? type;
-        const added = (id: string, existing: unknown): unknown[] => [...(Array.isArray(existing) ? boundaryCast<unknown[]>(existing, "json") : []), ...pathRefusals(type, mountsType, blockers.value.get(id) ?? { children: [], mounted: [] })];
+        const lossOf = (id: string): AddressLoss => blockers.value.get(id) ?? { children: [], mounted: [], losing: 0 };
+        const added = (id: string, existing: unknown): unknown[] => [...(Array.isArray(existing) ? boundaryCast<unknown[]>(existing, "json") : []), ...pathRefusals(type, mountsType, lossOf(id))];
+        const losingAddress = single ? lossOf(ids[0] ?? "").losing : Object.fromEntries(ids.map((id) => [id, lossOf(id).losing]));
         const merged = single ? added(ids[0] ?? "", refusals) : Object.fromEntries(ids.map((id) => [id, added(id, boundaryCast<Record<string, unknown>>(refusals, "json")[id])]));
-        return ok({ ...ctx, result: { ...result, refusals: merged } });
+        return ok({ ...ctx, result: { ...result, refusals: merged, losingAddress } });
       };
     }),
     translationRefusals: stepFactory((arg: string) => {
@@ -517,7 +533,7 @@ export default defineModule({
       const { target: type, fixed } = parseStepArgument(arg);
       const paths = routedPaths(site, "site.attachPaths", type);
       const mode = fixed.reachable === true || fixed.reachable === "" ? "reachable" : "valid";
-      const withPaths = (item: unknown): unknown => (isRecord(item) && typeof item.id === "string" ? { ...item, _paths: paths.pathsOf(type, item.id, mode) } : item);
+      const withPaths = (item: unknown): unknown => (isRecord(item) && typeof item.id === "string" ? { ...item, _paths: paths.pathsOf(type, item.id, mode), ...(mode === "valid" ? { _missingAbove: paths.missingAbove(type, item.id) } : {}) } : item);
       return async (ctx: Context) => {
         const result = ctx.result;
         if (isRecord(result) && Array.isArray(result.items)) return ok({ ...ctx, result: { ...result, items: result.items.map(withPaths) } });

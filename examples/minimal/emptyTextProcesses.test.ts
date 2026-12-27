@@ -55,7 +55,7 @@ function processOf(dataDir: string, name: string, first: number): Promise<{ save
   });
 }
 
-const OF_THE_ROW = new Set(["id", "createdAt", "updatedAt"]);
+const OF_THE_ROW = new Set(["id", "createdAt", "updatedAt", "checkedAt"]);
 const indexes = (dataDir: string): Record<string, string[]> =>
   Object.fromEntries(["site_paths", "site_docs", "references_index"].map((table) => [table, rowsOf(dataDir, table).map((row) => JSON.stringify(Object.entries(row).filter(([column]) => !OF_THE_ROW.has(column)))).sort()]));
 

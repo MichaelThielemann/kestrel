@@ -384,6 +384,6 @@ describe("a process that has the store for itself", () => {
     expectOk(await refs.reconcile());
     calls.length = 0;
     expectOk(await refs.index("pages", id));
-    expect(calls.sort()).toEqual(["content", "createMany references_index", "deleteMany references_index", "findMany references_index"]);
+    expect(calls.sort()).toEqual(["content", "createMany references_index", "deleteMany references_index", "findMany references_index", "findOne references_index"]);
   });
 });

@@ -113,6 +113,9 @@ export function completeStep(content: JudgingInstance) {
   });
 }
 
+/** The member of the answer of a restore that names the translations of the document that are still in the trash. */
+export const LEFT_ANSWER = "_translationsInTrash";
+
 const GAPS_SCHEMA: JsonSchema = {
   type: "array",
   items: { type: "object", properties: { locale: { type: "string" }, paths: { type: "array", items: { type: "string" }, description: "JSON Pointers into the document, such as /title or /body/2/props/title" }, total: { type: "number" } }, required: ["paths", "total"] },
@@ -122,6 +125,7 @@ const GAP_LIST_SCHEMA = { locale: { type: "string" }, gaps: GAPS_SCHEMA, total: 
 export const INCOMPLETE_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
+    [LEFT_ANSWER]: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "the trash entry" }, locale: { type: ["string", "null"] }, expiresAt: { type: "number", description: "when it is removed for good" } }, required: ["id", "locale", "expiresAt"] }, description: "the translations of the restored document that are still in the trash; missing when there is none" },
     _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
     _unoffered: { type: "object", description: "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
     [REPLACED_ANSWER]: REPLACED_CHOICES,

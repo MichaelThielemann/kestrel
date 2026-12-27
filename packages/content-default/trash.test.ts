@@ -308,6 +308,7 @@ describe("restoring an entry with the import steps", () => {
     await instance.remove("notes", id);
     const [entry] = await items(instance);
     const told: unknown[] = [];
+    const answers: unknown[] = [];
     const restored = async (kind: "document" | "translation", write: string, of: string | undefined) => {
       const steps = [...(await restoreSteps(kind, write)), "test.left"];
       const res = await runPipeline(definePipeline({ name: "test", steps }), { params: { entry: of ?? "" } }, {
@@ -315,13 +316,17 @@ describe("restoring an entry with the import steps", () => {
         steps: { "test.left": async (ctx: Context) => { told.push(ctx.detachedTranslations); return ok(ctx); } },
       });
       expect(res.status, res.error).toBe(200);
+      answers.push(res.result);
     };
     await restored("document", "content.createWithId:notes?origin=trash", entry?.id);
     const left = entry?.translations ?? [];
     expect(left.map(({ locale }) => locale).sort()).toEqual(["en", "fr"]);
-    expect(told).toEqual([[...left].sort((a, b) => MODEL.locales.indexOf(a.locale ?? "") - MODEL.locales.indexOf(b.locale ?? ""))]);
+    const waiting = [...left].sort((a, b) => MODEL.locales.indexOf(a.locale ?? "") - MODEL.locales.indexOf(b.locale ?? "")).map((translation) => ({ ...translation, expiresAt: entry?.expiresAt }));
+    expect(told).toEqual([waiting]);
+    expect(answers).toMatchObject([{ id, _translationsInTrash: waiting }]);
     await restored("translation", "content.update:notes?origin=trash", left[0]?.id);
     expect(told[1]).toEqual([]);
+    expect(answers[1]).not.toHaveProperty("_translationsInTrash");
   });
 
   it("writes a translation back onto the stored document", async () => {

@@ -754,6 +754,30 @@ locale holds only a slug. Fill the field, remove the slug in that locale, or set
 the route to keep the 6.x behaviour. Rows stored in that state before stay as they are. In a type that requires no
 localized field, a language that was saved goes live with any of its texts empty; one that never was is refused.
 
+### Deleting what is used
+
+In 6.x a document or file something refers to could not be deleted, and neither could a page with subpages or a mounted collection. In
+7.0 the request may agree to it: `?breakReferences=<n>` and `?breakAddresses=<n>` name how many documents may be left
+with a broken reference or without an address. Without them the same requests answer 409 as before; `details` of the
+answer holds `reason`, `consent`, `total`, `hidden` and the referrers the caller may read, instead of all of them. A client that reads `result.referrers`
+finds the number of all referring documents in `result.total`.
+
+What changes in own pipelines:
+
+- After every step that trashes, restores or purges files, run `references.recheck:<target>`, such as
+  `references.recheck:media`. Without it `references.report` lists the places of such a file only after the next
+  `references.scan`, and `kestrel check` names the pipeline (`media-change-without-reference-recheck`).
+- A step that writes back what was stored before needs to say so: `references.check:<type>?origin=trash` in a restore from the trash and
+  `?origin=revision` in one of an older version. Without it a value from there that refers to something deleted is refused.
+- `references.dropReferenced:<target>` in front of `content.purgeTrash` or `media.purge` leaves used items in the trash. For the runs
+  that a person starts that is the safe choice; the body may name `breakReferences: { "<id>": <n> }` to purge them all the same.
+  In a run that purges what expired it keeps used items beyond their retention time. The retention time is
+  `trashRetentionDays` of `content-default` and of `media-default` (30 days unless set); leave the step out of that
+  run to have it hold for everything. **The first such run after the update then deletes every file in the trash whose time is over, also a used one.**
+  [`data/expired-used-files`](#data-expired-used-files) lists them, so restore what is still needed before the update.
+
+`references.report` now also lists files that lie in the trash. The first start builds the reference index anew.
+
 ### Restoring published documents from the trash
 
 A restore writes the default locale first and the translations after it. Where the locales share slug and status, a
@@ -2147,6 +2171,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
 | [`data/name-length`](#data-name-length) | data | none (warning) | an `authn-multi` account whose name or role has more than 200 characters: 7.0 takes none for a new account, and an export fails while there is one |
+| [`data/expired-used-files`](#data-expired-used-files) | data | none (warning) | a file in the trash that a document uses and whose `trashRetentionDays` are over |
 | [`data/media-length`](#data-media-length) | data | none (warning) | a `media-default` item with a folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200: 7.0 takes none for a new value, and an export fails on the folder, the tool and the model |
 | [`data/undelivered-outputs`](#data-undelivered-outputs) | data | none (warning) | a `delivery-static` status row that is not `deleted` and whose type is not in `types` or whose locale is not in the content model's `locales`, which the first `delivery.resumeStale` of 7.0 unpublishes |
 | [`data/inherited-noindex`](#data-inherited-noindex) | data | none (warning) | a published translation without SEO details of its own that only the default language's `noindex` hides from search engines, which get it from 7.0 on |
@@ -2952,6 +2977,11 @@ every one of them. A collection the project does not have, or one without a `use
 
 There is no fix. Give the account a shorter name or role with `authn.updateUser`, before or after the update; a role
 needs the shorter name in the configuration of `authz-roles` first.
+
+#### data-expired-used-files
+`data/expired-used-files` reads `media_items` and `references_index` of the copy and lists every used file that lies in the trash for
+longer than the `trashRetentionDays` of `media-default`, with its name, its id and how many documents use it. 6.x left such a file in the trash. A nightly run
+without `references.dropReferenced` deletes it for good, and the places that use it stay broken. Restore what is still needed before the update.
 
 #### data-media-length
 `data/media-length` reads the `media_items` collection of the copy and lists every item with a folder of more than 1024

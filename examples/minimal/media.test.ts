@@ -612,15 +612,41 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       expect((await run(example, "trashMedia", token, { payload: { ids: [used.id, unused.id] } })).status).toBe(200);
 
       const purged = await run(example, "purgeMedia", token, { payload: { ids: [used.id, unused.id, live.id] } });
-      expect(purged).toEqual({ status: 200, result: { ids: [unused.id], skipped: [{ id: live.id, reason: "not_trashed" }, { id: used.id, reason: "referenced" }] } });
+      expect(purged).toEqual({ status: 200, result: { ids: [unused.id], skipped: [{ id: live.id, reason: "not_trashed" }, { id: used.id, reason: "referenced", total: 1 }] } });
       expect(noted(example, "media.deleted")).toEqual([[unused.id]]);
       for (const dir of ["media", "media-variants", join("site", "media")]) expect(existsSync(join(example.blobRoot, dir, unused.id)), dir).toBe(false);
       expect(boundaryCast<{ items: Array<{ id: string }> }>((await run(example, "listMediaTrash", token)).result, "json").items.map((entry) => entry.id)).toEqual([used.id]);
 
-      expect((await run(example, "emptyMediaTrash", token)).result).toEqual({ ids: [], skipped: [{ id: used.id, reason: "referenced" }] });
+      expect((await run(example, "emptyMediaTrash", token)).result).toEqual({ ids: [], skipped: [{ id: used.id, reason: "referenced", total: 1 }] });
       expect((await example.kestrel.run("purgeExpiredMedia", { trigger: { kind: "cron", name: "0 4 * * *" } })).result).toEqual({ ids: [], skipped: [] });
       expect((await example.kestrel.run("deleteMedia", { trigger, headers: bearer(token), params: { id: used.id } })).status).toBe(409);
       expect(filesUnder(join(example.blobRoot, "media", used.id))).toHaveLength(1);
+    } finally {
+      await example.dispose();
+    }
+  });
+
+  it("lists the places of a used file as broken while it is in the trash, and purges it once the request agrees", async () => {
+    const example = await bootExample();
+    try {
+      const token = await adminToken(example);
+      const used = await upload(example, token, "used.jpg", "image/jpeg", TEST_JPEG);
+      const fields = { slug: "about", title: "About", status: "published", hero: used.id };
+      const page = await example.kestrel.run("createPage", { trigger, headers: bearer(token), payload: fields, body: fields });
+      const { id } = boundaryCast<{ id: string }>(page.result, "json");
+      const broken = async () => boundaryCast<Array<{ fromId: string; toId: string }>>((await run(example, "brokenReferences", token)).result, "json").map(({ fromId, toId }) => [fromId, toId]);
+
+      await run(example, "trashMedia", token, { payload: { ids: [used.id] } });
+      expect(await broken()).toEqual([[id, used.id]]);
+      const saved = { title: "About us", hero: used.id };
+      expect((await example.kestrel.run("updatePage", { trigger, headers: bearer(token), params: { id }, payload: saved, body: saved })).status).toBe(200);
+      await run(example, "restoreMedia", token, { payload: { ids: [used.id] } });
+      expect(await broken()).toEqual([]);
+
+      await run(example, "trashMedia", token, { payload: { ids: [used.id] } });
+      const agreed = { ids: [used.id], breakReferences: { [used.id]: 1 } };
+      expect(await example.kestrel.run("purgeMedia", { trigger, headers: bearer(token), payload: agreed, body: agreed })).toMatchObject({ result: { ids: [used.id], skipped: [] } });
+      expect(await broken()).toEqual([[id, used.id]]);
     } finally {
       await example.dispose();
     }

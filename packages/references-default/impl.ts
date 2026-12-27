@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
 import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Migrations, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -12,6 +12,8 @@ import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/m
 import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type SchemaRefAt, type ValuePath } from "./schema-refs.ts";
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createIndexOwner } from "./owner.ts";
+import { createExistence } from "./existence.ts";
+import { schemaReader, type SchemaReader, type SchemaSource, type Warn } from "./schemaFiles.ts";
 import { createRebuild, INDEX, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -28,11 +30,12 @@ export const MEDIA_TYPE_NOT_ACCEPTED = "MEDIA_TYPE_NOT_ACCEPTED";
 export const MEDIA_TYPE_NOT_ACCEPTED_STATUS = 400;
 
 export { META } from "./owner.ts";
+export { readSchemaFile, type SchemaSource, type Warn } from "./schemaFiles.ts";
 export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, INDEX_TAKEN_OVER } from "./rebuild.ts";
 export type { Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 
-/** Part of the extraction hash; changes whenever what the index extracts from a document changes. */
-export const EXTRACTOR_VERSION = 3;
+/** Part of the extraction hash; changes whenever what the index stores for a document changes. */
+export const EXTRACTOR_VERSION = 4;
 
 /** Where a reference was found: a `ref` field of the content model, or inside a `json` field (an internal link, or an id at a position its schema marks). */
 export type Via = "field" | "body";
@@ -56,11 +59,6 @@ export interface Config {
 }
 
 /** A schema of a `json` field, and the file it was read from when it came from one. */
-export interface SchemaSource {
-  schema: Record<string, unknown>;
-  file?: { path: string; mtimeMs: number };
-}
-
 export interface Missing {
   field: string;
   to: string;
@@ -101,10 +99,26 @@ export interface IndexEntry extends Document {
   checkedAt: number | null;
 }
 
+type IndexRow = Pick<IndexEntry, "fromType" | "fromId" | "field" | "locale" | "toTarget" | "toId" | "via" | "broken" | "checkedAt">;
+
 export type ReferencesError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT" | "INTERNAL">;
 
+/** A reference to something that is not there. */
+export interface BrokenReference extends Missing {
+  /** The target lies in the trash of the library; false when it is gone, and where no `media-view@1` tells. */
+  inTrash: boolean;
+}
+
+/** The stored document a write replaces, in the language it writes. */
+export interface Replaced {
+  /** Absent for a single type. */
+  id?: string;
+  locale?: string;
+}
+
 export interface References {
-  missing(type: string, data: Record<string, unknown>): Promise<Result<Missing[], ReferencesError>>;
+  /** The `ref` fields of `data` that name no existing document or file. With `replaced`, an id that document already holds in the same field and language is not among them. */
+  missing(type: string, data: Record<string, unknown>, replaced?: Replaced): Promise<Result<Missing[], ReferencesError>>;
   /**
    * The media references in `data` whose file `media@1` reports as ready and whose type matches none of the
    * patterns the field accepts: the `accept` config for a `ref` field, `x-kestrel-accept` next to the marker for
@@ -112,6 +126,10 @@ export interface References {
    * with `files`, and not at all when nothing in `data` has patterns.
    */
   refused(type: string, data: Record<string, unknown>): Promise<Result<Refused[], ReferencesError>>;
+  /**
+   * Replaces the rows of the document, each marked broken when its target is missing, and takes the mark off the rows
+   * that refer to the document. Whether a target in a collection of the consumer's own is missing is left to `scan`.
+   */
   index(type: string, id: string): Promise<Result<number, ReferencesError>>;
   /**
    * `data` with each reference at an indexed position replaced by the id `ids` gives for `<target>:<id>`, and the
@@ -120,10 +138,17 @@ export interface References {
    * else the answer is `VALIDATION`.
    */
   remap(type: string, data: Record<string, unknown>, ids: Readonly<Record<string, string>>, defer?: readonly string[]): Promise<Result<{ data: Record<string, unknown>; found: FoundRef[] }, ReferencesError>>;
+  /** Removes the rows of the document and marks those that refer to it as broken. */
   unindex(type: string, id: string): Promise<Result<number, ReferencesError>>;
+  /** Marks the references to each of `ids` as broken or not, by whether it exists. Answers how many rows changed. */
+  recheck(target: string, ids: readonly string[]): Promise<Result<number, ReferencesError>>;
+  /** Which of `ids` exist. A file in the trash exists only where no `media-view@1` says otherwise. */
+  existing(target: string, ids: readonly string[]): Promise<Result<Set<string>, ReferencesError>>;
   referrers(target: string, id: string): Promise<Result<Referrer[], ReferencesError>>;
   /** The referrers of each of `ids`, as `referrers` answers them, with one check for all that the index is complete. */
   referrersMany(target: string, ids: readonly string[]): Promise<Result<Map<string, Referrer[]>, ReferencesError>>;
+  /** The references of the document that are marked broken, one per target, sorted by field, with whether the target lies in the trash of the library and can be brought back. */
+  brokenIn(type: string, id: string): Promise<Result<BrokenReference[], ReferencesError>>;
   scan(): Promise<Result<{ checked: number; broken: number }, ReferencesError>>;
   report(target?: string): Promise<Result<IndexEntry[], ReferencesError>>;
   /**
@@ -155,49 +180,6 @@ export interface References {
 
 const PAGE = 100;
 
-type SchemaReader = () => Promise<Record<string, unknown>>;
-
-/** Where `createReferencesDefault` reports a problem it keeps working through, such as a watched schema file it refuses. */
-export type Warn = (message: string, data?: Record<string, unknown>) => void;
-
-/** Reads a JSON Schema file, throwing with the field and path when it is missing or not a JSON object. */
-export async function readSchemaFile(key: string, path: string): Promise<SchemaSource> {
-  let parsed: unknown;
-  let mtimeMs: number;
-  try {
-    mtimeMs = (await stat(path)).mtimeMs;
-    parsed = JSON.parse(await readFile(path, "utf8"));
-  } catch (cause) {
-    throw new Error(`references/default: cannot read schema for "${key}" at ${path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-  }
-  if (!isRecord(parsed)) throw new Error(`references/default: cannot read schema for "${key}" at ${path}: not a JSON object`);
-  return { schema: parsed, file: { path, mtimeMs } };
-}
-
-function schemaReader(key: string, source: SchemaSource, watch: boolean, problems: (schema: Record<string, unknown>) => string[], warn: Warn): SchemaReader {
-  let cached = { schema: structuredClone(source.schema), mtimeMs: source.file?.mtimeMs };
-  let refusedMtimeMs: number | undefined;
-  const file = source.file;
-  if (!watch || file === undefined) return async () => cached.schema;
-  return async () => {
-    try {
-      const { mtimeMs } = await stat(file.path);
-      if (cached.mtimeMs === mtimeMs || refusedMtimeMs === mtimeMs) return cached.schema;
-      const next = (await readSchemaFile(key, file.path)).schema;
-      const found = problems(next);
-      if (found.length === 0) {
-        cached = { schema: next, mtimeMs };
-      } else {
-        refusedMtimeMs = mtimeMs;
-        warn(`references/default: schema "${key}" keeps its last good version: ${found.join("; ")}`, { schema: key, path: file.path });
-      }
-    } catch {
-      return cached.schema;
-    }
-    return cached.schema;
-  };
-}
-
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (!isRecord(value)) return value;
@@ -219,7 +201,7 @@ export function extractionHash(config: Config, model: ContentModel): string {
   return createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
 }
 
-export function createReferencesDefault(config: Config, content: Content, db: Store, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}, migrations?: Pick<Migrations, "list">): References {
+export function createReferencesDefault(config: Config, content: Content, db: Store, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}, migrations?: Pick<Migrations, "list">, mediaView?: MediaView): References {
   const model = content.model();
   const locales = model.locales ?? [];
   const fieldsOfType = (type: string, kind: FieldType): Array<[string, FieldDefinition]> =>
@@ -272,20 +254,22 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     return t;
   };
 
-  const exists = async (target: Target, id: string): Promise<Result<boolean, ReferencesError>> => {
-    if ("content" in target) {
-      const doc = await content.get(target.content, id);
-      if (isErr(doc)) return doc;
-      return ok(doc.value !== null);
+  const { existing, existingOf } = createExistence({ content, db, media, mediaView, target: knownTarget });
+
+  const targetsOf = (type: string): string[] => Object.entries(config.targets).flatMap(([name, target]) => ("content" in target && target.content === type ? [name] : []));
+
+  const mark = async (targets: readonly string[], ids: readonly string[], broken: boolean): Promise<Result<number, ReferencesError>> => {
+    let changed = 0;
+    for (let from = 0; targets.length > 0 && from < ids.length; from += PAGE) {
+      const due = { toTarget: { in: [...targets] }, toId: { in: ids.slice(from, from + PAGE) }, broken: !broken };
+      const any = await db.findOne<IndexEntry>(INDEX, due);
+      if (isErr(any)) return any;
+      if (any.value === null) continue;
+      const marked = await db.updateMany<IndexEntry>(INDEX, due, { broken, checkedAt: now() });
+      if (isErr(marked)) return marked;
+      changed += marked.value;
     }
-    if ("media" in target) {
-      const file = await media!.file(id);
-      if (isErr(file)) return file;
-      return ok(file.value !== null);
-    }
-    const row = await db.findOne(target.collection, { id });
-    if (isErr(row)) return row;
-    return ok(row.value !== null);
+    return ok(changed);
   };
 
   const acceptCarriers = new WeakMap<Record<string, unknown>, boolean>();
@@ -304,11 +288,11 @@ export function createReferencesDefault(config: Config, content: Content, db: St
   const ofTargets = (def: FieldDefinition, refs: FieldRef[]): FieldRef[] => refs.filter((ref) => def.type === "ref" || ref.target in config.targets);
   const walkRefs = (def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] => ofTargets(def, fieldWalk.refs(def, value, schema));
 
-  const entriesOf = async (type: string, id: string): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
+  const entriesOf = async (type: string, id: string, checkedAt: number): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
     const refs = refFields(type);
     const bodies = bodyFields(type);
     if (refs.length === 0 && bodies.length === 0) return ok([]);
-    const out: Array<Omit<IndexEntry, "id">> = [];
+    const out: IndexRow[] = [];
     const docs = new Map<string, ContentDocument | null>();
     const docFor = async (locale: string | undefined): Promise<Result<ContentDocument | null, ReferencesError>> => {
       const key = locale ?? "";
@@ -334,7 +318,11 @@ export function createReferencesDefault(config: Config, content: Content, db: St
         for (const ref of found) out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via, broken: false, checkedAt: null });
       }
     }
-    return ok(out);
+    const known = out.filter(({ toTarget }) => !("collection" in knownTarget(toTarget)));
+    const exists = await existingOf(known);
+    if (isErr(exists)) return exists;
+    const judged = new Set(known);
+    return ok(out.map((row) => (judged.has(row) ? { ...row, broken: !exists.value(row), checkedAt } : row)));
   };
 
   const extraction = extractionHash(config, model);
@@ -349,7 +337,8 @@ export function createReferencesDefault(config: Config, content: Content, db: St
   const withVia = (row: IndexEntry): IndexEntry => (row.via === "body" ? row : { ...row, via: "field" });
 
   const write = async (type: string, id: string): Promise<Result<Written, ReferencesError>> => {
-    const written = await replaceRows<IndexEntry, ReferencesError>(db, INDEX, { type, id, read: () => entriesOf(type, id), owned: () => owner.isOwn() });
+    const checkedAt = now();
+    const written = await replaceRows<IndexEntry, ReferencesError>(db, INDEX, { type, id, read: () => entriesOf(type, id, checkedAt), owned: () => owner.isOwn() });
     if (isErr(written) || written.value.own) return written;
     const noted = await owner.note(type, id);
     return isErr(noted) ? noted : written;
@@ -392,18 +381,19 @@ export function createReferencesDefault(config: Config, content: Content, db: St
   };
 
   return {
-    async missing(type, data) {
+    async missing(type, data, replaced) {
       knownType(type);
-      const out: Missing[] = [];
-      for (const [field, def] of refFields(type)) {
+      const named = refFields(type).flatMap(([field, def]) => {
         const id = data[field];
-        if (typeof id !== "string" || id === "") continue;
-        const to = def.to ?? "";
-        const found = await exists(knownTarget(to), id);
-        if (isErr(found)) return found;
-        if (!found.value) out.push({ field, to, id });
-      }
-      return ok(out);
+        return typeof id === "string" && id !== "" ? [{ field, toTarget: def.to ?? "", toId: id }] : [];
+      });
+      const exists = await existingOf(named);
+      if (isErr(exists)) return exists;
+      const missing = named.filter((ref) => !exists.value(ref));
+      const single = model.types[type]?.kind === "single";
+      const stored = missing.length === 0 || replaced === undefined || (replaced.id === undefined && !single) ? ok(null) : await content.get(type, single ? undefined : replaced.id, replaced.locale === undefined ? {} : { locale: replaced.locale });
+      if (isErr(stored)) return stored;
+      return ok(missing.filter(({ field, toId }) => stored.value?.[field] !== toId).map(({ field, toTarget, toId }) => ({ field, to: toTarget, id: toId })));
     },
     async refused(type, data) {
       knownType(type);
@@ -467,18 +457,45 @@ export function createReferencesDefault(config: Config, content: Content, db: St
       knownType(type);
       await ready;
       const written = await whole.saving(type, id, () => write(type, id));
-      return isErr(written) ? written : ok(written.value.entries);
+      if (isErr(written)) return written;
+      const healed = await mark(targetsOf(type), [id], false);
+      return isErr(healed) ? healed : ok(written.value.entries);
     },
     async unindex(type, id) {
       knownType(type);
       await ready;
-      return whole.saving(type, id, () => db.deleteMany(INDEX, { fromType: type, fromId: id }));
+      const removed = await whole.saving(type, id, () => db.deleteMany(INDEX, { fromType: type, fromId: id }));
+      if (isErr(removed)) return removed;
+      const broken = await mark(targetsOf(type), [id], true);
+      return isErr(broken) ? broken : removed;
     },
+    async recheck(target, ids) {
+      const found = await existing(target, ids);
+      if (isErr(found)) return found;
+      await ready;
+      const wanted = [...new Set(ids)];
+      const healed = await mark([target], wanted.filter((id) => found.value.has(id)), false);
+      if (isErr(healed)) return healed;
+      const broken = await mark([target], wanted.filter((id) => !found.value.has(id)), true);
+      return isErr(broken) ? broken : ok(healed.value + broken.value);
+    },
+    existing,
     async referrers(target, id) {
       const found = await referrersMany(target, [id]);
       return isErr(found) ? found : ok(found.value.get(id) ?? []);
     },
     referrersMany,
+    async brokenIn(type, id) {
+      const rows = await db.findMany<IndexEntry>(INDEX, { fromType: type, fromId: id, broken: true });
+      if (isErr(rows)) return rows;
+      const found = new Map(rows.value.items.map((row) => [JSON.stringify([row.field, row.toTarget, row.toId]), row]));
+      const files = [...found.values()].filter(({ toTarget }) => mediaTarget(toTarget) === true).map(({ toId }) => toId);
+      const trashed = files.length === 0 || mediaView === undefined ? ok([]) : await media!.files(files);
+      if (isErr(trashed)) return trashed;
+      const inTrash = new Set(trashed.value.map((file) => file.id));
+      return ok([...found.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, { field, toTarget, toId }]) => ({ field, to: toTarget, id: toId, inTrash: mediaTarget(toTarget) === true && inTrash.has(toId) })));
+    },
+
     async scan() {
       await ready;
       const readable = await whole.readable();
@@ -494,13 +511,16 @@ export function createReferencesDefault(config: Config, content: Content, db: St
             const end = whole.stopped();
             if (end !== null) return err(end);
             const key = `${row.toTarget}/${row.toId}`;
-            const found = known.has(key) ? ok(known.get(key) === true) : await exists(knownTarget(row.toTarget), row.toId);
-            if (isErr(found)) return found;
-            known.set(key, found.value);
+            if (!known.has(key)) {
+              const found = await existing(row.toTarget, [row.toId]);
+              if (isErr(found)) return found;
+              known.set(key, found.value.has(row.toId));
+            }
+            const exists = known.get(key) === true;
             checked += 1;
-            if (!found.value) broken += 1;
-            if (row.broken === !found.value && row.checkedAt !== null) continue;
-            const updated = await db.updateOne<IndexEntry>(INDEX, row.id, { broken: !found.value, checkedAt: now() });
+            if (!exists) broken += 1;
+            if (row.broken === !exists && row.checkedAt !== null) continue;
+            const updated = await db.updateOne<IndexEntry>(INDEX, row.id, { broken: !exists, checkedAt: now() });
             if (isErr(updated) && updated.error.code !== "NOT_FOUND") return err(updated.error);
           }
           return ok();

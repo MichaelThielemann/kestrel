@@ -35,7 +35,7 @@ const WRITES_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
   [REMOVES]: ["content.remove", "content.removeTranslation", "content.trash", "content.trashTranslation", "content.purgeTrash", "persistence.deleteOne", "revisions.remove", "revisions.removeTrashed", "revisions.removeTranslation", "workflow.remove"],
   [OWN_RECORDS]: [
     ...["content.markTranslationCurrent", "content.anonymizeTrashActor", "revisions.record", "revisions.reassignAuthor", "revisions.prune", "workflow.reassignActor"],
-    ...["site.announcePaths", "site.resumePaths", "site.planRebuild", "site.applyRebuild", "references.index", "references.unindex", "references.scan", "references.rebuild", "links.extract", "links.unextract", "links.check", "links.rebuild"],
+    ...["site.announcePaths", "site.resumePaths", "site.planRebuild", "site.applyRebuild", "references.index", "references.unindex", "references.recheck", "references.scan", "references.rebuild", "links.extract", "links.unextract", "links.check", "links.rebuild"],
     ...["redirects.recordMoves", "redirects.export", "redirects.requestRefresh", "redirects.removeAuto"],
     ...["markPaths", "markWithheld", "publish", "unpublish", "publishAll", "exportIndexes", "exportLlmsFull", "exportSearchIndex", "exportData", "markDependents", "markMoved", "markAll", "checkBuild", "republishOutput", "requestIndexes", "resumeStale", "retryStale"].map((step) => `delivery.${step}`),
   ],

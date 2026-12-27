@@ -81,7 +81,7 @@ export interface PathFieldError {
 }
 
 /** The reason codes of a refused save that is not about a taken, reserved or locale-shadowed path. */
-export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "incomplete" | "translationFieldsEmpty" | "site-paths-building" | "unknown">;
+export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "addressesLost" | "incomplete" | "translationFieldsEmpty" | "site-paths-building" | "unknown">;
 
 /**
  * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`
@@ -191,6 +191,20 @@ export function prefixSource(f: Formatter, base: Pick<Base, "type" | "parent">, 
   if (base.parent !== null) return docKey(base.type, base.parent);
   const page = f.config.routes[base.type]?.mount === true ? mounts[base.type] : undefined;
   return page === undefined || page === null ? undefined : docKey(f.config.mountTarget, page);
+}
+
+/** The document that is not stored although the place of `base` hangs on it: its parent, its type's mount page or one above; `undefined` when every one is there. */
+export function missingAbove(f: Formatter, base: Pick<Base, "type" | "parent">, rows: PathRows, mounts: Mounts): string | undefined {
+  const seen = new Set<string>();
+  let source = prefixSource(f, base, mounts);
+  while (source !== undefined && !seen.has(source)) {
+    seen.add(source);
+    const { type, id } = splitKey(source);
+    const above = rows.row(type, id, f.defaultLocale);
+    if (above === undefined) return source;
+    source = prefixSource(f, above, mounts);
+  }
+  return undefined;
 }
 
 /** The base a stored row stands for, so a save can recompute every other document without reading content. */

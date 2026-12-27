@@ -3,6 +3,39 @@ import { isRecord } from "./guards.ts";
 import { contentChangeOf, type WritePipelines } from "./content-writes.ts";
 import { parseStepArgument } from "./step-argument.ts";
 
+/**
+ * The query parameter by which a delete agrees that references to what it deletes stay behind broken: how many
+ * documents hold one, as `details.total` of the refusal of `references.guard` names it. Fewer than that pass as well.
+ */
+export const BREAK_REFERENCES = "breakReferences";
+
+/**
+ * The query parameter by which a delete agrees that documents below the deleted one, or in a collection mounted on it,
+ * lose their public address: how many, as `details.total` of the refusal of `site.indexPath` names it. Fewer than that
+ * pass as well.
+ */
+export const BREAK_ADDRESSES = "breakAddresses";
+
+/** `details.reason` of the refusal of a delete without {@link BREAK_REFERENCES} for as many documents as refer to it. */
+export const REFERENCED = "referenced";
+
+/** `details.reason` of the refusal of a delete without {@link BREAK_ADDRESSES} for as many documents as lose their address. */
+export const ADDRESSES_LOST = "addressesLost";
+
+/** The number a request agrees to, `undefined` when it names none, `"malformed"` when it is not a whole number from 0. */
+export function consentCount(raw: unknown): number | "malformed" | undefined {
+  const value: unknown = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined) return undefined;
+  const text = typeof value === "number" ? String(value) : value;
+  return typeof text === "string" && /^\d{1,15}$/.test(text) ? Number(text) : "malformed";
+}
+
+/** The JSON Schema of a number of documents a delete agrees to, with what they are. */
+export const consentSchema = (what: string) => ({ type: "integer", minimum: 0, description: `how many documents ${what} at most, as the refusal names it in details.total; with more of them the delete is refused again` }) as const;
+
+/** The JSON Schema of {@link BREAK_REFERENCES} in the body of a request that purges several items: one number per id. */
+export const REFERENCES_CONSENT_PER_ID = { type: "object", additionalProperties: consentSchema("may be left with a broken reference") } as const;
+
 /** How many ids a refusal that stands for several documents names at most. */
 export const DELETE_REFUSAL_IDS = 5;
 
@@ -34,6 +67,8 @@ export interface DeleteRefusal {
   ids?: string[];
   /** The mounted collection; present for a mount only. */
   collection?: string;
+  /** The query parameter by which the delete can agree to it, {@link BREAK_REFERENCES} or {@link BREAK_ADDRESSES}; without it the refusal is final. */
+  consent?: string;
 }
 
 /** The JSON Schema of a {@link DeleteRefusal}. */
@@ -48,6 +83,7 @@ export const DELETE_REFUSAL_SCHEMA = {
     count: { type: "integer", description: "how many documents of this type the refusal stands for" },
     ids: { type: "array", items: { type: "string" }, maxItems: DELETE_REFUSAL_IDS, description: "a sample of them, the first in the order of their paths" },
     collection: { type: "string", description: "the mounted collection; present for a mount only" },
+    consent: { type: "string", description: "the query parameter by which the delete can agree to it, with the number of documents concerned; absent when the refusal is final" },
   },
   required: ["reason", "step", "type"],
 };

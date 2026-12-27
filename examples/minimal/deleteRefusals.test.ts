@@ -191,7 +191,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
     const target = await page();
     const settings = await assign([target], null);
     const { refusals } = await verdict(target);
-    expect(refusals).toEqual(variant.guarded ? [{ reason: "reference", step: "references.guard:pages", type: "settings", id: settings }] : []);
+    expect(refusals).toEqual(variant.guarded ? [{ reason: "reference", step: "references.guard:pages", type: "settings", id: settings, consent: "breakReferences" }] : []);
     await assign([], null);
   });
 
@@ -201,7 +201,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
     const child = await page({ parent });
     await saved("PATCH", `/pages/${child}`, { locale: "en", slug: `child-${slugs}`, title: "Child", status: "draft" });
     const { refusals } = await verdict(parent);
-    expect(refusals.filter((refusal) => refusal.reason === "child")).toEqual([{ reason: "child", step: "site.indexPath:pages", type: "pages", id: child }]);
+    expect(refusals.filter((refusal) => refusal.reason === "child")).toEqual([{ reason: "child", step: "site.indexPath:pages", type: "pages", id: child, consent: "breakAddresses" }]);
   });
 
   it("answers for both pages of a cycle of references", async () => {
@@ -215,12 +215,12 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
   it("names the page that holds a file, and nothing for an unused file", async () => {
     const used = await upload();
     const holder = await page({ hero: used });
-    expect((await verdict(used, "media")).refusals).toEqual([{ reason: "reference", step: "references.guard:media", type: "pages", id: holder }]);
+    expect((await verdict(used, "media")).refusals).toEqual([{ reason: "reference", step: "references.guard:media", type: "pages", id: holder, consent: "breakReferences" }]);
     expect((await verdict(await upload(1), "media")).refusals).toEqual([]);
   });
 
   it("refuses nothing for an id that no entry has", async () => {
-    expect(await saved("GET", "/admin/references/to/pages/unknown")).toEqual({ referrers: [], refusals: [] });
+    expect(await saved("GET", "/admin/references/to/pages/unknown")).toEqual({ referrers: [], total: 0, hidden: 0, refusals: [], losingAddress: 0 });
   });
 
   it("refuses nothing for a page nothing holds on to", async () => {
@@ -232,7 +232,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
     const target = await page();
     const referrer = await page({ related: target });
     const { refusals } = await verdict(target);
-    expect(refusals).toEqual(variant.guarded ? [{ reason: "reference", step: "references.guard:pages", type: "pages", id: referrer }] : []);
+    expect(refusals).toEqual(variant.guarded ? [{ reason: "reference", step: "references.guard:pages", type: "pages", id: referrer, consent: "breakReferences" }] : []);
   });
 
   it("names a child page", async () => {
@@ -240,7 +240,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
     const child = await page({ parent });
     const { refusals } = await verdict(parent);
     expect(reasons(refusals)).toEqual(variant.guarded ? ["child", "reference"] : ["child"]);
-    expect(refusals.find((refusal) => refusal.reason === "child")).toEqual({ reason: "child", step: "site.indexPath:pages", type: "pages", id: child });
+    expect(refusals.find((refusal) => refusal.reason === "child")).toEqual({ reason: "child", step: "site.indexPath:pages", type: "pages", id: child, consent: "breakAddresses" });
   });
 
   it("names a mounted collection", async () => {
@@ -248,7 +248,7 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
     await assign([], target);
     const { refusals } = await verdict(target);
     expect(reasons(refusals)).toEqual(variant.guarded ? ["mount", "reference"] : ["mount"]);
-    expect(refusals.find((refusal) => refusal.reason === "mount")).toEqual({ reason: "mount", step: "site.indexPath:pages", type: "settings", collection: "blog" });
+    expect(refusals.find((refusal) => refusal.reason === "mount")).toEqual({ reason: "mount", step: "site.indexPath:pages", type: "settings", collection: "blog", consent: "breakAddresses" });
     await assign([], null);
   });
 

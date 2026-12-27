@@ -146,7 +146,7 @@ describe("references/default: ids inside json fields described by a schema", () 
     expect(expectOk(await refs.referrers("media", "m1"))).toEqual([{ type: "pages", fields: ["body"], id: page.id, via: "body", locales: [] }]);
     const error = expectErr(await module.steps!(refs).guard("media")(createContext({ trigger: { kind: "http", name: "t" }, params: { id: "m1" } })), "CONFLICT");
     expect(error.status).toBe(409);
-    expect(error.message).toBe(`media/m1 is referenced by pages/${page.id} (body)`);
+    expect(error.details).toMatchObject({ total: 1, referrers: [{ type: "pages", id: page.id, fields: ["body"] }] });
   });
 
   it("indexes every id of a multiple media field and of a repeater", async () => {

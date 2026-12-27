@@ -79,7 +79,8 @@ locale is a field error naming their type and locale, and so is moving a mounted
 a locale where its documents are published. A parent that is the page itself or one of its subpages, a chain deeper
 than `maxDepth`, a missing parent and the home page as a parent or with a parent are field errors on
 the parent field, and a page with subpages or a mounted collection cannot take the home slug (field errors
-on the slug field). Deleting a page that still has subpages is a `CONFLICT` naming them. Renaming or
+on the slug field). Deleting a page that still has subpages is refused until the request agrees, see
+**Deleting a page others hang on**. Renaming or
 re-parenting a page moves every subpage in every locale; a subpage whose new path is taken rejects the
 whole save and names both documents (`details.conflicts[].moving`).
 
@@ -88,7 +89,7 @@ stored pages that break these rules. They are served as stored and can be saved:
 newly gives a page the home slug, newly puts a page below the home page or gives the home page a parent, newly
 assigns a collection to the home page, or leaves a page deeper than it was with itself or a subpage beyond
 `maxDepth`. So such a tree is repaired one save at a time, in any order. A new page, one restored from the trash
-included, has no earlier place and must keep every rule. A missing parent, a page as its own parent and a cycle
+included, has no earlier place and must keep every rule. A page as its own parent and a cycle
 are refused on every save. A home page
 that has a parent and is moved to the top level can go from one invalid state into another, such as a home page
 with subpages, and stays repairable.
@@ -109,8 +110,8 @@ writes that single type ends its atomic group with `site.indexMounts`, followed 
 collections (`mountTaken`), each as `VALIDATION` on the mounts field with the `reason` code and no document id or
 title in the message, and a change whose documents would collide
 (`CONFLICT` naming both); otherwise it moves every document of each collection whose page changed.
-Renaming the mount page moves every mounted document; removing it is refused while it holds a
-collection. The mount page follows the same independent reachability as a parent. On a routed
+Renaming the mount page moves every mounted document; removing it is refused until the request agrees, see
+**Deleting a page others hang on**. The mount page follows the same independent reachability as a parent. On a routed
 collection's own resolve pipeline, `site.route:<t>` before `site.resolve:<t>` ends the run with
 `{ route: { type } }` when the path belongs to a reachable document of another routed type, so the
 caller can fetch it from that collection's pipeline.
@@ -124,6 +125,21 @@ a caller only learns its id through fields the caller is granted. `site.previewP
 parent as `exposesParentSlug`. A subpage is placed structurally: its path is valid when it holds a slug
 of its own in the locale and every page above it holds its path there, whatever those pages'
 publication. Publishing or unpublishing a page moves only that page, never its subpages.
+
+**Deleting a page others hang on.** Every document below a page, and every entry of a collection mounted on it or on
+a page below it, gets its address from it. `site.indexPath` refuses such a delete with `CONFLICT` and
+`details: { reason: "addressesLost", consent: "breakAddresses", total, children, mounted }`, until the request carries
+`?breakAddresses=<n>` with `n` at least `total`, the number of documents that have an address and lose it. It also refuses a page
+with subpages or a mounted collection where `total` is 0. With the consent the delete withdraws all of these addresses in
+its own transaction, announces each with `to: null`, and stays within `maxCascade`.
+
+The documents keep the parent, and the collection its mount page, although it is not stored. They have no address in any
+locale, and they can be saved, published, translated and deleted as before; a save that chooses the missing page, or a page below
+it, as a new parent is refused with `parentMissing`, and a mount assignment is refused with `mountTargetMissing` only when it is
+new. `site.readTree` names the page that is not stored as `missingAbove: { type, id }` on every page below it, `site.attachPaths` without `?reachable` as
+`_missingAbove`, and `site.previewPath` answers the reason `parentMissing`. Another parent or mount page gives the documents an
+address again, and so does the return of the page: brought back from the trash it takes its address, and theirs with it,
+unless another document holds one by now, which refuses the restore and names the address. A rebuild gives the same paths as the delete.
 
 **One path, one document.** The public path is unique per locale across every routed type; the slug
 alone need not be. A document's path in a locale comes from its own slug there; a document without one
@@ -232,11 +248,11 @@ target is linked only while it passes the filter's fields that its own type decl
 only while its own route publishes it. A type that declares none of the filter's fields is not restricted by it.
 
 **What a delete would refuse.** `site.indexPath` refuses to remove a document that has child pages or a
-mounted collection. `site.refusals:<t>?deletedBy=<pipeline>` answers the same without removing: placed after
+mounted collection until the request agrees. `site.refusals:<t>?deletedBy=<pipeline>` answers the same without removing: placed after
 `references.referrers:<t>?deletedBy=<pipeline>` or `referrersMany`, it adds to `result.refusals` one
-`{ reason: "child", step: "site.indexPath:<t>", type: <t>, id }` per child and one
-`{ reason: "mount", step: "site.indexPath:<t>", type, collection }` per mounted collection, where `type` is the single
-type that stores the mount assignment. It adds nothing when that pipeline does not run `site.indexPath:<t>`, and
+`{ reason: "child", step: "site.indexPath:<t>", type: <t>, id, consent: "breakAddresses" }` per child and one
+`{ reason: "mount", step: "site.indexPath:<t>", type, collection, consent: "breakAddresses" }` per mounted collection, where `type` is the single
+type that stores the mount assignment. `result.losingAddress` is the number the delete needs in `breakAddresses`, one number, or one per id after `referrersMany`. It adds nothing when that pipeline does not run `site.indexPath:<t>`, and
 leaves a result without `refusals` as it is. Boot fails without `deletedBy` and for a pipeline name that does not
 exist. A step that writes the whole `result` and names, as `?deletedBy=`, a pipeline that runs `site.indexPath:<t>` for a
 type with child pages or mounts needs `site.refusals:<t>` with the
@@ -273,7 +289,7 @@ paths and per-locale `live` state. `site.attachPaths:<t>?reachable` adds `_paths
 taken path; `shadows` stays empty, since no page serves a path it does not hold with its own slug. `reason`
 names only a problem of the path itself (invalid, taken, or a page above without a slug in the locale) and is
 `null` for a free, valid path. `reasonDetail` gives the same problem as a code, `{ code, segment?, reservedPath? }`
-with `code` one of `taken`, `reserved`, `locale`, `parentWithoutSlug` and `parentMissing` (the page above is not
+with `code` one of `taken`, `reserved`, `locale`, `parentWithoutSlug` and `parentMissing` (a page above is not
 stored at all) and the values its text names, or `null`
 next to a `null` reason; neither names the document that holds the path. `reachable` is `true` only when, in addition, the stored document passes its
 route's `liveWhen` in the locale, so it is `false` for a document not saved yet and does not follow a status
@@ -397,8 +413,8 @@ again without a pause: 0.1 s with 10,000 entries and 0.7 s with 50,000.
 |---|---|---|---|---|---|---|---|---|
 | `site.resolve:<arg>` | Resolve a site path to a <arg> document (default locale unprefixed) | `params.path` | `result` | – | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, _locale?: string, _links?: object, … } | 404 no page at this path | – | no |
 | `site.resolveLinks:<arg>` | Replace internal kestrel:<type>:<id> references in the <arg> document with public paths (_links map added) | `result` | `result` | ?locale: string | { _links?: object, … } | – | – | no |
-| `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?` | – | ?locale: string | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path; 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
-| `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
+| `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group. A delete needs breakAddresses for the documents that lose their address with it; a document from the trash gives them back | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?`, `unofferedRestore?` | – | ?locale: string, breakAddresses: integer | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path, or more documents lose their address with a delete than breakAddresses agrees to (`details.reason` `addressesLost`); 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
+| `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?`, `result.losingAddress?` | – | { losingAddress?: integer \| object, … } | 503 the store is unavailable | – | yes |
 | `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
 | `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
@@ -410,7 +426,7 @@ again without a pause: 0.1 s with 10,000 entries and 0.7 s with 50,000.
 | `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, reasonDetail?: object \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, notice?: object, … } | 400 slug is missing; 503 the store is unavailable | – | no |
 | `site.planImport:<arg>` | The public path a <arg> entry to import would get, from its slug, parent and locale as site.previewPath computes it, and what blocks it, written to importCheck.path; a taken, reserved or locale path also sets importCheck.status to conflict (reason path). Writes nothing else | `params.id?`, `importCheck?` | `importCheck` | object | – | 503 the store is unavailable | – | yes |
 | `site.omitHiddenBlocks:<arg>` | Leave every hidden block (hidden: true) and its subtree out of the named fields of the <arg> result, one document or each item of a list; everything else passes through | `result` | `result` | – | { … } | – | – | no |
-| `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts | `result` | `result` | – | { _paths: object, … } | – | – | no |
+| `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts, and _missingAbove, the page above that is not stored | `result` | `result` | – | { _paths: object, _missingAbove?: object \| null, … } | – | – | no |
 
 Used by 17 of 150 pipelines in `examples/minimal`.
 
