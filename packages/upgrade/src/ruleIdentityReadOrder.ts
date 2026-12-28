@@ -18,6 +18,7 @@ interface DeclaredRead {
   module: string;
   step: string;
   key: string;
+  withReportVerb?: true;
 }
 
 const DECLARED_FROM_7: readonly DeclaredRead[] = [
@@ -29,6 +30,21 @@ const DECLARED_FROM_7: readonly DeclaredRead[] = [
   { module: "authn/multi", step: "authn.deactivateUser", key: "identity" },
   { module: "authn/multi", step: "authn.endSessions", key: "identity" },
   { module: "authn/multi", step: "authn.changePassword", key: "token" },
+  { module: "authn/multi", step: "authn.createUser", key: "identity" },
+  { module: "authn/multi", step: "authn.importUser", key: "identity" },
+  { module: "authn/multi", step: "authn.planImport", key: "identity" },
+  { module: "authn/multi", step: "authn.listUsers", key: "identity" },
+  { module: "authn/multi", step: "authn.getUser", key: "identity" },
+  { module: "authn/multi", step: "authn.updateUser", key: "identity" },
+  { module: "authn/multi", step: "authn.activateUser", key: "identity" },
+  { module: "mfa/totp", step: "mfa.forget", key: "identity" },
+  { module: "images/default", step: "images.attach", key: "identity" },
+  { module: "authz/roles", step: "authz.listRoles", key: "identity" },
+  { module: "transfer/default", step: "transfer.report", key: "identity" },
+  { module: "references/default", step: "references.guard", key: "identity", withReportVerb: true },
+  { module: "references/default", step: "references.guardAll", key: "identity", withReportVerb: true },
+  { module: "references/default", step: "references.referrers", key: "identity", withReportVerb: true },
+  { module: "references/default", step: "references.referrersMany", key: "identity", withReportVerb: true },
 ];
 
 function writesKey(writes: readonly string[], key: string): boolean {
@@ -38,8 +54,18 @@ function writesKey(writes: readonly string[], key: string): boolean {
   });
 }
 
-function keyRead(step: PipelineStepManifest): string | undefined {
-  return DECLARED_FROM_7.find((declared) => declared.module === step.module && declared.step === step.name)?.key;
+function hasReportVerb(manifest: Manifest): boolean {
+  return manifest.steps.some(
+    (step) =>
+      step.module === "references/default" &&
+      step.name === "references.report" &&
+      step.description.reads.includes("identity?"),
+  );
+}
+
+function keyRead(step: PipelineStepManifest, manifest: Manifest): string | undefined {
+  const read = DECLARED_FROM_7.find((declared) => declared.module === step.module && declared.step === step.name);
+  return read?.withReportVerb === true && !hasReportVerb(manifest) ? undefined : read?.key;
 }
 
 const neverRun: Step = async (ctx) => ok(ctx);
@@ -65,8 +91,9 @@ function registeredWriters(manifest: Manifest, key: string): boolean {
 
 /**
  * The steps that declare from 7.0.0 on the context key they read: `identity?` for `authz.require`, `revisions.record`,
- * `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`, `token?` for `authn.changePassword`,
- * each only from the module that ships it. A pipeline in which the boot data-flow check refuses that read, because a
+ * `events.emit`, `mfa.startSetup`, `authn.deactivateUser`, `authn.endSessions` and the steps that compare the rights of
+ * the caller or cut what it sees, such as `authn.createUser`, `token?` for `authn.changePassword`, each only from the
+ * module that ships it, and those of `references-default` only with `reportVerb`. A pipeline in which the boot data-flow check refuses that read, because a
  * later step writes the key and no earlier one does, fails the 7.x boot with `optional-read-order` (error); a pipeline
  * that runs one while no registered step writes the key gets the boot warning `unwritten-optional-read` (warning). Both
  * are computed from the checked manifest, so they show before the update too, and are left to the author.
@@ -101,7 +128,7 @@ export const identityReadOrderRule: Rule = {
     };
     for (const pipeline of manifest.pipelines) {
       pipeline.steps.forEach((step, i) => {
-        const key = keyRead(step);
+        const key = keyRead(step, manifest);
         if (key === undefined) return;
         const writer = failsReadOrder(pipeline, i, key)
           ? pipeline.steps.slice(i + 1).find((later) => writesKey(later.description.writes, key))
@@ -112,7 +139,9 @@ export const identityReadOrderRule: Rule = {
             step.spec,
             "error",
             `pipeline "${pipeline.name}" runs ${step.spec} before ${writer.spec}, which writes ${key}; from 7.0 on ${step.name} declares that it reads ${key}, and boot refuses the order with optional-read-order`,
-            `move ${writer.spec} before ${step.spec} in "${pipeline.name}"`,
+            step.name === "authn.createUser" && writer.name === "authn.login"
+              ? `run authn.createUserWithRoles:<role> in place of ${step.spec} in "${pipeline.name}", or sign the user in with a request of its own`
+              : `move ${writer.spec} before ${step.spec} in "${pipeline.name}"`,
             "order",
           );
         } else if (!registeredWriters(manifest, key)) {

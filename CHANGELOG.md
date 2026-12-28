@@ -556,10 +556,11 @@ section and later are checked against the rule reference.
   saved through a JSON route; `kestrel upgrade data` lists the stored documents above the limit.
   Upgrade rule: `data/json-body-limit`
 - `h3`: a streamed request body that is not `multipart/form-data` must arrive in full within 30 s, or the handler
-  answers 408 `request timeout` without running the pipeline. The new option `jsonBodyReadTimeoutMs` sets that
-  deadline and never exceeds `bodyReadTimeoutMs` when that is set; `bodyReadTimeoutMs` keeps its meaning (every body)
-  and stays without a default, so a multipart upload still waits as long as the host lets the request run. Before,
-  no body had a deadline in the adapter. To restore that, pass a very large `jsonBodyReadTimeoutMs`.
+  answers 408 `request body not received within the server timeout` without running the pipeline. The new option
+  `jsonBodyReadTimeoutMs` sets that deadline and never exceeds `bodyReadTimeoutMs` when that is set; `bodyReadTimeoutMs`
+  keeps its meaning (every body) and stays without a default, so a multipart upload still waits as long as the host lets
+  the request run. Before, no body had a deadline in the adapter. To restore that, pass a very large
+  `jsonBodyReadTimeoutMs`.
   Upgrade rule: none, by hand
 - `core`: the `read` callback of `handleHttp` receives a second argument, whether the body is `multipart/form-data`.
   A caller of `handleHttp` that reads with its own deadline can use it; one that ignores it is unaffected, and a
@@ -870,12 +871,13 @@ section and later are checked against the rule reference.
   `migrate` pass it. `kestrel upgrade data` lists each such field of the content model before the update.
 
   Upgrade rule: `data/column-type`
-- `persistence-sqlite`: `reportStorageFaults` defaults to `true`: after a call failed with a full disk, an I/O error,
-  a corrupt or foreign database file or a read-only database, `health()` reports `ok: false` until the process
-  restarts, so a readiness probe takes the instance out of rotation where it stayed ready. A platform that restarts
-  on a failed readiness check restarts again and again on a full disk; let it restart only on `restartRequired`,
-  or set `reportStorageFaults: false` to keep the old behaviour. The call that failed still answers `500`
-  (`INTERNAL`), and nothing asks for the restart once the disk has room again: restart the instance yourself.
+- `persistence-sqlite`: `reportStorageFaults` defaults to `true`: after a call failed with a full disk, an I/O error, a
+  corrupt or foreign database file or a read-only database, `health()` reports `ok: false` until the process restarts,
+  so a readiness probe takes the instance out of rotation where it stayed ready. A platform that restarts on a failed
+  readiness check restarts again and again on a full disk; let it restart only on `restartRequired`, or set
+  `reportStorageFaults: false` to keep the old behaviour. The statement that failed still answers `500` (`INTERNAL`),
+  while a group that cannot begin or commit answers 503 as described above, and nothing asks for the restart once the
+  disk has room again: restart the instance yourself.
 
   Upgrade rule: none, by hand
 - `core`: `StepDescription` has the field `effect` (`"none"`, `"read"` or `"write"`): what a step does outside the
@@ -970,6 +972,13 @@ section and later are checked against the rule reference.
   the caller's own account. Move the step that writes the key in front. A project in which no registered step writes
   `identity` and a pipeline runs one of these steps gets the boot warning `unwritten-optional-read`, which
   `kestrel check --fail-on warning` turns into a failure.
+  Upgrade rule: `pipelines/identity-read-order`
+- `authn-multi`, `mfa-totp`, `images-default`, `authz-roles`, `transfer-default`, `references-default`: further steps declare
+  `identity?`, because they compare the rights of the caller or cut what it sees: `authn.createUser`, `importUser`, `planImport`,
+  `listUsers`, `getUser`, `updateUser` and `activateUser`, `mfa.forget`, `images.attach`, `authz.listRoles`, `transfer.report`
+  and, with `reportVerb`, `references.guard`, `guardAll`, `referrers` and `referrersMany`. The order above holds for them too: a
+  sign-up that runs `authn.createUser` before `authn.login`, which writes the identity, booted in 6.x and fails the boot with
+  `optional-read-order`. Run `authn.createUserWithRoles:<role>` in its place, or sign the user in with a request of its own.
   Upgrade rule: `pipelines/identity-read-order`
 - `core`, `contracts`, `persistence-sqlite`, `replication-sqlite`, `backup-blobstore`: the instance lock on a SQLite
   database file is held by the operating system instead of a heartbeat file. It is an exclusive SQLite transaction on
@@ -1075,6 +1084,13 @@ section and later are checked against the rule reference.
   `details.reason` `reference-index-migration-pending` until somebody applies it. Up to 6.1.0 they answered without the
   references such a migration moves. See `docs/upgrading.md` § references-default: a migration that is not applied refuses
   deletes.
+  Upgrade rule: none, by hand
+- `references-default`: until the reference index is complete, after a start that builds it and after a call of
+  `references.rebuild`, the steps `references.guard`, `guardAll`, `dropReferenced`, `referrers`, `referrersMany`, `report` and
+  `scan` refuse with `TRANSIENT` (503, `Retry-After`, `details.reason` `reference-index-building` with `done` and `total`), since
+  half an index would let a delete through that a reference forbids. In 6.x the server answered nothing meanwhile. Show it as a
+  wait, never as "not used", and run `references.rebuild` before a scan right after the boot. Stop every 6.x process on the
+  database before 7.0 starts. See `docs/upgrading.md` § references-default: the index is built while the server answers.
   Upgrade rule: none, by hand
 - `site-default`: `site.indexPath` refuses three saves it accepted before: giving a page that has subpages the home
   slug (slug field, `reason: "homeHasSubpages"` with `count`), giving a page that holds a mounted collection the
@@ -1267,6 +1283,89 @@ section and later are checked against the rule reference.
   so nobody is asked about it, and with the option a stored entry keeps a field of which nothing is left in the file. The derived
   import of a document runs `content.update:<type>?origin=import`, and its check hands `importLoss` to `transfer.recordCheck`; a
   list of import pipelines written by hand has to match, or the boot stops.
+  Upgrade rule: none, by hand
+- `validate-jsonschema`: `sanitizeHtml()` of the validator `createValidator` of `./impl` makes answers an object, where it was
+  the cleaned text. Read its member `html`.
+  Upgrade rule: none, by hand
+- `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
+  after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
+  upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive
+  together with inline delivery therefore answer one after another. Set `renderConcurrency` to the number of pictures
+  that rendered at once to restore that; the memory grows with it.
+  Upgrade rule: none, by hand
+- `images-default`: `images.generate`, `images.refresh` and `images.retryFailed` for one item, run from an HTTP trigger
+  while the limit is reached, answer the stored rows at once, those still to render as `pending`, and render in the
+  background; so `PUT /media/:id/framing` can answer `pending` variants. The crop is stored, and `images.resume`
+  renders it when the process stops before. From an event or cron trigger they wait. A client that shows the pictures at
+  once reads the item again while a variant is `pending`.
+  Upgrade rule: none, by hand
+- `content-default`: a step of a project's own behind `content.validate`, `content.planImport` or a write step can see the ISO
+  text of a `date` field in `ctx.payload`, where 6.x over HTTP guaranteed a number. Read `ctx.result` behind a write, or accept
+  both forms.
+  Upgrade rule: none, by hand
+- The boot warnings of the core and of every module name the fix in the new field `hint` and no longer in `message`;
+  `code`, `module` and `check` are the same. A host that prints the warnings adds `hint`, and a filter that compares the whole
+  `message` compares `check`.
+  Upgrade rule: none, by hand
+- `kestrel check --fail-on warning` fails on wiring 6.x did not name: a pipeline that saves or deletes a document without the
+  step of `revisions-default`, `references-default` or `links-default` for it (`write-without-revision`,
+  `write-without-reference-index`, `write-without-link-index`), no trigger for `workflow.due` (`schedule-event-without-trigger`)
+  and no trigger that runs `images.resume` (`resume-without-trigger`). Wire the step or the trigger the `hint` names.
+  Upgrade rule: none, by hand
+- `core`, `migrations-default`: a `migrations/default` in mode `check` with a migration still pending refuses to start with
+  the boot error code `pending-migrations`, where it was `setup-failed`; the message names the pending ids as before. A host
+  or script that matches the code takes the new one.
+  Upgrade rule: none, by hand
+- `events-direct`, `events-queue`, `transfer-default`: the payload of an event run has `requestId` when the run that raised the
+  event goes back to a request, and the one of `transfer.finished` has `failed`. A step whose `input` closes its schema
+  (`additionalProperties: false`) and does not name them refuses the run with 400: name them, or leave the schema open.
+  Upgrade rule: `steps/closed-event-input`
+- `media-default`: `media.purge` deletes the other items when the store refuses one and answers 200, where it stopped there and
+  answered the error, so `images.removeMany` and `media.deleted` never ran for the items it had already deleted. The answer
+  has the new optional field `failed: [{ id, message, reason }]`, absent when nothing failed, and `ids` holds only what is
+  deleted. The step still answers the error when it deleted nothing, with `failed` and `skipped` in its `details`. A client that
+  takes a `200` as "everything is deleted" has to read `failed`.
+  Upgrade rule: none, by hand
+- `workflow-default`: a missed schedule has the `details` of the condition that refused it where `workflow.status` has
+  them, `blocked.details.locale`; they stood one level too deep, in `blocked.details.details.locale`. A schedule missed
+  before the update keeps the old form until it is planned again or removed. Read the new place, and the old one for
+  such a schedule.
+  Upgrade rule: none, by hand
+- `events-queue`: `events.retryDead:one` refuses a row whose abandoned run is still going in this process, with a 409
+  `RUN_ALIVE` (`details.reason` `run-alive`), instead of starting the same delivery a second time beside it;
+  `events.retryDead:all` leaves such a row dead and requeues the others. Send the request again once the run has ended.
+  `EventsQueue.retryDead()` answers the same refusal as an `Err`.
+  Upgrade rule: none, by hand
+- `transfer-default`: `transfer.retry` that loses against another request is refused with `409` and leaves the entries
+  alone, where it answered as if it had started, had erased the causes of the failures and left the job `finished`. A
+  retry the store refuses can be repeated, where the next one was refused as `none-failed`, and one takes up what such a
+  retry of an earlier release left behind. A client that gets the 409 reads the job again.
+  Upgrade rule: none, by hand
+- `ops`: a deploy whose verification failed can end with exit 1 and the state `halted` while the new release serves, when
+  that release wrote stored content or it cannot be told whether it did; up to 6.1.0 it ended with exit 3 and the previous
+  release. A script that takes exit 1 for "nothing changed" reads `update status`, and goes on with `update resume`,
+  `update accept` or `update rollback`.
+  Upgrade rule: none, by hand
+- `ops`: `--yes` does not answer the new questions of an update. `update rollback`, `update abort` and an `update resume` that
+  rolls back ask `stale-replica` when the replica of the running app shows nothing younger than `update.syncWindowSeconds`; more
+  than 24 hours after its start a release on which nobody saves looks the same. A script puts `"stale-replica": "accept"` into its
+  `--answers` file or takes a snapshot with `replication.snapshot` right before. `update abort` asks `unready-previous` when the
+  readiness check of the previous release does not pass. `update deploy` asks `missing-env` when a variable the host plugin
+  names in `requiredEnv` has no value: set it, or answer `"missing-env": "accept"` when the app gets it in another way.
+  Upgrade rule: none, by hand
+- `ops`: `update deploy` ends with exit 1 before it stops the app when the disk of the machine it runs on has less than four
+  times the size of the database free, or five times for an update with storage migrations, and `update prepare` warns. Until
+  now a full disk showed only while the app was stopped. Free space there, or on Linux let `XDG_STATE_HOME` name a directory
+  on a larger disk. An update deletes each copy of the database as soon as nothing needs it any more, and the promotion
+  writes its copies to the working directory of the run, no longer to the folder for temporary files.
+  Upgrade rule: none, by hand
+- `images-default`, `ops`, `authz-roles`: the type `PruneOptions` of `kestrel-images-default/impl` is gone with `removePaths`, and
+  `prune()` takes the names of the sizes alone. `sourceMajor` and `PROVENANCE_TABLE` are gone from `kestrel-ops`, and `check` of
+  `GateWarning` in `kestrel-authz-roles/impl` has no `public-write` any more, which fails the boot. Drop what reads them.
+  Upgrade rule: none, by hand
+- The interfaces the `./impl` entries export, such as `AuthnMulti`, `Media`, `Images`, `Delivery`, `References` and `Validator`, and
+  `Kestrel` of the core have new required members. Code that calls them is not concerned; a typed stand-in of a test, which
+  implements one in full, does not compile until it has them. Add the members, or narrow the stand-in with `Pick` to those the test uses.
   Upgrade rule: none, by hand
 
 ### Added
@@ -1637,11 +1736,6 @@ section and later are checked against the rule reference.
   its modules convert; `update prepare` prints how long that took. Work that fails or does not end within
   `update.localBoot.timeoutSeconds` ends the deploy before the new release starts. See `docs/operations.md` § Migrating the
   cutover copy.
-- `ops`: `update deploy` ends with exit 1 before it stops the app when the disk of the machine it runs on has less than four
-  times the size of the database free, or five times for an update with storage migrations, and `update prepare` warns. Until
-  now a full disk showed only while the app was stopped. Free space there, or on Linux let `XDG_STATE_HOME` name a directory
-  on a larger disk. An update deletes each copy of the database as soon as nothing needs it any more, and the promotion
-  writes its copies to the working directory of the run, no longer to the folder for temporary files.
 - `ops`: a start that applies content migrations raises `migrations.applied` on the copy. With `events-queue` the new release
   delivers the event after the update; for a release with `events-direct`, `update prepare` and `update deploy` now name the
   event in a warning, since nobody gets it. They also name a table such a start changed that belongs neither to the
@@ -1986,9 +2080,6 @@ section and later are checked against the rule reference.
   `validate.check`, `$` or `$.rows[1]` for the core). A client reads the field instead of the message text.
   `validateSchema()` takes an optional third argument that collects the refused keys, and the module's `Validator`
   gains `inspect()`, which returns the verdict of `check()` plus that list; `validate@1` is unchanged.
-- `core`, `migrations-default`: the boot error code `pending-migrations`. A `migrations/default` in mode `check` with a
-  migration still pending refuses to start with it, naming the pending ids as before, so a host can tell this refusal
-  from any other failed `setup()`, which carries `setup-failed`.
 - `media-default`: the option `replaceOriginals` (default `false`) and the step `media.replace`. With the option, the step
   puts the bytes of one uploaded file under the id of a ready item and keeps its blob key, public URL, name, folder and
   texts; `size`, `checksum`, `width`, `height`, `provenance` and `updatedAt` follow the new file and the public copy is
@@ -2510,8 +2601,6 @@ section and later are checked against the rule reference.
 - `redirects-default`: writing `redirects.json`, checking the rules and listing the automatic redirects read only the
   automatic redirects and ask for their targets in one query per 200. They read every path of the site and asked for one
   target at a time. The collection of paths has an index on the kind, created at the first start.
-- The boot warnings of the core and of every module name the fix in the new field `hint` and no longer in `message`, so
-  a filter that compares the whole `message` has to be adapted; `code`, `module` and `check` are the same.
 - `insights`: the output schema of `insights.readManifest` describes `hint` and `stopsDeploy` of a boot warning.
   A manifest with a warning that carries `stopsDeploy: true` did not match it.
 - `core`: `errorResponse(503, …)` answers `TRANSIENT` with `retryable: true` and `Retry-After`, where it was `INTERNAL`.
@@ -2560,15 +2649,6 @@ section and later are checked against the rule reference.
   where the text was `the stored bytes of media/<id> are missing`. The code stays `INTERNAL`. The log lines of the module
   carry `reason`, `cause` and `hint` of the failure beside `error`, and the warning about a render that waits long has the
   two ways out in `hint`.
-- `images-default`: one process renders one picture at a time. Wirings that rendered several at once now render one
-  after another: `events-direct`, `events-queue` with `relayPipelines: "all"` (its default) and `events.relay` in the
-  upload pipeline, and `generateImageVariants` and `refreshImageVariants` in separate lanes. Uploads that arrive
-  together with inline delivery therefore answer one after another. Set `renderConcurrency` to the number of pictures
-  that rendered at once to restore that; the memory grows with it.
-- `images-default`: `images.generate`, `images.refresh` and `images.retryFailed` for one item, run from an HTTP trigger
-  while the limit is reached, answer the stored rows at once, those still to render as `pending`, and render in the
-  background; so `PUT /media/:id/framing` can answer `pending` variants. The crop is stored, and `images.resume`
-  renders it when the process stops before. From an event or cron trigger they wait.
 - `images-default`: `images.hideMany`, `images.showMany` and `images.syncPublic` no longer render an item whose
   request they find open; a run in the background does. They still write the public copies themselves.
 - `images-default`: a shutdown stops the sync job at the picture it renders instead of at the end of its chunk, and
@@ -2844,11 +2924,8 @@ section and later are checked against the rule reference.
 - `references-default`: the server answers while the reference index is built at the first start after a change of the
   content model or of the module's config. In 6.0.0, 6.0.1 and 6.1.0 the process answered nothing until the index was
   complete, not even `http.healthPath`: about 3 s with 2,000 entries and 8 to 13 s with 10,000, so a platform could end it as
-  failed. The build now runs in steps of about 10 ms, the start waits for it one second at most, and until it is complete the steps
-  `references.guard`, `guardAll`, `dropReferenced`, `referrers`, `referrersMany`, `report` and `scan` refuse with
-  `TRANSIENT` (503, `Retry-After`, `details.reason` `reference-index-building` with `done` and `total`), since half an
-  index would let a delete through that a reference forbids. A build that fails after the start is tried again by itself.
-  See `docs/upgrading.md` § references-default: the index is built while the server answers.
+  failed. The build now runs in steps of about 10 ms, and the start waits for it one second at most. A build that fails after
+  the start is tried again by itself. What the steps answer meanwhile is under Breaking.
 - `site-default`: the server answers while a start compares the stored paths with the entries and computes new ones. Up to
   6.1.0 the process answered nothing meanwhile, not even `http.healthPath`: 1.0 to 1.6 s with 10,000 entries and 5 to 7 s with 50,000 at
   every start, and 3.8 s and 55 s after a change of the routes. The work now runs in steps of about 10 ms, and the start waits for
@@ -2888,9 +2965,7 @@ section and later are checked against the rule reference.
   and answered `MEDIA_TYPE_NOT_ACCEPTED` for an accepted file.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
-  milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the
-  ISO text in `ctx.payload`, where 6.x over HTTP guaranteed a number: read `ctx.result` behind a write, or accept both
-  forms.
+  milliseconds.
 - `revisions-default`: `revisions.saveCopy` keeps a `date` written as an ISO string as milliseconds, so a working copy
   answers it as a document does.
 - `validate-jsonschema`: `patternProperties` next to `then`, `else`, `anyOf`, `oneOf` or `dependentSchemas` with `properties` no
@@ -2973,11 +3048,10 @@ section and later are checked against the rule reference.
   and `rollback-accepted`, both asked before the stop; its `pre-restore` backup then holds no database. A script that
   answers the questions of a rollback with `--answers` can meet `unreadable-current` there.
 - `ops`: `update rollback`, `update abort` and an `update resume` that rolls back a started release ask the new question
-  `stale-replica` before they stop a running app whose replica shows nothing younger than `update.syncWindowSeconds`. When the
-  replication stood still and the stop left no seal, what had been saved since the last sync was gone without a word. The
-  hint names `replication.snapshot`; after a new snapshot the question does not come. **For scripts:** more than 24 hours after
-  its start, a release on which nobody saves looks the same, so a rollback with `--answers` then needs
-  `"stale-replica": "accept"` or a snapshot right before.
+  `stale-replica` before they stop a running app whose replica shows nothing younger than `update.syncWindowSeconds`.
+  When the replication stood still and the stop left no seal, what had been saved since the last sync was gone without a
+  word. The hint names `replication.snapshot`; after a new snapshot the question does not come. What scripts have to
+  answer is under Breaking.
 - `ops`: a deploy no longer discards what the new release saved while the deploy verified it. The release serves from its
   start on, and a verification or a start step that failed rolled back at once: what editors saved in that time was lost
   without a word and without a backup. Now the automatic rollback begins only after the tool has read that the release
@@ -2986,8 +3060,7 @@ section and later are checked against the rule reference.
   wrote to. `update resume` verifies the release again, and `update accept` then keeps what it wrote; `update rollback` asks
   before it goes back. The run is held as well when the replica cannot be read, or when nothing shows within
   `update.syncWindowSeconds` that a running release still writes to it. `update verify` and `update resume` follow the
-  same rule. **For scripts:** a deploy whose verification failed can end with exit 1
-  and the state `halted` while the new release serves; up to 6.1.0 it ended with exit 3 and the previous release.
+  same rule. The exit code is under Breaking.
 - `ops`: a write that shows only after the stop of an automatic rollback is kept. `update verify` and `update resume`
   printed it and went on; now the app is started again and the run is held. The same happens when the release leaves no
   seal, also when the answers hold `unsealed-stop`: that answer no longer counts for an automatic rollback. A release that
@@ -3036,9 +3109,6 @@ section and later are checked against the rule reference.
   server between two syncs.
 - `workflow-default`: `approve` of the template `review` no longer puts a document online whose required field was emptied
   during the review. Only `submit` asked for the fields.
-- `workflow-default`: a missed schedule has the `details` of the condition that refused it where `workflow.status` has them,
-  `blocked.details.locale`; they stood one level too deep, in `blocked.details.details.locale`. A schedule missed before the
-  update keeps the old form until it is planned again or removed.
 - `transfer-default`: `transfer.check` and `transfer.confirm` end a prepared import as `failed` with reason `file-missing`
   when a media file it staged is gone from the blob store, as after a restore of a backup, and write nothing. Until now
   the import ran without these files and left out the media items.
@@ -3077,11 +3147,6 @@ section and later are checked against the rule reference.
   shows it as `new` before anything is written.
 - `transfer-default`: looking up the entry of a run and the entries of a document no longer reads every entry of the job. Two
   indexes on `transfer_entries` for it are built at the first start.
-- `media-default`: `media.purge` deletes the other items when the store refuses one, where it stopped there and answered
-  the error, so `images.removeMany` and `media.deleted` never ran for the items it had already deleted. The answer has the
-  new optional field `failed: [{ id, message, reason }]`, absent when nothing failed, and `ids` holds only what is deleted. The step
-  still answers the error when it deleted nothing, with `failed` and `skipped` in its `details`. A client that takes a `200` as "everything is deleted" has to read
-  `failed`.
 - `media-default`: an item whose delete has begun and is not finished, because the store refused it for example, stays in the
   trash: `media.listTrash` lists it, and `media.selectAllTrash` and `media.selectExpiredTrash` hand it to the next
   `media.purge`, where only `media.selectTrash` with its id did. Its file may be gone, so `media.restore` skips it with
@@ -3095,10 +3160,6 @@ section and later are checked against the rule reference.
   entries alone. It reset them first and was refused only then: the import that had won could finish without writing
   anything, lose the report of documents it had replaced, or leave an account active that the file marks inactive. The
   message for the loser now ends in `so this request started no check`, because the winner may have started one.
-- `transfer-default`: `transfer.retry` that loses against another request is refused with `409` and leaves the entries
-  alone, where it answered as if it had started, had erased the causes of the failures and left the job `finished`. A
-  retry the store refuses can be repeated, where the next one was refused as `none-failed`, and one takes up what such a
-  retry of an earlier release left behind.
 - `transfer-default`: a check or a retry that is cut off while it changes the entries is finished by `transfer.advance`
   after `stuckAfterSeconds`. One that only stalled for that long changes nothing any more once `transfer.advance` has
   taken over.
@@ -3214,10 +3275,6 @@ section and later are checked against the rule reference.
   See "Opening the database next to a running server" in the operations guide.
 - `media-default`: the output schema of `media.stripStored` names `pending`, which every answer already carried, so the
   served OpenAPI document and generated clients see the count the start-up warning tells operators to watch.
-- `events-queue`: `events.retryDead:one` refuses a row whose abandoned run is still going in this process, with a 409
-  `RUN_ALIVE` (`details.reason` `run-alive`), instead of starting the same delivery a second time beside it;
-  `events.retryDead:all` leaves such a row dead and requeues the others. Once the run has ended the row can be
-  requeued. `EventsQueue.retryDead()` answers the same refusal as an `Err`.
 - `content-default`: two first saves of a single type at the same moment no longer store two documents. A single
   that `content.set` stores first gets an id derived from the type's name, so the second save finds the first and
   writes over it, or with a precondition answers the stale `CONFLICT`. Singles stored before keep their ids.

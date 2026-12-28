@@ -1006,6 +1006,40 @@ describe("pipelines/identity-read-order", () => {
     expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-identity-read-order"));
   });
 
+  it("reports a sign-up that creates the account before it signs the user in, with a way that boots", async () => {
+    const p = await project({});
+    const manifest = manifestOf([
+      ["signUp", [step("authn.createUser", ["result"]), step("authn.login", ["token", "identity", "result"])]],
+      ["signUpAs", [step("authn.createUserWithRoles:reader", ["result"]), step("authn.login", ["identity"])]],
+    ]);
+    const findings = await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }));
+    expect(rows(findings)).toEqual([
+      ["pipelines/identity-read-order:order:signUp:authn.createUser", "error", "boot", "manual"],
+    ]);
+    expect(findings[0]?.suggestion).toBe(
+      'run authn.createUserWithRoles:<role> in place of authn.createUser in "signUp", or sign the user in with a request of its own',
+    );
+  });
+
+  it("reports a reference step before the identity only where the module reports by the rights of the caller", async () => {
+    const p = await project({});
+    const module = "references/default";
+    const steps = [step("references.guard:media", [], module), identify];
+    const report = step("references.report", ["result"], module);
+    const byRights = { ...report, description: { ...report.description, reads: ["identity?"] } };
+    const found = async (registered: PipelineStepManifest) => {
+      const manifest = manifestOf([
+        ["remove", steps],
+        ["report", [identify, registered]],
+      ]);
+      return rows(await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) })));
+    };
+    expect(await found(report)).toEqual([]);
+    expect(await found(byRights)).toEqual([
+      ["pipelines/identity-read-order:order:remove:references.guard:media", "error", "boot", "manual"],
+    ]);
+  });
+
   it("warns about such a step in a project where no registered step writes the key it reads", async () => {
     const p = await project({});
     const manifest = manifestOf([

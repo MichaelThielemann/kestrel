@@ -101,6 +101,9 @@ Every finding the tool did not name explicitly but the checker underneath still 
 
 ## 2. Bump and install
 
+`kestrel` and `kestrel upgrade` run on Node 22.18 or newer in the 22 line and on Node 24.11 or newer. Update Node first, also
+in CI and in the image of the app when it starts with `kestrel start`; Node 23 and 24.0 to 24.10 are not supported.
+
 ```
 npx -y @michaelthielemann/kestrel-cli@7 upgrade fix --write --from <the 6.x version the project runs>
 pnpm install
@@ -898,6 +901,15 @@ from a release before 6 is still open: finish it with the 6.x CLI, including `ke
 cleanup`. Backups taken under 6 stay restorable; a 6.0 seal that names no kestrel version counts as
 major 6. Scripts that read `ownGeneration` from the JSON of `restore`, pass `generationWaitMs` to
 `runOps` or import `SEALING_MAJOR` drop them.
+
+A script around `kestrel update` needs a look:
+
+- A deploy whose verification failed can end with exit 1 and the state `halted`, with the new release serving, where it
+  ended with exit 3 and the previous release. Read `kestrel update status`, then run `update resume`, `accept` or `rollback`.
+- The questions `stale-replica`, `unready-previous` and `missing-env` are new, and `--yes` answers none of them. See
+  [Exit codes and questions](operations.md#exit-codes-and-questions).
+- `update deploy` ends with exit 1 before the stop when the disk of its machine has less than four times the size of the
+  database free, or five times with storage migrations.
 
 ### Calls to `run()` after `stop()`
 
@@ -1965,10 +1977,20 @@ since a text column of SQLite cannot give either back, and the answer of the wri
 ### Steps that read the identity
 
 `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`
-declare `identity?` in their reads, and `authn.changePassword` declares `token?`. A pipeline that runs one of them
+declare `identity?` in their reads, and `authn.changePassword` declares `token?`. So do `authn.createUser`, `importUser`,
+`planImport`, `listUsers`, `getUser`, `updateUser` and `activateUser`, `mfa.forget`, `images.attach`, `authz.listRoles`,
+`transfer.report` and, with `reportVerb`, `references.guard`, `guardAll`, `referrers` and `referrersMany`. A pipeline that runs one of them
 before the step that writes the key, such as `authn.identifyUser` or `authn.requireUser`, fails the boot with
-`optional-read-order`; move that step in front. A pipeline that runs one of them in a project where no step writes
+`optional-read-order`; move that step in front. A sign-up that runs `authn.createUser` before `authn.login` cannot do that:
+run `authn.createUserWithRoles:<role>`, which reads no identity, or sign the user in with a request of its own. A pipeline that runs one of them in a project where no step writes
 the key boots with the warning `unwritten-optional-read`. `pipelines/identity-read-order` lists both.
+
+### Boot warnings: `hint` and new checks
+
+A boot warning has its fix in `hint`, no longer in `message`; a host that prints the warnings adds it. A CI that runs
+`kestrel check --fail-on warning` can fail on wiring 6.x did not name, such as `write-without-revision`,
+`write-without-reference-index`, `write-without-link-index`, `schedule-event-without-trigger` and `resume-without-trigger`.
+Wire the step or the trigger the `hint` names.
 
 ### persistence@2 replaces persistence@1
 
@@ -2259,8 +2281,9 @@ fix inserts the step after `authn.login`; an `mfa.check` that sits further down 
 #### pipelines-identity-read-order
 From 7.0.0 on `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and
 `authn.endSessions` declare `identity?` in their `describe().reads`, and `authn.changePassword` declares `token?`.
-Each read them before as well, without declaring it, so the boot could not check the order: `authz.require` before
-`authn.identifyUser` answered `401` to every caller, and `revisions.record` before it recorded revisions without an
+Each read them before as well, without declaring it, so the boot could not check the order. The other steps under
+[Steps that read the identity](#steps-that-read-the-identity) read the identity from 7.0.0 on; those of
+`references-default` count only with `reportVerb`. In 6.x `authz.require` before `authn.identifyUser` answered `401` to every caller, and `revisions.record` before it recorded revisions without an
 author. Now boot refuses a pipeline that runs such a step before the step that writes the key, unless a step in
 front of it writes the key already, with `optional-read-order`. The rule lists each such step as an error and leaves
 out a step of the same name that a project module registers; move the writing step, such as
