@@ -3981,7 +3981,7 @@
     "/admin/links/rebuild": {
       "post": {
         "operationId": "rebuildLinks",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Rebuild the link index",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Rebuild the link index",
         "tags": [
           "admin"
         ],
@@ -3989,7 +3989,7 @@
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
-          "authz.require:pages.manage",
+          "authz.require:system.manage",
           "links.rebuild"
         ],
         "parameters": [],
@@ -4037,7 +4037,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage",
             "content": {
               "application/json": {
                 "schema": {
@@ -13448,7 +13448,7 @@
     "/admin/references/rebuild": {
       "post": {
         "operationId": "rebuildReferences",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Rebuild the reference index",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Rebuild the reference index",
         "tags": [
           "admin"
         ],
@@ -13456,7 +13456,7 @@
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
-          "authz.require:pages.manage",
+          "authz.require:system.manage",
           "references.rebuild"
         ],
         "parameters": [],
@@ -13504,7 +13504,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission pages.manage",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission system.manage",
             "content": {
               "application/json": {
                 "schema": {

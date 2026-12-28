@@ -48525,12 +48525,12 @@
           }
         },
         {
-          "spec": "authz.require:pages.manage",
+          "spec": "authz.require:system.manage",
           "name": "authz.require",
           "module": "authz/roles",
           "description": {
             "effect": "none",
-            "summary": "Requires permission pages.manage",
+            "summary": "Requires permission system.manage",
             "reads": [
               "identity?"
             ],
@@ -48538,7 +48538,7 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "missing permission pages.manage"
+              "403": "missing permission system.manage"
             }
           }
         },
@@ -48918,12 +48918,12 @@
           }
         },
         {
-          "spec": "authz.require:pages.manage",
+          "spec": "authz.require:system.manage",
           "name": "authz.require",
           "module": "authz/roles",
           "description": {
             "effect": "none",
-            "summary": "Requires permission pages.manage",
+            "summary": "Requires permission system.manage",
             "reads": [
               "identity?"
             ],
@@ -48931,7 +48931,7 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "missing permission pages.manage"
+              "403": "missing permission system.manage"
             }
           }
         },
