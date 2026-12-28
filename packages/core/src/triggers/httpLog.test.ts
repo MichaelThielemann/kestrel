@@ -453,9 +453,10 @@ describe("http server request log", () => {
       reason: "body not received: request timeout",
       declaredBytes: 1000,
     });
+    const timerSlackMs = 2;
     const headersTook = handlerAt - sentAt;
     expect(headersTook).toBeGreaterThanOrEqual(0);
-    expect(lines[0]?.ms).toBeGreaterThanOrEqual(requestMs - headersTook - 0.01);
+    expect(lines[0]?.ms).toBeGreaterThanOrEqual(requestMs - headersTook - timerSlackMs);
   });
 
   it("logs only the path of an absolute-form request target, without userinfo or host", async () => {
