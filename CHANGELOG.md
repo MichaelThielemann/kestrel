@@ -1312,7 +1312,7 @@ section and later are checked against the rule reference.
   `write-without-reference-index`, `write-without-link-index`), no trigger for `workflow.due` (`schedule-event-without-trigger`)
   and no trigger that runs `images.resume` (`resume-without-trigger`). Wire the step or the trigger the `hint` names.
   Upgrade rule: none, by hand
-- `core`, `migrations-default`: a `migrations/default` in mode `check` with a migration still pending refuses to start with
+- `core`, `migrations-default`: a `migrations/default` in mode `check` with a migration still pending on stored documents refuses to start with
   the boot error code `pending-migrations`, where it was `setup-failed`; the message names the pending ids as before. A host
   or script that matches the code takes the new one.
   Upgrade rule: none, by hand
@@ -2550,7 +2550,9 @@ section and later are checked against the rule reference.
 ### Changed
 
 - `migrations-default`: mode `"check"` no longer stops the start on a database that holds no document. The pending migrations
-  have nothing to convert there, so they are entered as applied. With stored documents the start is refused as before.
+  are entered as applied there. What lies in the trash does not count and stays as it is, as in mode `"apply"`. With stored
+  documents the start is refused as before. A wrong replica prefix on an empty disk therefore no longer stops at the
+  migrations either: look for the `empty-start` note of the health report after moving a site.
 - `examples/minimal`: the JSON Schemas mark the `path` of a navigation entry and the `url`, `email`, `tel` and `hash` of a
   hero's link with `x-kestrel-address`, so `PUT /settings` and the writes of a page store them without control characters
   and without white space at their edges and name that in `_corrected`. A navigation entry whose `path` is white space

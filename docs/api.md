@@ -1343,7 +1343,7 @@ When a consumer renames or nests a field or a block, existing documents still ca
 A migration `{ id, collection, up(document, locale) }` from the consumer's `migrations/` folder is
 applied exactly once — per document and per language that holds a value or was saved, the result is
 checked against the model and the JSON Schema, and the ledger entry is written only after success.
-At boot: `mode: "apply"` applies whatever is pending (dev), `"check"` refuses to start and lists
+At boot: `mode: "apply"` applies whatever is pending (dev), `"check"` refuses to start on a database with documents and lists
 what's pending (production; a deploy deliberately sets `apply`), `"off"` applies nothing, warns, and
 leaves every delete a reference can forbid refused until the migration is applied; the routes
 work in every mode. No `<type>.updated` event fires per document, but `migrations.applied` fires

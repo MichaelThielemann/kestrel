@@ -140,8 +140,8 @@ export default defineModule({
       ...(validate === undefined ? {} : { validate }),
     });
     const waiting = config.mode === "apply" ? [] : await waitingFor(instance, content);
-    const isEmptyCheck = config.mode === "check" && waiting.length === 0;
-    const uncleaned = await instance.runBoot(isEmptyCheck ? "apply" : config.mode);
+    const nothingToConvert = config.mode === "check" && waiting.length === 0;
+    const uncleaned = await instance.runBoot(nothingToConvert ? "apply" : config.mode);
     return { ...instance, content, waiting, uncleaned, ...(revisions === undefined ? {} : { revisions }) };
   },
 
