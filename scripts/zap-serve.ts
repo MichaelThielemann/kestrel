@@ -19,9 +19,12 @@ const port = Number(option("port"));
 const dataDir = option("data");
 const openapiFile = option("openapi");
 
+const ATTACK_LIMIT = { limit: 1_000_000, windowSeconds: 60 };
+
 const loaded = await loadConfig(join(root, "kestrel.config.ts"));
 const config: KestrelConfigInput = {
   ...loaded,
+  stepLog: "errors",
   http: { ...boundaryCast<Record<string, unknown>>(loaded.http, "host"), port, host: "127.0.0.1" },
   modules: loaded.modules.map((entry) => {
     const own = boundaryCast<Record<string, unknown>>(entry.config, "host");
@@ -31,6 +34,8 @@ const config: KestrelConfigInput = {
       return { ...entry, config: { ...own, file: join(dataDir, "replication.db") } };
     if (entry.use === "@michaelthielemann/kestrel-blobstore-filesystem")
       return { ...entry, config: { ...own, root: join(dataDir, "blobs") } };
+    if (entry.use === "@michaelthielemann/kestrel-ratelimit-memory")
+      return { ...entry, config: { buckets: { login: ATTACK_LIMIT, passwordCheck: ATTACK_LIMIT } } };
     return entry;
   }),
 };

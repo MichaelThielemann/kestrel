@@ -20,11 +20,18 @@ All packages share one version and are published together from the workspace.
 4. `pnpm zap` (or `node scripts/zap-scan.mjs --out <dir>`) scans the reference instance (`examples/minimal`, booted with
    `NODE_ENV=production`) with OWASP ZAP: its API and rendered site without a session, and the API signed in as the seeded
    administrator, from the OpenAPI document the instance generates. The ZAP image is pinned by digest and run with
-   Podman or Docker on host networking; only `127.0.0.1` is scanned. Add `--active` for a scan that also attacks. The
-   directory gets `summary.json` with every alert, plus the full JSON and HTML report of each scan. Every alert of risk
+   Podman or Docker on host networking; only `127.0.0.1` is scanned. Add `--active` for a scan that also attacks; the
+   administrator's scan first sends one valid request to the routes that write (JSON bodies and a multipart upload with the
+   ids of seeded records), so that `--active` attacks their fields and not only the pages. `summary.json` lists per scan
+   what the API answered (`answers`) and which attack rules ran to their end (`rules`): a scan that was mostly answered
+   401, 403 or 429, or whose rules were cut short, proves little. `--active --minutes 15` lets every rule finish.
+   The directory gets `summary.json` with every alert, plus the full JSON and HTML report of each scan. Every alert of risk
    Low or higher is fixed or recorded, with its reason, as an accepted risk before the release; none is silenced to get
    a clean run. Run it again whenever anything but documentation, changelog and version numbers changed since the last
-   scan.
+   scan. `pnpm test:uploads` (`node scripts/upload-abuse.mjs`) uploads hostile files to the same instance as an
+   administrator, as an account without media rights, without a session and with the cookie alone, and fails when one
+   could run script on the site's origin, when a request without the right to upload stores a file, on a 5xx answer, or
+   when the server dies or keeps the memory.
 5. Bump the version in every `packages/*/package.json` (same number everywhere) and
    `packages/core/src/version.ts` (the workspace test fails when they differ), add an entry to
    `CHANGELOG.md` and run `pnpm docs:generate` (the committed manifest carries the versions) and

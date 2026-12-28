@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "zap": "node scripts/zap-scan.mjs",
+    "test:uploads": "node scripts/upload-abuse.mjs",
     "test:s3": "node scripts/s3-minio.mjs",
     "test:published-runtime": "node scripts/ops-published-runtime.mjs",
     "test:contracts": "vitest run impl.test",
