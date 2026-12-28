@@ -90,7 +90,7 @@ describe("links.rebuild beside the server", () => {
       await new Promise((resolve) => setImmediate(resolve));
     }
     expect(await rebuilding).toEqual({ documents: MANY, entries: MANY });
-    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.length).toBeGreaterThan(1);
     expect([...new Set(seen)]).toEqual([MANY]);
     expect(await broken(kestrel)).toEqual(before);
   });

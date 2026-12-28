@@ -39,7 +39,7 @@ export default defineConfig({
     { use: "$SCOPE-events-direct", config: {} },
     { use: "$SCOPE-persistence-sqlite", config: { file: "./data/smoke.db" } },
     { use: "$SCOPE-authn-single", config: { username: "admin", passwordHash: "$HASH", roles: ["admin"] } },
-    { use: "$SCOPE-authz-roles", config: { roles: { admin: ["*"] }, anonymous: ["pages.read"], anonymousFields: { pages: ["id", "slug", "title"] } } },
+    { use: "$SCOPE-authz-roles", config: { roles: { admin: ["*"] }, publicWrites: ["login"], anonymous: ["pages.read"], anonymousFields: { pages: ["id", "slug", "title"] } } },
     { use: "$SCOPE-content-default", config: { types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text", required: true } } } } } },
   ],
   triggers: [
@@ -119,7 +119,7 @@ cli_tarballs=""
 for tgz in "$WORK"/tarballs/*.tgz; do
   name="$(tar -xzOf "$tgz" package/package.json | node -e "process.stdin.on('data',d=>console.log(JSON.parse(d).name))")"
   case "$name" in
-    "$SCOPE"|"$SCOPE-contracts"|"$SCOPE-cli"|"$SCOPE-upgrade"|"$SCOPE-openapi") cli_tarballs="$cli_tarballs $tgz" ;;
+    "$SCOPE"|"$SCOPE-contracts"|"$SCOPE-cli"|"$SCOPE-upgrade"|"$SCOPE-openapi"|"$SCOPE-persistence-sqlite"|"$SCOPE-authz-roles"|"$SCOPE-validate-jsonschema") cli_tarballs="$cli_tarballs $tgz" ;;
   esac
 done
 (cd "$WORK/dlx" && echo '{ "name": "dlx", "private": true }' > package.json && "${NPM_INSTALL[@]}" $cli_tarballs)
