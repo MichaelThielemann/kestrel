@@ -2550,7 +2550,7 @@ section and later are checked against the rule reference.
 ### Changed
 
 - `examples/minimal`: `POST /admin/references/rebuild` and `POST /admin/links/rebuild` ask for `system.manage`, where
-  `pages.manage` was enough, as the rebuild of the paths does. A project that took the two pipelines over may do the same.
+  `pages.manage` was enough. A project that took the two pipelines over may do the same.
 - `migrations-default`: mode `"check"` no longer stops the start on a database that holds no document. The pending migrations
   are entered as applied there. What lies in the trash does not count and stays as it is, as in mode `"apply"`. With stored
   documents the start is refused as before. A wrong replica prefix on an empty disk therefore no longer stops at the
