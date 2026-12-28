@@ -2458,6 +2458,8 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `migrations-default`: mode `"check"` no longer stops the start on a database that holds no document. The pending migrations
+  have nothing to convert there, so they are entered as applied. With stored documents the start is refused as before.
 - `examples/minimal`: the JSON Schemas mark the `path` of a navigation entry and the `url`, `email`, `tel` and `hash` of a
   hero's link with `x-kestrel-address`, so `PUT /settings` and the writes of a page store them without control characters
   and without white space at their edges and name that in `_corrected`. A navigation entry whose `path` is white space

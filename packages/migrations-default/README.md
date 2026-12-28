@@ -15,7 +15,7 @@ one migration emits exactly one `migrations.applied` with the applied ids and to
 document count.
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 unique, `collection` naming a type in `content.model().types` — otherwise boot fails), `mode`
-(`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending, `"off"` runs nothing at boot and warns with `migration-not-applied`
+(`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending; a database that holds no document has nothing to convert, so there it enters them as applied and starts, `"off"` runs nothing at boot and warns with `migration-not-applied`
 when one is pending on a database that holds documents; on a new installation that is the second start, and
 until then `references-default` logs a warning at its first refusal),
 `chunk` (paging size, default 50), `liveWhen` (default `{}`).

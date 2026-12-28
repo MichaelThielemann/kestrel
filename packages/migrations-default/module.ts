@@ -139,8 +139,9 @@ export default defineModule({
       ...(completeness === undefined ? {} : { completeness }),
       ...(validate === undefined ? {} : { validate }),
     });
-    const uncleaned = await instance.runBoot(config.mode);
-    const waiting = config.mode === "off" ? await waitingFor(instance, content) : [];
+    const waiting = config.mode === "apply" ? [] : await waitingFor(instance, content);
+    const isEmptyCheck = config.mode === "check" && waiting.length === 0;
+    const uncleaned = await instance.runBoot(isEmptyCheck ? "apply" : config.mode);
     return { ...instance, content, waiting, uncleaned, ...(revisions === undefined ? {} : { revisions }) };
   },
 

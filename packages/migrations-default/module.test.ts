@@ -174,18 +174,41 @@ describe("migrations/default boot modes", () => {
     });
   });
 
+  async function filled() {
+    const db = createFakePersistence();
+    const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
+    expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
+    return { db, content };
+  }
+
+  it('mode "check" enters what is pending as applied on a database without documents, and refuses a later migration', async () => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
+    const up = vi.fn(() => null);
+    const first: Migration = { id: "m1", collection: "pages", up };
+    const { instance } = await boot([first], { mode: "check", db, content });
+    expect(expectOk(await instance.list())).toMatchObject({ applied: [{ id: "m1", documents: 0 }], pending: [] });
+    expect(up).not.toHaveBeenCalled();
+
+    expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
+    await boot([first], { mode: "check", db, content });
+    await expect(boot([first, { ...first, id: "m2" }], { mode: "check", db, content })).rejects.toThrow("m2 (pages)");
+  });
+
   it('mode "check" rejects setup() with the list of pending migrations', async () => {
     const migrations: Migration[] = [
       { id: "m1", collection: "pages", up: () => null },
       { id: "m2", collection: "pages", up: () => null },
     ];
-    await expect(boot(migrations, { mode: "check" })).rejects.toThrow(
+    await expect(boot(migrations, { mode: "check", ...(await filled()) })).rejects.toThrow(
       'migrations: 2 pending migration(s): m1 (pages), m2 (pages) — set mode "apply" to run them',
     );
   });
 
   it('mode "check" rejects setup() with the boot error code pending-migrations, named for the module', async () => {
-    await expect(boot([{ id: "m1", collection: "pages", up: () => null }], { mode: "check" })).rejects.toMatchObject({
+    await expect(
+      boot([{ id: "m1", collection: "pages", up: () => null }], { mode: "check", ...(await filled()) }),
+    ).rejects.toMatchObject({
       code: "pending-migrations",
       module: module.name,
     });
