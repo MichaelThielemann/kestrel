@@ -102,9 +102,11 @@ function release(
   };
 }
 
+const isReapable = (pid: number): boolean =>
+  process.platform === "linux" && /\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
 const alive = ({ pid }: { pid: number }): boolean => {
   try {
-    return process.kill(pid, 0);
+    return process.kill(pid, 0) && !isReapable(pid);
   } catch {
     return false;
   }
