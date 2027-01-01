@@ -114,6 +114,11 @@ export interface Kestrel extends Introspection, StartFacts {
   usage: NonNullable<Introspection["usage"]>;
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
   start(): Promise<{ http?: AddressInfo }>;
+  /**
+   * Shuts the instance down, once: every call waits for the same shutdown and gets its outcome, so a caller may end
+   * the process when its own call settles. The `timeoutMs` of the first call is the deadline; a later one has no
+   * effect. A call while `start()` is under way waits for it first.
+   */
   stop(options?: StopOptions): Promise<StopResult>;
 }
 
@@ -945,8 +950,79 @@ export async function boot(input: BootInput): Promise<Kestrel> {
 
   let server: Server | undefined;
   const cronStoppers: Array<() => void> = [];
-  let quiesced = false;
+  let starting: Promise<unknown> | undefined;
+  let stopping: Promise<StopResult> | undefined;
   let torndown = false;
+
+  const startTriggers = async (): Promise<{ http?: AddressInfo }> => {
+    const started: { http?: AddressInfo } = {};
+    const background = input.localStart !== true;
+    if (!background)
+      logWarn(
+        logger,
+        "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up",
+        { hint: "unset KESTREL_LOCAL_START when this is the deployed app" },
+      );
+    if (background && events.length > 0 && eventHook?.triggers?.event)
+      stoppers.push({
+        module: eventHook.name,
+        stop: eventHook.triggers.event(instances.get(eventHook), events, run, logger),
+      });
+    if (background && crons.length > 0)
+      cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
+    const http = config.http;
+    if (http !== null) {
+      const listener = createHttpServer(routes, run, logger, {
+        maxBodyBytes: http.maxBodyBytes,
+        maxJsonBodyBytes: http.maxJsonBodyBytes,
+        maxBufferedBodyBytes: http.maxBufferedBodyBytes,
+        multipart: http.multipart,
+        trustProxy: http.trustProxy,
+        proxyHops: http.proxyHops,
+        ...(http.trustedHeader === undefined ? {} : { trustedHeader: http.trustedHeader }),
+        trustedProxies: http.trustedProxies,
+        allow: http.allow,
+        healthPath: http.healthPath,
+        health: introspection.health,
+        inlineTypes: http.inlineTypes,
+        timeouts: http.timeouts,
+        ...(http.corsOrigin === undefined ? {} : { corsOrigin: http.corsOrigin }),
+      });
+      started.http = await listen(listener, http.port, http.host);
+      server = listener;
+      logger.info(`http listening on ${started.http.address}:${started.http.port}`, { routes: routes.length });
+    }
+    return started;
+  };
+
+  const shutDown = async (options: StopOptions): Promise<StopResult> => {
+    quiesceAll(ordered, instances, logger);
+    for (const stop of cronStoppers.splice(0)) stop();
+    const deadline = Date.now() + (options.timeoutMs ?? config.shutdownTimeoutMs);
+    if (starting) await starting.catch(() => {});
+    let httpError: Error | undefined;
+    const s = server;
+    server = undefined;
+    let closing: Promise<void> | undefined;
+    if (s) {
+      closing = new Promise<void>((resolve, reject) => s.close((err) => (err ? reject(err) : resolve()))).catch(
+        (err: unknown) => {
+          httpError = err instanceof Error ? err : new Error(String(err));
+        },
+      );
+    }
+    let drained = await runs.drain(deadline - Date.now());
+    if (s && closing) {
+      drained = (await drainConnections(s, closing, deadline)) && drained;
+      s.closeAllConnections();
+      await closing;
+    }
+    detachAll(stoppers, logger);
+    torndown = true;
+    await teardownAll(ordered, instances, logger);
+    if (httpError) throw httpError;
+    return { drained };
+  };
 
   const kestrel: Kestrel = {
     config,
@@ -961,76 +1037,16 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     health: introspection.health,
     usage: introspection.usage,
     run,
-    async start() {
-      const started: { http?: AddressInfo } = {};
-      const background = input.localStart !== true;
-      if (!background)
-        logWarn(
-          logger,
-          "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up",
-          { hint: "unset KESTREL_LOCAL_START when this is the deployed app" },
-        );
-      if (background && events.length > 0 && eventHook?.triggers?.event)
-        stoppers.push({
-          module: eventHook.name,
-          stop: eventHook.triggers.event(instances.get(eventHook), events, run, logger),
-        });
-      if (background && crons.length > 0)
-        cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
-      const http = config.http;
-      if (http !== null) {
-        server = createHttpServer(routes, run, logger, {
-          maxBodyBytes: http.maxBodyBytes,
-          maxJsonBodyBytes: http.maxJsonBodyBytes,
-          maxBufferedBodyBytes: http.maxBufferedBodyBytes,
-          multipart: http.multipart,
-          trustProxy: http.trustProxy,
-          proxyHops: http.proxyHops,
-          ...(http.trustedHeader === undefined ? {} : { trustedHeader: http.trustedHeader }),
-          trustedProxies: http.trustedProxies,
-          allow: http.allow,
-          healthPath: http.healthPath,
-          health: introspection.health,
-          inlineTypes: http.inlineTypes,
-          timeouts: http.timeouts,
-          ...(http.corsOrigin === undefined ? {} : { corsOrigin: http.corsOrigin }),
-        });
-        started.http = await listen(server, http.port, http.host);
-        logger.info(`http listening on ${started.http.address}:${started.http.port}`, { routes: routes.length });
-      }
-      return started;
+    start() {
+      const attempt = startTriggers().finally(() => {
+        if (starting === attempt) starting = undefined;
+      });
+      starting = attempt;
+      return attempt;
     },
-    async stop(options: StopOptions = {}) {
-      if (!quiesced) {
-        quiesced = true;
-        quiesceAll(ordered, instances, logger);
-      }
-      for (const stop of cronStoppers.splice(0)) stop();
-      const deadline = Date.now() + (options.timeoutMs ?? config.shutdownTimeoutMs);
-      let httpError: Error | undefined;
-      const s = server;
-      server = undefined;
-      let closing: Promise<void> | undefined;
-      if (s) {
-        closing = new Promise<void>((resolve, reject) => s.close((err) => (err ? reject(err) : resolve()))).catch(
-          (err: unknown) => {
-            httpError = err instanceof Error ? err : new Error(String(err));
-          },
-        );
-      }
-      let drained = await runs.drain(deadline - Date.now());
-      if (s && closing) {
-        drained = (await drainConnections(s, closing, deadline)) && drained;
-        s.closeAllConnections();
-        await closing;
-      }
-      detachAll(stoppers, logger);
-      if (!torndown) {
-        torndown = true;
-        await teardownAll(ordered, instances, logger);
-      }
-      if (httpError) throw httpError;
-      return { drained };
+    stop(options: StopOptions = {}) {
+      stopping ??= shutDown(options);
+      return stopping;
     },
   };
   return kestrel;

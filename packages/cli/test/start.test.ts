@@ -28,6 +28,69 @@ function errorLine(stderr: string, message: string): Record<string, unknown> | u
     .find((line) => line.message === message);
 }
 
+function slowTeardownCopy(during = ""): string {
+  const dir = minimalCopy();
+  removeDir(join(dir, "pipelines"));
+  writeFileSync(
+    join(dir, "slow.ts"),
+    `import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { z } from ${JSON.stringify(import.meta.resolve("zod"))};
+export default defineModule({
+  name: "slow/teardown",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return {};
+  },
+  async teardown() {
+    process.stdout.write("teardown began\\n");
+    ${during}
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    process.stdout.write("teardown ended\\n");
+  },
+});
+`,
+  );
+  writeFileSync(
+    join(dir, "kestrel.config.ts"),
+    'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\nexport default defineConfig({ modules: [{ use: "./slow.ts", config: {} }], triggers: [], http: { port: 0 } });\n',
+  );
+  return dir;
+}
+
+describe("kestrel start and a second reason to end while it stops", { timeout: 180_000 }, () => {
+  it("finishes the teardown before it exits when the other signal follows", async () => {
+    const result = await startAndStop([], {
+      cwd: slowTeardownCopy(),
+      then: { marker: "teardown began", signal: "SIGINT" },
+    });
+    expect(result.started, result.stderr).toBe(true);
+    expect(result.stdout).toContain("teardown ended");
+    expect(result.code).toBe(0);
+  });
+
+  it("ends at once when the same signal is sent again", async () => {
+    const result = await startAndStop([], {
+      cwd: slowTeardownCopy(),
+      then: { marker: "teardown began", signal: "SIGTERM" },
+    });
+    expect(result.started, result.stderr).toBe(true);
+    expect(result.stdout).not.toContain("teardown ended");
+    expect(result.code).not.toBe(0);
+  });
+
+  it("finishes the teardown and exits with 1 when an error nobody handled is thrown meanwhile", async () => {
+    const result = await startAndStop([], {
+      cwd: slowTeardownCopy('setTimeout(() => { throw new Error("late failure"); }, 10);'),
+    });
+    expect(result.started, result.stderr).toBe(true);
+    expect(errorLine(result.stderr, "uncaughtException")).toMatchObject({ error: "late failure" });
+    expect(result.stdout).toContain("teardown ended");
+    expect(result.code).toBe(1);
+  });
+});
+
 describe("kestrel start loads the project's core and nothing else", { timeout: 180_000 }, () => {
   for (const [label, args, entry] of [
     ["without a command", [], undefined],

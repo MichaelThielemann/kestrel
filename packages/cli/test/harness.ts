@@ -125,7 +125,7 @@ export async function refusingAddress(): Promise<{ url: string; release: () => P
   return { url: `http://127.0.0.1:${holder.localPort ?? 0}`, release };
 }
 
-/** Starts a long-running CLI process, waits for `marker` on stdout, sends SIGTERM and returns the exit code and output. */
+/** Starts a long-running CLI process, waits for `marker` on stdout, sends SIGTERM and returns the exit code and output; `then` sends a second signal once its marker appears. */
 export function startAndStop(
   args: readonly string[],
   options: {
@@ -135,6 +135,7 @@ export function startAndStop(
     entry?: string;
     marker?: string;
     timeoutMs?: number;
+    then?: { marker: string; signal: NodeJS.Signals };
   },
 ): Promise<RunResult & { started: boolean }> {
   return new Promise((resolve) => {
@@ -146,12 +147,17 @@ export function startAndStop(
     let stdout = "";
     let stderr = "";
     let started = false;
+    let followedUp = false;
     const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 120_000);
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
       if (!started && stdout.includes(options.marker ?? "kestrel started")) {
         started = true;
         child.kill("SIGTERM");
+      }
+      if (!followedUp && options.then !== undefined && stdout.includes(options.then.marker)) {
+        followedUp = true;
+        child.kill(options.then.signal);
       }
     });
     child.stderr.on("data", (chunk: Buffer) => {

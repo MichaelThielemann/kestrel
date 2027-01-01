@@ -2561,6 +2561,7 @@ describe("boot", () => {
     await expect(kestrel.stop()).rejects.toThrow("close boom");
     expect(order).toEqual(["teardown/http"]);
     closeSpy.mockRestore();
+    kestrel = undefined;
   });
 
   it("tears down already-constructed modules when boot fails after the first successful setup", async () => {

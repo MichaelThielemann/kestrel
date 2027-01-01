@@ -49,6 +49,7 @@ function installFatalHandlers(core: ProjectCore, kestrel: Kestrel): void {
   Reflect.set(process, FATAL_HANDLERS, true);
   const fatal = (event: "unhandledRejection" | "uncaughtException") => (thrown: unknown) => {
     core.consoleLogger.error(event, thrownData(core, thrown));
+    process.exitCode = 1;
     const exit = () => process.exit(1);
     void kestrel.stop({ timeoutMs: FATAL_TIMEOUT_MS }).then(exit, exit);
   };
@@ -66,7 +67,7 @@ function installShutdown(core: ProjectCore, kestrel: Kestrel): void {
             signal,
             hint: "raise shutdownTimeoutMs, or split the pipeline that runs longer",
           });
-        process.exit(drained ? 0 : 1);
+        process.exit(drained ? (process.exitCode ?? 0) : 1);
       },
       (err: unknown) => {
         core.consoleLogger.error("shutdown failed", { signal, ...thrownData(core, err) });

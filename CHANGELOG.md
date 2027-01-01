@@ -2820,6 +2820,13 @@ section and later are checked against the rule reference.
   atomic group, which keeps the earlier plan when anything fails and leaves one plan. The boot warns of a pipeline that
   runs it outside one (`schedule-outside-atomic-group`); write the step as
   `{ atomic: ["workflow.schedule:<collection>?transition=<name>"] }`.
+- `core`, `cli`: a second `stop()` waits for the shutdown the first one started and gets the same outcome. It returned at
+  once with success while the modules were still being torn down, so `kestrel start` ended the process with exit code 0 when
+  a second signal or an unhandled error came during the shutdown, possibly in the middle of the last upload of
+  `replication-sqlite`, whose changes are then lost on a disk that does not survive the process. An unhandled error now
+  ends `kestrel start` with exit code 1 also then; the same signal sent twice still ends it at once. A `stop()` during
+  `start()` no longer leaves the server listening, and one after a `start()` that could not listen no longer fails.
+  Affected: up to 6.1.0.
 - `events-queue`: a stored event for a pipeline that no longer exists, after an update removed or renamed it, no longer holds
   up other events. The worker stopped at it, and the events it had fetched with it, up to `batch`, waited for
   `lockTtlSeconds` (300 s by default); the entry itself could end as dead with `process ended while the handler ran`. It is
