@@ -41,13 +41,8 @@ export function createTrash(rt: Runtime) {
       if (moved.value.unchanged) outcome.unchanged.push(id);
       outcome.ids.push(id);
       outcome.trashVersions[id] = moved.value.version;
-      const dropped = await rt.removal.dropCopy(moved.value.item);
-      if (isErr(dropped)) {
-        rt.uploads.noteFailure(outcome, "copyFailed", id, dropped.error);
-        continue;
-      }
-      const restoredMeanwhile = await rt.removal.writeCopy(id);
-      if (isErr(restoredMeanwhile)) rt.uploads.noteFailure(outcome, "copyFailed", id, restoredMeanwhile.error);
+      const settled = await rt.copies.settle(moved.value.item);
+      if (isErr(settled)) rt.uploads.noteFailure(outcome, "copyFailed", id, settled.error);
     }
     return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
   };
@@ -144,7 +139,7 @@ export function createTrash(rt: Runtime) {
       } else outcome.unchanged.push(id);
       outcome.ids.push(id);
       outcome.trashVersions[id] = version;
-      const copied = await rt.removal.writeCopy(id);
+      const copied = await rt.copies.settle(item);
       if (isErr(copied)) rt.uploads.noteFailure(outcome, "copyFailed", id, copied.error);
     }
     return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
@@ -208,21 +203,17 @@ export function createTrash(rt: Runtime) {
   };
 
   const purgeOne = async (id: string, outcome: PurgeOutcome): Promise<Result<void, MediaError>> => {
-    const ended = await db.updateMany(COLLECTION, { id, status: TRASHED }, { status: REMOVING });
-    if (isErr(ended)) return ended;
-    if (ended.value === 0) {
+    const deleted = await rt.holds.deleteItem(id, { only: [TRASHED, REMOVING] });
+    if (isErr(deleted)) return deleted;
+    if (!deleted.value) {
       const found = await db.findOne<MediaItem>(COLLECTION, { id });
       if (isErr(found)) return found;
-      if (found.value?.status !== REMOVING) {
-        outcome.skipped.push({
-          id,
-          reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found",
-        });
-        return ok();
-      }
+      outcome.skipped.push({
+        id,
+        reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found",
+      });
+      return ok();
     }
-    const removed = await rt.removal.removeItem(id);
-    if (isErr(removed)) return removed;
     outcome.ids.push(id);
     return ok();
   };

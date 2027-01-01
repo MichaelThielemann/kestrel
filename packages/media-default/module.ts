@@ -854,7 +854,7 @@ export default defineModule({
       errors: {
         400: `not exactly one file, an invalid provenance, ${AI_TOOL_TOO_LONG}, ${KEPT_FIELD}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\`)`,
         404: "not found or not ready",
-        409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)",
+        409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item was moved to the trash (`trashed`), deleted (`deleted`) or otherwise changed (`stale`) while it was replaced",
         413: "file exceeds maxBytes",
         415: 'type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)',
       },

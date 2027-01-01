@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { extname, resolve as resolvePath } from "node:path";
 import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { MediaFile, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
@@ -22,8 +23,10 @@ import {
   STORE_HINT,
   STRIPPABLE_TYPES,
   TRASHED,
+  UPDATE_ATTEMPTS,
   UPLOAD_STEPS,
 } from "./constants.ts";
+import type { MediaReason } from "./reasons.ts";
 import type { StripResult } from "./stripMetadata.ts";
 import { safeName } from "./names.ts";
 import { publishedFileOf } from "./publicNames.ts";
@@ -49,6 +52,19 @@ export function isLive(row: Readonly<Record<string, unknown>>): boolean {
 /** The `updatedAt` of a change made at `now` to an item whose last one was `stored`: always later, so two changes within one millisecond are two versions. */
 export function nextUpdatedAt(now: number, stored: number | null | undefined): number {
   return Math.max(now, (stored ?? 0) + 1);
+}
+
+/** The failure of a call that read an item again and again, because other calls changed it each time. */
+export function changedMeanwhile(id: string, what: string): MediaError {
+  return failure(
+    "TRANSIENT",
+    `media/default: ${what}, because other calls changed ${id} during each of ${UPDATE_ATTEMPTS} attempts`,
+    { details: { reason: "stale" satisfies MediaReason }, hint: "repeat the call once the others are done" },
+  );
+}
+
+export function sha256(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
 }
 
 export function transientOnly(error: KestrelError): MediaFilesError {

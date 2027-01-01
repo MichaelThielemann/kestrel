@@ -50,7 +50,7 @@ export function createLifecycle(rt: Runtime) {
     }
     for (const id of interrupted) {
       try {
-        const finished = await rt.removal.removeItem(id);
+        const finished = await rt.holds.deleteItem(id, { takeOver: true, only: [REMOVING] });
         if (isErr(finished))
           logger.error("media/default: could not finish an interrupted delete at start", {
             id,

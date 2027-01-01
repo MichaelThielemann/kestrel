@@ -101,7 +101,7 @@ export function createUpdating(rt: Runtime) {
       const existing = found.value;
       if (existing === null) return ok(null);
       if (existing.status === REMOVING) {
-        const finished = await rt.removal.removeItem(id);
+        const finished = await rt.holds.deleteItem(id, { only: [REMOVING] });
         return isErr(finished) ? finished : ok(null);
       }
       if (existing.status === TRASHED) return ok(null);

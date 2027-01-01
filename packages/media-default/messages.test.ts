@@ -417,7 +417,7 @@ describe("media/default: the log line of a store failure", () => {
   it("carries code, reason, cause and hint when an upload cannot be marked as failed", async () => {
     const w = await world();
     w.blobs.put = async () => err(failure("TRANSIENT", "store down"));
-    w.db.updateOne = async () =>
+    w.db.updateMany = async () =>
       err(
         failure("TRANSIENT", "could not write", {
           details: { reason: "storage-full" },

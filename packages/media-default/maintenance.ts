@@ -10,15 +10,15 @@ import type { Media, MediaError, MediaItem, MetadataStatus, StripStoredOutcome }
 import {
   COLLECTION,
   LEGACY_KEYS,
-  PUBLIC_COPY_HINT,
   READY,
+  REMOVING,
   SCAN_PAGE,
   STRIP_STORED_PAGE,
   STRIPPABLE_TYPES,
   UNSTRIPPABLE_TYPES,
 } from "./constants.ts";
-import { exportTargetPath, isReady } from "./helpers.ts";
-import { canonicalIdOf, publicTreeOf, publishedFileOf } from "./publicNames.ts";
+import { exportTargetPath, isReady, sha256 } from "./helpers.ts";
+import { canonicalIdOf, publicTreeOf } from "./publicNames.ts";
 
 export function createMaintenance(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale, writes } = rt.env;
@@ -56,7 +56,7 @@ export function createMaintenance(rt: Runtime) {
         if (isErr(stripped)) {
           if (stripped.error.code === "UNSUPPORTED") {
             const marked = await rt.rows.updateUnclaimed(
-              { id: item.id, ...READY, key: item.key },
+              { id: item.id, ...READY, key: item.key, checksum: item.checksum ?? { eq: null } },
               { metadataState: "uncleanable" },
             );
             if (isErr(marked)) return marked;
@@ -117,16 +117,23 @@ export function createMaintenance(rt: Runtime) {
     return ok({ pending: pending.value, uncleanable });
   };
 
-  const removeOrphans = async (keys: readonly string[]): Promise<{ deleted: number; failure: MediaError | null }> => {
+  const removeOrphans = async (
+    orphans: ReadonlyArray<readonly [key: string, id: string]>,
+  ): Promise<{ deleted: number; failure: MediaError | null }> => {
+    const keys = orphans.map(([key]) => key);
     const refused: string[] = [];
+    let taken = 0;
     let cause: MediaError | null = null;
     let tried = 0;
     const files = createEntryLoop<string, MediaError>({ writes, failed: async () => ok() });
-    for (const key of keys) {
+    for (const [key, id] of orphans) {
       tried += 1;
       const handled = await files.handle(key, async () => {
-        const removed = await blobs.remove(key);
-        if (!isErr(removed)) return removed;
+        const removed = await rt.holds.removeUnused(id, key);
+        if (!isErr(removed)) {
+          if (!removed.value) taken += 1;
+          return ok();
+        }
         logger.error("media/default: could not delete a file without a media item", {
           key,
           ...errorData(removed.error),
@@ -139,7 +146,7 @@ export function createMaintenance(rt: Runtime) {
       cause = handled.error;
       break;
     }
-    const deleted = tried - refused.length;
+    const deleted = tried - refused.length - taken;
     if (cause === null) return { deleted, failure: null };
     const untried = keys.length - tried;
     const message = `media/default: ${refused.length} of ${keys.length} files without a media item could not be deleted${untried === 0 ? "" : `, and ${untried} were not tried`}: ${cause.message}`;
@@ -173,11 +180,11 @@ export function createMaintenance(rt: Runtime) {
       return ok();
     });
     if (isErr(walked)) return walked;
-    const blobsWithoutRow = [...present]
+    const orphans = [...present]
       .filter(([, id]) => !storedIds.has(id))
-      .map(([key]) => key)
-      .sort();
-    const dropped = options.delete === true ? await removeOrphans(blobsWithoutRow) : { deleted: 0, failure: null };
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const blobsWithoutRow = orphans.map(([key]) => key);
+    const dropped = options.delete === true ? await removeOrphans(orphans) : { deleted: 0, failure: null };
     if (blobsWithoutRow.length > 0 || rowsWithoutBlob.length > 0) {
       logger.info("media/default: blobstore and media_items disagree", {
         blobsWithoutRow: blobsWithoutRow.length,
@@ -216,104 +223,80 @@ export function createMaintenance(rt: Runtime) {
     });
     const protect = new Set<string>();
     const expected = new Set<string>();
-    const removeCopyIfListed = async (key: string): Promise<Result<void, MediaError>> => {
+    const keepsBytes = async (item: MediaItem, key: string): Promise<Result<boolean, MediaError>> => {
+      const entry = depth1.get(key);
+      if (entry === undefined || entry.size !== item.size) return ok(false);
+      if (config.replaceOriginals !== true && (item.replaceClaim ?? null) === null) return ok(true);
+      const copy = await blobs.get(key);
+      if (isErr(copy)) return copy;
+      return ok(copy.value !== null && (item.replaceClaim ?? null) === null && sha256(copy.value) === item.checksum);
+    };
+    const current = async (visited: MediaItem): Promise<Result<MediaItem | null, MediaError>> => {
+      let item = visited;
+      if (item.status === "uploading") {
+        if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok(item);
+        const marked = await db.updateMany<MediaItem>(
+          COLLECTION,
+          { id: item.id, status: "uploading" },
+          { status: "failed", updatedAt: now() },
+        );
+        if (isErr(marked)) return marked;
+        if (marked.value === 1) item = { ...item, status: "failed" };
+        else {
+          const again = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
+          if (isErr(again) || again.value === null) return again;
+          item = again.value;
+        }
+      }
+      if (item.status !== "failed" && item.status !== REMOVING) return ok(item);
+      const key = rt.copies.keyOf(item);
+      if (item.status === REMOVING) {
+        if (rt.rows.claimed(item)) return ok(item);
+        const finished = await rt.holds.deleteAsRead(item);
+        if (isErr(finished)) return finished;
+      } else {
+        const droppedCopy = await blobs.remove(key);
+        if (isErr(droppedCopy)) return droppedCopy;
+        const droppedBlob = await blobs.remove(item.key);
+        if (isErr(droppedBlob)) return droppedBlob;
+      }
       if (depth1.delete(key)) removed += 1;
-      return blobs.remove(key);
+      return ok(null);
     };
     const processed = await rt.rows.eachItem({}, (visited) =>
       files.handle(visited.id, async () => {
-        let item = visited;
-        let status = item.status;
-        if (status === "uploading") {
-          if (now() - item.updatedAt < config.uploadStaleAfterMs) {
-            protect.add(item.id);
-            return ok();
-          }
-          const marked = await db.updateMany<MediaItem>(
-            COLLECTION,
-            { id: item.id, status: "uploading" },
-            { status: "failed", updatedAt: now() },
-          );
-          if (isErr(marked)) return marked;
-          if (marked.value === 1) status = "failed";
-          else {
-            const current = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-            if (isErr(current)) return current;
-            if (current.value === null) return ok();
-            item = current.value;
-            status = item.status;
-          }
-        }
-        if (status === "removing") {
-          const finished = await rt.removal.removeItem(item.id);
-          if (isErr(finished)) return finished;
-          if (depth1.delete(rt.locations.copyKey(item.id, publishedFileOf(item).name))) removed += 1;
+        const found = await current(visited);
+        if (isErr(found)) return found;
+        const item = found.value;
+        if (item === null) return ok();
+        if (!isReady(item)) {
+          if (item.status === "uploading" || item.status === REMOVING) protect.add(item.id);
           return ok();
         }
-        if (status === "failed") {
-          const droppedCopy = await removeCopyIfListed(rt.locations.copyKey(item.id, publishedFileOf(item).name));
-          if (isErr(droppedCopy)) return droppedCopy;
-          const droppedBlob = await blobs.remove(item.key);
-          if (isErr(droppedBlob)) return droppedBlob;
-          return ok();
-        }
-        if (!isReady({ status })) return ok();
-        const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
+        const key = rt.copies.keyOf(item);
         expected.add(key);
         if (rt.rows.claimed(item)) {
           protect.add(item.id);
           return ok();
         }
-        const entry = depth1.get(key);
-        if (entry !== undefined && entry.size === item.size) return ok();
-        const original = await blobs.get(item.key);
-        if (isErr(original)) return original;
-        if (original.value === null) {
-          const still = await rt.rows.readyRow(item.id);
-          if (isErr(still)) return still;
-          if (still.value === null) {
-            expected.delete(key);
-            return ok();
-          }
-          missing += 1;
-          logger.error(
-            `media/default: the original of ${item.id} is missing at ${item.key}, so its public copy was not written`,
-            { id: item.id, key: item.key, hint: PUBLIC_COPY_HINT },
-          );
-          return ok();
-        }
-        const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
-        if (isErr(put)) return put;
-        const reread = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-        if (isErr(reread)) return reread;
-        if (reread.value === null || !isReady(reread.value)) {
-          const undone = await blobs.remove(key);
-          if (isErr(undone)) return undone;
-          expected.delete(key);
-          return ok();
-        }
-        written += 1;
+        const kept = await keepsBytes(item, key);
+        if (isErr(kept)) return kept;
+        if (kept.value) return ok();
+        const settled = await rt.copies.settle(item);
+        if (isErr(settled)) return settled;
+        if (settled.value === "written") written += 1;
+        if (settled.value === "missing") missing += 1;
+        if (settled.value === "absent") expected.delete(key);
         return ok();
       }),
     );
     if (isErr(processed)) return processed;
     for (const [key, { id }] of depth1) {
       if (protect.has(id) || expected.has(key)) continue;
-      const owned = async (): Promise<Result<boolean, MediaError>> => {
-        const row = await rt.rows.readyRow(id);
-        if (isErr(row)) return row;
-        return ok(row.value !== null && rt.locations.copyKey(id, publishedFileOf(row.value).name) === key);
-      };
       const cleared = await files.handle(id, async () => {
-        const current = await owned();
-        if (isErr(current)) return current;
-        if (current.value) return ok();
-        const dropped = await blobs.remove(key);
+        const dropped = await rt.copies.drop(id, key);
         if (isErr(dropped)) return dropped;
-        const after = await owned();
-        if (isErr(after)) return after;
-        if (after.value) return rt.removal.writeCopy(id);
-        removed += 1;
+        if (dropped.value) removed += 1;
         return ok();
       });
       if (isErr(cleared)) return cleared;

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import {
   canonicalMediaType,
@@ -11,7 +11,7 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MoveFailures, PreparedUpload, Upload, UploadedFile } from "./types.ts";
-import { COLLECTION, PIXELS_HINT, READY, SVG } from "./constants.ts";
+import { COLLECTION, PIXELS_HINT, READY, REMOVING, SVG } from "./constants.ts";
 import {
   isReady,
   keyFor,
@@ -19,6 +19,7 @@ import {
   nextUpdatedAt,
   parseProvenance,
   safeFolder,
+  sha256,
   unstrippableMessage,
 } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
@@ -29,8 +30,6 @@ import { isShortened } from "./uploadedNames.ts";
 
 export function createUploads(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
-
-  const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
   const beingReplaced = (id: string) =>
     err(
@@ -81,44 +80,66 @@ export function createUploads(rt: Runtime) {
       if (item.metadataState === "cleaned" || item.metadataState === "clean")
         return ok({ copyError: null, changed: false });
       const marked = await rt.rows.updateUnclaimed(
-        { id: item.id, ...READY, key: item.key },
+        { id: item.id, ...READY, key: item.key, checksum: cleaned },
         { metadataState: "clean" },
       );
       return isErr(marked) ? marked : ok({ copyError: null, changed: false });
     }
-    const held = await rt.rows.claim(item);
+    const held = await rt.claims.claim(item);
     if (isErr(held)) return held;
     if (held.value === null) return beingReplaced(item.id);
     const claim = held.value;
-    let recorded = false;
-    try {
-      if (current !== cleaned) {
-        const rewritten = await blobs.put(item.key, stripped.data, { contentType: item.contentType });
-        if (isErr(rewritten)) return rewritten;
-      }
-      const origin = item.sourceChecksum ?? item.checksum ?? current;
-      const done = await claim.record({
-        size: stripped.data.byteLength,
-        checksum: cleaned,
-        sourceChecksum: origin === cleaned ? null : origin,
-        updatedAt: nextUpdatedAt(now(), item.updatedAt),
-        metadataState: "cleaned",
-      });
-      if (isErr(done)) return done;
-      if (done.value === 0)
-        return err(
-          failure(
-            "CONFLICT",
-            `media/default: ${item.id} changed while its metadata was removed, so the outcome was not recorded`,
-            { details: { reason: "stale" }, hint: "run media.stripStored again" },
+    const rewrite = async (): Promise<Result<void, MediaError>> => {
+      let written: { previous: Uint8Array | null } | null = null;
+      const giveUp = async <T>(outcome: T): Promise<T> => {
+        await claim.giveUp(written);
+        return outcome;
+      };
+      try {
+        if (current !== cleaned) {
+          const again = await blobs.get(item.key);
+          if (isErr(again)) return await giveUp(again);
+          const still = await claim.hold();
+          if (isErr(still)) return await giveUp(still);
+          if (still.value === null || !isReady(still.value) || again.value === null || sha256(again.value) !== current)
+            return await giveUp(beingReplaced(item.id));
+          written = { previous: again.value };
+          const rewritten = await blobs.put(item.key, stripped.data, { contentType: item.contentType });
+          if (isErr(rewritten)) return await giveUp(rewritten);
+        }
+        const origin = item.sourceChecksum ?? item.checksum ?? current;
+        const done = await claim.record({
+          size: stripped.data.byteLength,
+          checksum: cleaned,
+          sourceChecksum: origin === cleaned ? null : origin,
+          updatedAt: nextUpdatedAt(now(), item.updatedAt),
+          metadataState: "cleaned",
+        });
+        if (isErr(done)) return await giveUp(done);
+        if (done.value > 0) return ok();
+        return await giveUp(
+          err(
+            failure(
+              "CONFLICT",
+              `media/default: ${item.id} changed while its metadata was removed, so the outcome was not recorded`,
+              { details: { reason: "stale" }, hint: "run media.stripStored again" },
+            ),
           ),
         );
-      recorded = true;
-    } finally {
-      if (!recorded) await claim.release();
-    }
-    const copied = await rt.removal.writeCopy(item.id);
-    return ok({ copyError: isErr(copied) ? copied.error : null, changed: true });
+      } catch (cause) {
+        await giveUp(undefined);
+        throw cause;
+      }
+    };
+    const rewritten = await rewrite();
+    const copied = await rt.copies.settle(item);
+    if (!isErr(rewritten)) return ok({ copyError: isErr(copied) ? copied.error : null, changed: true });
+    if (isErr(copied))
+      logger.error(
+        `media/default: the public copy of ${item.id} could not be brought up to date: ${copied.error.message}`,
+        { id: item.id, ...errorData(copied.error), hint: "run media.syncPublic once the store answers again" },
+      );
+    return rewritten;
   };
 
   const noteFailure = (outcome: MoveFailures, list: keyof MoveFailures, id: string, error: MediaError): void => {
@@ -155,8 +176,8 @@ export function createUploads(rt: Runtime) {
     const stripped = stripImageMetadata(file.data);
     const stripping = config.stripImageMetadata !== false;
     const data = stripping && stripped.kind === "stripped" ? stripped.data : file.data;
-    const checksum = createHash("sha256").update(data).digest("hex");
-    const sent = data === file.data ? checksum : createHash("sha256").update(file.data).digest("hex");
+    const checksum = sha256(data);
+    const sent = data === file.data ? checksum : sha256(file.data);
     const filename = taken === undefined ? name : safeName(taken);
     const shortened = isShortened(
       taken === undefined ? correctUploadName(file.filename, contentType, sanitized) : correctFileName(taken),
@@ -189,10 +210,39 @@ export function createUploads(rt: Runtime) {
   const uploadUnderWay = (id: string): MediaError =>
     failure("TRANSIENT", `media/default: ${id} is still being uploaded`);
 
+  const beingDeleted = (id: string): MediaError =>
+    failure("TRANSIENT", `media/default: the files of an earlier item or upload with the id ${id} are being deleted`, {
+      details: { reason: "delete-in-progress" },
+      hint: "upload the file again once the delete is done",
+    });
+
   const idTaken = (id: string): MediaError =>
     failure("CONFLICT", `media/default: ${id} already exists`, {
       details: { collection: COLLECTION, reason: "exists" },
     });
+
+  const finishDelete = async (id: string): Promise<Result<void, MediaError>> => {
+    const row = await db.findOne<MediaItem>(COLLECTION, { id });
+    if (isErr(row)) return row;
+    if (row.value?.status !== REMOVING && row.value?.status !== "failed") return ok();
+    if (rt.rows.claimed(row.value)) return err(beingDeleted(id));
+    if (row.value.status !== REMOVING) return ok();
+    const deleted = await rt.holds.deleteAsRead(row.value);
+    if (isErr(deleted)) return deleted;
+    return deleted.value ? ok() : err(beingDeleted(id));
+  };
+
+  const undoUpload = async (id: string, key: string, name: string): Promise<void> => {
+    const keys = [...(config.publicCopy === undefined ? [] : [rt.locations.copyKey(id, name)]), key];
+    const withdrawn = await rt.holds.withdraw(id, keys);
+    if (isErr(withdrawn))
+      logger.error(`media/default: could not remove the files of the abandoned upload ${id}`, {
+        id,
+        key,
+        ...errorData(withdrawn.error),
+        hint: "run media.reconcileDelete and media.syncPublic once the store answers again",
+      });
+  };
 
   const storeUpload = async (
     prepared: PreparedUpload,
@@ -214,9 +264,11 @@ export function createUploads(rt: Runtime) {
       checksum,
       sent,
     } = prepared;
-    const released = await rt.locations.releaseFailed(location);
+    const released = await rt.locations.releaseFailed(location, givenId);
     if (isErr(released)) return released;
     if (givenId !== undefined) {
+      const finished = await finishDelete(givenId);
+      if (isErr(finished)) return finished;
       const byId = await db.findOne<Document>(COLLECTION, { id: givenId });
       if (isErr(byId)) return byId;
       if (byId.value !== null) {
@@ -259,6 +311,7 @@ export function createUploads(rt: Runtime) {
     const id = givenId ?? randomUUID();
     const key = rt.locations.idKey(id, name);
     const at = now();
+    const own = randomUUID();
     const folderReady = await rt.locations.ensureFolder(prepared.folder);
     if (isErr(folderReady)) return folderReady;
     const metadataState = metadataStateOf(stripping, stripped, essence, file.data);
@@ -284,6 +337,7 @@ export function createUploads(rt: Runtime) {
       textOrigin: {},
       svgSanitized: sanitized,
       metadataState,
+      replaceClaim: own,
     });
     if (isErr(created))
       return created.error.code !== "CONFLICT"
@@ -291,11 +345,19 @@ export function createUploads(rt: Runtime) {
         : givenId !== undefined && created.error.details?.field !== "location"
           ? err(idTaken(givenId))
           : err(rt.locations.locationConflict(location, shortened));
-    const stored = await blobs.put(key, data, { contentType });
-    if (isErr(stored)) {
-      const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
+    const giveUp = async (): Promise<void> => {
+      const marked = await db.updateMany<Document>(
+        COLLECTION,
+        { id, status: "uploading", replaceClaim: own },
+        { status: "failed", updatedAt: now(), replaceClaim: null },
+      );
       if (isErr(marked))
         logger.error(`media/default: could not mark ${id} as failed`, { id, key, ...errorData(marked.error) });
+      await undoUpload(id, key, name);
+    };
+    const stored = await blobs.put(key, data, { contentType });
+    if (isErr(stored)) {
+      await giveUp();
       return stored;
     }
     if (config.publicCopy !== undefined) {
@@ -303,43 +365,19 @@ export function createUploads(rt: Runtime) {
         contentType: rt.locations.publishedTypeOf({ id, key, contentType, svgSanitized: sanitized }),
       });
       if (isErr(copied)) {
-        const removedBlob = await blobs.remove(key);
-        if (isErr(removedBlob))
-          logger.error(`media/default: could not delete blob ${key} after a failed public copy`, {
-            id,
-            key,
-            ...errorData(removedBlob.error),
-          });
-        const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
-        if (isErr(marked))
-          logger.error(`media/default: could not mark ${id} as failed`, { id, key, ...errorData(marked.error) });
+        await giveUp();
         return copied;
       }
     }
     const readyAt = now();
     const ready = await db.updateMany<Document>(
       COLLECTION,
-      { id, status: "uploading" },
-      { status: "ready", updatedAt: readyAt },
+      { id, status: "uploading", replaceClaim: own },
+      { status: "ready", updatedAt: readyAt, replaceClaim: null },
     );
     if (isErr(ready)) return ready;
     if (ready.value === 0) {
-      if (config.publicCopy !== undefined) {
-        const droppedCopy = await blobs.remove(rt.locations.copyKey(id, name));
-        if (isErr(droppedCopy))
-          logger.error(`media/default: could not delete the copy of abandoned upload ${id}`, {
-            id,
-            key,
-            ...errorData(droppedCopy.error),
-          });
-      }
-      const droppedBlob = await blobs.remove(key);
-      if (isErr(droppedBlob))
-        logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, {
-          id,
-          key,
-          ...errorData(droppedBlob.error),
-        });
+      await undoUpload(id, key, name);
       return err(
         failure(
           "TRANSIENT",
@@ -358,10 +396,20 @@ export function createUploads(rt: Runtime) {
           hint: 'save or export it again as JPEG, PNG, WebP or GIF and upload that; with unstrippableImages "reject" such a file is refused',
         },
       );
-    return ok({
-      item: rt.rows.resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale),
-      created: true,
-    });
+    const item = rt.rows.resolveWith(
+      { ...created.value, status: "ready", updatedAt: readyAt, replaceClaim: null },
+      fallbackLocale,
+    );
+    if (givenId !== undefined) {
+      const settled = await rt.copies.settle(item, { checksum, data });
+      if (isErr(settled))
+        logger.error(`media/default: could not check the public copy of ${id} after its import`, {
+          id,
+          ...errorData(settled.error),
+          hint: "run media.syncPublic once the store answers again",
+        });
+    }
+    return ok({ item, created: true });
   };
 
   const prepareNew = async (

@@ -1,6 +1,9 @@
 import type { Env, State } from "./env.ts";
 import { createRows } from "./rows.ts";
 import { createLocations } from "./locations.ts";
+import { createClaims } from "./claims.ts";
+import { createHolds } from "./holds.ts";
+import { createCopies } from "./copies.ts";
 import { createRemoval } from "./removal.ts";
 import { createUploads } from "./uploads.ts";
 import { createReplace } from "./replace.ts";
@@ -17,6 +20,9 @@ export class Runtime {
   readonly state: State;
   readonly rows: ReturnType<typeof createRows>;
   readonly locations: ReturnType<typeof createLocations>;
+  readonly claims: ReturnType<typeof createClaims>;
+  readonly holds: ReturnType<typeof createHolds>;
+  readonly copies: ReturnType<typeof createCopies>;
   readonly removal: ReturnType<typeof createRemoval>;
   readonly uploads: ReturnType<typeof createUploads>;
   readonly replacement: ReturnType<typeof createReplace>;
@@ -32,6 +38,9 @@ export class Runtime {
     this.state = prepared.state;
     this.rows = createRows(this);
     this.locations = createLocations(this);
+    this.claims = createClaims(this);
+    this.holds = createHolds(this);
+    this.copies = createCopies(this);
     this.removal = createRemoval(this);
     this.uploads = createUploads(this);
     this.replacement = createReplace(this);

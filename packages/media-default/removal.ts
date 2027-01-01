@@ -1,117 +1,20 @@
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem } from "./types.ts";
-import {
-  COLLECTION,
-  LIVE,
-  MAX_SUFFIX,
-  PUBLIC_COPY_HINT,
-  READY,
-  REMOVING,
-  TRASHED,
-  UPDATE_ATTEMPTS,
-} from "./constants.ts";
+import { COLLECTION, LIVE, MAX_SUFFIX, READY, REMOVING, TRASHED, UPDATE_ATTEMPTS } from "./constants.ts";
 import { isReady, keyFor, nextUpdatedAt } from "./helpers.ts";
 import { suffixedName } from "./nameLength.ts";
-import { publicTreeOf, publishedFileOf } from "./publicNames.ts";
 
 export function createRemoval(rt: Runtime) {
-  const { config, blobs, db, logger, now } = rt.env;
-
-  const sweep = async (id: string): Promise<Result<void, MediaError>> => {
-    if (config.publicCopy !== undefined) {
-      const treePrefix = `${publicTreeOf(config)}${id}/`;
-      const listedCopy = await blobs.list(treePrefix);
-      if (isErr(listedCopy)) return listedCopy;
-      for (const info of listedCopy.value) {
-        if (info.key.slice(treePrefix.length).includes("/")) continue;
-        const removed = await blobs.remove(info.key);
-        if (isErr(removed)) return removed;
-      }
-    }
-    const privatePrefix = `${config.prefix}${id}/`;
-    const listedBlob = await blobs.list(privatePrefix);
-    if (isErr(listedBlob)) return listedBlob;
-    for (const info of listedBlob.value) {
-      const removed = await blobs.remove(info.key);
-      if (isErr(removed)) return removed;
-    }
-    return ok();
-  };
+  const { db, now } = rt.env;
 
   const removeItem = async (id: string): Promise<Result<void, MediaError>> => {
-    const found = await db.findOne<MediaItem>(COLLECTION, { id });
-    if (isErr(found)) return found;
-    if (found.value !== null) {
-      const item = found.value;
-      if (item.status !== REMOVING) {
-        const ended = await db.updateMany(COLLECTION, { id }, { status: REMOVING });
-        if (isErr(ended)) return ended;
-      }
-      if (config.publicCopy !== undefined) {
-        const droppedCopy = await blobs.remove(rt.locations.copyKey(id, publishedFileOf(item).name));
-        if (isErr(droppedCopy)) return droppedCopy;
-      }
-      const droppedBlob = await blobs.remove(item.key);
-      if (isErr(droppedBlob)) return droppedBlob;
-      const deleted = await db.deleteOne(COLLECTION, id);
-      if (isErr(deleted)) return deleted;
-    }
-    const swept = await sweep(id);
-    if (isErr(swept)) {
-      const data = errorData(swept.error);
-      logger.error(
-        `media/default: ${id} is deleted, but files left under its id could not be removed: ${swept.error.message}`,
-        {
-          id,
-          ...data,
-          hint: `${data.hint ?? "remove the cause in the blob store"}, then run media.reconcileDelete and media.syncPublic`,
-        },
-      );
-    }
+    const deleted = await rt.holds.deleteItem(id);
+    if (isErr(deleted)) return deleted;
+    if (deleted.value) return ok();
+    rt.holds.logLeft(id, await rt.holds.clearUnused(id));
     return ok();
-  };
-
-  const dropCopy = async (item: MediaItem): Promise<Result<void, MediaError>> => {
-    if (config.publicCopy === undefined) return ok();
-    return blobs.remove(rt.locations.copyKey(item.id, publishedFileOf(item).name));
-  };
-
-  const writeCopy = async (id: string): Promise<Result<void, MediaError>> => {
-    if (config.publicCopy === undefined) return ok();
-    const row = await rt.rows.readyRow(id);
-    if (isErr(row) || row.value === null) return isErr(row) ? row : ok();
-    const item = row.value;
-    if (rt.rows.claimed(item))
-      return err(
-        failure("CONFLICT", `media/default: ${id} is being replaced, which writes its public copy`, {
-          details: { reason: "replace-in-progress" },
-        }),
-      );
-    const original = await blobs.get(item.key);
-    if (isErr(original)) return original;
-    if (original.value === null) {
-      logger.error(
-        `media/default: the original of ${item.id} is missing at ${item.key}, so its public copy was not written`,
-        { id: item.id, key: item.key, hint: PUBLIC_COPY_HINT },
-      );
-      return ok();
-    }
-    const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
-    const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
-    if (isErr(put)) return put;
-    const still = await rt.rows.readyRow(id);
-    if (isErr(still)) return still;
-    if (still.value === null) return blobs.remove(key);
-    return rt.rows.claimed(still.value)
-      ? err(
-          failure("CONFLICT", `media/default: ${id} began to be replaced while its public copy was written`, {
-            details: { reason: "replace-in-progress" },
-          }),
-        )
-      : ok();
   };
 
   const bringBackInto = async (
@@ -240,11 +143,11 @@ export function createRemoval(rt: Runtime) {
         present.push(item);
         continue;
       }
-      const finished = await removeItem(item.id);
+      const finished = await rt.holds.deleteItem(item.id, { only: [REMOVING] });
       if (isErr(finished)) return finished;
     }
     return ok(present);
   };
 
-  return { removeItem, dropCopy, writeCopy, bringBack, trashOne, moveToFolder, finishRemoving };
+  return { removeItem, bringBack, trashOne, moveToFolder, finishRemoving };
 }

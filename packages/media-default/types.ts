@@ -62,7 +62,7 @@ export interface MediaItem extends Document {
   trashVersion: number | null;
   /** Whether the stored bytes of a JPEG, PNG, WebP or GIF, or of a format whose metadata cannot be removed, are free of metadata; `null` for every other type. */
   metadataState?: MetadataState | null;
-  /** The holder of the claim `media.replace` has on the row while it writes the new bytes; `null` when none is held. */
+  /** The holder of the claim a call has on the row while it overwrites or deletes the bytes; `null` when none is held. One that is left with a lapsed or missing `replaceUntil` says that the call did not finish, so the stored bytes may not be those of `checksum`. */
   replaceClaim?: string | null;
   /** When the claim lapses, so that a process that stopped cannot hold the row for good; `null` when none is held. */
   replaceUntil?: number | null;
@@ -79,12 +79,12 @@ export interface MetadataStatus {
 
 /** The claim a process holds on a media row while it rewrites the bytes of the item. */
 export interface RowClaim {
-  /** Whether the claim is still this holder's, which it stops being once it lapses and another process takes the row. */
-  owns(): Promise<boolean>;
+  /** The row as it is now, or `null` once the claim is no longer this holder's, because it lapsed and another call took the row, or the item was deleted. A claim that is about to lapse is prolonged. An `Err` says nothing about who holds the row. */
+  hold(): Promise<Result<MediaItem | null, MediaError>>;
   /** Writes `patch` to the row and lifts the claim in the same update; 0 when the row changed or the claim is no longer the holder's. */
   record(patch: Record<string, unknown>): Promise<Result<number, MediaError>>;
-  /** Lifts the claim without recording anything, after a failed write; does nothing when it is no longer the holder's. */
-  release(): Promise<void>;
+  /** Lifts the claim without recording anything. `written` holds the bytes that were there before the holder overwrote the original, and puts them back; `null` when it wrote nothing. When the original cannot be put back, the row keeps a lapsed claim, which says that its `checksum` may not be that of the stored bytes. */
+  giveUp(written: { previous: Uint8Array | null } | null): Promise<void>;
 }
 
 /** The item's public shape: no storage key, checksum, status or location. */

@@ -1,13 +1,11 @@
-import { randomUUID } from "node:crypto";
 import type { MediaFile, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { mediaTypeAllowed } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
-import type { MediaError, MediaItem, RowClaim, Texts } from "./types.ts";
+import type { MediaError, MediaItem, Texts } from "./types.ts";
 import {
   COLLECTION,
   FOLDERS,
@@ -230,53 +228,9 @@ export function createRows(rt: Runtime) {
     return ok(0);
   };
 
-  const claim = async (item: MediaItem): Promise<Result<RowClaim | null, MediaError>> => {
-    if (claimed(item)) return ok(null);
-    const token = randomUUID();
-    const guard = {
-      id: item.id,
-      ...READY,
-      key: item.key,
-      checksum: item.checksum ?? { eq: null },
-      updatedAt: { eq: item.updatedAt ?? null },
-    };
-    const taken = await db.updateMany<Document>(
-      COLLECTION,
-      { ...guard, replaceClaim: { eq: item.replaceClaim ?? null }, replaceUntil: { eq: item.replaceUntil ?? null } },
-      { replaceClaim: token, replaceUntil: now() + config.uploadStaleAfterMs },
-    );
-    if (isErr(taken)) return taken;
-    if (taken.value === 0) return ok(null);
-    return ok({
-      owns: async () => {
-        const found = await db.findOne<Document>(COLLECTION, { id: item.id, replaceClaim: token });
-        return !isErr(found) && found.value !== null;
-      },
-      record: (patch) =>
-        db.updateMany<Document>(
-          COLLECTION,
-          { ...guard, replaceClaim: { eq: token } },
-          { ...patch, replaceClaim: null, replaceUntil: null },
-        ),
-      release: async () => {
-        const released = await db.updateMany<Document>(
-          COLLECTION,
-          { id: item.id, replaceClaim: token },
-          { replaceClaim: null, replaceUntil: null },
-        );
-        if (isErr(released))
-          logger.error(`media/default: could not release the claim on ${item.id}`, {
-            id: item.id,
-            ...errorData(released.error),
-          });
-      },
-    });
-  };
-
   return {
     claimed,
     updateUnclaimed,
-    claim,
     eachRow,
     eachItem,
     unmarked,

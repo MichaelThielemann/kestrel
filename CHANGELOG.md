@@ -2865,6 +2865,24 @@ section and later are checked against the rule reference.
   same holds for any run that throws. A worker that stops early for another reason hands the events it had not run back at
   once, also one whose claim or start the database stored without the answer arriving; such a start counted as an attempt
   that ended the process. Affected: up to 6.1.0.
+- `media-default`: a `media.replace` that fails puts the earlier file back also when the database does not answer at that
+  moment. A failed read of its claim counted as a claim of somebody else: the new file stayed behind the old row, which
+  no run repaired, and the answer was the `CONFLICT` of a change that had not happened. The answer is now the failure
+  itself. An earlier file that cannot be put back is logged with its key, and the row keeps a mark until the file is sent
+  again.
+- `media-default`: a file that is moved to the trash or deleted while `media.replace` runs has no public copy afterwards.
+  The replacement could write the public file, and after a delete also the original, when the other request had already
+  removed it, so a file somebody had taken offline stayed public. The same held for `media.stripStored`, and a `media.purge`
+  could delete an item that was restored at that moment. `media.replace` names the cause with `details.reason` `trashed` or
+  `deleted`.
+- `media-default`: a public copy that holds the earlier file after a `media.restore` and a `media.replace` at the same time is
+  put right by both, and `media.syncPublic` recognises it also when both files have the same size. With `replaceOriginals` it
+  reads every public copy to compare the checksum, which takes one `get` of the blob store for each file in a run;
+  without the option it reads none. Projects that had `replaceOriginals` on and switched it off run it once with the option on.
+- `media-default`: a second delete of an item and a `media.uploadWithId` under its id are refused with 503 and
+  `details.reason` `delete-in-progress` while a delete removes its files. Both went on, and the first delete could then
+  remove the file of the new item. A delete that a crash interrupted is finished at the next start, as before, or by
+  `media.syncPublic` after `uploadStaleAfterMs`.
 - `validate-jsonschema`, `contracts`: a link or a picture in a text with HTML keeps an address with white space in front of its
   first colon, such as `Prices 2024: List.pdf`. A save removed it without naming it, although it has no scheme and leads
   to a file beside the page. The first white space is now stored as a percent code, `Prices%202024: List.pdf`, which leads

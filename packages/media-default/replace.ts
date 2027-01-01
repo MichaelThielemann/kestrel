@@ -1,18 +1,66 @@
 import { extname } from "node:path";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { err, failure, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaItem } from "./types.ts";
-import { metadataStateOf, nextUpdatedAt, parseProvenance, unstrippableMessage } from "./helpers.ts";
-import { PIXELS_HINT } from "./constants.ts";
+import type { Media, MediaError, MediaItem } from "./types.ts";
+import { isReady, metadataStateOf, nextUpdatedAt, parseProvenance, sha256, unstrippableMessage } from "./helpers.ts";
+import { COLLECTION, PIXELS_HINT, REMOVING, TRASHED } from "./constants.ts";
 import { imageSize } from "./imageSize.ts";
 import { publishedFileOf, urlNameOf } from "./publicNames.ts";
+import type { MediaReason } from "./reasons.ts";
 
 export function createReplace(rt: Runtime) {
-  const { config, blobs, logger, now, fallbackLocale } = rt.env;
+  const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
 
   const publishedExtensionOf = (item: Pick<MediaItem, "key">): string => extname(urlNameOf(item.key)).slice(1);
+
+  const settleCopy = async (item: MediaItem, bytes?: { checksum: string; data: Uint8Array }): Promise<void> => {
+    const settled = await rt.copies.settle(item, bytes);
+    if (!isErr(settled)) return;
+    const data = errorData(settled.error);
+    logger.error(
+      `media/default: the public copy of ${item.id} could not be brought up to date after a replacement: ${settled.error.message}`,
+      { id: item.id, ...data, hint: `${data.hint ?? "remove the cause"}, then run media.syncPublic` },
+    );
+  };
+
+  const settledAs = async (item: MediaItem): Promise<Result<boolean, MediaError>> => {
+    const stored = await blobs.get(item.key);
+    if (isErr(stored)) return stored;
+    if (stored.value === null || sha256(stored.value) !== item.checksum) return ok(false);
+    const settled = await rt.copies.settle(item);
+    if (isErr(settled)) return settled;
+    const after = await rt.rows.readyRow(item.id);
+    if (isErr(after)) return after;
+    return ok(after.value?.checksum === item.checksum && (after.value.replaceClaim ?? null) === null);
+  };
+
+  const whyLost = async (id: string): Promise<MediaError> => {
+    const found = await db.findOne<MediaItem>(COLLECTION, { id });
+    if (isErr(found)) return found.error;
+    const status = found.value?.status;
+    const [reason, what, hint]: [MediaReason, string, string] =
+      status === undefined || status === REMOVING
+        ? ["deleted", "was deleted", "upload the file as a new item"]
+        : status === TRASHED
+          ? ["trashed", "was moved to the trash", "restore the item, then replace its file again"]
+          : found.value !== null && rt.rows.claimed(found.value)
+            ? [
+                "replace-in-progress",
+                "was taken over by another replacement",
+                "look which file the item holds then, and replace it again if it is not the wanted one",
+              ]
+            : ["stale", "changed", "replace the file again"];
+    return failure(
+      "CONFLICT",
+      `media/default: ${id} ${what} while its file was replaced, so the replacement was not recorded`,
+      {
+        details: { reason },
+        hint,
+      },
+    );
+  };
 
   const replace: Media["replace"] = async (id, file, provenance, svgSanitized = false) => {
     if (config.replaceOriginals !== true)
@@ -39,8 +87,13 @@ export function createReplace(rt: Runtime) {
         ),
       );
     }
-    if ((item.checksum !== null && [checksum, sent].includes(item.checksum)) || item.sourceChecksum === sent)
-      return ok({ item, replaced: false });
+    const sameFile =
+      (item.checksum !== null && [checksum, sent].includes(item.checksum)) || item.sourceChecksum === sent;
+    if (sameFile && (item.replaceClaim ?? null) === null) {
+      const current = await settledAs(item);
+      if (isErr(current)) return current;
+      if (current.value) return ok({ item, replaced: false });
+    }
     if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
       if (refusal !== null)
@@ -60,7 +113,7 @@ export function createReplace(rt: Runtime) {
     const parsedProvenance = parseProvenance(provenance);
     if (isErr(parsedProvenance)) return parsedProvenance;
     const stored = row.value;
-    const taken = await rt.rows.claim(stored);
+    const taken = await rt.claims.claim(stored);
     if (isErr(taken)) return taken;
     const claim = taken.value;
     if (claim === null)
@@ -69,77 +122,57 @@ export function createReplace(rt: Runtime) {
           details: { reason: "replace-in-progress" },
         }),
       );
-    const targets = [{ key: item.key, type: contentType, previousType: item.contentType }];
-    if (config.publicCopy !== undefined) {
-      const copyKey = rt.locations.copyKey(id, publishedFileOf(item).name);
-      targets.push({
-        key: copyKey,
-        type: rt.locations.publishedTypeOf({ id, key: item.key, contentType, svgSanitized: sanitized }),
-        previousType: rt.locations.publishedTypeOf(item),
-      });
-    }
-    const written: Array<{ key: string; previous: Uint8Array | null; previousType: string }> = [];
-    const rollBack = async <T>(outcome: T): Promise<T> => {
-      if (!(await claim.owns())) return outcome;
-      for (const { key, previous, previousType } of written.reverse()) {
-        const restored =
-          previous === null ? await blobs.remove(key) : await blobs.put(key, previous, { contentType: previousType });
-        if (isErr(restored))
-          logger.error(`media/default: could not restore ${key} after a failed replacement of ${id}`, {
-            id,
-            key,
-            ...errorData(restored.error),
-          });
-      }
+    let written: { previous: Uint8Array | null } | null = null;
+    const giveUp = async <T>(outcome: T): Promise<T> => {
+      await claim.giveUp(written);
+      await settleCopy(stored);
       return outcome;
     };
-    let recorded = false;
+    const lost = async (): Promise<Result<never, MediaError>> => {
+      await giveUp(undefined);
+      return err(await whyLost(id));
+    };
+    const patch = {
+      size: data.byteLength,
+      checksum,
+      sourceChecksum: sent === checksum ? null : sent,
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+      metadataState: metadataStateOf(stripping, stripped, essence, file.data),
+      provenance: parsedProvenance.value,
+      updatedAt: nextUpdatedAt(now(), stored.updatedAt),
+    };
     try {
-      for (const { key, type, previousType } of targets) {
-        if (!(await claim.owns()))
-          return err(
-            failure(
-              "CONFLICT",
-              `media/default: the claim on ${id} was lost while its file was replaced, so the replacement stopped before it was recorded`,
-              { details: { reason: "replace-in-progress" } },
-            ),
-          );
-        const previous = await blobs.get(key);
-        if (isErr(previous)) return await rollBack(previous);
-        written.push({ key, previous: previous.value, previousType });
-        const put = await blobs.put(key, data, { contentType: type });
-        if (isErr(put)) return await rollBack(put);
+      const previous = await blobs.get(item.key);
+      if (isErr(previous)) return await giveUp(previous);
+      const before = await claim.hold();
+      if (isErr(before)) return await giveUp(before);
+      if (before.value === null || !isReady(before.value)) return await lost();
+      written = { previous: previous.value };
+      const put = await blobs.put(item.key, data, { contentType });
+      if (isErr(put)) return await giveUp(put);
+      if (config.publicCopy !== undefined) {
+        const still = await claim.hold();
+        if (isErr(still)) return await giveUp(still);
+        if (still.value === null || !isReady(still.value)) return await lost();
+        const published = { id, key: item.key, contentType, svgSanitized: sanitized };
+        const copied = await blobs.put(rt.copies.keyOf(item), data, {
+          contentType: rt.locations.publishedTypeOf(published),
+        });
+        if (isErr(copied)) return await giveUp(copied);
       }
-      const patch = {
-        size: data.byteLength,
-        checksum,
-        sourceChecksum: sent === checksum ? null : sent,
-        width: size?.width ?? null,
-        height: size?.height ?? null,
-        metadataState: metadataStateOf(stripping, stripped, essence, file.data),
-        provenance: parsedProvenance.value,
-        updatedAt: nextUpdatedAt(now(), stored.updatedAt),
-      };
       const done = await claim.record(patch);
-      if (isErr(done)) return await rollBack(done);
-      if (done.value === 0)
-        return await rollBack(
-          err(
-            failure(
-              "CONFLICT",
-              `media/default: ${id} changed while its file was replaced, so the replacement was not recorded`,
-              { details: { reason: "stale" } },
-            ),
-          ),
-        );
-      recorded = true;
-      return ok({
-        item: rt.rows.resolveWith({ ...row.value, ...patch, replaceClaim: null, replaceUntil: null }, fallbackLocale),
-        replaced: true,
-      });
-    } finally {
-      if (!recorded) await claim.release();
+      if (isErr(done)) return await giveUp(done);
+      if (done.value === 0) return await lost();
+    } catch (cause) {
+      await giveUp(undefined);
+      throw cause;
     }
+    await settleCopy(stored, { checksum, data });
+    return ok({
+      item: rt.rows.resolveWith({ ...stored, ...patch, replaceClaim: null, replaceUntil: null }, fallbackLocale),
+      replaced: true,
+    });
   };
 
   return { replace };

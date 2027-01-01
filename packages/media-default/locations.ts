@@ -10,7 +10,7 @@ import { copyKeyOf, publishedFileOf, urlNameOf } from "./publicNames.ts";
 import type { MediaReason } from "./reasons.ts";
 
 export function createLocations(rt: Runtime) {
-  const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
+  const { config, db, logger, now, fallbackLocale } = rt.env;
 
   const idKey = (id: string, name: string): string => `${config.prefix}${id}/${name}`;
 
@@ -82,29 +82,28 @@ export function createLocations(rt: Runtime) {
       : err(locationConflict(location, shortened));
   };
 
-  const releaseFailed = async (location: string): Promise<Result<void, MediaError>> => {
+  const releaseFailed = async (location: string, givenId?: string): Promise<Result<void, MediaError>> => {
     const row = await db.findOne<MediaItem>(COLLECTION, { location });
     if (isErr(row)) return row;
     if (row.value === null) return ok();
     const item = row.value;
-    if (item.status === REMOVING) return rt.removal.removeItem(item.id);
-    if (item.status === "uploading") {
-      if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok();
-      const abandoned = await db.updateMany<MediaItem>(
+    if (item.status === REMOVING) {
+      if (!rt.rows.claimed(item)) {
+        const finished = await rt.holds.deleteAsRead(item);
+        return isErr(finished) ? finished : ok();
+      }
+      const freed = await db.updateMany<Document>(
         COLLECTION,
-        { id: item.id, status: "uploading" },
-        { status: "failed", updatedAt: now() },
+        { id: item.id, status: REMOVING, location },
+        { location: null },
       );
-      if (isErr(abandoned)) return abandoned;
-      if (abandoned.value === 0) return ok();
-    } else if (item.status !== "failed") return ok();
-    if (config.publicCopy !== undefined) {
-      const droppedCopy = await blobs.remove(copyKey(item.id, publishedFileOf(item).name));
-      if (isErr(droppedCopy)) return droppedCopy;
+      return isErr(freed) ? freed : ok();
     }
-    const droppedBlob = await blobs.remove(item.key);
-    if (isErr(droppedBlob)) return droppedBlob;
-    return db.deleteOne(COLLECTION, item.id);
+    const abandoned = item.status === "uploading" && now() - item.updatedAt >= config.uploadStaleAfterMs;
+    if (!abandoned && item.status !== "failed") return ok();
+    if (item.id === givenId && rt.rows.claimed(item)) return ok();
+    const deleted = await rt.holds.deleteAsRead(item);
+    return isErr(deleted) ? deleted : ok();
   };
 
   const ensureFolder = async (path: string): Promise<Result<void, MediaError>> => {
