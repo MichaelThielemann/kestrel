@@ -2,6 +2,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OpsError } from "./errors.ts";
 import { stamp, unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { restoreFromBlobs } from "@michaelthielemann/kestrel-replication-sqlite/impl";
@@ -45,6 +46,12 @@ function target(state: TargetStatus): Target {
     waitReady: async () => true,
   };
 }
+
+const hintOf = (refused: Promise<unknown>): Promise<string | undefined> =>
+  refused.then(
+    () => undefined,
+    (error: unknown) => (error instanceof OpsError ? error.hint : undefined),
+  );
 
 describe("promote", () => {
   let dir: string;
@@ -234,9 +241,36 @@ describe("promote", () => {
     const writes = bucket.writes.length;
     await expect(promote(input(bucket))).rejects.toMatchObject({
       message: `refusing to promote: generation 20261114T121000Z, ${cause}`,
-      hint: "correct the clock of the machine the app runs on, then wait until the store's time has passed 2026-11-14T12:10:00.000Z; to promote before that, move every file of this generation out of gen/, which does not help when its snapshot arrives after that",
+      hint: "correct the clock of the machine the app runs on, then wait until the store's time has passed 2026-11-14T12:10:00.000Z; to promote before that, move every file of 20261114T121000Z out of gen/, which does not help when a snapshot arrives there after that",
     });
     expect(bucket.writes.length).toBe(writes);
+  });
+
+  it("names every generation to move when several the store may still finish are far ahead, and none that the next name passes", async () => {
+    const bucket = new MemoryBucket("late-futures");
+    const store = memoryStore(bucket);
+    const place = (name: string, file: string): Promise<unknown> =>
+      store.put(`database/gen/${name}/${file}`, new Uint8Array([1]));
+    await place("20261114T115959Z", "snapshot.db");
+    await place("20261114T120020Z", "abandoned.json");
+    await place("20261114T120500Z", "abandoned.json");
+    await place("20261114T120600Z", "snapshot.db.sha256");
+    await place("20261114T121000Z", "abandoned.json");
+    expect(await hintOf(promote(input(bucket)))).toContain(
+      "to promote before that, move every file of 20261114T120500Z, 20261114T120600Z, 20261114T121000Z out of gen/",
+    );
+    for (const key of [...bucket.objects.keys()]) if (/T12(05|06|10)00Z/.test(key)) bucket.objects.delete(key);
+    expect((await promote(input(bucket))).generation).toBe("20261114T120021Z");
+  });
+
+  it("does not offer to move generations when one the app ran with is far ahead too", async () => {
+    const bucket = new MemoryBucket("late-and-read");
+    const store = memoryStore(bucket);
+    await store.put("database/gen/20261114T120500Z/snapshot.db", new Uint8Array([1]));
+    await store.put("database/gen/20261114T121000Z/abandoned.json", new Uint8Array([1]));
+    const hint = await hintOf(promote(input(bucket)));
+    expect(hint).toContain("correct the clock");
+    expect(hint).not.toContain("move every");
   });
 
   it("uploads a single file without -wal that reads back with the same hash and passes integrity_check", async () => {

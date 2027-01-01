@@ -218,13 +218,18 @@ async function unfinished(
 ): Promise<UpdateOutcome> {
   const scope = scopeOf(ctx);
   const lost = literal("once the run goes on, it asks before it discards what the app saves after a start by hand");
-  if (isClockRefusal(cause))
+  if (isClockRefusal(cause)) {
+    const next =
+      cause.element === "clock"
+        ? fixedText`rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's`
+        : literal("runs the rollback again once the hint is followed");
     return outcomeOf(
       ctx,
       UPDATE_EXIT.refused,
-      fixedText`${failed.what}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${lost}; update resume ${scope} rolls back from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's${run.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}${held}`,
+      fixedText`${failed.what}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped, and ${lost}; update resume ${scope} ${next}${run.promoted === null ? fixedText`, update abort ${scope} starts the previous release on the unchanged replica` : literal("")}${held}`,
       cause,
     );
+  }
   if (cause instanceof EndedOnlyByError)
     return outcomeOf(
       ctx,

@@ -642,11 +642,11 @@ job, and, after a hard failure, the automatic rollback. The places are those the
 A deploy, `update rollback`, `update abort` and an `update resume` that rolls back refuse with exit 1 before they
 stop the app, with production unchanged, when this machine's clock is more than 30 s off the store's or the newest
 replica generation is stamped more than 30 s after the store's time, since the promotion would refuse later with the
-app down; run them from a machine whose clock is within the limit. When the check refuses a rollback while the app is
+app down; run them from a machine whose clock is within the limit, or follow the hint about that generation. When the check refuses a rollback while the app is
 already stopped, as for a deploy whose clock went off after its stop and whose new release never started, such as one
 `update resume` continues on another machine, the rollback records its start
 and changes nothing else: the run reads `rolling-back`, the app stays stopped, and `update resume` from a machine
-within the limit rolls it back. The refusal of such a deploy names that, and `update abort` while nothing was
+within the limit, or once the hint about the generation is followed, rolls it back. The refusal of such a deploy names that, and `update abort` while nothing was
 promoted, which starts the previous release on the unchanged replica. Once the new release started, the automatic
 rollback measures the clock while that release runs; a refusal then stops nothing and leaves the run `halted`.
 

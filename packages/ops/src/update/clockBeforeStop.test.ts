@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { listBackups } from "../backup.ts";
-import { LOCATION } from "../harness.fixture.ts";
+import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import { sha256File } from "../sqlite.ts";
 import { abort } from "./abort.ts";
@@ -137,6 +137,30 @@ describe("the store's clock, checked before an update stops the app", { timeout:
     expect(aborted, aborted.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
     expect(h.target.release.runtime).toBe("6.0.0");
     expect((await h.target.status()).state).toBe("started");
+  });
+
+  it("says to follow the hint and run update resume when a generation ahead of the store's time refuses the rollback, not to change the machine", async () => {
+    const h = await running();
+    const ahead = `20990101T000000Z`;
+    const stop = h.target.stop.bind(h.target);
+    h.target.stop = async () => {
+      const stopped = await stop();
+      await h.store.put(`${PREFIXES.replica}gen/${ahead}/abandoned.json`, jsonBytes({ at: 1 }));
+      return stopped;
+    };
+    const base = await h.context({
+      answers: { "unsealed-stop": "accept" },
+      steps: { migrateCopy: copyingMigration() },
+    });
+    await receiptFor(base);
+    const outcome = await deploy(base);
+    expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.refused);
+    expect(outcome.message).toContain(`generation ${ahead}, whose snapshot the app gave up`);
+    expect(outcome.message).toContain(
+      `update resume --env prod --run ${base.run.id} runs the rollback again once the hint is followed`,
+    );
+    expect(outcome.message).toContain(`update abort --env prod --run ${base.run.id}`);
+    expect(outcome.message).not.toContain("whose clock is within");
   });
 
   it("refuses update rollback from a machine whose clock is off before it stops the new release", async () => {

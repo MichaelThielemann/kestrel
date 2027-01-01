@@ -569,6 +569,23 @@ describe("restore --at", () => {
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain(`generation ${half} is an unfinished placement`);
 
+      const others = [...bucket.objects].filter(
+        ([key]) => key.startsWith(`${PREFIXES.replica}gen/`) && !key.startsWith(`${PREFIXES.replica}gen/${half}/`),
+      );
+      for (const [key] of others) bucket.objects.delete(key);
+      for (const target of [
+        ["--generation", half],
+        ["--at", iso(Date.now() + 60_000)],
+      ]) {
+        const alone = await h.run(["restore", ...target, ...accept(h)]);
+        expect(alone.code).toBe(1);
+        expect(alone.stderr).toContain(
+          `the replica under ${PREFIXES.replica} has no generation besides the unfinished placement of a restore that failed (${half}), so there is no database to read`,
+        );
+        expect(alone.stderr).toContain("hint: run that restore again\n");
+      }
+      for (const [key, object] of others) bucket.objects.set(key, object);
+
       const again = await h.run(["restore", "--at", iso(Date.now() + 60_000), ...accept(h)]);
       expect(again.stderr).toContain(`generation ${half} is an unfinished placement`);
       expect(again.code).toBe(0);

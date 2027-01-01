@@ -127,6 +127,6 @@ export async function waitUntilStartable(
 }
 
 /** True for a refusal of {@link checkClockForPromotion}, or of a promotion for the same reasons. */
-export function isClockRefusal(error: unknown): boolean {
+export function isClockRefusal(error: unknown): error is OpsError {
   return error instanceof OpsError && (error.element === "clock" || error.element?.startsWith("gen/") === true);
 }

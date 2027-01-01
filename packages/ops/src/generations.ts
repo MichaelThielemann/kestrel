@@ -120,19 +120,20 @@ export function stableNames(store: ObjectStore, prefix: string, options: PollOpt
 /** The largest clock difference between this machine and the store that a promotion accepts. */
 export const MAX_SKEW_MS = 30_000;
 
-const aheadOfStore = (newest: Generation, serverNow: number): OpsError => {
+const isReadable = (generation: Generation): boolean => generation.snapshot !== null && !isGivenUp(generation);
+
+const aheadOfStore = (ahead: readonly Generation[], newest: Generation, serverNow: number): OpsError => {
   const stamped = `is stamped ${Math.round((newest.at - serverNow) / 1000)} s after the store's time (limit ${MAX_SKEW_MS / 1000} s)`;
   const passed = fixedText`correct the clock of the machine the app runs on, then wait until the store's time has passed ${literal(new Date(newest.at).toISOString())}`;
-  const readable = newest.snapshot !== null && !isGivenUp(newest);
-  const cause = readable
+  const cause = isReadable(newest)
     ? ` ${stamped}; a runtime whose clock ran ahead wrote it, and a start would still take it for the newest state`
     : isGivenUp(newest)
       ? `, whose snapshot the app gave up after an upload without an answer (abandoned.json), ${stamped}; 6.x does not know abandoned.json, so a start on it would take that snapshot, also one that arrives late, for the newest state`
       : `, which holds no snapshot, ${stamped}; a start would take its snapshot, should an upload the store has not finished still arrive, for the newest state`;
   return new OpsError(`refusing to promote: generation ${newest.name}${cause}`, 1, `gen/${newest.name}`, {
-    hint: readable
+    hint: ahead.some(isReadable)
       ? passed
-      : fixedText`${passed}; to promote before that, move every file of this generation out of gen/, which does not help when its snapshot arrives after that`,
+      : fixedText`${passed}; to promote before that, move every file of ${literal(ahead.map((g) => g.name).join(", "))} out of gen/, which does not help when a snapshot arrives there after that`,
   });
 };
 
@@ -144,7 +145,8 @@ const aheadOfStore = (newest: Generation, serverNow: number): OpsError => {
  */
 export function promotionName(existing: readonly Generation[], serverNow: number): { generation: string; at: number } {
   const newest = existing.at(-1);
-  if (newest && newest.at - serverNow > MAX_SKEW_MS) throw aheadOfStore(newest, serverNow);
+  const ahead = existing.filter((g) => g.at - serverNow > MAX_SKEW_MS);
+  if (newest && ahead.length > 0) throw aheadOfStore(ahead, newest, serverNow);
   const floor = newest ? newest.at + 1000 : 0;
   const at = Math.ceil(Math.max(serverNow, floor) / 1000) * 1000;
   return { generation: stamp(at), at };
@@ -161,16 +163,22 @@ export async function emptyReplica(
   prefix: string,
   unfinished: readonly string[] = [],
 ): Promise<{ reason: string; hint: string }> {
-  const besides = unfinished.length > 0 ? " besides the unfinished placement" : "";
+  const besides =
+    unfinished.length > 0
+      ? ` besides the unfinished placement of a restore that failed (${unfinished.join(", ")})`
+      : "";
+  const finish = unfinished.length > 0 ? fixedText`run that restore again` : null;
   const givenUp = (await namedGenerations(store, prefix)).filter(isGivenUp).map((g) => g.name);
   if (givenUp.length === 0)
     return {
       reason: `the replica under ${prefix} has no generation${besides}`,
-      hint: fixedText`check that the app replicates and that app.replicaPrefix names the prefix it writes to`,
+      hint: finish ?? fixedText`check that the app replicates and that app.replicaPrefix names the prefix it writes to`,
     };
   return {
     reason: `the replica under ${prefix} has no generation${besides} but ${givenUp.length} whose snapshot the app gave up after an upload without an answer (abandoned.json), the newest ${givenUp.at(-1) ?? ""}`,
-    hint: fixedText`when the app runs, take a new snapshot there with replication.snapshot, which stores its whole database; without a running app, restore a backup`,
+    hint:
+      finish ??
+      fixedText`when the app runs, take a new snapshot there with replication.snapshot, which stores its whole database; without a running app, restore a backup`,
   };
 }
 
