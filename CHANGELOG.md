@@ -2863,7 +2863,8 @@ section and later are checked against the rule reference.
   checked longest ago. Affected: up to 6.1.0.
 - `links-default`: the example rebuilds the link index after `migrations.applied` in a pipeline of its own,
   `rebuildLinksAfterMigrations`. Behind `references.rebuild` in one pipeline, it was left out whenever that step failed.
-  A site that composes the two steps in one pipeline separates them the same way.
+  A site that composes the two steps in one pipeline separates them the same way and adds the trigger
+  `{ event: "migrations.applied", pipeline: "rebuildLinksAfterMigrations" }`; without it the links are never rebuilt.
 - `references-default`: a mark that says whether a target is there could end with an older answer than the latest one.
   `references.scan` wrote what it had looked up before a delete or a recheck that ran meanwhile, and so did the slower of
   two rechecks in two processes; the report of missing targets was wrong until the next scan. Both now ask again after
