@@ -956,6 +956,9 @@ the paths were computed again`, and the next start begins anew. A job that boots
 stops is safe: `delivery.publishAll` waits until the paths are complete, for ten minutes at most, and otherwise answers 503 with
 `paths-building`, `paths-failed` or `paths-stopping`, the cause and the fix, and renders nothing.
 
+With several processes, one that is killed while it stores the paths leaves the others serving the earlier ones and refusing every save of a routed
+entry with `site-paths-building`. No running process goes on with its work: start the killed one again or restart one of the others.
+
 `site.planRebuild` and `links.rebuild` give requests their turn as well. With more than 1,000 changed paths `site.planRebuild`
 stores them itself, and saves of routed entries are refused meanwhile, for about a second with 10,000 entries that all changed and
 half a minute with 50,000.

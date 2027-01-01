@@ -1746,10 +1746,15 @@ routes, and no start notices. If one did save beside 7.0, run a pipeline with `s
 When the 6.x process also started beside 7.0 with other routes, its routes are the stored ones and 7.0 refuses these two steps as well:
 restart 7.0 first in that case.
 
+Before you go back to 6.x, stop every 7.0 process, and only then start 6.x. A save 7.0 takes while 6.x stores the paths at its start keeps an address by
+the routes of 7.0, and later starts of 6.x do not notice. If 7.0 did run then, stop it and run a pipeline with `site.planRebuild` and
+`site.applyRebuild` once in 6.x.
+
 ### revisions-default: no 6.x process prunes beside 7.0
 
 With several processes on one database, a 6.x process deletes the versions its retention rules dropped when it read them. A version
-that 7.0 names or restores in that moment can be gone, or its restored version be left without a parent. Two processes of 7.0 keep it. Stop every 6.x process before
+that 7.0 names or restores in that moment can be gone, or its restored version be left without a parent.
+The same happens to a version a 6.x process restores while 7.0 prunes. Two processes of 7.0 keep both. Stop every 6.x process before
 7.0 starts; a 6.x process that must go on for a while runs no `revisions.prune` and has `pruneOnWrite: false`.
 
 ### references-default: a migration that is not applied refuses deletes
