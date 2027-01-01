@@ -848,7 +848,7 @@ export default defineModule({
     recordAccount: {
       effect: "write",
       summary:
-        "Note in which state this import run has just left the account of its entry (accountState), so that the import does not take its own writes for somebody else's change; a further write of the same run is held to that state. deriveTransferPipelines puts it after every step that changes a stored account, in the same atomic group, so that the write of a run that lost its entry is rolled back",
+        "Note in which state this import run has just left the account of its entry (accountState), so that the import does not take its own writes for somebody else's change; a further write of the same run is held to that state. Marks every other entry of the job that stands for the same account, so that it is left out as same-account. deriveTransferPipelines puts it after every step that changes a stored account, in the same atomic group, so that the write of a run that lost its entry is rolled back",
       reads: ["accountState"],
       writes: ["expectedAccountState"],
       atomicSafe: true,

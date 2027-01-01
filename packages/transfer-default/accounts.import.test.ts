@@ -339,6 +339,17 @@ describe("two entries of a file that stand for the same stored account", () => {
     ]).toContainEqual([roles, active]);
   });
 
+  it("leave the one that failed out on transfer.retry once the other one has changed the account", async () => {
+    const job = await both();
+    once("beforeUpdate", async () => failure("INTERNAL", "the run broke"));
+    const first = (await job.start()).slice(0, 2);
+    const failed = first.findIndex((outcome) => outcome.startsWith("failed"));
+    expect(first[1 - failed]).toBe("updated");
+    const before = await stored();
+    expect((await job.retry())[failed]).toBe(SAME);
+    expect(await stored()).toEqual(before);
+  });
+
   it("are both left alone as changed when somebody changed the account after the check", async () => {
     const job = await both();
     await change({ roles: [] });

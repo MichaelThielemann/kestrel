@@ -200,7 +200,7 @@ export function createRecorder({
       if (judged !== left) {
         const marked = await db.updateMany<EntryRow>(
           ENTRIES,
-          { jobId, area: "users", accountState: judged },
+          { jobId, area: "users", collection: null, accountState: judged },
           { accountState: CHANGED_BY_ANOTHER_ENTRY },
         );
         if (isErr(marked)) return marked;
