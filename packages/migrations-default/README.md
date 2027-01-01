@@ -46,7 +46,7 @@ these, so it ends also where documents are created faster than it migrates them.
 
 What a save or a restore stores in the old shape in a document the run is done with, or in a new one after that point, is not
 migrated, although the ledger names the migration as applied. So stop a process that runs an earlier release before the migration starts,
-and restore nothing from the trash meanwhile. Where it has happened, add the same `up` under a new `id`: it runs over every
+and restore nothing from the trash and no earlier version meanwhile. Where it has happened, add the same `up` under a new `id`: it runs over every
 document again and changes those in the old shape.
 
 Within one process `up` also runs a second time on what it has already changed when such a document is saved before the run is
