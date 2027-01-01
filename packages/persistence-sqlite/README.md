@@ -98,6 +98,11 @@ stored and read as it was written. A `json` field holds these two as well and is
 `persistence.updateOne` remove them from the body and name them in `_corrected` (see
 [api.md](../../docs/api.md#corrected-values)).
 
+**Filters on a `json` field.** `eq`, `ne` and `in` compare the value and not the stored text, so a row that another program
+wrote in another notation (`[ "editor" ]`, escaped characters) is found like any other. Each row a filter looks at is
+parsed for that, about 1 ms per 1,000 rows, and an index on the field does not help: filter by another field as well
+where a collection is large. The order of the keys of an object counts as a difference.
+
 **Statement cache.** Each connection keeps up to 256 prepared statements, keyed by their SQL text, and
 drops the least recently used one beyond that. A statement's text depends on the collection, the filter's
 fields and operators (an `eq` or `ne` against `null` and an empty `in` list each have their own form), the

@@ -49,10 +49,10 @@ import {
   waitedTooLong,
   type FaultReporter,
 } from "./failures.ts";
+import { defineJsonForm, encode, whereClause, type SqlValue } from "./filter.ts";
 import { quote, uniqueIndexName } from "./identifiers.ts";
 import { reconcileIndexes } from "./indexes.ts";
 import { Meter } from "./meter.ts";
-import { isCondition, isOperator, OPERATORS } from "./operators.ts";
 import { refusalsOf, StoreRefused, unusableError } from "./refusal.ts";
 import {
   incompatibleColumns,
@@ -91,7 +91,6 @@ interface ScopeStore {
 }
 
 type Row = Record<string, unknown>;
-type SqlValue = string | number | null;
 
 const STATEMENT_CACHE_LIMIT = 256;
 /** The SQLite column type `ensureCollection` declares for each field type. */
@@ -143,6 +142,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     statementWaitMs: busyTimeoutMs,
     setting: "busyTimeoutMs",
   });
+  defineJsonForm(db);
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA synchronous = NORMAL");
   if (config.cacheSizeMiB !== undefined) db.exec(`PRAGMA cache_size = -${Math.trunc(config.cacheSizeMiB) * 1024}`);
@@ -271,22 +271,6 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       const refused = unstorableText("persistence/sqlite", collection, schemaOf(collection), documents);
       return refused === null ? write() : err(refused);
     });
-  const encode = (type: FieldType | "id", value: unknown): SqlValue => {
-    if (value === null || value === undefined) return null;
-    switch (type) {
-      case "id":
-      case "string":
-        if (typeof value === "string") return value;
-        if (typeof value === "number" || typeof value === "boolean") return String(value);
-        throw new Error(`persistence/sqlite: expected a string, got ${typeof value}`);
-      case "number":
-        return Number(value);
-      case "boolean":
-        return value ? 1 : 0;
-      case "json":
-        return JSON.stringify(value);
-    }
-  };
   const decode = <T extends Document>(collection: string, row: Row): T => {
     const out: Row = { id: row.id };
     for (const [field, { type }] of Object.entries(schemaOf(collection))) {
@@ -299,32 +283,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     return boundaryCast<T>(out, "host");
   };
 
-  const where = (collection: string, filter: Filter): { sql: string; params: SqlValue[] } => {
-    const clauses: string[] = [];
-    const params: SqlValue[] = [];
-    for (const [field, expected] of Object.entries(filter)) {
-      const type = fieldType(collection, field);
-      const column = quote(field, "field");
-      const condition = isCondition(expected) ? expected : { eq: expected };
-      for (const [op, value] of Object.entries(condition)) {
-        if (op === "in") {
-          const list = Array.isArray(value) ? value : [];
-          if (list.length === 0) {
-            clauses.push("0");
-            continue;
-          }
-          clauses.push(`${column} IN (${list.map(() => "?").join(", ")})`);
-          params.push(...list.map((v) => encode(type, v)));
-        } else if ((op === "eq" || op === "ne") && (value === null || value === undefined)) {
-          clauses.push(`${column} IS ${op === "eq" ? "" : "NOT "}NULL`);
-        } else {
-          clauses.push(`${column} ${isOperator(op) ? OPERATORS[op] : op} ?`);
-          params.push(encode(op === "like" ? "string" : type, value));
-        }
-      }
-    }
-    return { sql: clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`, params };
-  };
+  const where = (collection: string, filter: Filter): { sql: string; params: SqlValue[] } =>
+    whereClause(filter, (field) => fieldType(collection, field));
 
   const selectById = (collection: string, id: string): Result<Document | null, PersistenceError> => {
     const row = run(

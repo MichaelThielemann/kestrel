@@ -42,7 +42,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/ops/src/update/deploy.ts": 634,
   "packages/ops/src/update/guard.ts": 647,
   "packages/ops/src/update/rollback.ts": 739,
-  "packages/persistence-sqlite/impl.ts": 767,
+  "packages/persistence-sqlite/impl.ts": 727,
   "packages/redirects-default/impl.ts": 667,
   "packages/references-default/impl.ts": 810,
   "packages/references-default/module.ts": 952,

@@ -359,3 +359,38 @@ describe("persistence/sqlite: updateMany on unique fields and with an empty patc
     await expect(db.updateMany("users", {}, { nope: 1 })).rejects.toThrow(/unknown field "nope"/);
   });
 });
+
+describe("persistence/sqlite: a filter on a json field", () => {
+  it("compares the value, also where a row holds its text in another notation", async () => {
+    const file = join(tempDir("kestrel-persistence-sqlite-"), "notation.db");
+    const db = createPersistenceSqlite({ file });
+    expectOk(await db.ensureCollection("t", { a: "json" }));
+    for (const id of ["spaced", "escaped", "own", "other", "none"])
+      expectOk(await db.createOne("t", { id, a: id === "none" ? null : id === "other" ? ["y"] : ["\u00e9"] }));
+    const raw = new DatabaseSync(file);
+    raw.exec(`UPDATE t SET a = '[ "\u00e9" ]' WHERE id = 'spaced'`);
+    raw.exec(`UPDATE t SET a = '["\\u00e9"]' WHERE id = 'escaped'`);
+    raw.close();
+    const ids = async (a: unknown) =>
+      expectOk(await db.findMany("t", { a }, { sort: { id: "asc" } })).items.map(({ id }) => id);
+    const same = ["escaped", "own", "spaced"];
+    expect(await ids({ eq: ["\u00e9"] })).toEqual(same);
+    expect(await ids({ in: [["\u00e9"], ["z"]] })).toEqual(same);
+    expect(await ids({ ne: ["\u00e9"] })).toEqual(["other"]);
+    expect(await ids({ eq: null })).toEqual(["none"]);
+    expect(expectOk(await db.updateMany("t", { id: "spaced", a: { eq: ["\u00e9"] } }, { a: ["z"] }))).toBe(1);
+    db.close();
+  });
+
+  it("answers for the rows that hold a value when another one holds a text that is no JSON", async () => {
+    const file = join(tempDir("kestrel-persistence-sqlite-"), "broken.db");
+    const db = createPersistenceSqlite({ file });
+    expectOk(await db.ensureCollection("t", { a: "json" }));
+    for (const id of ["broken", "own"]) expectOk(await db.createOne("t", { id, a: ["x"] }));
+    const raw = new DatabaseSync(file);
+    raw.exec(`UPDATE t SET a = '[' WHERE id = 'broken'`);
+    raw.close();
+    expect(expectOk(await db.count("t", { a: ["x"] }))).toBe(1);
+    db.close();
+  });
+});
