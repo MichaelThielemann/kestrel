@@ -1,4 +1,4 @@
-import { symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boot, silentLogger } from "@michaelthielemann/kestrel";
@@ -111,8 +111,9 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
       try {
         const result = await runWithInput(["user", "set-password", "admin"], "Held-Lock-Password-1\n", dir);
         expect(result.code).toBe(1);
-        expect(result.stderr).toContain("running server");
-        expect(result.stderr).toContain("stop the server");
+        expect(result.stderr).toContain("is in use by another process");
+        expect(result.stderr).toContain("Stop that process");
+        expect(result.stderr).toContain("never bypasses the lock");
         expect(result.stdout + result.stderr).not.toContain("Held-Lock-Password-1");
       } finally {
         await server.stop();
@@ -121,6 +122,21 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
       expect(after.code).toBe(0);
     } finally {
       process.chdir(previous);
+      removeDir(dir);
+    }
+  });
+
+  it("names the real cause when the lock cannot be taken, and claims no running server", async () => {
+    const dir = copyProject(MINIMAL, "user-unlockable");
+    try {
+      mkdirSync(join(dir, "data", "kestrel.db.instance-lock"), { recursive: true });
+      const result = await runWithInput(["user", "set-password", "admin"], "Some-Lock-Password-1\n", dir);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("kestrel.db.instance-lock cannot be opened");
+      expect(result.stderr).toContain("the account is unchanged");
+      expect(result.stderr).not.toContain("running server");
+      expect(result.stderr).not.toContain("stop the server");
+    } finally {
       removeDir(dir);
     }
   });

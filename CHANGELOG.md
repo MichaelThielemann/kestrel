@@ -991,7 +991,8 @@ section and later are checked against the rule reference.
   `health()` carries a `note` with the cause and the fix. A 7.0 process refuses to start with
   `instance-locked` while a `<file>.instance` of Kestrel 6 whose last heartbeat is younger than its TTL lies next to the
   database, because a 6.x process does not see the new lock; stop it first. It refuses as well when that file cannot
-  be read, for example because it belongs to another user. `acquireInstanceLock` moves from
+  be read, for example because it belongs to another user, and when the lock file cannot be written, because such a
+  lock keeps nobody off. `acquireInstanceLock` moves from
   `@michaelthielemann/kestrel/instanceLock` to `@michaelthielemann/kestrel-contracts/helpers/instance-lock`
   and takes no `ttlMs` and no `heartbeatMs`; `@michaelthielemann/kestrel/instanceLock` keeps `instanceLockFile`, which
   now names `<file>.instance-lock`, the types `InstanceLock` and `InstanceLockOptions` and the new `heartbeatLockFile`.
@@ -2811,6 +2812,8 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `cli`: when `kestrel user` cannot take the lock on the database, it prints the cause the lock gives, where it said in
+  every case that a running server holds the database.
 - `workflow-default`: planning a transition that is already planned removed the earlier plan before it stored the new one.
   When the second write failed, no plan was left, and a document stayed online past its planned end. Two processes that
   planned at once could leave two plans. The new plan is now stored first, and `workflow.schedule` is meant to run in an

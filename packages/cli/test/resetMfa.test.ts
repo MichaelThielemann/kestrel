@@ -329,7 +329,7 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
       await withServer(dir, async (server) => {
         const result = await reset(dir);
         expect(result.code).toBe(1);
-        expect(result.stderr).toContain("stop the server");
+        expect(result.stderr).toContain("is in use by another process");
         expect(result.stdout).toBe("");
         expect(await sessionLives(server, token)).toBe(true);
       });

@@ -383,7 +383,7 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
       try {
         const result = await setPassword(dir);
         expect(result.code).toBe(1);
-        expect(result.stderr).toContain("stop the server");
+        expect(result.stderr).toContain("is in use by another process");
       } finally {
         await server.stop();
         process.chdir(previous);

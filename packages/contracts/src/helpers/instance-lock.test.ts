@@ -10,6 +10,7 @@ import {
   renameSync,
   rmdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -102,6 +103,30 @@ function holderScript(): string {
       "  process.stdin.resume();",
       '  process.stdin.on("end", () => process.exit(0));',
       "}",
+    ].join("\n"),
+  );
+  return script;
+}
+
+function plainLockScript(): string {
+  const script = join(dir, `plain-${randomUUID()}.mjs`);
+  writeFileSync(
+    script,
+    [
+      'import { DatabaseSync } from "node:sqlite";',
+      "let line;",
+      "try {",
+      "  const connection = new DatabaseSync(`${process.argv[2]}.instance-lock`, { timeout: 0 });",
+      '  connection.exec("PRAGMA journal_mode = MEMORY");',
+      '  connection.exec("BEGIN EXCLUSIVE");',
+      "  globalThis.held = connection;",
+      '  line = "won";',
+      "} catch (err) {",
+      "  line = `lost:${err.code}`;",
+      "}",
+      'process.stdout.write(line + "\\n");',
+      "process.stdin.resume();",
+      'process.stdin.on("end", () => process.exit(0));',
     ].join("\n"),
   );
   return script;
@@ -640,6 +665,40 @@ describe("files of the instance lock that stand in the way of a start", () => {
     expect(reason).toContain(`${lockFile()} cannot be opened`);
     expect(reason).toContain("delete");
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "refuses a lock file it may not write, which would keep nobody off (skipped as root, who writes every file)",
+    async () => {
+      writeFileSync(lockFile(), "");
+      chmodSync(lockFile(), 0o444);
+      const reason = refusal();
+      expect(reason).toContain(`${lockFile()} cannot be used as a lock`);
+      expect(reason).toContain(`delete ${lockFile()} and ${infoFile()}`);
+      expect(existsSync(infoFile())).toBe(false);
+      expect(await start(holderScript()).line).toBe("lost:instance-locked");
+    },
+    20_000,
+  );
+
+  it("refuses a lock file that is a symlink leading to itself", () => {
+    symlinkSync(lockFile(), lockFile());
+    const reason = refusal();
+    expect(reason).toContain(`${lockFile()} cannot be read (ELOOP`);
+    expect(reason).toContain("Remove the symbolic link");
+  });
+
+  it("keeps off a process that holds the lock file without having written to it", async () => {
+    const holder = start(plainLockScript());
+    expect(await holder.line).toBe("won");
+    expect(refusal()).toContain("in use by another process");
+  }, 20_000);
+
+  it("keeps off a process that only asks for the exclusive transaction, and leaves the lock file empty", async () => {
+    take();
+    expect(await start(plainLockScript()).line).toBe("lost:ERR_SQLITE_ERROR");
+    expect(statSync(lockFile()).size).toBe(0);
+    expect(entries()).toEqual(["app.db.instance-lock", "app.db.instance-lock.info"]);
+  }, 20_000);
 
   it("refuses a holder record that cannot be written, and does not keep the lock", () => {
     mkdirSync(infoFile());

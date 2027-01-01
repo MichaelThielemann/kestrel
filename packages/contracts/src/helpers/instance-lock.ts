@@ -105,7 +105,9 @@ function unwatchExitWhenIdle(): void {
  * time of the holder. So does a heartbeat lock file `<file>.instance` of Kestrel 6 whose last
  * heartbeat is younger than its TTL: a process of that version does not see this lock, so none
  * may run beside it. A lock file that is no SQLite database makes it throw `instance-locked` as well, naming the file and
- * saying to delete it when no process uses the database.
+ * saying to delete it when no process uses the database. A lock file that this process cannot write throws it too:
+ * SQLite opens such a file read-only, where the transaction keeps nobody off, so the lock counts as taken only once a
+ * write inside the transaction succeeded. Nothing is committed.
  *
  * Several holders in one process share one lock, also across copies of this module. A lock taken
  * in one worker thread is not shared with another: the second one is refused, naming this process.
@@ -209,12 +211,13 @@ function lockExclusively(
 ): { connection: DatabaseSync; identity: string } {
   const deadline = performance.now() + BUSY_WAIT_MS;
   for (let replaced = 0; replaced < ATTEMPTS;) {
-    const before = statIdentity(lockPath);
+    const before = startIdentity(file, lockPath, opts);
     const connection = openLockFile(file, lockPath, opts);
-    const opened = statIdentity(lockPath);
+    const opened = startIdentity(file, lockPath, opts, connection);
     try {
       connection.exec("PRAGMA journal_mode = MEMORY");
       connection.exec("BEGIN EXCLUSIVE");
+      connection.exec("PRAGMA user_version = 1");
     } catch (err) {
       closeQuietly(connection);
       if (!isBusy(err)) throw unusable(file, lockPath, opts, err);
@@ -227,7 +230,7 @@ function lockExclusively(
       pause(BUSY_PAUSE_MS + Math.random() * BUSY_PAUSE_MS);
       continue;
     }
-    const locked = statIdentity(lockPath);
+    const locked = startIdentity(file, lockPath, opts, connection);
     if (locked !== undefined && locked === opened && (before === undefined || before === opened))
       return { connection, identity: locked };
     closeQuietly(connection);
@@ -235,9 +238,27 @@ function lockExclusively(
   }
   throw new KestrelBootError(
     opts.module,
-    `${file}: could not take the instance lock ${lockPath} because other processes kept replacing it; retry once they have settled`,
+    `${file}: could not take the instance lock ${lockPath} because other processes kept replacing it; retry once they have settled.`,
     "instance-locked",
   );
+}
+
+function startIdentity(
+  file: string,
+  lockPath: string,
+  opts: InstanceLockOptions,
+  connection?: DatabaseSync,
+): string | undefined {
+  try {
+    return statIdentity(lockPath);
+  } catch (err) {
+    if (connection !== undefined) closeQuietly(connection);
+    throw new KestrelBootError(
+      opts.module,
+      `${file}: the instance lock file ${unreadable(lockPath, err)}`,
+      "instance-locked",
+    );
+  }
 }
 
 function openLockFile(file: string, lockPath: string, opts: InstanceLockOptions): DatabaseSync {
@@ -255,7 +276,7 @@ function openLockFile(file: string, lockPath: string, opts: InstanceLockOptions)
 function unrecordable(file: string, lockPath: string, opts: InstanceLockOptions, err: unknown): KestrelBootError {
   return new KestrelBootError(
     opts.module,
-    `${file}: the holder record ${infoPath(lockPath)} of the instance lock cannot be written (${messageOf(err)}). Remove what stands at that path, or give the user this process runs as write access and free disk space.`,
+    `${file}: the holder record ${infoPath(lockPath)} of the instance lock cannot be written (${messageOf(err)}). ${remedy(infoPath(lockPath), errorCode(err), "write")}`,
     "instance-locked",
   );
 }
@@ -404,14 +425,14 @@ function parseRecord(raw: string): HolderRecord | undefined {
 }
 
 function unreadable(path: string, err: unknown): string {
-  return `${path} cannot be read (${messageOf(err)}). ${remedy(path, errorCode(err))}`;
+  return `${path} cannot be read (${messageOf(err)}). ${remedy(path, errorCode(err), "read")}`;
 }
 
-function remedy(path: string, code: unknown): string {
+function remedy(path: string, code: unknown, access: "read" | "write"): string {
   switch (code) {
     case "EACCES":
     case "EPERM":
-      return `Give the user this process runs as read access to ${path} and its directory.`;
+      return `Give the user this process runs as ${access} access to ${path} and its directory.`;
     case "EMFILE":
     case "ENFILE":
       return "Raise the limit of open files (ulimit -n) for this process.";
@@ -419,6 +440,13 @@ function remedy(path: string, code: unknown): string {
       return `Remove the directory at ${path} and restart this process.`;
     case "ENOTDIR":
       return `Make every part of the path before ${basename(path)} a directory.`;
+    case "ELOOP":
+      return `Remove the symbolic link at ${path} that leads back to itself.`;
+    case "ENOSPC":
+    case "EDQUOT":
+      return `Free disk space where ${path} lies.`;
+    case "EROFS":
+      return `Make the file system of ${path} writable.`;
     case INCOMPLETE_RECORD:
       return "Restart this process, which writes the record anew.";
     default:

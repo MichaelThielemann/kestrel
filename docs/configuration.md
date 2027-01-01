@@ -66,6 +66,10 @@ runs therefore fails with `instance-locked` and leaves the database, its `-wal` 
 staged restore and the restore records next to it as they were. The reason names the host, PID and
 start time of the process that holds the file (see [Error codes](#error-codes)).
 
+The process needs to write the lock file. A lock on a file that cannot be written keeps nobody off, so
+the start is refused with `instance-locked` there as well, for example after the user a container runs
+as has changed.
+
 The operating system holds the lock: a `BEGIN EXCLUSIVE` on the file `<file>.instance-lock` next to
 the database, which is a SQLite file of its own and never a row inside the database. Nothing waits
 for a timeout. The lock ends with the process, also after `kill -9`, a crash or a power loss, so the
