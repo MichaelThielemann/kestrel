@@ -35,7 +35,7 @@ since an id there would be missing from the index and its target could be delete
 with a marker, a pattern of `patternProperties` that does not compile, a key that does not name a `json` field of the
 model, and a file that cannot be read. A file is read once at setup; with `watch: true` it is read again when its
 modification time changes, and a failed re-read keeps the last good schema, as does a re-read of a schema
-setup would refuse; such a file is logged as a warning once and not read again until
+setup would refuse. Either is logged as a warning once for each fault; a refused file is not read again until
 its modification time changes.
 The index rebuilds itself at boot whenever its extraction config or the applied migrations change: setup
 hashes the targets, the `ref` and `json` fields, the locales, the keywords the walk reads of each schema

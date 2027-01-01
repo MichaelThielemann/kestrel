@@ -2858,6 +2858,13 @@ section and later are checked against the rule reference.
 - `media-default`: a file that is deleted while `media.stripStored` cleans it stays deleted. The run could write the original
   and the public file again after the delete had removed them. A `media.purge` no longer deletes an item that is restored at
   that moment. Affected: 6.1.0, `media.purge` from 6.0.0.
+- `references-default`: a mark that says whether a target is there could end with an older answer than the latest one.
+  `references.scan` wrote what it had looked up before a delete or a recheck that ran meanwhile, and so did the slower of
+  two rechecks in two processes; the report of missing targets was wrong until the next scan. Both now ask again after
+  they write. Affected: up to 6.1.0.
+- `references-default`: with `watch: true`, a changed schema file that cannot be read, such as one with a syntax error,
+  was skipped without a word. The last good schema still applies, and the log now says once per fault what is wrong with
+  the file. Affected: up to 6.1.0.
 - `cli`: when `kestrel user` cannot take the lock on the database, it prints the cause the lock gives, where it said in
   every case that a running server holds the database.
 - `workflow-default`: planning a transition that is already planned removed the earlier plan before it stored the new one.

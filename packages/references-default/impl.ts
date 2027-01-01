@@ -28,6 +28,7 @@ import {
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createIndexOwner } from "./owner.ts";
 import { createExistence } from "./existence.ts";
+import { createMarks } from "./marks.ts";
 import { schemaReader, type SchemaReader, type SchemaSource, type Warn } from "./schemaFiles.ts";
 import { createRebuild, INDEX, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
@@ -333,29 +334,12 @@ export function createReferencesDefault(
   };
 
   const { existing, existingOf } = createExistence({ content, db, media, mediaView, target: knownTarget });
+  const marks = createMarks({ db, existingOf, now });
 
   const targetsOf = (type: string): string[] =>
     Object.entries(config.targets).flatMap(([name, target]) =>
       "content" in target && target.content === type ? [name] : [],
     );
-
-  const mark = async (
-    targets: readonly string[],
-    ids: readonly string[],
-    broken: boolean,
-  ): Promise<Result<number, ReferencesError>> => {
-    let changed = 0;
-    for (let from = 0; targets.length > 0 && from < ids.length; from += PAGE) {
-      const due = { toTarget: { in: [...targets] }, toId: { in: ids.slice(from, from + PAGE) }, broken: !broken };
-      const any = await db.findOne<IndexEntry>(INDEX, due);
-      if (isErr(any)) return any;
-      if (any.value === null) continue;
-      const marked = await db.updateMany<IndexEntry>(INDEX, due, { broken, checkedAt: now() });
-      if (isErr(marked)) return marked;
-      changed += marked.value;
-    }
-    return ok(changed);
-  };
 
   const acceptCarriers = new WeakMap<Record<string, unknown>, boolean>();
   const acceptIn = (schema: Record<string, unknown>): boolean => {
@@ -646,7 +630,7 @@ export function createReferencesDefault(
       await ready;
       const written = await whole.saving(type, id, () => write(type, id));
       if (isErr(written)) return written;
-      const healed = await mark(targetsOf(type), [id], false);
+      const healed = await marks.mark(targetsOf(type), [id], false);
       return isErr(healed) ? healed : ok(written.value.entries);
     },
     async unindex(type, id) {
@@ -654,26 +638,12 @@ export function createReferencesDefault(
       await ready;
       const removed = await whole.saving(type, id, () => db.deleteMany(INDEX, { fromType: type, fromId: id }));
       if (isErr(removed)) return removed;
-      const broken = await mark(targetsOf(type), [id], true);
+      const broken = await marks.mark(targetsOf(type), [id], true);
       return isErr(broken) ? broken : removed;
     },
     async recheck(target, ids) {
-      const found = await existing(target, ids);
-      if (isErr(found)) return found;
       await ready;
-      const wanted = [...new Set(ids)];
-      const healed = await mark(
-        [target],
-        wanted.filter((id) => found.value.has(id)),
-        false,
-      );
-      if (isErr(healed)) return healed;
-      const broken = await mark(
-        [target],
-        wanted.filter((id) => !found.value.has(id)),
-        true,
-      );
-      return isErr(broken) ? broken : ok(healed.value + broken.value);
+      return marks.recheck(target, ids);
     },
     existing,
     async referrers(target, id) {
@@ -709,27 +679,29 @@ export function createReferencesDefault(
       if (isErr(readable)) return readable;
       return whole.alone(async () => {
         const known = new Map<string, boolean>();
+        const keyOf = (row: IndexEntry): string => `${row.toTarget}/${row.toId}`;
         const pace = createPacer();
         let checked = 0;
         let broken = 0;
         const walked = await eachPage<IndexEntry, ReferencesError>(db, INDEX, { pageSize: PAGE }, async (rows) => {
+          const due: IndexEntry[] = [];
           for (const row of rows) {
             await pace();
             const end = whole.stopped();
             if (end !== null) return err(end);
-            const key = `${row.toTarget}/${row.toId}`;
+            const key = keyOf(row);
             if (!known.has(key)) {
               const found = await existing(row.toTarget, [row.toId]);
               if (isErr(found)) return found;
               known.set(key, found.value.has(row.toId));
             }
-            const exists = known.get(key) === true;
-            checked += 1;
-            if (!exists) broken += 1;
-            if (row.broken === !exists && row.checkedAt !== null) continue;
-            const updated = await db.updateOne<IndexEntry>(INDEX, row.id, { broken: !exists, checkedAt: now() });
-            if (isErr(updated) && updated.error.code !== "NOT_FOUND") return err(updated.error);
+            if (row.broken === known.get(key) || row.checkedAt === null) due.push(row);
           }
+          const corrected = await marks.correct(due);
+          if (isErr(corrected)) return corrected;
+          for (const row of due) known.set(keyOf(row), corrected.value(row));
+          checked += rows.length;
+          broken += rows.filter((row) => known.get(keyOf(row)) !== true).length;
           return ok();
         });
         return isErr(walked) ? walked : ok({ checked, broken });
