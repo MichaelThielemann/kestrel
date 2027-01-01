@@ -28,11 +28,13 @@ boot. The object is closed: an unknown top-level key aborts the boot.
 
 `shutdownTimeoutMs` limits the drain, not the teardown; a value above 2147483647, the longest a timer of Node can wait,
 counts as that. Each module's `teardown` is told what is left of it, at least
-1 s. `events/queue` waits that long for a run of its worker that is still going, then leaves it behind, so that the
-database is closed and `replication-sqlite` seals after it. The grace period of the environment, after which it kills the
-process, has to cover `shutdownTimeoutMs`, that second and the teardown itself, the upload of the seal included. With
-`shutdownTimeoutMs: 2000` and 4 s of grace, a run that does not end leaves about 1 s for everything after the queue; a
-longer grace period or a shorter `shutdownTimeoutMs` leaves more.
+1 s. `events/queue` waits that long for a run of its worker that is still going, then leaves it behind and goes on.
+`stop()` itself limits no teardown: a module that waits for work of its own can outlast the deadline, and the modules
+torn down after it, the database among them, wait for it.
+
+The grace period of the environment, after which it kills the process, has to cover `shutdownTimeoutMs`, that second and
+the teardown itself, the upload of the seal of `replication-sqlite` included. Cloud Foundry gives 10 s by default, which
+the default of 30000 does not fit into: set `shutdownTimeoutMs` to a value such as 5000 there.
 
 ## `modules`
 

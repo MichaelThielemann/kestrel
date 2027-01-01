@@ -59,7 +59,7 @@ const LEFT_BEHIND = {
   message: "events/queue: a run was still going when the shutdown deadline ran out and is left behind",
   reason: "run-unfinished-at-shutdown",
   runningMs: 1234,
-  hint: expect.stringContaining("timeout") as unknown,
+  hint: expect.stringMatching(/failed attempt.*\bdead\b.*a timeout.*shutdownTimeoutMs.*split the pipeline/) as unknown,
 };
 
 describe("events/queue: stopWorker with a timeout", () => {

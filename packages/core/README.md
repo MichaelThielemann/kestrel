@@ -134,7 +134,7 @@ stops the cron trigger, so no tick starts a run during the shutdown, closes the 
 the in-flight runs and for connections still sending a request or receiving a response, then drops
 the remaining connections, stops the event triggers and tears the modules down in reverse boot
 order. `teardown(instance, { timeoutMs })` is told what is left of the deadline, at least 1000: a module that waits for
-work of its own gives up after that, and `stop()` itself limits no teardown. Once `stop()` has drained and begins tearing modules down, `kestrel.run()` answers with status 503, code `TRANSIENT` and
+work of its own should give up after that, since `stop()` itself limits no teardown. Once `stop()` has drained and begins tearing modules down, `kestrel.run()` answers with status 503, code `TRANSIENT` and
 `retryable: true` without running a step; an unknown pipeline name still throws. Runs that start
 while `stop()` is draining are accepted as before. The deadline is `stop({ timeoutMs })`
 or the top-level config `shutdownTimeoutMs` (default 30000); the returned `{ drained }` says whether

@@ -2891,12 +2891,13 @@ section and later are checked against the rule reference.
   number. Affected: up to 6.1.0.
 - `core`: a `shutdownTimeoutMs`, or a `stop({ timeoutMs })`, above 2147483647 no longer gives the drain up at once: it
   counts as 2147483647, the longest a timer of Node can wait. Affected: up to 6.1.0.
-- `events-queue`: a run of the worker that does not end no longer keeps the shutdown from finishing. The teardown waited
-  for it without limit, so the database was not closed and `replication-sqlite` did not seal: the process hung until it was
-  killed, or ended with the teardown unfinished, and on a disk that does not survive the process the changes since the last
-  sync were lost. The teardown now waits for what is left of `shutdownTimeoutMs`, at least 1 s, logs the run
-  (`run-unfinished-at-shutdown`) and goes on. A run that is only longer than that is cut off the same way and runs again
-  after the next start. Affected: up to 6.1.0.
+- `events-queue`: the teardown no longer waits without limit for a run of the worker that does not end. Waiting so, it
+  kept the database from being closed and `replication-sqlite` from sealing: the process hung until it was killed, or
+  ended with the teardown unfinished, and on a disk that does not survive the process the changes since the last sync
+  were lost. It now waits for what is left of `shutdownTimeoutMs`, at least 1 s, logs the run
+  (`run-unfinished-at-shutdown`) and goes on. A run that is only slower than that is cut off the same way and counts as
+  a failed attempt, so its row is `dead` when that was the last one and runs again otherwise; raise `shutdownTimeoutMs`
+  and the grace period of the environment with it, or split the pipeline. Affected: up to 6.1.0.
 - `core`, `cli`: a second `stop()` waits for the shutdown the first one started and gets the same outcome. It returned at
   once with success while the modules were still being torn down, so `kestrel start` ended the process with exit code 0 when
   a second signal or an unhandled error came during the shutdown, possibly in the middle of the last upload of

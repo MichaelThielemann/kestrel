@@ -61,6 +61,14 @@ leave `error` out for a refused run.
 To follow an error id an editor reads out, search for it in `requestId` and `runId`; the first also finds the runs that
 events of the request started later.
 
+## The grace period of a shutdown
+
+On `SIGTERM` the server waits up to `shutdownTimeoutMs` (default 30000) for runs and connections and then tears the
+modules down, which is when `replication-sqlite` uploads what is not in the replica yet. Cloud Foundry kills the process
+10 s after `SIGTERM` by default, so set `shutdownTimeoutMs` to a value such as 5000 in `kestrel.config.ts` there. A
+process killed before the teardown ended has not sealed its replica. See
+[configuration](configuration.md#top-level) for what has to fit into the grace period.
+
 ## Work a storage failure interrupted
 
 A full disk, a folder without write permission or a refused S3 key ends a call with 503 `TRANSIENT`, `retryable: false`

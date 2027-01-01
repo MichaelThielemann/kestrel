@@ -81,8 +81,9 @@ the same store, and `events.emit` keeps writing rows during the shutdown. The qu
 worker's loops; the module's teardown drops the bus subscriptions and waits for the worker's passes still in progress,
 for what is left of the shutdown deadline and at least 1 s. A run of the worker that is longer than that is left behind:
 one line with `reason` `run-unfinished-at-shutdown` names the event, the pipeline and the row, and the teardown goes on
-under the run, so what it writes after the database is closed fails. Its row stays `running` and counts after the next
-start like one whose process ended. A worker that the database keeps waiting is logged with
+under the run, so what it writes after the database is closed fails. Its row stays `running` until a process takes it
+back, after `lockTtlSeconds` or at the next start with `exclusiveStore`, and counts as a failed attempt like one whose
+process ended: it is `dead` at `maxAttempts`. A worker that the database keeps waiting is logged with
 `worker-unfinished-at-shutdown`. Without any event trigger in the whole manifest, `setup()` installs an empty delivery
 table right away (`start()` never gets the chance to), so `events.emit` drops the event instead of
 writing a row nothing could ever fan out, and the worker never starts.

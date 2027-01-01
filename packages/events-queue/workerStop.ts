@@ -25,7 +25,7 @@ export async function endWorker(
       lane,
       runningMs: now() - since,
       reason: "run-unfinished-at-shutdown",
-      hint: "the row stays running and is run again after the next start; find the step of this pipeline that does not end and give its call to the outside a timeout",
+      hint: "the run counts as a failed attempt once a process takes its row back, and the row is dead when that was the last one; give a call to the outside that does not end a timeout; for a run that is only slow, raise shutdownTimeoutMs and the grace period of the environment with it, or split the pipeline",
     });
   if (left.length === 0)
     logger.error("events/queue: the worker was still waiting for the database when the shutdown deadline ran out", {
