@@ -260,6 +260,64 @@ describe("site/default: a process that computed the paths before another one beg
     await expectComplete(await up(planned));
   }, 20_000);
 
+  it.each(["finishes", "dies as well"])(
+    "leaves no path of the other when that one only stood still, goes on and %s",
+    async (end) => {
+      const post = await seeded();
+      const stalled = gate();
+      const dead = gate();
+      const other = await starting(MOUNTED, (db) =>
+        standingBefore((collection) => collection === PATHS, stalled)(standingBefore(COUNTED, dead)(db)),
+      );
+      await stalled.reached;
+      const held = gate();
+      const config = { ...TOP_LEVEL, reservedPaths: ["/api"] };
+      const planned = await starting(config, standingBefore(LOCK, held));
+      await held.reached;
+      if (end === "finishes") dead.open();
+      stalled.open();
+      await (end === "finishes" ? up(other) : dead.reached);
+      held.open();
+      const p = await up(planned);
+      expect(p.paths.pathsOf("posts", post, "reachable").de).toBe("/p");
+      await expectComplete(p);
+      await expectComplete(await up(await starting(config)));
+    },
+    20_000,
+  );
+
+  it("applies no plan made while the other stood still", async () => {
+    const post = await seeded();
+    const own = await up(await starting(MOUNTED));
+    await titled(own, post);
+    const stalled = gate();
+    const other = await starting(MOUNTED, standingBefore(ROWS, stalled));
+    await stalled.reached;
+    const plan = expectOk(await own.paths.planRebuild());
+    stalled.open();
+    const p = await up(other);
+    expect(await own.paths.applyRebuild(plan, null)).toMatchObject({
+      ok: false,
+      error: { code: "TRANSIENT", details: { reason: "site-paths-building" } },
+    });
+    await expectComplete(p);
+  }, 20_000);
+
+  it("keeps saves and site.applyRebuild refused in the running processes until one starts", async () => {
+    const post = await seeded();
+    const own = await up(await starting(MOUNTED));
+    await titled(own, post);
+    const dead = gate();
+    await starting(TOP_LEVEL, standingBefore(COUNTED, dead));
+    await dead.reached;
+    const refused = { code: "TRANSIENT", details: { reason: "site-paths-building" } };
+    const plan = expectOk(await own.paths.planRebuild());
+    expect(await own.paths.applyRebuild(plan, null)).toMatchObject({ ok: false, error: refused });
+    expect(await saveIn(own, "posts", async () => post)).toMatchObject(refused);
+    await expectComplete(await up(await starting(MOUNTED)));
+    expect(await saveIn(own, "posts", async () => post)).toBeNull();
+  }, 20_000);
+
   it("names its configuration when the other emptied the name and nothing is left to change", async () => {
     const post = await seeded();
     const own = await up(await starting(MOUNTED));

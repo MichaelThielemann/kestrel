@@ -57,6 +57,8 @@ export interface RebuildPlan {
   baseSeq: number;
   /** The runs of rebuilds that had stopped halfway before the plan read the stored rows. */
   interrupted: readonly string[];
+  /** The version of the lock when its holder had stopped halfway before the plan read the stored rows, `null` when nobody held it. */
+  stoppedAt: number | null;
   /** Whether paths were stored before, so that a difference is a move. */
   previous: boolean;
   bases: Base[];
@@ -185,23 +187,23 @@ export function createPathRebuild({
     };
   }
 
-  async function settledSeq(): Promise<number> {
+  async function settledState(): Promise<Pick<RebuildPlan, "baseSeq" | "stoppedAt">> {
     for (;;) {
-      const isSettled = isHolder || (await lock.settled());
-      const seq = await writer.readSeq();
-      if (isHolder || !isSettled || !(await lock.isHeld())) return seq;
+      const stoppedAt = await lock.settled();
+      const baseSeq = await writer.readSeq();
+      if (stoppedAt !== null || !(await lock.isHeld())) return { baseSeq, stoppedAt };
     }
   }
 
   async function plan(pace: Pace, read: (documents: number) => void = () => {}): Promise<RebuildPlan> {
     const interrupted = (await interruptedRuns()).map(({ id }) => id);
-    const baseSeq = await settledSeq();
+    const state = await settledState();
     const docs = await every<DocRow>(DOCS, pace);
     const claims = await every<ClaimRow>(PATHS, pace);
     const previous = (await routesRow.read()) !== null;
     const bases = await sources.readAllBases(pace, read);
     const mounts = sources.contentMounts(await sources.storedMounts());
-    return derived({ baseSeq, interrupted, previous, bases, docs, claims, mounts }, pace);
+    return derived({ ...state, interrupted, previous, bases, docs, claims, mounts }, pace);
   }
 
   async function touchedSince(seq: number): Promise<Set<string>> {
@@ -245,6 +247,7 @@ export function createPathRebuild({
       {
         baseSeq,
         interrupted: stale.interrupted,
+        stoppedAt: stale.stoppedAt,
         previous: stale.previous,
         bases,
         docs,
@@ -256,8 +259,13 @@ export function createPathRebuild({
   }
 
   async function upToDate(stale: RebuildPlan, pace: Pace): Promise<RebuildPlan> {
-    if (await missesInterruption(stale)) return plan(pace);
-    const seq = await settledSeq();
+    const { stoppedAt, baseSeq } = await settledState();
+    return stoppedAt !== stale.stoppedAt || (await missesInterruption(stale))
+      ? plan(pace)
+      : withLaterRuns(stale, baseSeq, pace);
+  }
+
+  async function withLaterRuns(stale: RebuildPlan, seq: number, pace: Pace): Promise<RebuildPlan> {
     if (seq === stale.baseSeq) return stale;
     const keys = await touchedSince(stale.baseSeq);
     return keys.size > REPLANNED_ONE_BY_ONE ? plan(pace) : replan(stale, seq, keys, pace);
@@ -385,7 +393,7 @@ export function createPathRebuild({
     };
     for (;;) {
       current = await upToDate(current, pace);
-      await lock.acquire(pause);
+      const takenAt = await lock.acquire(pause);
       isHolder = true;
       let isUntouched = true;
       try {
@@ -397,13 +405,15 @@ export function createPathRebuild({
           continue;
         }
         isIncomplete ||= routes?.hash === null;
-        const isOutdated = (await touchedSince(current.baseSeq)).size > REPLANNED_ONE_BY_ONE;
+        const isOutdated =
+          (current.stoppedAt !== null && current.stoppedAt !== takenAt) ||
+          (await touchedSince(current.baseSeq)).size > REPLANNED_ONE_BY_ONE;
         if (isOutdated || (await missesInterruption(current))) {
           await release();
           continue;
         }
         await stock.catchUp(heldPace, { isHolder: true });
-        current = await upToDate(current, heldPace);
+        current = await withLaterRuns(current, await writer.readSeq(), heldPace);
         if (isIncomplete || !(await changesNothing(current))) {
           isUntouched = false;
           return await replace(current, routes, heldPace);
@@ -542,7 +552,7 @@ export function createPathRebuild({
       let isServed: boolean;
       let isLoaded: boolean;
       do {
-        const isSettled = await lock.settled();
+        const isSettled = (await lock.settled()) === null;
         const routes = await routesRow.read();
         isCurrent = isSettled && routes?.hash === wanted;
         isServed = isCurrent || (isSettled && routes !== null && routes.hash !== null && routes.ref === serving);
@@ -586,12 +596,12 @@ export function createPathRebuild({
 
     async apply(stale, runId) {
       refuseSave();
-      if ((await lock.isHeld()) || (await missesInterruption(stale))) throw heldElsewhere();
+      if (stale.stoppedAt !== null || (await lock.isHeld()) || (await missesInterruption(stale))) throw heldElsewhere();
       await refuseForeign();
       if ((await touchedSince(stale.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
         throw outdated(REPLANNED_ONE_BY_ONE);
       }
-      const current = await upToDate(stale, withoutTurns);
+      const current = await withLaterRuns(stale, await writer.readSeq(), withoutTurns);
       await sources.writeMounts(current.mounts);
       await writer.apply(current.change, runId, current.previous);
       await routesRow.store();

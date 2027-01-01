@@ -13,7 +13,7 @@ import { expectComplete, saveIn, startingProcess, type SiteProcess, type Startin
 import { routesHash } from "./routes.ts";
 import { META, type MetaRow } from "./table.ts";
 
-const RUNS = 40;
+const RUNS = 60;
 const TURNS = 250;
 const STEPS = 6_000;
 const MODEL = modelOf(["de", "en"]);

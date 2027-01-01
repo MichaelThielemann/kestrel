@@ -21,11 +21,17 @@ export class LockLost extends Error {
 
 /** The lock a rebuild holds from its first written row to its last one, across the processes of one database. */
 export interface BuildLock {
-  /** Waits until no process writes. `false` when the last one that did has stopped halfway, so the stored paths are incomplete. */
-  settled(): Promise<boolean>;
+  /**
+   * Waits until no process writes and answers `null`, or the version of the lock when its holder has stopped halfway, so
+   * the stored paths are incomplete. A holder that only stood still goes on with its writing and raises the version.
+   */
+  settled(): Promise<number | null>;
   isHeld(): Promise<boolean>;
-  /** Waits for the other processes and takes the lock, also from one that has stopped halfway. `pause` may throw to end the wait. */
-  acquire(pause: () => void): Promise<void>;
+  /**
+   * Waits for the other processes, takes the lock, also from one that has stopped halfway, and answers the version it was
+   * taken at. `pause` may throw to end the wait.
+   */
+  acquire(pause: () => void): Promise<number>;
   /** Tells the other processes that this one goes on. Throws {@link LockLost}. */
   beat(): Promise<void>;
   /** Gives the lock back. Throws {@link LockLost}. */
@@ -74,8 +80,8 @@ export function createBuildLock(db: Persistence, leaseMs = LEASE_MS): BuildLock 
     async settled() {
       for (;;) {
         const row = need(await db.findOne<MetaRow>(META, { id: LOCK }), "persistence@2");
-        if (row === null || row.ref === null) return true;
-        if (stoodStill(row)) return false;
+        if (row === null || row.ref === null) return null;
+        if (stoodStill(row)) return row.value ?? 0;
         await wait();
       }
     },
@@ -92,7 +98,7 @@ export function createBuildLock(db: Persistence, leaseMs = LEASE_MS): BuildLock 
           const created = await db.createOne<MetaRow>(META, { id: LOCK, hash: null, value: 0, ref: null });
           if (!created.ok && created.error.code !== "CONFLICT") need(created, "persistence@2");
         } else if (row.ref === null || stoodStill(row)) {
-          if (await move(row, token)) return;
+          if (await move(row, token)) return row.value ?? 0;
         } else await wait();
       }
     },

@@ -344,8 +344,12 @@ of `delivery/static` waits by itself; before other work the script waits until `
 Several processes on one database take turns: one that stores new paths holds the row `build` of `site_meta`, and
 the others go on with the earlier paths, announce nothing and refuse saves with the same reason, without `done` and `total`.
 A process whose re-renders have waited over a minute for this says so in the `note` of `health()`, with what to do. A start waits
-until the paths are complete. When the process that stores them stops halfway, a start or a rebuild of another one takes over after 5 s and
-completes them, with every move of the first attempt. A process that stood still meanwhile, such as a suspended one, notices that it
+until the paths are complete. When the process that stores them stops halfway, the next start of any process takes over after 5 s and
+completes them, with every move of the first attempt. No running process does that by itself: until that start the running ones serve
+the earlier paths and refuse saves, and `site.applyRebuild` refuses as well. So restart one of them. Only a `site.planRebuild`
+that finds more than 1,000 changed paths takes over too, since it stores them itself.
+
+A process that stood still meanwhile, such as a suspended one, notices that it
 lost the row, stores nothing more and reads the paths the other one stored.
 
 Run processes with the same routes only. Their routes are the same when all of this is:
