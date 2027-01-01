@@ -54,10 +54,12 @@ import { watchOtherWriters } from "./otherWriters.ts";
 import { whileKept, type Superseded } from "./supersedes.ts";
 import { applySegment, FRAME_HEADER_SIZE, frameSize, WAL_HEADER_SIZE } from "./wal.ts";
 import {
+  generationAfter,
   generationTime,
   listReplica,
   orderKey,
   pad,
+  restorableGenerations,
   segmentSeq,
   stamp,
   unstamp,
@@ -610,10 +612,12 @@ export function createReplicationSqlite(
     const { log } = walState();
     return log <= 0 ? 0 : WAL_HEADER_SIZE + log * frameSize(pageSize);
   };
-  let segmentAt = 0;
+  let segment = { place: "", at: 0 };
   const nextSegmentKey = (currentGeneration: string): string => {
-    segmentAt = Math.max(Math.floor(now() / 1000) * 1000, segmentAt + 1000);
-    return `${config.prefix}gen/${currentGeneration}/wal/${pad(lineage, 6)}-${pad(seq, 6)}-${stamp(segmentAt)}.wal`;
+    const place = `${config.prefix}gen/${currentGeneration}/wal/${pad(lineage, 6)}-${pad(seq, 6)}`;
+    const at = Math.floor(now() / 1000) * 1000;
+    segment = { place, at: place === segment.place ? Math.max(at, segment.at + 1000) : at };
+    return `${place}-${stamp(segment.at)}.wal`;
   };
 
   const continueFrom = (at: WalPosition): WalPosition => {
@@ -1105,7 +1109,7 @@ export function createReplicationSqlite(
     const due = observe(list.value, mark.at);
     const { points, markers } = list.value;
     const generations = [...(list.value.generations ?? [])].sort();
-    const restorable = [...new Set(points.filter((p) => p.kind === "snapshot").map((p) => p.generation))].sort();
+    const restorable = restorableGenerations(points);
     const cutoff = now() - config.retentionSeconds * 1000;
     let removed = 0;
     const cleared = await removeLate(list.value, (key) => {
@@ -1118,7 +1122,7 @@ export function createReplicationSqlite(
         unstamp(gen.slice(0, 16)),
         ...points.filter((p) => p.generation === gen).map((p) => p.at),
       );
-      const successorSnapshot = restorable.find((name) => name > gen);
+      const successorSnapshot = generationAfter(restorable, gen);
       if (newest >= cutoff || successorSnapshot === undefined || unstamp(successorSnapshot.slice(0, 16)) > cutoff)
         continue;
       const objects = points.filter((x) => x.generation === gen).map((p) => p.key);

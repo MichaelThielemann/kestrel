@@ -1581,6 +1581,22 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });
   });
 
+  it("tries the removal of a failed first snapshot upload again after the next snapshot when it failed once", async () => {
+    const l = live();
+    l.insert(50, 900);
+    const repl = l.start();
+    const store = failingFirstUpload(l, 1);
+    expect((await repl.sync()).ok).toBe(false);
+    const [orphan] = store.keys("/snapshot.db");
+    l.insert(5, 900);
+    const first = expectOk(await repl.sync()).generation;
+    expect(store.removals()).toBe(1);
+    expect(store.keys("/snapshot.db")).toEqual([orphan, `replica/gen/${first}/snapshot.db`]);
+    const second = expectOk(await repl.snapshot()).generation;
+    expect(store.keys("/snapshot.db")).toEqual([first, second].map((name) => `replica/gen/${name}/snapshot.db`));
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: second, ...fingerprint(l.app), check: "ok" });
+  });
+
   it("uploads the first generation and seals it also while the key of a failed first snapshot upload cannot be removed", async () => {
     const l = live();
     l.insert(50, 900);

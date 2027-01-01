@@ -107,6 +107,14 @@ export async function listReplica(blobs: Blobstore, prefix: string): Promise<Res
   return ok({ points: restorable, markers, sizes, generations, late });
 }
 
+/** The generations `points` holds a snapshot of, oldest first by name. */
+export const restorableGenerations = (points: readonly Point[]): string[] =>
+  [...new Set(points.filter((point) => point.kind === "snapshot").map((point) => point.generation))].sort();
+
+/** The generation that replaces `generation` for the retention, which counts from its snapshot: the next one of `restorable`, {@link restorableGenerations}. */
+export const generationAfter = (restorable: readonly string[], generation: string): string | undefined =>
+  restorable.find((name) => name > generation);
+
 /** How {@link listSealedReplica} waits for a listing that lags behind a seal. */
 export interface SealedListingOptions {
   /** How many listings at most. Default 10. */

@@ -3313,9 +3313,10 @@ section and later are checked against the rule reference.
   store finishes later, costs no changes. In 6.0.0 to 6.1.0 a snapshot that arrived this way became the newest
   generation, and a start on an empty disk restored it without the changes shipped since; a segment that arrived after
   its repetition could replace it when both were sent within one second or the clock went back. The generation of such a
-  snapshot now carries `abandoned.json`, a start leaves it out, and the next sync takes a new snapshot. Segment times
-  rise within a process. In 7.0 a start beside such a snapshot of an older release is refused, as it has no checksum,
-  and the error names the generation that holds the later changes and how to start from it.
+  snapshot now carries `abandoned.json`, a start leaves it out, and the next sync takes a new snapshot. A segment
+  uploaded again has a later time in its name than the attempt before it. In 7.0 a start beside such a snapshot of an
+  older release is refused, as it has no checksum, and the error names the generation that holds the later changes and
+  how to start from it.
 - `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
   marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
 - `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, leave a backup the next

@@ -45,7 +45,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/redirects-default/impl.ts": 667,
   "packages/references-default/impl.ts": 782,
   "packages/references-default/module.ts": 952,
-  "packages/replication-sqlite/impl.ts": 1569,
+  "packages/replication-sqlite/impl.ts": 1573,
   "packages/replication-sqlite/module.ts": 765,
   "packages/revisions-default/module.ts": 857,
   "packages/site-default/module.ts": 880,

@@ -436,8 +436,11 @@ describe("replication/sqlite retention beside a generation without a snapshot", 
     }
     expect(await s.shared.keys("/abandoned.json")).toEqual([]);
     await s.shared.arrive();
+    const late = (await s.shared.keys("/snapshot.db"))[0];
     s.save("last");
+    s.clock.t += 6 * MINUTE;
     expectOk(await s.repl.sync());
+    expect(await s.shared.keys("/snapshot.db")).not.toContain(late);
     expect(await startOnEmptyDisk(s.shared)).toBe("last");
   });
 });
@@ -482,24 +485,54 @@ describe("replication/sqlite segment upload that failed without an answer", () =
     expect(await retried(nextAfterMs, second, "after the next one")).toBe("third");
   });
 
-  it.each([
-    ["stands still", 0],
-    ["runs backwards", -7_000],
-  ])("stamps every segment later than the one before it while the clock %s", async (_how, stepMs) => {
+  it("stamps only the repetition of a segment after the clock, so a clock that ran ahead for one sync moves no later segment", async () => {
     const s = site();
     s.save("first");
     expectOk(await s.repl.sync());
-    for (let round = 0; round < 5; round++) {
-      s.clock.t += stepMs;
-      s.save(`round ${round}`);
+    s.clock.t += 86_400_000;
+    s.save("ahead");
+    expectOk(await s.repl.sync());
+    s.clock.t -= 86_400_000;
+    const expected: number[] = [s.clock.t + 86_400_000];
+    for (const text of ["wanted", "after"]) {
+      s.clock.t += MINUTE;
+      s.save(text);
       expectOk(await s.repl.sync());
-      if (round === 2) expectOk(await s.repl.snapshot());
+      expected.push(s.clock.t);
     }
+    s.clock.t += MINUTE;
+    expectOk(await s.repl.snapshot());
+    s.save("next generation");
+    expectOk(await s.repl.sync());
+    expected.push(s.clock.t);
     const times = expectOk(await listReplica(s.shared.store, "replica/"))
       .points.filter((point) => point.kind === "wal")
       .map((point) => point.at);
-    expect(times.length).toBeGreaterThanOrEqual(5);
-    expect(times).toEqual([...new Set(times)].sort((a, b) => a - b));
+    expect(times.slice(-4)).toEqual(expected);
+  });
+
+  it("restores the state of a time after a clock that stood still or ran backwards has gone on", async () => {
+    for (const stepMs of [0, -7_000]) {
+      const s = site();
+      s.save("first");
+      expectOk(await s.repl.sync());
+      for (let round = 0; round < 90; round++) {
+        s.clock.t += stepMs;
+        s.save(`round ${round}`);
+        expectOk(await s.repl.sync());
+      }
+      s.clock.t = START + MINUTE;
+      s.save("wanted");
+      expectOk(await s.repl.sync());
+      s.clock.t += MINUTE;
+      s.save("after");
+      expectOk(await s.repl.sync());
+      const dir = tempDir("kestrel-repl-late-at-");
+      dirs.push(dir);
+      const file = join(dir, "at.db");
+      expectOk(await restoreFromBlobs(s.shared.store, "replica/", { at: START + MINUTE + 1_000 }, file));
+      expect(valueIn(file)).toBe("wanted");
+    }
   });
 });
 

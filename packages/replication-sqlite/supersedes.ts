@@ -1,7 +1,7 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
-import { snapshotTime, type ReplicaListing } from "./listing.ts";
+import { generationAfter, restorableGenerations, snapshotTime, type ReplicaListing } from "./listing.ts";
 import { readMarker, timeOrNull } from "./markers.ts";
 import type { SupersededGenerationNote } from "./noteCodes.ts";
 
@@ -17,9 +17,7 @@ export interface Superseded {
 export function keptUntil(listing: ReplicaListing, generation: string, retentionSeconds: number): number | null {
   const own = listing.points.filter((point) => point.generation === generation);
   if (!own.some((point) => point.kind === "snapshot")) return null;
-  const next = [...new Set([...listing.points.map((point) => point.generation), ...listing.markers.keys()])]
-    .filter((name) => name > generation)
-    .sort()[0];
+  const next = generationAfter(restorableGenerations(listing.points), generation);
   return (
     Math.max(...own.map((point) => point.at), next === undefined ? 0 : Math.floor(snapshotTime(next) / 1000) * 1000) +
     retentionSeconds * 1000

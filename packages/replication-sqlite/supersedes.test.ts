@@ -261,4 +261,14 @@ describe("how long the retention keeps a generation", () => {
     expect(keptUntil(listing([first, segment, next]), "20260101T000000Z", 100)).toBe(at + 190_000);
     expect(keptUntil(listing([next]), "20260101T000000Z", 100)).toBeNull();
   });
+
+  it("does not count from a generation that holds only marker files, which the retention does not take for the next one either", () => {
+    const first = point("20260101T000000Z", "snapshot", at);
+    const next = point("20260101T000100Z", "snapshot", at + 60_000);
+    const marked = {
+      ...listing([first, next]),
+      markers: new Map([["20260101T000030Z", new Set(["abandoned"] as const)]]),
+    };
+    expect(keptUntil(marked, "20260101T000000Z", 100)).toBe(at + 160_000);
+  });
 });
