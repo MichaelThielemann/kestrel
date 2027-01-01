@@ -865,10 +865,10 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       if (isErr(row)) return row;
       if (!row.value) return ok({ retried: 0, skipped: 0 });
       if (inFlight.has(id)) return runAliveFailure(id);
-      const updated = await db.updateOne<QueueRow>(QUEUE, id, patch);
+      const updated = await db.updateMany<QueueRow>(QUEUE, { id, state: "dead" }, patch);
       if (isErr(updated)) return updated;
-      discoveryDue = true;
-      return ok({ retried: 1, skipped: 0 });
+      if (updated.value > 0) discoveryDue = true;
+      return ok({ retried: updated.value, skipped: 0 });
     },
     async listRunning(limit) {
       const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit });

@@ -3726,6 +3726,9 @@ section and later are checked against the rule reference.
   are, so somebody who may create or rename accounts could send commands to the terminal of the operator and write a line of
   their own into the list the operator confirms. With one of these releases, run them with `--answers <file>` and
   `2>&1 | cat -v`, and compare the names with the list of accounts in the admin.
+- `events-queue`: `events.retryDead:one` no longer puts back a row that another call had requeued meanwhile, such as one
+  of a second administrator, whose run then went on while the event was claimed and run a second time. The later call
+  answers 404. Affected: up to 6.1.0.
 
 ## 6.1.0 – 2026-12-12
 
