@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Document, Filter, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type {
+  Document,
+  Filter,
+  FindOptions,
+  PersistenceError,
+} from "@michaelthielemann/kestrel-contracts/persistence2";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { err } from "@michaelthielemann/kestrel/result";
+import { err, type Result } from "@michaelthielemann/kestrel/result";
 import type { RunResult, Runner } from "@michaelthielemann/kestrel/runner";
 import {
   createEventsQueue,
@@ -3908,6 +3913,91 @@ describe("events/queue: a run of the worker that ends early", () => {
       expect(delivered).toContain("pa");
     },
   );
+
+  const LOST_ANSWERS = [
+    ["the answer rejects", () => Promise.reject(new Error("connection lost"))],
+    ["an error is answered", () => Promise.resolve(err(failure("TRANSIENT", "connection lost")))],
+  ] as const;
+
+  function losingTheClaim(
+    db: ReturnType<typeof createFakePersistence>,
+    answer: () => Promise<Result<never, PersistenceError>>,
+  ): void {
+    const updateMany = db.updateMany.bind(db);
+    let lost = false;
+    vi.spyOn(db, "updateMany").mockImplementation(
+      async <T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>) => {
+        const written = await updateMany<T>(collection, filter, patch);
+        const fields: Record<string, unknown> = patch;
+        if (lost || fields.state !== "running" || fields.startedAt !== null) return written;
+        lost = true;
+        return answer();
+      },
+    );
+  }
+
+  it.each(LOST_ANSWERS)("hands back a row of the main loop whose claim was stored when %s", async (_how, answer) => {
+    const { db, queue, delivered, rows } = await two();
+    losingTheClaim(db, answer);
+    await queue.tick();
+    expect(delivered).not.toContain("pa");
+    const [first] = await rows();
+    expect([first?.state, first?.attempts, first?.lockedAt, first?.lockedBy]).toEqual(["pending", 0, null, null]);
+    await queue.tick();
+    expect(delivered).toContain("pa");
+  });
+
+  it.each(LOST_ANSWERS)("hands back the row of a lane whose claim was stored when %s", async (_how, answer) => {
+    const { db, queue, rows } = await make({ lanes: { pages: ["render"] } });
+    let runs = 0;
+    queue.setDelivery([{ event: "x", pipeline: "render" }], async () => {
+      runs++;
+      return OK;
+    });
+    await queue.enqueue("x", { coalesceKey: "k" });
+    losingTheClaim(db, answer);
+    expect(await queue.tickLane("pages")).toBe(0);
+    expect(runs).toBe(0);
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 0, lockedBy: null, coalesceKey: "render:k" }]);
+  });
+
+  it.each(LOST_ANSWERS)("hands back the row of a relay whose claim was stored when %s", async (_how, answer) => {
+    const { db, queue, rows } = await make();
+    let runs = 0;
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => {
+      runs++;
+      return OK;
+    });
+    await queue.enqueue("x", { runId: "run-1", coalesceKey: "k" });
+    losingTheClaim(db, answer);
+    expect(await queue.relay("run-1")).toMatchObject({ status: "pending" });
+    expect(runs).toBe(0);
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 0, lockedBy: null, coalesceKey: "p1:k" }]);
+  });
+
+  it("logs one line for a batch whose claims the store neither answers nor takes back", async () => {
+    const db = createFakePersistence();
+    const lines: Array<Record<string, unknown>> = [];
+    const logger = {
+      ...silentLogger,
+      error: (message: string, data?: Record<string, unknown>) => lines.push({ message, ...data }),
+    };
+    const queue = await createEventsQueue(CONFIG, { db, logger });
+    queue.setDelivery(entries, async () => OK);
+    await queue.enqueue("a", {});
+    await queue.enqueue("b", {});
+    vi.spyOn(db, "updateMany").mockResolvedValue(err(failure("TRANSIENT", "disk full")));
+    expect(await queue.tick()).toBe(0);
+    expect(lines.filter((line) => String(line.message).includes("hand back"))).toMatchObject([
+      {
+        message:
+          "events/queue: cannot hand back rows whose claim was not answered, a stored one waits for lockTtlSeconds",
+        count: 2,
+        error: "disk full",
+        code: "TRANSIENT",
+      },
+    ]);
+  });
 
   it("releases the rows it has not run when recording an outcome rejects", async () => {
     const { db, queue, delivered, rows } = await two();

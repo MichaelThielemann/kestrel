@@ -338,7 +338,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     running: (id) => inFlight.has(id),
     contested: (lane) => laneContested.add(lane),
   });
-  const { markStarted, claim, claimLane, claimForRelay, release } = claims;
+  const { markStarted, claimRow, claim, claimLane, release } = claims;
 
   async function deliver(
     claimed: Claimed,
@@ -556,7 +556,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       await claim(claimed);
       for (const next of claimed) {
         if (quiesced) break;
-        if ((await deliver(next, MAIN_LANE)).ran) handled++;
+        if (next.won && (await deliver(next, MAIN_LANE)).ran) handled++;
       }
     } finally {
       await release(claimed);
@@ -566,13 +566,14 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   }
 
   async function tickLaneOnce(name: string): Promise<number> {
-    const claimed = await claimLane(name);
-    if (!claimed) return 0;
+    const claimed: Claimed[] = [];
     try {
-      if (quiesced) return 0;
-      return (await deliver(claimed, name)).ran ? 1 : 0;
+      await claimLane(name, claimed);
+      const [next] = claimed;
+      if (!next?.won || quiesced) return 0;
+      return (await deliver(next, name)).ran ? 1 : 0;
     } finally {
-      await release([claimed]);
+      await release(claimed);
     }
   }
 
@@ -638,26 +639,11 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
           pipelines.push(pendingEntryOf(row));
           continue;
         }
-        let claimed: Claimed | undefined;
+        const held: Claimed[] = [];
         try {
-          const at = now();
-          if (!(await claimForRelay(row, at))) {
-            pipelines.push(pendingEntryOf(row));
-            continue;
-          }
-          claimed = {
-            row: {
-              ...row,
-              state: "running",
-              lockedAt: at,
-              lockedBy: instanceId,
-              startedAt: null,
-              coalesceKey: null,
-            },
-            heldKey: row.coalesceKey,
-            ran: false,
-          };
-          if (quiesced) {
+          await claimRow(row, now(), held);
+          const [claimed] = held;
+          if (!claimed?.won || quiesced) {
             pipelines.push(pendingEntryOf(row));
             continue;
           }
@@ -669,7 +655,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
           logger.error("events/queue: relay could not deliver a row", { ...rowData(row), ...errorData(error) });
           pipelines.push(pendingEntryOf(row));
         } finally {
-          if (claimed) await release([claimed]);
+          await release(held);
         }
       }
       return { status: relaySummary(pipelines), pipelines };
