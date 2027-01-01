@@ -2825,11 +2825,12 @@ section and later are checked against the rule reference.
   a second signal or an unhandled error came during the shutdown, possibly in the middle of the last upload of
   `replication-sqlite`, whose changes are then lost on a disk that does not survive the process. An unhandled error now
   ends `kestrel start` with exit code 1 also then, at the latest the drain deadline plus 30 minutes after the error even
-  when a module's teardown never settles; the same signal sent twice still ends it at once. A shutdown that waits for
-  something that never happens ends with exit code 1 and says so; it ended with 0. A `stop()` during `start()` no longer leaves the server
-  listening, and one after a `start()` that could not listen no longer fails. `start()` after `stop()` is refused with the
-  code `start-after-stop`; it started a listener, scheduled pipelines and a worker on modules that were torn down.
-  Affected: up to 6.1.0.
+  when a module's teardown never settles; the same signal sent twice still ends it at once. A run that never ends and holds
+  nothing open no longer ends the process during the drain, which skipped the teardown and exited with 0: the deadline
+  passes and the modules are torn down. A shutdown that waits for something that never happens ends with exit code 1 and
+  says so; it ended with 0. A `stop()` during `start()` no longer leaves the server listening, and one after a `start()`
+  that could not listen no longer fails. `start()` after `stop()` is refused with the code `start-after-stop`; it started a
+  listener, scheduled pipelines and a worker on modules that were torn down. Affected: up to 6.1.0.
 - `events-queue`: a stored event for a pipeline that no longer exists, after an update removed or renamed it, no longer holds
   up other events. The worker stopped at it, and the events it had fetched with it, up to `batch`, waited for
   `lockTtlSeconds` (300 s by default); the entry itself could end as dead with `process ended while the handler ran`. It is

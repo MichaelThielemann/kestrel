@@ -101,7 +101,6 @@ export function createRunTracker(now: () => number = () => Date.now()): ActiveRu
           },
           Math.max(0, timeoutMs),
         );
-        timer.unref();
         idle.add(onIdle);
       });
     },

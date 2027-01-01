@@ -16,7 +16,6 @@ function settledWithin(promise: Promise<void>, ms: number): Promise<boolean> {
   if (ms <= 0) return Promise.resolve(false);
   return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => resolve(false), ms);
-    timer.unref();
     void promise.then(() => {
       clearTimeout(timer);
       resolve(true);

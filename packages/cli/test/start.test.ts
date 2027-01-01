@@ -29,7 +29,10 @@ function errorLine(stderr: string, message: string): Record<string, unknown> | u
     .find((line) => line.message === message);
 }
 
-function slowTeardownCopy(during = "", options: { setup?: string; shutdownTimeoutMs?: number } = {}): string {
+function slowTeardownCopy(
+  during = "",
+  options: { setup?: string; shutdownTimeoutMs?: number; hungRun?: boolean } = {},
+): string {
   const dir = minimalCopy();
   removeDir(join(dir, "pipelines"));
   writeFileSync(
@@ -45,6 +48,14 @@ export default defineModule({
     ${options.setup ?? ""}
     return {};
   },
+  steps: () => ({ hang: () => new Promise(() => {}) }),
+  describe: () => ({ hang: { summary: "waits for ever", reads: [], writes: [] } }),
+  triggers: {
+    event: (_instance, entries, run) => {
+      for (const { event, pipeline } of entries) void run(pipeline, { trigger: { kind: "event", name: event } });
+      return () => {};
+    },
+  },
   async teardown() {
     process.stdout.write("teardown began\\n");
     ${during}
@@ -59,13 +70,39 @@ export default defineModule({
     `import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";
 export default defineConfig({
   modules: [{ use: "./slow.ts", config: {} }],
-  triggers: [],
+  triggers: ${options.hungRun === true ? '[{ event: "go", pipeline: "hang" }]' : "[]"},
   http: { port: 0 },
   shutdownTimeoutMs: ${options.shutdownTimeoutMs ?? 30_000},
 });
 `,
   );
+  if (options.hungRun === true) {
+    mkdirSync(join(dir, "pipelines"));
+    writeFileSync(join(dir, "pipelines", "hang.ts"), 'export default { name: "hang", steps: ["slow.hang"] };\n');
+  }
   return dir;
+}
+
+function unreferencedClient(dir: string): string[] {
+  const hook = join(dir, "unreferenced-client.mjs");
+  writeFileSync(
+    hook,
+    `import net from "node:net";
+const emit = net.Server.prototype.emit;
+net.Server.prototype.emit = function (event, ...args) {
+  if (event === "listening") {
+    const client = net.connect(this.address().port, "127.0.0.1", () => client.write("GET / HTTP/1.1\\r\\n"));
+    client.unref();
+  }
+  if (event === "connection") {
+    args[0].unref();
+    process.stdout.write("client connected\\n");
+  }
+  return emit.call(this, event, ...args);
+};
+`,
+  );
+  return ["--import", pathToFileURL(hook).href];
 }
 
 function shortWaits(dir: string): string[] {
@@ -145,6 +182,28 @@ describe("kestrel start and a second reason to end while it stops", { timeout: 1
       { reason: "shutdown-hung", drainSeconds: 5, seconds: 1_805 },
     );
   });
+
+  for (const [waiting, options, client] of [
+    ["a run that never ends and holds nothing open", { hungRun: true }, false],
+    ["a connection that never ends and does not keep the process alive", {}, true],
+  ] as const) {
+    it(`tears the modules down after the drain deadline with ${waiting}`, async () => {
+      const dir = slowTeardownCopy("", { ...options, shutdownTimeoutMs: 500 });
+      const result = await startAndStop([], {
+        cwd: dir,
+        ...(client ? { nodeArgs: unreferencedClient(dir), marker: "client connected" } : {}),
+        timeoutMs: 20_000,
+      });
+      expect(result.started, result.stderr).toBe(true);
+      expect(result.timedOut).toBe(false);
+      expect(result.stdout).toContain("teardown ended");
+      expect(result.code).toBe(1);
+      expect(result.stderr).not.toContain("shutdown-abandoned");
+      expect(
+        errorLine(result.stderr, "shutdown deadline hit with runs or connections still open, closing anyway"),
+      ).toMatchObject({ signal: "SIGTERM" });
+    });
+  }
 
   it("says why and exits with 1 when the teardown after a signal waits for what never happens", async () => {
     const result = await startAndStop([], { cwd: slowTeardownCopy("await new Promise(() => {});"), timeoutMs: 20_000 });
