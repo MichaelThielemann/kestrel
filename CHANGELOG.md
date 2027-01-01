@@ -2350,7 +2350,8 @@ section and later are checked against the rule reference.
   an event pipeline and stores one message for the user whose id sits at `to` in the event data, copying only the
   listed `params`; paths under `identity`, `ip` or `params` and a type outside the configured `types` fail the boot,
   `unlessActor=true` stores nothing when the event's own identity is the recipient, a repeat of the same event stores
-  nothing, and a user's oldest messages beyond `maxPerUser` (default 100) go. `inbox.list`, `inbox.unread`,
+  nothing, also after the message was removed, and a user's oldest messages beyond `maxPerUser` (default 100) go. Of a removed
+  message only the id of its event and its expiry stay until then. `inbox.list`, `inbox.unread`,
   `inbox.markRead` and `inbox.remove` act on the caller's own messages only and take no user id from the request.
   `inbox.removeUser` deletes a deleted account's messages in a run its event started, and `inbox.prune` those older
   than `retentionDays` (default 30). Messages are stored in the collection `inbox_messages`, indexed by user and time

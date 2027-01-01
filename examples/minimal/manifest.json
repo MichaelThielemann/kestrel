@@ -26791,7 +26791,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+        "summary": "Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good, except the id of the event, which goes on refusing a repeat, and the expiry; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
         "reads": [
           "identity",
           "payload"
@@ -26880,7 +26880,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Delete the messages of every user that have expired",
+        "summary": "Delete the messages of every user that have expired, and what is left of the removed ones at the same time",
         "reads": [],
         "writes": [
           "result"
@@ -46272,7 +46272,7 @@
           "module": "inbox/default",
           "description": {
             "effect": "write",
-            "summary": "Delete the messages of every user that have expired",
+            "summary": "Delete the messages of every user that have expired, and what is left of the removed ones at the same time",
             "reads": [],
             "writes": [
               "result"
@@ -49670,7 +49670,7 @@
           "module": "inbox/default",
           "description": {
             "effect": "write",
-            "summary": "Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+            "summary": "Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good, except the id of the event, which goes on refusing a repeat, and the expiry; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
             "reads": [
               "identity",
               "payload"

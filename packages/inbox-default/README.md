@@ -25,11 +25,11 @@ where the system reports them, not here.
 - `inbox.unread` answers `{ unread }`.
 - `inbox.markRead` takes `{ ids }` (at most 200) or `{ all: true }` and marks those messages read. It answers
   `{ changed, unread }`.
-- `inbox.remove` takes `{ ids }` or `{ all: true }` and deletes those messages at once and for good. It answers
-  `{ removed, unread }`.
+- `inbox.remove` takes `{ ids }` or `{ all: true }` and removes those messages at once and for good; what stays is under
+  "What is stored". It answers `{ removed, unread }`.
 - `inbox.removeUser` deletes every message of the user whose id the event data holds in `id`; run it on
   `user.deleted`. It refuses a run no event started.
-- `inbox.prune` deletes every message past its expiry; run it daily.
+- `inbox.prune` deletes every message past its expiry and what is left of a removed one; run it daily.
 
 Every step that answers a caller reads `identity` only. No step takes a user id from the request, so no one, an
 administrator included, can read, count, change or remove another person's messages by id or by any other member. An
@@ -47,11 +47,18 @@ One collection, `inbox_messages`, one row per message:
 | `params` | The parameters the step copied: strings, numbers, booleans. |
 | `createdAt`, `expiresAt` | Milliseconds; `expiresAt` is `createdAt` plus `retentionDays`. |
 | `read` | Whether the user marked it read: yes or no, never a time. |
-| `sourceEventId` | The type and event id the message came from; unique, so a redelivered event stores nothing twice. |
+| `sourceEventId` | The type and event id the message came from; unique, so a redelivered event stores nothing twice until the message expires. |
 
 Nothing else about the user is stored: no time of reading, no actor, no address. The module raises no event and writes
-no audit entry. A message that has expired is hidden at once and removed by `inbox.prune`; a message the user removes is
-gone immediately.
+no audit entry. A message that has expired is hidden at once and deleted by `inbox.prune`.
+
+A message the user removes, and one pushed out beyond `maxPerUser`, is emptied at once: of its row only the id, `sourceEventId` and
+`expiresAt` stay, with no recipient, no parameters, no read state and no time of removal. So a redelivery of its event does not bring it
+back. No step lists, counts or changes such a row, and `inbox.prune` deletes it when the message would have expired.
+`sourceEventId` names the event and not the person; where another module keeps the event under that id, such as the audit
+log, its own record says whom it concerned. `inbox.removeUser` deletes the messages of the account with their rows; what the user had removed before names no one and goes with `inbox.prune`.
+An event delivered only after the `user.deleted` of its recipient stores a message for the deleted account, which nobody can
+read and `inbox.prune` deletes after `retentionDays`.
 
 ## Config
 
@@ -89,9 +96,9 @@ turning it on.
 | `inbox.list` | The caller's messages that have not expired, newest first, with the total and the unread count; only the signed-in caller's own, whatever the request names | `identity`, `payload` | `result` | ?limit: integer, offset: integer | { items: object[], total: number, unread: number, … } | 401 no signed-in caller | – | yes |
 | `inbox.unread` | How many of the caller's messages are unread and have not expired; only the signed-in caller's own, whatever the request names | `identity` | `result` | – | { unread: number, … } | 401 no signed-in caller | – | yes |
 | `inbox.markRead` | Mark the caller's messages named in `ids`, or every one with `all: true`, as read; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing | `identity`, `payload` | `result` | { ids?: string[], all?: true } | { changed: number, unread: number, … } | 400 neither ids nor all, or both, or more than 200 ids; 401 no signed-in caller | – | yes |
-| `inbox.remove` | Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing | `identity`, `payload` | `result` | { ids?: string[], all?: true } | { removed: number, unread: number, … } | 400 neither ids nor all, or both, or more than 200 ids; 401 no signed-in caller | – | yes |
+| `inbox.remove` | Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good, except the id of the event, which goes on refusing a repeat, and the expiry; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing | `identity`, `payload` | `result` | { ids?: string[], all?: true } | { removed: number, unread: number, … } | 400 neither ids nor all, or both, or more than 200 ids; 401 no signed-in caller | – | yes |
 | `inbox.removeUser` | Delete every message of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started | `payload` | `result` | object | { removed: number, … } | 400 a run no event started, or event data without a user id | – | no |
-| `inbox.prune` | Delete the messages of every user that have expired | – | `result` | – | { removed: number, … } | – | – | no |
+| `inbox.prune` | Delete the messages of every user that have expired, and what is left of the removed ones at the same time | – | `result` | – | { removed: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 

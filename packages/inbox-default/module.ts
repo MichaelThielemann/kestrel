@@ -341,7 +341,7 @@ export default defineModule({
     },
     remove: {
       effect: "write",
-      summary: `Delete the caller's messages named in \`ids\`, or every one with \`all: true\`, at once and for good; ${OWN_ONLY}. Ids of other users' messages change nothing`,
+      summary: `Delete the caller's messages named in \`ids\`, or every one with \`all: true\`, at once and for good, except the id of the event, which goes on refusing a repeat, and the expiry; ${OWN_ONLY}. Ids of other users' messages change nothing`,
       reads: ["identity", "payload"],
       writes: ["result"],
       input: SELECTION_SCHEMA,
@@ -361,7 +361,8 @@ export default defineModule({
     },
     prune: {
       effect: "write",
-      summary: "Delete the messages of every user that have expired",
+      summary:
+        "Delete the messages of every user that have expired, and what is left of the removed ones at the same time",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] },

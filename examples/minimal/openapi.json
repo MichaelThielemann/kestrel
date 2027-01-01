@@ -2240,7 +2240,7 @@
     "/admin/inbox/remove": {
       "post": {
         "operationId": "removeInboxMessages",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good, except the id of the event, which goes on refusing a repeat, and the expiry; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
         "tags": [
           "admin"
         ],

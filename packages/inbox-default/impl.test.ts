@@ -136,4 +136,79 @@ describe("inbox/default storage", () => {
     expect(unwrap(await inbox.unread("u1"))).toBe(0);
     expect(unwrap(await inbox.unread("u2"))).toBe(1);
   });
+
+  const emptied = (sourceEventId: string, expiresAt: number) => ({
+    id: expect.any(String) as unknown,
+    userId: null,
+    type: null,
+    params: null,
+    createdAt: null,
+    expiresAt,
+    read: null,
+    sourceEventId,
+  });
+
+  it("keeps of a removed message only what refuses its event until the message would have expired", async () => {
+    const { inbox, clock, db } = await setup({ retentionDays: 2 });
+    const sent = message({ sourceEventId: "note:e1", params: { name: "a" } });
+    unwrap(await inbox.deliver(sent));
+    unwrap(await inbox.markRead("u1", { all: true }));
+    clock.at += 10;
+    expect(unwrap(await inbox.remove("u1", { all: true }))).toBe(1);
+    expect(unwrap(await db.findMany(MESSAGES, {})).items).toEqual([emptied("note:e1", 1_000_000 + 2 * DAY)]);
+    expect(unwrap(await inbox.deliver(sent))).toBe("duplicate");
+    expect(unwrap(await inbox.list("u1", { limit: 10, offset: 0 }))).toEqual({ items: [], total: 0, unread: 0 });
+    clock.at = 1_000_000 + 2 * DAY - 1;
+    expect(unwrap(await inbox.prune())).toBe(0);
+    clock.at += 1;
+    expect(unwrap(await inbox.prune())).toBe(1);
+    expect(unwrap(await db.count(MESSAGES, {}))).toBe(0);
+  });
+
+  it("does not let the event of a message pushed out by maxPerUser push out a newer one", async () => {
+    const { inbox, clock, db } = await setup({ maxPerUser: 2 });
+    for (const n of [1, 2, 3]) {
+      clock.at += 1;
+      unwrap(await inbox.deliver(message({ sourceEventId: `note:e${n}`, params: { n } })));
+    }
+    clock.at += 1;
+    expect(unwrap(await inbox.deliver(message({ sourceEventId: "note:e1", params: { n: 1 } })))).toBe("duplicate");
+    const page = unwrap(await inbox.list("u1", { limit: 10, offset: 0 }));
+    expect(page.items.map((item) => item.params.n)).toEqual([3, 2]);
+    expect(unwrap(await db.findMany(MESSAGES, { sourceEventId: "note:e1" })).items).toEqual([
+      emptied("note:e1", 1_000_001 + 30 * DAY),
+    ]);
+  });
+
+  it("finds a removed message with no other call, by its id or as one of all", async () => {
+    const { inbox, db } = await setup();
+    unwrap(await inbox.deliver(message({ sourceEventId: "note:gone" })));
+    const ids = unwrap(await inbox.list("u1", { limit: 10, offset: 0 })).items.map((item) => item.id);
+    unwrap(await inbox.remove("u1", { ids }));
+    unwrap(await inbox.deliver(message({ sourceEventId: "note:kept" })));
+    expect(unwrap(await inbox.markRead("u1", { ids }))).toBe(0);
+    expect(unwrap(await inbox.remove("u1", { ids }))).toBe(0);
+    expect(unwrap(await inbox.unread("u1"))).toBe(1);
+    expect(unwrap(await inbox.list("u1", { limit: 10, offset: 0 })).total).toBe(1);
+    expect(unwrap(await inbox.markRead("u1", { all: true }))).toBe(1);
+    expect(unwrap(await inbox.remove("u1", { all: true }))).toBe(1);
+    expect(unwrap(await inbox.removeUser("u1"))).toBe(0);
+    expect(unwrap(await db.count(MESSAGES, { userId: null }))).toBe(2);
+  });
+
+  it("deletes a removed message that names no event", async () => {
+    const { inbox, db } = await setup();
+    unwrap(await inbox.deliver(message({ sourceEventId: "note:e1" })));
+    unwrap(await inbox.deliver(message({ sourceEventId: "note:e2" })));
+    unwrap(await db.updateMany(MESSAGES, { sourceEventId: "note:e1" }, { sourceEventId: null }));
+    expect(unwrap(await inbox.remove("u1", { all: true }))).toBe(2);
+    expect(unwrap(await db.findMany(MESSAGES, {})).items).toMatchObject([{ userId: null, sourceEventId: "note:e2" }]);
+  });
+
+  it("leaves nothing of the messages of a deleted user that were still there", async () => {
+    const { inbox, db } = await setup();
+    unwrap(await inbox.deliver(message()));
+    expect(unwrap(await inbox.removeUser("u1"))).toBe(1);
+    expect(unwrap(await db.count(MESSAGES, {}))).toBe(0);
+  });
 });
