@@ -3309,6 +3309,15 @@ section and later are checked against the rule reference.
   the same section says how to go back when it restarted from a wrong replica.
 - `replication-sqlite`: a disk that refuses to take the write-ahead log back, such as a full one, no longer ends the
   server between two syncs.
+- `replication-sqlite`: an upload to the replica that failed without an answer, such as after a timeout, and that the
+  store finishes later, costs no changes. In 6.0.0 to 6.1.0 a snapshot that arrived this way became the newest
+  generation, and a start on an empty disk restored it without the changes shipped since; a segment that arrived after
+  its repetition could replace it when both were sent within one second or the clock went back. The generation of such a
+  snapshot now carries `abandoned.json`, a start leaves it out, and the next sync takes a new snapshot. Segment times
+  rise within a process. In 7.0 a start beside such a snapshot of an older release is refused, as it has no checksum,
+  and the error names the generation that holds the later changes and how to start from it.
+- `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
+  marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
 - `workflow-default`: `approve` of the template `review` no longer puts a document online whose required field was emptied
   during the review. Only `submit` asked for the fields.
 - `transfer-default`: `transfer.check` and `transfer.confirm` end a prepared import as `failed` with reason `file-missing`

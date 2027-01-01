@@ -3,12 +3,17 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Superseded } from "./supersedes.ts";
 
-/** A file next to a generation's snapshot under `<prefix>gen/<generation>/`: `origin.json`, `applied.json`, `sealed.json`, `synced.json` or `supersedes.json`. */
-export type GenerationMarker = "origin" | "applied" | "sealed" | "synced" | "supersedes";
+/** A file next to a generation's snapshot under `<prefix>gen/<generation>/`: `origin.json`, `applied.json`, `sealed.json`, `synced.json`, `supersedes.json` or `abandoned.json`. */
+export type GenerationMarker = "origin" | "applied" | "sealed" | "synced" | "supersedes" | "abandoned";
 
 /** Whether `name` is that of a marker file, without `.json`. */
 export const isMarker = (name: string | undefined): name is GenerationMarker =>
-  name === "origin" || name === "applied" || name === "sealed" || name === "synced" || name === "supersedes";
+  name === "origin" ||
+  name === "applied" ||
+  name === "sealed" ||
+  name === "synced" ||
+  name === "supersedes" ||
+  name === "abandoned";
 
 /** The key of a marker file of `generation`. */
 export function markerKey(prefix: string, generation: string, marker: GenerationMarker): string {

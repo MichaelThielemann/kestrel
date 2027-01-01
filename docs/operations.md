@@ -837,7 +837,7 @@ check keeps waiting, and when the window ends first, the run halts instead of ro
 first sync after the start, so the window has to cover the interval at which the project runs `replication.sync`);
 the release's own generation, sorting after the promoted one, shows its first snapshot, and within
 `update.syncWindowSeconds` a WAL segment of that generation or a later snapshot shows that its sync advances
-(`origin.json`, `applied.json`, `synced.json`, `sealed.json` and `supersedes.json` do not count; a release on which nothing is written writes a
+(`origin.json`, `applied.json`, `synced.json`, `sealed.json`, `supersedes.json` and `abandoned.json` do not count; a release on which nothing is written writes a
 segment without frames at its first sync after that snapshot, so the window has to cover two sync intervals); a
 page of the delivery prefix written since the start (`<prefix>index.html` or `<prefix><path>/index.html`) shows within
 `update.renderTimeoutSeconds` that rendering began. Index files such as `sitemap.xml`, `robots.txt`, `llms.txt` or a search index,

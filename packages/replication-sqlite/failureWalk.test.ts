@@ -161,7 +161,7 @@ describe("replication/sqlite: each call to the blob store fails once in a run of
       expect(describeFindings((await walked).findings.filter((finding) => !isSnapshot(finding)))).toEqual([]);
     });
 
-    it.fails("leaves every synced row restorable when it is a snapshot", async () => {
+    it("leaves every synced row restorable when it is a snapshot", async () => {
       expect(describeFindings((await walked).findings.filter(isSnapshot))).toEqual([]);
     });
   });

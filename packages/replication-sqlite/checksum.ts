@@ -120,7 +120,7 @@ export async function verifyChecksum(
     return err(
       failure(
         "CONFLICT",
-        `replication/sqlite: ${key} has no checksum ${sumKey}, so it is not restored. A release before 6.1 wrote it, or the process that uploaded it stopped before it wrote the checksum. Restore another generation or point in time; a replica that a release before 6.1 wrote gets a generation with checksums from replication.snapshot under 6.1${key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, moving it out of the replica restores the generation without it and drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first` : ""}`,
+        `replication/sqlite: ${key} has no checksum ${sumKey}, so it is not restored. A release before 6.1 wrote it, the process that uploaded it stopped before it wrote the checksum, or the upload arrived after its process had given it up. Restore another generation or point in time; a replica that a release before 6.1 wrote gets a generation with checksums from replication.snapshot under 6.1${key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, moving it out of the replica restores the generation without it and drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first` : ""}`,
         { details: { ...details, missing: true } },
       ),
     );

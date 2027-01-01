@@ -730,9 +730,9 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
   });
 
   it.each([
-    ["refuses", "/supersedes.json", undefined],
-    ["refuses", "/snapshot.db.sha256", undefined],
-    ["refuses", "/snapshot.db", undefined],
+    ["refuses", "/supersedes.json", undefined, 0],
+    ["refuses", "/snapshot.db.sha256", undefined, 0],
+    ["refuses", "/snapshot.db", undefined, 1],
     [
       "denies access to",
       "/snapshot.db",
@@ -740,10 +740,11 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
         code: "EACCES",
         path: "snapshot.db",
       }),
+      0,
     ],
   ])(
-    "leaves nothing behind when the store %s %s, and is tried again by the next listing only",
-    async (_how, refused, why) => {
+    "leaves nothing but the mark of an upload that may still arrive when the store %s %s, and is tried again by the next listing only",
+    async (_how, refused, why, marks) => {
       const shared = sharedStore();
       const clock = { at: START };
       const { app, own, copy, other } = await overtaken(shared, clock);
@@ -753,7 +754,9 @@ describe("replication/sqlite snapshot over the sealed generation of another proc
       shared.refuse(refused, why);
       clock.at = START + 10 * MINUTE;
       expectErr(await app.repl.sync(), "TRANSIENT");
-      expect([...shared.blobs.keys()]).toEqual(before);
+      const left = [...shared.blobs.keys()].filter((key) => !before.includes(key));
+      expect(left.map((key) => key.split("/").at(-1))).toEqual(Array.from({ length: marks }, () => "abandoned.json"));
+      expect([...shared.blobs.keys()].filter((key) => !left.includes(key))).toEqual(before);
       expect(app.notes()).toHaveLength(1);
 
       const puts = shared.calls.put;

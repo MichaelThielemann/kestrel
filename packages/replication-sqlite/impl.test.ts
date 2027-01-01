@@ -1111,6 +1111,7 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
 
   it("writes the copy of origin.json before the snapshot of a generation it starts, and removes the copy when the snapshot could not be written", async () => {
     const blobs = fakeBlobs();
+    expectOk(await blobs.put("replica/gen/20260101T000000Z/snapshot.db", new Uint8Array([1])));
     const clock = manualClock();
     const { replication, insert } = start(blobs, clock);
     insert(1);
@@ -1126,13 +1127,13 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
       return put(key, data, options);
     };
     expectErr(await replication.sync(), "TRANSIENT");
-    expect(written).toEqual(["origin.json", "snapshot.db.sha256", "snapshot.db"]);
+    expect(written).toEqual(["origin.json", "snapshot.db.sha256", "snapshot.db", "abandoned.json"]);
     expect(keysOf(blobs, "snapshot.db.sha256")).toEqual([]);
     expect(keysOf(blobs, "origin.json")).toEqual([]);
     expect((await replication.status()).generation).toBeNull();
 
     const generation = expectOk(await replication.sync()).generation;
-    expect(written.slice(3, 6)).toEqual(["origin.json", "snapshot.db.sha256", "snapshot.db"]);
+    expect(written.slice(4, 7)).toEqual(["origin.json", "snapshot.db.sha256", "snapshot.db"]);
     expect(keysOf(blobs, "origin.json")).toEqual([`replica/gen/${generation}/origin.json`]);
   });
 

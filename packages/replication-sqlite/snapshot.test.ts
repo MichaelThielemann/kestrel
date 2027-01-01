@@ -1498,7 +1498,7 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
   });
 
-  it("ships no frame and writes no seal while the key of a failed snapshot upload cannot be removed, and continues the generation before it once the key is gone", async () => {
+  it("ships no frame and writes no seal while the key of a failed snapshot upload cannot be removed, and once it is gone ships into the generation before it and starts a later one", async () => {
     const l = live();
     l.insert(50, 900);
     const repl = l.start();
@@ -1533,11 +1533,13 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect((await repl.seal()).ok).toBe(false);
     expect(segments()).toEqual(shipped);
     expect(keys("/sealed.json")).toEqual([]);
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: orphan, ...atSnapshot, check: "ok" });
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...atSnapshot, check: "ok" });
     unreachable = false;
-    expect(expectOk(await repl.sync()).generation).toBe(first);
-    expect(keys("/snapshot.db")).toEqual([`replica/gen/${first}/snapshot.db`]);
-    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...fingerprint(l.app), check: "ok" });
+    const next = expectOk(await repl.sync()).generation;
+    expect(next > (orphan ?? "")).toBe(true);
+    expect(segments().length).toBeGreaterThan(shipped.length);
+    expect(keys("/snapshot.db")).toEqual([first, next].map((name) => `replica/gen/${name}/snapshot.db`));
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: next, ...fingerprint(l.app), check: "ok" });
   });
 
   function failingFirstUpload(l: ReturnType<typeof live>, failedRemovals: number) {
@@ -1558,28 +1560,28 @@ describe("replication/sqlite failed snapshot upload", () => {
     return {
       keys: (suffix: string) => [...l.blobs.blobs.keys()].filter((key) => key.endsWith(suffix)).sort(),
       removals: () => removals,
-      reachable: () => {
-        failedRemovals = 0;
-      },
     };
   }
 
-  it("removes the key of a failed first snapshot upload at the next sync before it uploads the first generation", async () => {
+  it("removes the key of a failed first snapshot upload once the next sync stored the first generation", async () => {
     const l = live();
     l.insert(50, 900);
     const repl = l.start();
-    const store = failingFirstUpload(l, 1);
+    const store = failingFirstUpload(l, 0);
+    const before = fingerprint(l.app);
     expect((await repl.sync()).ok).toBe(false);
     const [orphan] = store.keys("/snapshot.db");
     expect(orphan).toBeDefined();
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ ...before, check: "ok" });
+    expect(store.removals()).toBe(0);
     l.insert(5, 900);
     const generation = expectOk(await repl.sync()).generation;
-    expect(store.removals()).toBeGreaterThanOrEqual(2);
+    expect(store.removals()).toBe(1);
     expect(store.keys("/snapshot.db")).toEqual([`replica/gen/${generation}/snapshot.db`]);
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });
   });
 
-  it("uploads no first generation and writes no seal while the key of a failed first snapshot upload cannot be removed", async () => {
+  it("uploads the first generation and seals it also while the key of a failed first snapshot upload cannot be removed", async () => {
     const l = live();
     l.insert(50, 900);
     const repl = l.start();
@@ -1587,33 +1589,24 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect((await repl.sync()).ok).toBe(false);
     const orphans = store.keys("/snapshot.db");
     expect(orphans).toHaveLength(1);
-    for (let round = 0; round < 2; round++) {
-      l.insert(3, 900);
-      const synced = await repl.sync();
-      expect(synced.ok).toBe(false);
-      if (!synced.ok) expect(synced.error.code).toBe("TRANSIENT");
-    }
-    const sealed = await repl.seal();
-    expect(sealed.ok).toBe(false);
-    if (!sealed.ok) expect(sealed.error.code).toBe("TRANSIENT");
-    expect(store.keys("/snapshot.db")).toEqual(orphans);
-    expect(store.keys("/sealed.json")).toEqual([]);
-    store.reachable();
+    l.insert(3, 900);
     const generation = expectOk(await repl.sync()).generation;
-    expect(store.keys("/snapshot.db")).toEqual([`replica/gen/${generation}/snapshot.db`]);
+    expect(store.keys("/snapshot.db")).toEqual([...orphans, `replica/gen/${generation}/snapshot.db`]);
+    l.insert(3, 900);
+    expect(expectOk(await repl.seal())?.generation).toBe(generation);
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });
   });
 
-  it("removes the key of a failed first snapshot upload at a seal that has nothing to write", async () => {
+  it("keeps a failed first snapshot upload that the store holds at a seal that has nothing to write, since a start can restore it", async () => {
     const l = live();
     l.insert(50, 900);
     l.app.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     const repl = l.start();
-    const store = failingFirstUpload(l, 1);
+    const store = failingFirstUpload(l, 0);
     expect((await repl.sync()).ok).toBe(false);
     expect(store.keys("/snapshot.db")).toHaveLength(1);
     expect(expectOk(await repl.seal())).toBeNull();
-    expect(store.keys("/snapshot.db")).toEqual([]);
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ ...fingerprint(l.app), check: "ok" });
   });
 
   function withoutDeleteRight(l: ReturnType<typeof live>, fields: Record<string, unknown>) {

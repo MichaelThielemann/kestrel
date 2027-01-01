@@ -12,10 +12,15 @@ export interface Point {
 
 /** What one listing of `<prefix>gen/` shows: the restore points and, per generation, the marker files next to them. */
 export interface ReplicaListing {
+  /** The snapshots and WAL segments, without the snapshot of a generation that carries `abandoned.json`. */
   points: Point[];
   markers: Map<string, Set<GenerationMarker>>;
   /** The size in bytes the store listed for each key of `points`. */
   sizes?: Map<string, number>;
+  /** Every generation with a point or a marker, and every one a process named with an order key that shows only the checksum of a snapshot whose upload can still arrive. A placement in progress, named by its time alone, is not one before its snapshot or `origin.json` shows. */
+  generations?: Set<string>;
+  /** The keys of the snapshots left out of `points`: uploads that arrived after their process had given them up. */
+  late?: string[];
 }
 
 export const pad = (n: number, w: number): string => String(n).padStart(w, "0");
@@ -67,13 +72,17 @@ export async function listReplica(blobs: Blobstore, prefix: string): Promise<Res
   const points: Point[] = [];
   const markers = new Map<string, Set<GenerationMarker>>();
   const sizes = new Map<string, number>();
+  const generations = new Set<string>();
   for (const info of list.value) {
+    const awaited = /gen\/(\d{8}T\d{6}Z-[0-9a-f]+)\/snapshot\.db\.sha256$/.exec(info.key)?.[1];
+    if (awaited !== undefined) generations.add(awaited);
     const m =
-      /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed|synced|supersedes)\.json)$/.exec(
+      /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed|synced|supersedes|abandoned)\.json)$/.exec(
         info.key,
       );
     if (!m) continue;
     const generation = m[1] ?? "";
+    generations.add(generation);
     const marker = m[6];
     if (isMarker(marker)) markers.set(generation, (markers.get(generation) ?? new Set<GenerationMarker>()).add(marker));
     else {
@@ -85,12 +94,17 @@ export async function listReplica(blobs: Blobstore, prefix: string): Promise<Res
       sizes.set(info.key, info.size);
     }
   }
-  points.sort(
+  const isLate = (point: Point): boolean =>
+    point.kind === "snapshot" && markers.get(point.generation)?.has("abandoned") === true;
+  const late = points.filter(isLate).map((point) => point.key);
+  for (const key of late) sizes.delete(key);
+  const restorable = points.filter((point) => !isLate(point));
+  restorable.sort(
     (a, b) =>
       a.generation.localeCompare(b.generation) ||
       (a.kind === "snapshot" ? -1 : b.kind === "snapshot" ? 1 : a.key.localeCompare(b.key)),
   );
-  return ok({ points, markers, sizes });
+  return ok({ points: restorable, markers, sizes, generations, late });
 }
 
 /** How {@link listSealedReplica} waits for a listing that lags behind a seal. */

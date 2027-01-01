@@ -45,6 +45,7 @@ import {
 } from "./impl.ts";
 import { bootError } from "./causes.ts";
 import { confirmedUnplaced } from "./unplaced.ts";
+import { missingChecksumError, UNFINISHED_ONLY } from "./unfinishedUpload.ts";
 import { NEWER_GENERATION_SCHEMA } from "./newerGeneration.ts";
 import { createLocalReplication } from "./localStart.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
@@ -183,14 +184,6 @@ function unlistedSegmentsError(
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
-function missingChecksumError(file: string, key: unknown, message: string): string {
-  if (typeof key !== "string") return message;
-  const lastSegment = key.endsWith(".wal")
-    ? `; when ${key} is the last segment of its generation, move it out of the replica to start from the generation without it, which drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first, which rebuilds the generation as far as its checksums allow`
-    : "";
-  return `replication/sqlite: refusing to restore ${file} from the replica: ${key} has no checksum ${key}.sha256: a release before 6.1 wrote it, or 6.1 stopped right after uploading it. To start, let the update of kestrel-ops (\`kestrel update prepare\` and the deploy) rebuild the replica, which promotes a generation with checksums, or start this project on 6.1 once and call replication.snapshot there${lastSegment}. See "Restores need a checksum" in the upgrade guide`;
-}
-
 function aheadGenerationError(file: string, prefix: string, generation: string, takenAt: number, now: number): string {
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its snapshot ${prefix}gen/${generation}/snapshot.db is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine and start again; if it is right, move ${prefix}gen/${generation}/ out of ${prefix}gen/ to start from the generation before it.`;
 }
@@ -276,10 +269,17 @@ async function restoreMissingFile(
       "setup-failed",
     );
   if (!listing.points.some((p) => p.kind === "snapshot")) {
-    logger.info("replication/sqlite: the replica holds no snapshot, so the database starts empty", {
-      file: config.file,
-      prefix: config.prefix,
-    });
+    if (listing.generations !== undefined && listing.generations.size > 0)
+      logWarn(logger, UNFINISHED_ONLY, {
+        file: config.file,
+        prefix: config.prefix,
+        generations: [...listing.generations].sort(),
+      });
+    else
+      logger.info("replication/sqlite: the replica holds no snapshot, so the database starts empty", {
+        file: config.file,
+        prefix: config.prefix,
+      });
     return { ...startListing, empty: true };
   }
   const chosen = listing.points.find((p) => p.kind === "snapshot" && p.generation === newest);
@@ -292,9 +292,16 @@ async function restoreMissingFile(
   });
   if (isErr(restored)) {
     if (restored.error.details?.missing !== true) throw bootError(restored.error);
-    throw new Error(missingChecksumError(config.file, restored.error.details.key, restored.error.message), {
-      cause: restored.error,
-    });
+    throw new Error(
+      missingChecksumError(
+        config.file,
+        config.prefix,
+        restored.error.details.key,
+        restored.error.message,
+        listing.points,
+      ),
+      { cause: restored.error },
+    );
   }
   if (restored.value.unsigned.length > 0)
     logWarn(logger, UNSIGNED_RESTORE, {

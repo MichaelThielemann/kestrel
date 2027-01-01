@@ -30,7 +30,9 @@ missing; a generation placed with `origin.json` or named by its time alone, as a
 replica without a snapshot starts the database empty: the start logs one info line with `file` and `prefix`, and
 `health()` carries a note, still `ok: true` and shown as `note` by `replication.readStatus`, until the process ends.
 The note calls the empty start expected on a first start; on any other start it points at a blobstore or prefix that
-is not this environment's, since the first sync writes the empty database as the newest generation.
+is not this environment's, since the first sync writes the empty database as the newest generation. When the
+replica shows what an upload leaves that failed or was cut off, such as a checksum without its snapshot, the line is
+a warning instead and names those generations.
 
 **Checksums.** Every snapshot and WAL segment gets a checksum next to it, `<key>.sha256`, holding
 `{ "sha256": <hex>, "size": <bytes> }` and written before the object itself, so a process that stops between the two
@@ -111,10 +113,19 @@ copies back only frames the read transaction sees, and the snapshot applies each
 committed while the snapshot is read are not in it and are shipped after it. When the store refuses the
 upload of a snapshot before it takes a byte (reason `storage-access-denied`, `storage-credentials-rejected`,
 `storage-read-only` or `storage-missing`), nothing was stored and the next sync goes on shipping into the generation
-before it. After any other failure the object may exist, so the module removes its key again; while that removal fails, every later sync, snapshot,
-checkpoint and seal tries it again first and fails with `TRANSIENT` before it uploads anything, also while
-the process has no generation yet, so no frame is shipped into the generation before it and no later
-snapshot is uploaded while a restore would pick the failed one. A process killed while it reads or uploads
+before it. After any other failure the object may exist, or the store may finish the upload later, at a time
+nobody knows. The module therefore writes `abandoned.json` into that generation and then removes the snapshot
+and its checksum; a start, `replication.points` and `replication.prepareRestore` leave out the snapshot of a
+generation with that file whenever it arrives, and the next snapshot or retention listing removes it. While
+the file cannot be written or the removal fails, every later sync, snapshot, checkpoint and seal tries it again
+first and fails with `TRANSIENT` before it uploads anything, so no frame is shipped into the generation before
+it while a restore would pick the failed one. Once that is done the next sync ships into the generation before
+it and then takes a new snapshot, whose generation sorts after the failed one, so a tool that goes by the names
+alone takes the right one too; that sync fails while this snapshot cannot be stored, although its changes are
+in the replica. The snapshot is not taken when it would have gone over the generation of another process.
+While the replica holds no other snapshot, there is nothing to fall back on: the failed one keeps its checksum
+and gets no `abandoned.json`, a start restores it when it has arrived, and it is removed after the next one is
+stored. A process killed while it reads or uploads
 a snapshot leaves the replica as its last sync left it, or with the new generation, whose snapshot holds
 every frame that sync shipped.
 
@@ -408,11 +419,12 @@ version; it is not a contract. Every key belongs to one generation and lives und
 | Key | Written by | Content |
 |---|---|---|
 | `snapshot.db` | the snapshot that starts the generation | the database file with the committed WAL frames applied, in the live file's page layout |
-| `wal/<lineage>-<seq>-<time>.wal` | every sync and checkpoint that ships frames, and the first sync after the first snapshot of a process when it ships none | a WAL header and the committed frames after the previous segment; `lineage` (6 digits) counts the WAL resets seen by the process, `seq` (6 digits) numbers the generation's segments from `000000`, `time` is when the segment was shipped. The segment a process writes without frames holds the WAL header alone, so a reader sees that its sync runs although nothing was committed since the snapshot; applying it changes nothing |
+| `wal/<lineage>-<seq>-<time>.wal` | every sync and checkpoint that ships frames, and the first sync after the first snapshot of a process when it ships none | a WAL header and the committed frames after the previous segment; `lineage` (6 digits) counts the WAL resets seen by the process, `seq` (6 digits) numbers the generation's segments from `000000`, `time` is when the segment was shipped, raised where needed so that every segment of a process has a later one than the segment before it, also when the clock stands still or goes back. The segment a process writes without frames holds the WAL header alone, so a reader sees that its sync runs although nothing was committed since the snapshot; applying it changes nothing |
 | `sealed.json` | teardown, once | `{ "lineage", "lastFrame", "segments", "at", "kestrelVersion"? }` |
 | `origin.json` | whoever placed the generation; a copy, by a process that restored from it, in every generation it starts before writing `applied.json`, ahead of that generation's `snapshot.db` | `{ "kind": "restore" \| "upgrade", "source", "requestedAt", "nonce" }`; this module reads only `nonce` |
 | `synced.json` | every complete sync in the first 24 hours of a process that restored from a generation with `origin.json` and without `applied.json`; each one overwrites it | `{ "lineage", "lastFrame", "segments", "at", "durationMs" }` |
 | `supersedes.json` | a process that writes its snapshot over the sealed generation of another one, ahead of that `snapshot.db`, and into each generation it starts later while the other one is kept (see "Another writer") | `{ "generation", "sealedAt" }`: the other generation, and the `at` of its `sealed.json`, or `null` when that could not be read |
+| `abandoned.json` | the process whose upload of the generation's `snapshot.db` failed without an answer, before it removes that snapshot | `{ "at" }`: when it was given up, in epoch milliseconds. A `snapshot.db` next to it arrived later and is not restored |
 | `applied.json` | the process that restored from a generation with `origin.json`, once the restore was acted on | `{ "generation", "nonce", "restoredAt", "kestrelVersion"? }` |
 
 `kestrelVersion` in `sealed.json` and `applied.json` is the version of `@michaelthielemann/kestrel` the writing
@@ -424,8 +436,9 @@ Times in names are UTC, `YYYYMMDDTHHMMSSZ`. A generation is named either by such
 5.x releases name every generation, or by the time, a hyphen, 12 hex digits of the same time in
 milliseconds, 12 hex digits of the time its snapshot was taken and 20 random hex digits, as this
 version names its own. A restore without a target rebuilds the generation
-whose name sorts last, by byte order, among those with a `snapshot.db`, and applies its segments in
-`lineage`, then `seq` order. Neither `origin.json` nor any other marker changes that choice.
+whose name sorts last, by byte order, among those with a `snapshot.db` and without `abandoned.json`, and
+applies its segments in `lineage`, then `seq`, then `time` order. Neither `origin.json` nor any other marker
+changes that choice.
 
 **Seal.** `sealed.json` says that the replica holds every frame the process committed before it stopped:
 `lastFrame` frames of the WAL lineage `lineage`, counted from the start of the WAL, in `segments`
@@ -640,8 +653,9 @@ the same app wrote it.
 
 The answer names the newest generation that is not from this process, which a start chooses, also when that start is
 then refused: because its snapshot is damaged, has no checksum, is stamped in the future or, beside `origin.json`, is
-missing, or because it is named by its time alone without `origin.json`, which is named as `other-process`. While what
-is left of a failed upload of this process cannot be removed from the replica, a start takes that instead.
+missing, or because it is named by its time alone without `origin.json`, which is named as `other-process`. While
+neither `abandoned.json` can be written nor the snapshot removed after a failed upload of this process, a start takes
+that snapshot instead.
 
 **After the other process has ended.** When the newer generation carries `sealed.json`, its process has ended in
 order, and this one is the only writer left. When the next listing, five minutes later, still shows that generation as the newest, the sync

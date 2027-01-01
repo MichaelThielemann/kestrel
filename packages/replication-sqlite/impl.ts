@@ -570,7 +570,9 @@ export function createReplicationSqlite(
   let stopping = false;
   let reading = false;
   let pending: Array<{ key: string; data: Uint8Array; contentType?: string }> = [];
-  let orphan: { snapshot: string; markers: string[] } | null = null;
+  let unanswered: { generation: string; snapshot: string; markers: string[] } | null = null;
+  let snapshotOwed = false;
+  const firstAttempts = new Set<string>();
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
   const noteLoss = (): void =>
@@ -608,8 +610,11 @@ export function createReplicationSqlite(
     const { log } = walState();
     return log <= 0 ? 0 : WAL_HEADER_SIZE + log * frameSize(pageSize);
   };
-  const segmentKey = (currentGeneration: string, at: number): string =>
-    `${config.prefix}gen/${currentGeneration}/wal/${pad(lineage, 6)}-${pad(seq, 6)}-${stamp(at)}.wal`;
+  let segmentAt = 0;
+  const nextSegmentKey = (currentGeneration: string): string => {
+    segmentAt = Math.max(Math.floor(now() / 1000) * 1000, segmentAt + 1000);
+    return `${config.prefix}gen/${currentGeneration}/wal/${pad(lineage, 6)}-${pad(seq, 6)}-${stamp(segmentAt)}.wal`;
+  };
 
   const continueFrom = (at: WalPosition): WalPosition => {
     if (cursor === null || !sameLog(cursor.header, at.header)) lineage += 1;
@@ -617,26 +622,55 @@ export function createReplicationSqlite(
     return at;
   };
 
-  const removeOrphan = async (): Promise<Result<void, BlobstoreError>> => {
-    const left = orphan;
+  const abandonUnanswered = async (): Promise<Result<void, BlobstoreError>> => {
+    const left = unanswered;
     if (left === null) return ok();
-    const removed = await blobs.remove(left.snapshot);
-    if (isErr(removed))
-      return err(
+    const refused = (what: string, error: BlobstoreError): Result<never, BlobstoreError> =>
+      err(
         failure(
           "TRANSIENT",
-          `replication/sqlite: the snapshot of an upload that failed is still to be removed; no frames are shipped until it is, since a restore would pick its generation: ${removed.error.message}`,
-          { cause: removed.error },
+          `replication/sqlite: ${what}; no frames are shipped until it is, since a restore would pick its generation: ${error.message}`,
+          { cause: error },
         ),
       );
-    await blobs.remove(checksumKey(left.snapshot));
+    const marked = await blobs.put(
+      markerKey(config.prefix, left.generation, "abandoned"),
+      new TextEncoder().encode(JSON.stringify({ at: now() })),
+      { contentType: "application/json" },
+    );
+    if (isErr(marked))
+      return refused("the snapshot of an upload that failed is still to be marked as given up", marked.error);
+    for (const key of [left.snapshot, checksumKey(left.snapshot)]) {
+      const removed = await blobs.remove(key);
+      if (isErr(removed)) return refused("the snapshot of an upload that failed is still to be removed", removed.error);
+    }
     for (const marker of left.markers) await blobs.remove(marker);
-    orphan = null;
+    unanswered = null;
     return ok();
   };
 
+  const removeLate = async (
+    shown: ReplicaListing,
+    removed: (key: string) => void = () => {},
+  ): Promise<Result<void, BlobstoreError>> => {
+    for (const key of shown.late ?? []) {
+      if (stopping || closed) return ok();
+      const gone = await blobs.remove(key);
+      if (isErr(gone)) return gone;
+      removed(key);
+    }
+    return ok();
+  };
+
+  const removeFirstAttempts = async (keys: readonly string[]): Promise<void> => {
+    for (const key of keys) {
+      if (isErr(await blobs.remove(key))) return;
+      firstAttempts.delete(key);
+    }
+  };
+
   const flushPending = async (): Promise<Result<void, BlobstoreError>> => {
-    const cleared = await removeOrphan();
+    const cleared = await abandonUnanswered();
     if (isErr(cleared)) return cleared;
     for (let next = pending[0]; next !== undefined; next = pending[0]) {
       const put = await blobs.put(next.key, next.data, { contentType: next.contentType ?? "application/octet-stream" });
@@ -653,8 +687,7 @@ export function createReplicationSqlite(
     blobs.put(checksumKey(key), sumOf(key, data), { contentType: "application/json" });
 
   const observe = (shown: ReplicaListing, at: number): string | null => {
-    for (const listed of new Set([...shown.points.map((p) => p.generation), ...shown.markers.keys()]))
-      newestListed = Math.max(newestListed, generationTime(listed));
+    for (const listed of shown.generations ?? []) newestListed = Math.max(newestListed, generationTime(listed));
     listing.seen(shown, at);
     return others.observe(shown, at);
   };
@@ -688,7 +721,7 @@ export function createReplicationSqlite(
     agree?: (seen: SeenListing) => Promise<Result<unknown, E>>,
   ): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError | E>> => {
     if (guard.lost()) return err(loss.error());
-    const cleared = await removeOrphan();
+    const cleared = await abandonUnanswered();
     if (isErr(cleared)) return cleared;
     const unlessHalted = <T>(task: Promise<T>): Promise<T | "stopped"> =>
       generation === null ? task : unlessStopped(task);
@@ -700,6 +733,10 @@ export function createReplicationSqlite(
     if (over !== undefined && due !== over.generation) return ok(null);
     const agreed = await agree?.({ listing: seen.value, at: listedAt });
     if (agreed !== undefined && isErr(agreed)) return agreed;
+    await removeLate(seen.value);
+    const arrived = seen.value.points.map((point) => point.key).filter((key) => firstAttempts.has(key));
+    await removeFirstAttempts(arrived.slice(0, -1));
+    const onlyCopy = !seen.value.points.some((point) => point.kind === "snapshot" && !firstAttempts.has(point.key));
     let passed = over ?? null;
     const ended = passed === null ? others.ended() : null;
     if (ended !== null) {
@@ -766,19 +803,32 @@ export function createReplicationSqlite(
         ? summed
         : await blobs.put(snapshotKey, image, { contentType: "application/vnd.sqlite3" });
       if (isErr(put)) {
-        if (namedKey === null && wroteNothing(put.error)) return put;
-        orphan = { snapshot: snapshotKey, markers: [originKey, namedKey].filter((key) => key !== null) };
-        await removeOrphan();
+        const markers = [originKey, namedKey].filter((key) => key !== null);
+        const refused = !isErr(summed) && wroteNothing(put.error);
+        if (refused && namedKey === null) return put;
+        if (refused || isErr(summed)) {
+          for (const key of [checksumKey(snapshotKey), ...markers]) if (isErr(await blobs.remove(key))) break;
+          return put;
+        }
+        if (onlyCopy && generation === null) {
+          firstAttempts.add(snapshotKey);
+          return put;
+        }
+        unanswered = { generation: gen, snapshot: snapshotKey, markers };
+        snapshotOwed = over === undefined;
+        await abandonUnanswered();
         return put;
       }
       if (placedRestore) unacknowledged.push(gen);
       generation = gen;
+      snapshotOwed = false;
       others.started(gen, passed);
       superseded = named;
       seq = 0;
       cursor = position === null ? null : { ...position };
       pending = [];
       lastSnapshotAt = at;
+      await removeFirstAttempts([...firstAttempts]);
       return ok({ generation: gen, bytes: image.byteLength });
     } finally {
       copyBack?.cancel();
@@ -832,7 +882,7 @@ export function createReplicationSqlite(
         if (reader.scanner.committedFrames === 0) return ok();
         const checksum = reader.scanner.checksum;
         const taken = reader.scanner.takeSegment(at.headerBytes);
-        const key = segmentKey(currentGeneration, now());
+        const key = nextSegmentKey(currentGeneration);
         const summed = await putChecksum(key, taken.segment);
         if (isErr(summed)) return summed;
         const put = await blobs.put(key, taken.segment, { contentType: "application/octet-stream" });
@@ -876,7 +926,7 @@ export function createReplicationSqlite(
     if (tail === "nothing") return { bytes: 0, frames: 0 };
     const at = continueFrom(tail.at);
     if (tail.frames > 0) {
-      const key = segmentKey(currentGeneration, now());
+      const key = nextSegmentKey(currentGeneration);
       pending.push(
         { key: checksumKey(key), data: sumOf(key, tail.segment), contentType: "application/json" },
         { key, data: tail.segment },
@@ -1054,18 +1104,28 @@ export function createReplicationSqlite(
     const removedPoints = new Set<string>();
     const due = observe(list.value, mark.at);
     const { points, markers } = list.value;
-    const generations = [...new Set([...points.map((p) => p.generation), ...markers.keys()])].sort();
+    const generations = [...(list.value.generations ?? [])].sort();
+    const restorable = [...new Set(points.filter((p) => p.kind === "snapshot").map((p) => p.generation))].sort();
     const cutoff = now() - config.retentionSeconds * 1000;
     let removed = 0;
-    for (const gen of generations.slice(0, -1)) {
+    const cleared = await removeLate(list.value, (key) => {
+      removedPoints.add(key);
+      removed += 1;
+    });
+    if (isErr(cleared)) return cleared;
+    for (const gen of generations) {
       const newest = Math.max(
         unstamp(gen.slice(0, 16)),
         ...points.filter((p) => p.generation === gen).map((p) => p.at),
       );
-      const successorSnapshot = generations[generations.indexOf(gen) + 1];
+      const successorSnapshot = restorable.find((name) => name > gen);
       if (newest >= cutoff || successorSnapshot === undefined || unstamp(successorSnapshot.slice(0, 16)) > cutoff)
         continue;
       const objects = points.filter((x) => x.generation === gen).map((p) => p.key);
+      if (!restorable.includes(gen)) {
+        const alone = await blobs.remove(checksumKey(`${config.prefix}gen/${gen}/snapshot.db`));
+        if (isErr(alone)) return alone;
+      }
       const keys = [
         ...objects,
         ...[...(markers.get(gen) ?? [])].map((marker) => markerKey(config.prefix, gen, marker)),
@@ -1128,7 +1188,7 @@ export function createReplicationSqlite(
       return ok();
     }
     const header = cursor === null ? emptyWalHeader(pageSize) : cursor.headerBytes.slice(0, WAL_HEADER_SIZE);
-    const key = segmentKey(current, now());
+    const key = nextSegmentKey(current);
     const summed = await putChecksum(key, header);
     if (isErr(summed)) return summed;
     const put = await blobs.put(key, header, { contentType: "application/octet-stream" });
@@ -1157,6 +1217,11 @@ export function createReplicationSqlite(
       if (storageReasonOf(cause) === "storage-unknown") throw cause;
       return err(storageFailure(what, cause));
     }
+  };
+
+  const unlessOvertaken = (seen: SeenListing): Promise<Result<void, "overtaken">> => {
+    const newer = newerGenerationIn(seen, others);
+    return Promise.resolve(newer.replicaChecked && newer.generation !== null ? err("overtaken") : ok());
   };
 
   const runSync = async (run: {
@@ -1200,10 +1265,16 @@ export function createReplicationSqlite(
       shippedBytes += result.value.bytes;
       frames += result.value.frames;
     }
-    if (written && !stopping && lastSnapshotAt !== null && t - lastSnapshotAt >= config.snapshotSeconds * 1000) {
+    const snapshotDue = lastSnapshotAt !== null && t - lastSnapshotAt >= config.snapshotSeconds * 1000;
+    if (written && !stopping && snapshotDue) {
       const snap = await takeSnapshot().catch(skippedSnapshot);
       if (isErr(snap)) return snap;
       written = snap.value !== null;
+    } else if (written && !stopping && snapshotOwed) {
+      const snap = await takeSnapshot(undefined, unlessOvertaken).catch(skippedSnapshot);
+      if (!isErr(snap)) written = snap.value !== null;
+      else if (snap.error === "overtaken") snapshotOwed = false;
+      else return err(snap.error);
     }
     const pruned: Awaited<ReturnType<typeof prune>> = stopping ? ok({ removed: 0, due: null }) : await prune();
     if (isErr(pruned)) return pruned;
@@ -1242,7 +1313,7 @@ export function createReplicationSqlite(
       return err(failure("TRANSIENT", "replication/sqlite: a write of this process is still open"));
     const acknowledging = placedRestore !== null && handled;
     if (generation === null) {
-      const cleared = await removeOrphan();
+      const cleared = await abandonUnanswered();
       if (isErr(cleared)) return cleared;
       restarting?.cancel();
       if (settling) await settling;
