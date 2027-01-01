@@ -54,7 +54,8 @@ prunes older ones; `backup.restore` takes an optional `key` from the payload to 
 version, `backup.listVersions` lists them. Only names of this form count as versions: another file whose name
 begins with `<key>.` is neither listed nor removed. The time in the name is when the backup was written, raised where
 needed to one millisecond past the newest version in the store, so the newest version sorts last also after the clock
-went back.
+went back. When that puts a name more than a minute ahead of the clock, `backup.run` logs a warning with the version
+that caused it: the times `backup.listVersions` shows are then wrong until that version is gone from the store.
 
 **Checksums.** Every backup and every version gets a checksum next to it, `<key>-sha256` for `<key>` and
 `<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside
@@ -66,7 +67,11 @@ checksum is missing or differs, the checksum of any kept version: a `backup.run`
 `<key>` leaves the checksum of the backup before next to it, and the version it wrote first vouches for the new bytes.
 Two processes that back up at the same time, or an upload of `<key>` that failed and that the store finished later,
 can leave an older state in `<key>` than the newest version holds. The restore then takes the newest version that
-matches its own checksum instead, names it as `key` in the answer and logs a warning.
+matches its own checksum instead, names it as `key` in the answer and logs a warning. When `<key>` matches its own
+checksum, it is restored also when the newest version holds another state, since someone may have copied an older
+version there on purpose; a warning then names that version. Of two processes that back up at the same time, the slower
+one can leave its older state that way. When the version that could vouch for `<key>` is already pruned, as with
+`versions: 1` and two processes that end with the file of one beside the checksum of the other, the restore is refused.
 A backup that passes neither, or a checksum that cannot be read, is read again with its checksum: when they still
 differ, the restore is refused with `Err(CONFLICT)` (not retryable) naming both keys; when the second reads pass, a
 backup ran at the same time and the restore is refused with `Err(TRANSIENT)`. A backup without a checksum, as

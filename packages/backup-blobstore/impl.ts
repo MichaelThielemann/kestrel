@@ -163,6 +163,14 @@ const UNSIGNED_RESTORE =
 const OLDER_BACKUP =
   "backup/blobstore: the latest backup holds an older state than its newest kept version, as after an upload that failed and arrived later or two processes that back up at the same time, so the version was restored instead; the next backup.run writes the latest backup again";
 
+const NEWEST_DIFFERS =
+  "backup/blobstore: restored the latest backup, but the newest kept version holds another state, as after two processes that backed up at the same time, a backup.run that stopped after it wrote the version, or an older version copied over the latest backup; if that version is the one you want, call backup.restore with its key and restart on the same disk, or copy it and its checksum over the latest backup and its checksum and start again on an empty disk";
+
+const VERSION_AHEAD =
+  "backup/blobstore: a version in the store is named after a time ahead of the clock of this server, so this one is named right after it and carries a wrong time in backup.listVersions; check the clock of every server that backs up here; when they are right, move the versions named after a time to come and their checksums out of the store and restart the server";
+
+const NOTICEABLY_AHEAD_MS = 60_000;
+
 export function pendingRestoreFile(file: string): string {
   return preparedRestoreFiles(file, "backup").prepared;
 }
@@ -247,6 +255,16 @@ export function createBackupBlobstore(
     return ok(null);
   };
 
+  const warnWhenNewestDiffers = async (data: Uint8Array): Promise<void> => {
+    if (config.versions === 0) return;
+    const listed = await versions();
+    const newest = isErr(listed) ? undefined : listed.value[0];
+    if (newest === undefined) return;
+    const compared = await compare(newest, data);
+    if (isErr(compared) || typeof compared.value !== "object" || !("expected" in compared.value)) return;
+    logWarn(logger, NEWEST_DIFFERS, { key: config.key, newest, checksumKey: checksumKey(config.key, newest) });
+  };
+
   const verify = async (
     key: string,
     data: Uint8Array,
@@ -256,7 +274,10 @@ export function createBackupBlobstore(
     const details = { key, checksumKey: sumKey };
     const first = await check(key, data);
     if (isErr(first)) return first;
-    if (first.value === "match") return ok({ key, data });
+    if (first.value === "match") {
+      if (key === config.key) await warnWhenNewestDiffers(data);
+      return ok({ key, data });
+    }
     if (isVouched(first.value)) {
       const newer = await newerCopy(first.value.passed, first.value.newer);
       return isErr(newer) ? newer : ok(newer.value ?? { key, data });
@@ -373,7 +394,14 @@ export function createBackupBlobstore(
     const listed = await versions();
     const newest = isErr(listed) ? undefined : listed.value[0];
     const stored = newest === undefined ? 0 : Date.parse(versionTime(config.key, newest));
-    lastVersionAt = Math.max(now(), stored + 1, lastVersionAt + 1);
+    const clock = now();
+    lastVersionAt = Math.max(clock, stored + 1, lastVersionAt + 1);
+    if (lastVersionAt - clock > NOTICEABLY_AHEAD_MS)
+      logWarn(logger, VERSION_AHEAD, {
+        version: versionKey(config.key, lastVersionAt),
+        after: newest ?? null,
+        clock: new Date(clock).toISOString(),
+      });
     return versionKey(config.key, lastVersionAt);
   };
 

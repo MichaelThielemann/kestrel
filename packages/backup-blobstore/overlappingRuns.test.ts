@@ -172,12 +172,86 @@ describe("backup/blobstore runs of two processes at the same time", () => {
     expect(await s.start()).toEqual({ key: KEY, found: "state one", warnings: [] });
   });
 
+  it("are refused at the start with versions: 1, which keeps no version that vouches, and the error names the copy to make", async () => {
+    const s = setUp({ versions: 1 });
+    await overlapping(s, [START, START + 1000]);
+    expect((await s.start()).refused).toContain(`copy the newest version ${KEY}.<time> that matches its checksum`);
+  });
+
   it("stage the newer version as well when the latest backup is asked for", async () => {
     const s = setUp();
     await overlapping(s, [START, START + 1000]);
     const staged = expectOk(await createBackupBlobstore(s.config, s.store).prepareRestore());
     expect(staged.key).toBe(versionKey(KEY, START + 1000));
     expect(readFileSync(staged.file, "utf8")).toBe("state two");
+  });
+});
+
+describe("backup/blobstore runs of two processes where the slower one also writes its checksum last", () => {
+  async function slowerLast(s: ReturnType<typeof setUp>): Promise<void> {
+    const upload = gate();
+    const uploading = gate();
+    const slow = delegate(s.store);
+    slow.put = async (key, data, options) => {
+      if (key === KEY) {
+        uploading.open();
+        await upload.opened;
+      }
+      return s.store.put(key, data, options);
+    };
+    s.save("state one");
+    const first = createBackupBlobstore(s.config, slow, () => START).backup();
+    await uploading.opened;
+    s.save("state two");
+    expectOk(await createBackupBlobstore(s.config, s.store, () => START + 1000).backup());
+    upload.open();
+    expectOk(await first);
+  }
+
+  it("restore the latest backup and warn that the newest version holds another state", async () => {
+    const s = setUp();
+    await slowerLast(s);
+    const started = await s.start();
+    expect(started).toMatchObject({ key: KEY, found: "state one" });
+    expect(started.warnings).toEqual([expect.stringContaining("the newest kept version holds another state")]);
+  });
+
+  it("do not stop a restore whose versions cannot be listed", async () => {
+    const s = setUp();
+    await slowerLast(s);
+    const blobs = delegate(s.store);
+    blobs.list = () => Promise.resolve(err(failure("TRANSIENT", "no answer")));
+    expect(expectOk(await createBackupBlobstore(s.config, blobs).prepareRestore()).key).toBe(KEY);
+  });
+
+  it("are not warned about without versions to compare with", async () => {
+    const s = setUp();
+    await slowerLast(s);
+    s.config.versions = 0;
+    expect((await s.start()).warnings).toEqual([]);
+  });
+});
+
+describe("backup/blobstore version names and the clock", () => {
+  async function namesAfter(aheadMs: number): Promise<{ versions: string[]; warnings: string[] }> {
+    const s = setUp();
+    s.save("state one");
+    expectOk(await createBackupBlobstore(s.config, s.store, () => START + aheadMs).backup());
+    const warnings: string[] = [];
+    const logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
+    const { versions } = expectOk(await createBackupBlobstore(s.config, s.store, () => START, logger).backup());
+    return { versions, warnings };
+  }
+
+  it("keep the order and log the cause and the fix when a version in the store is far ahead of the clock", async () => {
+    const year = 365 * 86_400_000;
+    const { versions, warnings } = await namesAfter(year);
+    expect(versions).toEqual([versionKey(KEY, START + year + 1), versionKey(KEY, START + year)]);
+    expect(warnings).toEqual([expect.stringMatching(/ahead of the clock of this server.*check the clock/)]);
+  });
+
+  it("say nothing when a name is raised by less than a minute", async () => {
+    expect((await namesAfter(30_000)).warnings).toEqual([]);
   });
 });
 
