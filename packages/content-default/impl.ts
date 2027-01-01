@@ -1003,7 +1003,7 @@ export async function createContentDefault(
       return isErr(row) ? row : ok(row.value === null ? null : storedIn(typeName, row.value));
     },
     amend: (typeName, id, patch, options) =>
-      updateDocument(typeName, id, patch, { ...options, amends: true }, undefined),
+      updateDocument(typeName, id, patch, { ...options, amends: true }, options?.expectedUpdatedAt),
     guarded: {
       create: (typeName, data, options) => createDocument(typeName, data, options, undefined),
       set: (typeName, data, options) => setDocument(typeName, data, options, options?.expectedUpdatedAt, options ?? {}),

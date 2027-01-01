@@ -1685,7 +1685,8 @@ section and later are checked against the rule reference.
   live. Drafts and migrations that take a document offline pass. Without it nothing changes, and `false` has the same
   effect for one collection: it says that the collection was left out on purpose.
 - `contracts`: `content-locales@1` (`@michaelthielemann/kestrel-contracts/content-locales`), which languages of a document
-  something was saved in (`storedLocales`), and an `update` that counts as no save of a language (`amend`).
+  something was saved in (`storedLocales`), and an `update` that counts as no save of a language (`amend`), on request only
+  of the version the caller read (`expectedUpdatedAt`).
   `content-default` provides it; `migrations-default` and `transfer-default` use it where it is there. The shared suite is
   `@michaelthielemann/kestrel-contracts/content-locales.contract.test`.
 - `content-default`: `translatedLocales(type, row, locales)` in the `./impl` entry says which locales a stored row

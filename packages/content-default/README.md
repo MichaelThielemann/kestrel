@@ -369,7 +369,8 @@ that has to know what was saved and not only what exists. `storedLocales(type, i
 the translation state. `amend(type, id, patch, { locale })` is `update` for a change nobody makes in an editor: a locale
 nothing was saved in gets no change stamp, so one that 6.x only began stays `false` in `_translations`, and one becomes
 `true` only when its values say so. In a locale that was `stored` already a changed text sets the change stamp as `update`
-does, so a migration that changes a text of the default locale makes the translations stale. `migrations-default` changes documents with it, and `transfer-default` asks which
+does, so a migration that changes a text of the default locale makes the translations stale. With `expectedUpdatedAt` it
+writes only the version the caller read, else it answers `CONFLICT` with `details: { reason: "stale", updatedAt }` like the guarded writes. `migrations-default` changes documents with it, and `transfer-default` asks which
 languages an entry was saved in.
 
 **What removing a translation would refuse.** `content.removeTranslation` answers `CONFLICT` with

@@ -104,5 +104,61 @@ export function contentLocalesContractTests(make: () => Promise<{ content: Conte
       expectOk(await locales.amend("pages", id, { title: null }));
       expect([await storedIn(id), await translationsOf(id)]).toEqual([["de"], { de: true, en: false }]);
     });
+
+    it("amends only the version the caller read, and answers the next one", async () => {
+      const id = await page();
+      const read = expectOk(await content.get("pages", id))?.updatedAt ?? 0;
+      const first = expectOk(await locales.amend("pages", id, { title: "Tarife" }, { expectedUpdatedAt: read }));
+      expect(first.updatedAt).toBeGreaterThan(read);
+      const stale = expectErr(await locales.amend("pages", id, { title: "Kosten" }, { expectedUpdatedAt: read }), "CONFLICT");
+      expect(stale.details).toMatchObject({ reason: "stale", updatedAt: first.updatedAt });
+      expect(expectOk(await content.get("pages", id))).toEqual(first);
+      expectOk(await locales.amend("pages", id, { title: "Kosten" }, { expectedUpdatedAt: first.updatedAt }));
+      expect(expectOk(await content.get("pages", id))).toMatchObject({ title: "Kosten" });
+    });
+
+    it("counts every change of the document as another version: of another language, of a shared field, a removed translation", async () => {
+      const id = await page();
+      const changes = [
+        () => content.update("pages", id, { slug: "prices", title: "Prices" }, { locale: "en" }),
+        () => content.update("pages", id, { order: 1 }),
+        () => locales.amend("pages", id, { teaser: "From 5" }, { locale: "en" }),
+        () => content.removeTranslation("pages", id, "en"),
+      ];
+      for (const change of changes) {
+        const expectedUpdatedAt = expectOk(await content.get("pages", id))?.updatedAt ?? 0;
+        expectOk(await change());
+        expect(expectErr(await locales.amend("pages", id, { title: "Tarife" }, { expectedUpdatedAt }), "CONFLICT").details?.reason).toBe("stale");
+      }
+      expect(expectOk(await content.get("pages", id))).toMatchObject({ title: "Preise" });
+    });
+
+    it("lets one of two amendments of the same version through", async () => {
+      const id = await page();
+      const expectedUpdatedAt = expectOk(await content.get("pages", id))?.updatedAt ?? 0;
+      const answers = await Promise.all(["Tarife", "Kosten"].map((title) => locales.amend("pages", id, { title }, { expectedUpdatedAt })));
+      const [written] = answers.flatMap((answer) => (answer.ok ? [answer.value] : []));
+      const [refused] = answers.flatMap((answer) => (answer.ok ? [] : [answer]));
+      expect(answers.filter((answer) => answer.ok)).toHaveLength(1);
+      expect(expectErr(refused ?? answers[0]!, "CONFLICT").details).toMatchObject({ reason: "stale", updatedAt: written?.updatedAt });
+      expect(expectOk(await content.get("pages", id))).toEqual(written);
+    });
+
+    it("answers NOT_FOUND for an expected version of a document that was removed", async () => {
+      const id = await page();
+      const expectedUpdatedAt = expectOk(await content.get("pages", id))?.updatedAt ?? 0;
+      expectOk(await content.remove("pages", id));
+      expectErr(await locales.amend("pages", id, { order: 1 }, { expectedUpdatedAt }), "NOT_FOUND");
+      expect(expectOk(await content.get("pages", id))).toBeNull();
+    });
+
+    it("amends the one document of a single only in the version the caller read", async () => {
+      const { id, updatedAt } = expectOk(await content.set("notice", { line: "Zu" }));
+      const { updatedAt: later } = expectOk(await content.set("notice", { line: "Offen" }));
+      const stale = expectErr(await locales.amend("notice", id, { line: "Auf" }, { expectedUpdatedAt: updatedAt }), "CONFLICT");
+      expect(stale.details).toMatchObject({ reason: "stale", updatedAt: later });
+      expect(expectOk(await content.get("notice"))).toMatchObject({ line: "Offen" });
+      expectOk(await locales.amend("notice", id, { line: "Auf" }, { expectedUpdatedAt: later }));
+    });
   });
 }
