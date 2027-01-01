@@ -40,7 +40,7 @@ start of its run, so a row that waited in a batch is not taken for a crash. Anot
 tell a run that outlives `lockTtlSeconds` from a crash: it counts that run as a failed attempt, and
 at `maxAttempts` the row stays `dead` even when the run then succeeds; a run that ends after its row
 was counted back to `pending` still records its own outcome, but never over a row another
-instance has claimed again or delivered. `events.listRunning` lists the `running` rows of every
+instance has claimed again or delivered, or that `events.retryDead` has requeued. `events.listRunning` lists the `running` rows of every
 process with `lockedAt`, `lockedBy`, `startedAt` and `attempts`, oldest lock first, and
 `events.abandon` moves the `pending` or `running` row `params.id` to `dead` with the error
 `abandoned by an administrator` (404 for any other row), from where `events.retryDead:one` can

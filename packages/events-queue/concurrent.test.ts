@@ -108,6 +108,58 @@ describe("events/queue: a run that fails after its row was given up", () => {
   });
 });
 
+describe("events/queue: a run that ends after another process requeued its row", () => {
+  it.each([
+    ["fails", FAILED],
+    ["succeeds", OK],
+  ])("and then %s leaves the requeued row and the older one of its coalesceKey to be delivered", async (_, outcome) => {
+    const config = { ...CONFIG, maxAttempts: 2 };
+    const { db, clock, queue, rows } = await make(config);
+    const other = await createEventsQueue(config, {
+      db,
+      logger: silentLogger,
+      now: () => clock.t,
+      instanceId: "other@host",
+    });
+    const olderRun = gate();
+    const newerRun = gate();
+    let newerRuns = 0;
+    queue.setDelivery([{ event: "x", pipeline: "p" }], async () => {
+      if (++newerRuns === 1) return FAILED;
+      await newerRun.opened;
+      return outcome;
+    });
+    other.setDelivery([{ event: "x", pipeline: "p" }], async () => {
+      await olderRun.opened;
+      return FAILED;
+    });
+
+    await queue.enqueue("x", { n: 1, coalesceKey: "k" });
+    const olderTick = other.tick();
+    await vi.waitFor(async () => expect(await rows()).toMatchObject([{ state: "running" }]));
+    clock.t += 1;
+    await queue.enqueue("x", { n: 2, coalesceKey: "k" });
+    await queue.tick();
+    clock.t += 10_000;
+    const newerTick = queue.tick();
+    await vi.waitFor(() => expect(newerRuns).toBe(2));
+    olderRun.open();
+    await olderTick;
+
+    const [, newer] = await rows();
+    expect(expectOk(await other.abandon(newer!.id))).toEqual({ abandoned: 1 });
+    clock.t += 1;
+    expect(expectOk(await other.retryDead(newer!.id))).toEqual({ retried: 1, skipped: 0 });
+    newerRun.open();
+    await newerTick;
+
+    expect(await rows()).toMatchObject([
+      { payload: { n: 1 }, state: "pending", attempts: 1 },
+      { payload: { n: 2 }, state: "pending", attempts: 0, error: null },
+    ]);
+  });
+});
+
 describe("events/queue: the process ends while a run past runTimeoutSeconds goes on", () => {
   const NEVER = () => new Promise<RunResult>(() => {});
   const SHORT = { ...CONFIG, runTimeoutSeconds: 0.02 };

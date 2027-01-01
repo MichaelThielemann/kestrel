@@ -20,7 +20,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 import { ABANDONED, deadEntryOf, rowData, storedFailure, type DeadEntry, type StoredFailure } from "./deadLetter.ts";
 import { createCoalesced, supersedeOlder, supersessionOf } from "./coalesce.ts";
-import { createClaims, isCoalesceConflict, type Claimed } from "./claims.ts";
+import { createClaims, isCoalesceConflict, writeOutcome, type Claimed } from "./claims.ts";
 import { requeueDeadExceptLive, runAliveFailure, type RunAliveError } from "./requeue.ts";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
 import { pendingEntryOf, relayEntryOf } from "./relayEntries.ts";
@@ -394,13 +394,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         logger.error("events/queue: handler failed, will retry", { ...known, retryInSeconds: backoff });
       }
     }
-    let updated = await db.updateMany<QueueRow>(
-      QUEUE,
-      { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
-      patch,
-    );
-    if (!isErr(updated) && updated.value === 0)
-      updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, patch);
+    const updated = await writeOutcome(db, QUEUE, row, patch);
     if (isErr(updated))
       logger.error("events/queue: cannot record the outcome, the lock expires and the event runs again", {
         ...rowData(row),

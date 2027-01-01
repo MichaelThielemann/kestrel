@@ -1,6 +1,6 @@
 import type { Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
-import { isErr, type Result } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { PROCESS_ENDED, rowData } from "./deadLetter.ts";
 import type { Config, QueueRow } from "./impl.ts";
 import { RUN_TIMED_OUT } from "./runTimeout.ts";
@@ -19,6 +19,29 @@ export interface Claimed {
 /** Whether the store refused a write because another row holds the `coalesceKey`. */
 export function isCoalesceConflict(error: PersistenceError): boolean {
   return error.code === "CONFLICT" && error.details?.field === "coalesceKey";
+}
+
+/**
+ * Writes the outcome of the run of `row`, which holds the row as the run started it, and answers how many rows took it.
+ * After its lock expired the row takes it while it is pending as the run left it or as {@link createClaims} counted the
+ * run. A row that another process holds, ended or requeued takes none.
+ */
+export async function writeOutcome(
+  db: Persistence,
+  collection: string,
+  row: QueueRow,
+  patch: Partial<Omit<QueueRow, "id">>,
+): Promise<Result<number, PersistenceError>> {
+  const asHeld: Filter[] = [
+    { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
+    { id: row.id, state: "pending", availableAt: row.availableAt },
+    { id: row.id, state: "pending", error: PROCESS_ENDED },
+  ];
+  for (const filter of asHeld) {
+    const updated = await db.updateMany<QueueRow>(collection, filter, patch);
+    if (isErr(updated) || updated.value > 0) return updated;
+  }
+  return ok(0);
 }
 
 interface ClaimsParts {

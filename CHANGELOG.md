@@ -2881,6 +2881,10 @@ section and later are checked against the rule reference.
   one an earlier release left, still held the key and the store refused to free it; when an event stored before its
   listeners were known was fanned out onto such a key; and when the waiting row it collided with was claimed at that
   moment. `emit` now fails in the first case, and the event is stored in the other two. Affected: up to 6.1.0.
+- `events-queue`: a run that ended after its row had been moved to `dead` and requeued with `events.retryDead`
+  meanwhile, by a process other than the one that ran it, wrote its outcome over the requeued row: the event was not
+  delivered again, and a failed run could set the row back to `dead`. The requeued row now stays as it is. Affected: up
+  to 6.1.0.
 - `core`: a run started with `kestrel.run()` during `stop()`, after every earlier run had ended while connections were
   still open, was not waited for, so the modules were torn down under it. It is waited for within `shutdownTimeoutMs`
   like the others, and `drained` is `false` when it has not ended by then. Affected: up to 6.1.0.
