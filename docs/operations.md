@@ -1228,19 +1228,27 @@ What an update keeps of the starts on the copy is a closed list:
 
 - the storage migrations and the content migrations, with the list of the applied ones and the storage versions,
 - the tables the modules name as the result of their work, as above,
-- the events that a start for content migrations raised, when the release stores its events with `events-queue`. The new
-  release delivers each of them once after the promotion; no start on a copy delivers one.
+- the events that the modules raised during a start for content migrations, when the release stores its events with
+  `events-queue`. The new release delivers each of them once after the promotion; no start on a copy delivers one.
+  `migrations.applied` is not among them: the start on the copy does not raise it, and the new release makes up for it
+  once at its first start, whichever module delivers its events.
 
 The tables that hold only instance state and the login sessions have the rows of the cutover backup again. A start for
 content migrations works on the copy that goes live. Entries it added to the audit log (`audit_entries`) go live without a
 warning. When it changes a table with stored content that is not in the list,
 such as one of a module of your own, these rows go live too, and the run names the table in a warning.
 
-A release that keeps its events in memory, as with `events-direct`, loses those that a start on the copy raised, such as
-`migrations.applied`: the new release finds the work done and does not raise them again. The run names them in a warning,
+A release that keeps its events in memory, as with `events-direct`, loses every other event that a module raised during a
+start on the copy: the new release finds the work done and does not raise it again. The run names these events in a warning,
 in `update prepare` already. Run once by hand what listens to them after the update. The pages do not depend on it: the new
 release renders all of them again when it runs `delivery.checkBuild` with its build, also those a migration moved, and a
 release that renders none fails its verification (`render-started`).
+
+The new release notes in `content_migrations` that it raised `migrations.applied`, and the pipelines that listen to it may
+write automatic redirects. Both are stored content, so when the verification of an update with content migrations fails
+after that, the run is held, as after a save, and `update rollback` asks before it goes back. Every way back leads to the
+cutover backup, which knows neither the migrations nor the event: the next update applies them again, and its release
+raises the event again. A listener that acts outside the database therefore acts once for each of the two updates.
 
 The gate and `update prepare` compare the free space of the directory the tool works in with four times the size of the
 database, or five times for an update with storage migrations. The copies of a deploy and of its way back need at most 2.6

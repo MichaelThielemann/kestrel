@@ -16,7 +16,7 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { createMigrations, LEDGER, type MigrationsDefault } from "./impl.ts";
-import module, { configSchema } from "./module.ts";
+import module, { configSchema, type MigrationsInstance } from "./module.ts";
 
 const exclaim = (id: string): Migration => ({
   id,
@@ -61,10 +61,10 @@ async function processOn(
   db: Persistence,
   migrations: Migration[],
   events: Events,
-  { logger = silentLogger, localStart = false }: { logger?: Logger; localStart?: boolean } = {},
+  { logger = silentLogger }: { logger?: Logger } = {},
 ): Promise<MigrationsDefault> {
   const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
-  return createMigrations({ migrations, chunk: 50 }, { content, db, events, logger, localStart });
+  return createMigrations({ migrations, chunk: 50 }, { content, db, events, logger });
 }
 
 async function start(
@@ -73,7 +73,7 @@ async function start(
   events: Events,
   mode: "apply" | "check" | "off",
   localStart = false,
-): Promise<MigrationsDefault> {
+): Promise<MigrationsInstance> {
   const providers = new Map<string, unknown>([
     [CONTENT.name, await createContentDefault(MIGRATIONS_TEST_MODEL, db)],
     [PERSISTENCE.name, db],
@@ -88,7 +88,7 @@ async function start(
     eventTriggers: [],
     localStart,
   };
-  return boundaryCast<MigrationsDefault>(await module.setup(configSchema.parse({ migrations, mode }), deps), "host");
+  return boundaryCast<MigrationsInstance>(await module.setup(configSchema.parse({ migrations, mode }), deps), "host");
 }
 
 const never = (): Promise<never> => new Promise(() => undefined);
@@ -151,7 +151,7 @@ describe("migrations.applied of a process that ended between the ledger and the 
     expect(events.raised).toHaveLength(1);
   });
 
-  it.each(["apply", "check"] as const)('is made up for by the next start in mode "%s"', async (mode) => {
+  it.each(["apply", "check", "off"] as const)('is made up for by the next start in mode "%s"', async (mode) => {
     const db = await stored();
     await appliedAndEnded(db, [exclaim("m1")]);
     const events = bus();
@@ -161,24 +161,14 @@ describe("migrations.applied of a process that ended between the ledger and the 
     expect(events.raised).toHaveLength(1);
   });
 
-  it('waits for migrations.apply when the next start has mode "off"', async () => {
+  it('is all a start in mode "off" does: it applies nothing and names what is pending', async () => {
     const db = await stored();
     await appliedAndEnded(db, [exclaim("m1")]);
     const events = bus();
-    const next = await start(db, [exclaim("m1")], events, "off");
-    expect(events.raised).toEqual([]);
-    expectOk(await next.apply());
-    expect(events.raised).toHaveLength(1);
-  });
-
-  it("is left to the deployed app by a start on a copy of the data", async () => {
-    const db = await stored();
-    await appliedAndEnded(db, [exclaim("m1")]);
-    const events = bus();
-    await start(db, [exclaim("m1"), exclaim("m2")], events, "apply", true);
-    expect(events.raised).toEqual([{ migrations: ["m2"], documents: 1 }]);
-    await start(db, [exclaim("m1"), exclaim("m2")], events, "apply");
-    expect(events.raised.slice(1)).toEqual([{ migrations: ["m1"], documents: 1 }]);
+    const next = await start(db, [exclaim("m1"), exclaim("m2")], events, "off");
+    expect(events.raised).toEqual([{ migrations: ["m1"], documents: 1 }]);
+    expect(expectOk(await next.list())).toMatchObject({ applied: [{ id: "m1" }], pending: [{ id: "m2" }] });
+    expect(next.waiting).toEqual([{ id: "m2", collection: "pages" }]);
   });
 
   it("may be raised by two processes that start at the same time, and by no later one", async () => {
@@ -219,7 +209,7 @@ describe("migrations.applied and the ledger", () => {
     expect(expectOk(await migrations.apply())).toMatchObject({ applied: [{ id: "m1", documents: 1 }] });
     expect(lines).toEqual([
       {
-        message: expect.stringContaining("raised again by the next migrations.apply") as unknown,
+        message: expect.stringContaining("raised again by the next start and by the next migrations.apply") as unknown,
         data: expect.objectContaining({
           migrations: ["m1"],
           error: expect.stringContaining("the index is locked") as unknown,
@@ -257,5 +247,34 @@ describe("migrations.applied and the ledger", () => {
     expectOk(await migrations.apply());
     expectOk(await migrations.apply());
     expect(events.raised).toHaveLength(2);
+  });
+});
+
+describe("a start on a copy of the data", () => {
+  it.each(["apply", "check", "off"] as const)(
+    'raises nothing, and the next start of the app on that copy in mode "%s" raises it once',
+    async (mode) => {
+      const db = await stored();
+      await appliedAndEnded(db, [exclaim("m1")]);
+      const events = bus();
+      const migrations = [exclaim("m1"), exclaim("m2")];
+      await start(db, migrations, events, "apply", true);
+      expect(events.raised).toEqual([]);
+      await start(db, migrations, events, mode);
+      expect(events.raised).toEqual([{ migrations: ["m1", "m2"], documents: 2 }]);
+      await start(db, migrations, events, mode);
+      expect(events.raised).toHaveLength(1);
+    },
+  );
+
+  it("raises nothing for a migrations.apply either", async () => {
+    const db = await stored();
+    const events = bus();
+    const copy = await start(db, [exclaim("m1")], events, "off", true);
+    expect(expectOk(await copy.apply())).toMatchObject({ applied: [{ id: "m1" }] });
+    expectOk(await copy.apply());
+    expect(events.raised).toEqual([]);
+    await start(db, [exclaim("m1")], events, "off");
+    expect(events.raised).toEqual([{ migrations: ["m1"], documents: 1 }]);
   });
 });

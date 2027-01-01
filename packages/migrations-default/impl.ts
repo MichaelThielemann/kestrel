@@ -63,7 +63,7 @@ export type AppliedMigrations = ApplyResult & { uncleaned?: UncleanedField[] };
 
 export interface MigrationsDefault extends Migrations {
   apply(options?: { dry?: boolean }): Promise<Result<AppliedMigrations, MigrationsError>>;
-  /** Runs the mode of the config and answers the `richtext` fields it wrote. */
+  /** Runs the mode of the config and answers the `richtext` fields it wrote. In each mode it raises `migrations.applied` for what was applied without it, except in a local start. */
   runBoot(mode: "apply" | "check" | "off"): Promise<UncleanedField[]>;
   /**
    * Runs the fields of a snapshot of `collection`/`documentId`, recorded at `since`, through every migration of the
@@ -87,6 +87,9 @@ interface LedgerRow extends Document {
 }
 
 const byAppliedAt = (a: LedgerEntry, b: LedgerEntry): number => a.appliedAt - b.appliedAt || a.id.localeCompare(b.id);
+
+const owedOf = (rows: readonly LedgerRow[]): LedgerRow[] =>
+  rows.filter((row) => row.announced === false).sort(byAppliedAt);
 
 const entryOf = ({ id, appliedAt, documents, durationMs }: LedgerRow): LedgerEntry => ({
   id,
@@ -129,7 +132,7 @@ export async function createMigrations(
     validate?: Validate;
     logger: Logger;
     now?: () => number;
-    /** Whether the process runs on a copy of the data: it raises no event an earlier process owes, which the next start on the data itself does. */
+    /** Whether the process runs on a copy of the data: it raises no event and leaves each one to the next start of the deployed app. */
     localStart?: boolean;
   },
 ): Promise<MigrationsDefault> {
@@ -177,9 +180,9 @@ export async function createMigrations(
   }
 
   async function announce(entries: readonly LedgerEntry[]): Promise<void> {
-    if (entries.length === 0) return;
+    if (deps.localStart === true || entries.length === 0) return;
     const ids = entries.map((entry) => entry.id);
-    const again = 'it is raised again by the next migrations.apply and, unless mode is "off", by the next start';
+    const again = "it is raised again by the next start and by the next migrations.apply";
     try {
       await events.emit("migrations.applied", {
         migrations: ids,
@@ -299,8 +302,7 @@ export async function createMigrations(
       }
 
       const appliedEntries: LedgerEntry[] = [];
-      const owed =
-        deps.localStart === true ? [] : rows.value.filter((row) => row.announced === false).sort(byAppliedAt);
+      const owed = owedOf(rows.value);
       const stopApplying = async (): Promise<void> => {
         for (const { message, hint } of uncleaned) logger.warn?.(`migrations: ${message}; ${hint}`);
         await announce([...owed, ...appliedEntries]);
@@ -345,7 +347,12 @@ export async function createMigrations(
   }
 
   async function runBoot(mode: "apply" | "check" | "off"): Promise<UncleanedField[]> {
-    if (mode === "off") return [];
+    if (mode === "off") {
+      const rows = await ledgerRows();
+      if (isErr(rows)) throw new Error(rows.error.message);
+      await announce(owedOf(rows.value));
+      return [];
+    }
     if (mode === "check") {
       const pending = await check();
       if (isErr(pending)) throw new Error(pending.error.message);

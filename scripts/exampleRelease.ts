@@ -92,6 +92,13 @@ const movesTheGallery = defineMigration({
 /** The pipeline of a release that {@link ReleaseShape.migrates}: its host runs it once after the start with the build of the release, so that every page is rendered again. */
 export const CHECK_BUILD = "checkBuild";
 
+/** The pipelines of the reference instance that listen to `migrations.applied`, by name. */
+export const AFTER_MIGRATIONS = [
+  "rebuildIndexesAfterMigrations",
+  "rebuildLinksAfterMigrations",
+  "rebuildPathsAfterMigrations",
+];
+
 /** What a test adds to the reference instance. */
 export interface Added {
   modules: Record<string, ModuleDefinition>;

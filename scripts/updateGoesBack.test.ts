@@ -5,7 +5,7 @@ import { isErr } from "../packages/core/src/result.ts";
 import { CONTENT } from "../packages/contracts/src/content.ts";
 import type { CloudFoundryRun } from "../packages/ops/src/update/cloudFoundryRun.fixture.ts";
 import { UPDATE_EXIT } from "../packages/ops/src/update/types.ts";
-import { renderPages, type Beside } from "./exampleRelease.ts";
+import { AFTER_MIGRATIONS, CHECK_BUILD, renderPages, type Beside } from "./exampleRelease.ts";
 import { promotedDatabase, startHop, type Hop } from "./updateHop.ts";
 import { query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
 
@@ -113,6 +113,46 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
     expect(update.json.message).not.toMatch(/news|notices/);
     expect(run.liveRows()).toEqual(before);
   });
+
+  it.each([
+    ["keeps events in memory", false],
+    ["stores events", true],
+  ])(
+    "is held when the release, which %s, raised the event of a content migration, and the update after the rollback raises it once more",
+    async (_what, queue) => {
+      const raised: string[][] = [];
+      const { run, options } = await startHop({
+        migrates: true,
+        queue,
+        booted: (kestrel) => {
+          const listeners: string[] = [];
+          raised.push(listeners);
+          kestrel.observe({
+            runStart: ({ trigger: by, pipeline }) => {
+              if (by.kind === "event" && by.name === "migrations.applied") listeners.push(pipeline);
+            },
+          });
+        },
+        whileVerifying: (kestrel) => kestrel.run(CHECK_BUILD, { trigger, payload: { build: "7.0.0" } }),
+      });
+      hops.push(run);
+      await run.app?.sync();
+      const before = run.liveRows();
+      for (const nth of [1, 2]) {
+        expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);
+        const update = await run.update(["deploy"], options());
+        expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.refused);
+        expect(update.json.message).toContain("the new release wrote since its start: content_migrations (1 changed)");
+        expect(raised).toHaveLength(nth);
+        expect([...(raised.at(-1) ?? [])].sort()).toEqual(AFTER_MIGRATIONS);
+        const back = await run.update(["rollback"], { ...options(), answers: { "rollback-accepted": "prod" } });
+        expect(back.code, String(back.json.message)).toBe(UPDATE_EXIT.done);
+        expect(run.current().version).toBe("6.1.0");
+        expect(run.liveRows()).toEqual(before);
+      }
+    },
+    240_000,
+  );
 
   it("goes back on its own when somebody only signed in", async () => {
     const { run, options } = await hop("converts", signIn);

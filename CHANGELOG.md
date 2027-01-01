@@ -1784,10 +1784,12 @@ section and later are checked against the rule reference.
   its modules convert; `update prepare` prints how long that took. Work that fails or does not end within
   `update.localBoot.timeoutSeconds` ends the deploy before the new release starts. See `docs/operations.md` § Migrating the
   cutover copy.
-- `ops`: a start that applies content migrations raises `migrations.applied` on the copy. With `events-queue` the new release
-  delivers the event after the update; for a release with `events-direct`, `update prepare` and `update deploy` now name the
-  event in a warning, since nobody gets it. They also name a table such a start changed that belongs neither to the
-  migrations nor to what the modules name. See `docs/operations.md` § Migrating the cutover copy.
+- `ops`: after an update with content migrations, `migrations.applied` is raised once by the first start of the new release,
+  with `events-direct` as with `events-queue`, and not by the start on the copy. When the verification fails after that, the
+  run is held and `update rollback` asks, since the release then wrote stored content. For every other event a start on the
+  copy raised, `update prepare` and `update deploy` name it in a warning when the release keeps its events in memory, since
+  nobody gets it. They also name a table such a start changed that belongs neither to the migrations nor to what the
+  modules name. See `docs/operations.md` § Migrating the cutover copy.
 - `core`: the module that delivers events can name those it only holds in memory in the optional `triggers.undelivered`;
   `kestrel.undelivered` and the boot report of a local start list them. `events-direct` does.
 - `media-default`, `images-default`, `delivery-static`, `redirects-default`, `replication-sqlite`, `backup-blobstore`,
@@ -2968,9 +2970,10 @@ section and later are checked against the rule reference.
   alone that it had rewritten, and a start that fails on a migration names the fix where there is one. Affected: up to 6.1.0.
 - `migrations-default`: `migrations.applied` is made up for when the process ended after a migration was applied and before the event
   was raised, or when `emit` threw. It never came then, and what listens to it, such as `links.rebuild`, did not run until somebody
-  started it. The ledger `content_migrations` has the new nullable column `announced`; the next start in mode `apply` or `check`
+  started it. The ledger `content_migrations` has the new nullable column `announced`; the next start, in every mode,
   and every `migrations.apply` raise the event for the rows that say `false`, so a listener may get the same migrations twice.
-  Migrations applied before the update are not announced again, and after going back to 6.x the column is ignored. The result of `migrations.apply` does not depend
+  A local start raises nothing and leaves its rows to the next start of the app. Migrations applied before the update are
+  not announced again, and after going back to 6.x the column is ignored. The result of `migrations.apply` does not depend
   on the event. Affected: up to 6.1.0. When a start ended during a migration, call `links.rebuild` once.
 - `transfer-default`: an export no longer lacks entries without a word when others are created, moved or deleted while it
   reads them, or a language of an entry created or deleted between the reads of two languages. The export reads a collection,

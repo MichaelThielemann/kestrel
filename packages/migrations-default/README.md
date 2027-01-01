@@ -16,7 +16,7 @@ one migration emits exactly one `migrations.applied` with the applied ids and to
 document count, together with those still owed (see "The event").
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 unique, `collection` naming a type in `content.model().types` — otherwise boot fails), `mode`
-(`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending; on a database that holds no document it enters them as applied and starts; the trash does not count, and like `"apply"` it leaves what lies there as it is, `"off"` runs nothing at boot and warns with `migration-not-applied`
+(`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending; on a database that holds no document it enters them as applied and starts; the trash does not count, and like `"apply"` it leaves what lies there as it is, `"off"` applies nothing at boot and warns with `migration-not-applied`
 when one is pending on a database that holds documents; on a new installation that is the second start, and
 until then `references-default` logs a warning at its first refusal),
 `chunk` (paging size, default 50), `liveWhen` (default `{}`).
@@ -106,18 +106,20 @@ what cleaning would change with `kestrel upgrade data --db <copy of the database
 
 **The event.** The ledger notes for each migration whether `migrations.applied` was raised for it: when `emit` of the event module returns
 without throwing. After a process that ended in between, and after an `emit` that threw, since the event could not be stored or a
-listener threw, the event is raised again: at the next start in mode `"apply"` or `"check"`, and by every `migrations.apply`
-that is not a dry run, also with nothing pending; in mode `"off"` only by the latter. What is owed and what the run applies go
+listener threw, the event is raised again: at the next start, in every mode, and by every `migrations.apply`
+that is not a dry run, also with nothing pending. In mode `"off"` the start raises it and applies nothing. What is owed and what the run applies go
 into one event. Nothing else repeats it, so a listener that fails every time gets it once per start and per `migrations.apply`, each time with an error in
 the log. What `migrations.apply` answers does not depend on the event. A listener may therefore get
 the same migrations twice, also when two processes start at the same moment or one starts while another is still applying,
 so what it does must bear that, as a rebuild does. A pipeline that answers a failure status has got its event; `events-queue`
-tries it again, `events-direct` does not. A migration a release before 7.0 applied is not announced afterwards, and neither is anything by a local start
-(`KESTREL_LOCAL_START`), which raises the event only for what it applies itself and leaves the rest to the next start on the data.
+tries it again, `events-direct` does not. A migration a release before 7.0 applied is not announced afterwards. A local start
+(`KESTREL_LOCAL_START`) raises nothing, neither at boot nor by a `migrations.apply`, and leaves its migrations to the next start
+of the app on that data: after an update that applied them to a copy, the new release raises the event at its first start.
 The boot-time `migrations.applied` fires inside `setup()`, before event triggers
 run in `start()`. With `events-direct` it is held in memory and runs its pipelines once `start()`
-does; a process that ends before that, as when the boot fails behind the migrations, loses it although it counts as raised, and the rebuilds an event trigger would run (paths,
-`links.rebuild`) are then started through their own routes. `references-default` builds its index anew at each
+does. An event held at boot that is lost with the process before `start()`, as when the boot fails behind the migrations,
+counts as raised and is not raised again; the rebuilds an event trigger would run (paths, `links.rebuild`) are then started
+through their own routes. `references-default` builds its index anew at each
 start that finds a newly applied migration, without the event, and refuses to answer from the index while a migration is
 pending. With `events-queue` it is stored and delivered to every pipeline subscribed to it
 on the worker's first tick. An `apply()` triggered through a pipeline reaches event triggers with
