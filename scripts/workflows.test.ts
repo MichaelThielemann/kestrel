@@ -171,6 +171,24 @@ describe("the ci workflow", () => {
     expect(s3).toMatch(/KESTREL_S3_CONTAINER_RUNTIME: docker/);
     expect(s3).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm test:s3$/m);
   });
+
+  it("fails each store call of the slow operations once in a job of its own, on every event but a pull request and without a second attempt", () => {
+    const walks = job(ci, "walks");
+    expect(walks).toMatch(/^ {4}if: \$\{\{ github\.event_name != 'pull_request' \}\}$/m);
+    expect(walks).toMatch(/runs-on: ubuntu-latest/);
+    expect(walks).toMatch(/node-version: 22\n/);
+    expect(walks).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm test:walks$/m);
+    expect(walks).not.toMatch(/continue-on-error|matrix|retry/);
+  });
+
+  it("gives the walks less time than the release waits for the ci workflow", () => {
+    const minutes = Number(/timeout-minutes: (\d+)\n/.exec(job(ci, "walks"))?.[1]);
+    const waited = Number(
+      /timeoutMs: (\d+) \* 60_000/.exec(readFileSync(join(ROOT, "scripts/wait-for-ci.mjs"), "utf8"))?.[1],
+    );
+    expect(minutes).toBeGreaterThan(0);
+    expect(minutes).toBeLessThan(waited);
+  });
 });
 
 describe("every workflow", () => {
