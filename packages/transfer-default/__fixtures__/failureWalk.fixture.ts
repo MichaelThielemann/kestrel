@@ -211,7 +211,9 @@ async function createdAccount(username: string): Promise<Document> {
 async function createSite(faults: StoreFaults, clock: Clock) {
   const db = createFakePersistence();
   const blobs = createFakeBlobstore();
-  const s = { kestrel: await started(faults.persistence(db), faults.blobstore(blobs)), admin: "" };
+  faults.arm();
+  const s = { kestrel: await started(faults.persistence(db), faults.blobstore(blobs)), admin: "", isRestarted: false };
+  await settled(faults, db);
   const run = (pipeline: string, input: Partial<ContextInput> = {}) =>
     s.kestrel.run(pipeline, { trigger: { kind: "http", name: "test" }, headers: { "x-user-id": s.admin }, ...input });
   const must = async (pipeline: string, input: Partial<ContextInput> = {}): Promise<Record<string, unknown>> => {
@@ -270,9 +272,10 @@ async function createSite(faults: StoreFaults, clock: Clock) {
     },
     restart: async (): Promise<void> => {
       s.kestrel = await started(db, blobs);
+      s.isRestarted = true;
     },
     close: async (): Promise<void> => {
-      if (!faults.dead) await s.kestrel.stop();
+      if (!faults.dead || s.isRestarted) await s.kestrel.stop();
     },
   };
 }
@@ -299,6 +302,9 @@ async function unlikeTheFile({ db, reportOf }: Site, id: string, titles: Titles)
 
 type Walked = [clock: Clock, kinds: readonly FaultKind[], only?: FailureWalk<never>["only"]];
 
+/** The problem of a job that neither a second request nor the cron job takes further. */
+export const STUCK = "the job stays staging and cannot be cancelled";
+
 /** Fails each call to a store once while an uploaded file is staged; the repair sends the request again, or cancels the job. */
 export function walkStage(...[clock, kinds, only]: Walked): Promise<WalkReport> {
   return walkFailures({
@@ -319,7 +325,7 @@ export function walkStage(...[clock, kinds, only]: Walked): Promise<WalkReport> 
     },
     problems: async ({ site, id, isCancelled }) => {
       const phase = await site.phaseOf(id);
-      return phase === "staged" || isCancelled ? [] : [`the job stays ${phase} and cannot be cancelled`];
+      return phase === "staged" || isCancelled ? [] : [phase === "staging" ? STUCK : `the job is ${phase}`];
     },
     tearDown: ({ site }) => site.close(),
   });

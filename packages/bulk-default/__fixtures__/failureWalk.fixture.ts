@@ -117,7 +117,9 @@ export function walkJob(task: Task, kinds: readonly FaultKind[], only?: FailureW
       const db = createFakePersistence();
       const blobs = createFakeBlobstore();
       const start = (by: StoreFaults): Promise<Site> => bootSite({ store: by.persistence<Persistence>(db), blobs });
+      faults.arm();
       const site = await start(faults);
+      await settled(faults);
       const { ids, entries } = await task.prepare(site);
       return {
         site,
@@ -137,6 +139,7 @@ export function walkJob(task: Task, kinds: readonly FaultKind[], only?: FailureW
     repair: async (world, { dead }) => {
       if (dead) {
         world.site = await world.restart();
+        world.isOver = () => false;
         world.settle = async () => void (await new Promise((resolve) => setTimeout(resolve, 3)));
       }
       await world.site.age();
