@@ -368,7 +368,8 @@ too, so run it from the project root; a systemd unit sets `WorkingDirectory=`. `
 run the shutdown; it exits 0 once drained and 1 when the deadline is hit or the shutdown fails, and
 logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. A signal that arrives before
 `kestrel started` takes effect once the step under way has returned: no module's setup is cut off, nothing further is
-started, and what was set up is torn down. A shutdown that waits for something that
+started, and what was set up is torn down. A start that then waits for something that never happens, with nothing left
+that could finish it, ends with exit 1 and `reason` `startup-abandoned`. A shutdown that waits for something that
 never happens, with nothing left that could finish it, ends with exit 1 and `reason` `shutdown-abandoned`. After an
 unhandled error the shutdown is also limited in time: the drain deadline in force (5 seconds, or `shutdownTimeoutMs`
 when a signal had started the shutdown) plus 30 minutes for the teardown, then exit 1 with `shutdown-hung`. The teardown
@@ -376,7 +377,9 @@ gets that long because `replication-sqlite` may upload a first snapshot of the w
 cut off on a disk that does not outlive the process; where the limit cuts one off and the disk is still there, start the
 app on it again and it takes a new snapshot. To end the process sooner, send it the same signal twice. It keeps serving
 when its output cannot be written, and ends as described here also then (see [Logging](#logging)). A boot failure logs one
-`boot failed` line and exits 1. It runs the project's own installed `@michaelthielemann/kestrel`
+`boot failed` line and exits 1. When it is `start()` that fails, such as on a port in use, the modules are set up by
+then: they are torn down first, within the limits that hold after an unhandled error, and `boot failed` is the last line.
+It runs the project's own installed `@michaelthielemann/kestrel`
 and loads nothing else of the CLI: no inspection, OpenAPI or upgrade code. When that core is missing
 or its major differs from the CLI's, it exits 2 before loading anything.
 

@@ -67,7 +67,11 @@ export const kestrel = await boot({
   localStart: localStartRequested(),       // kestrel update starts the release on a copy of the data
 });
 writeBootReport(kestrel);                  // what kestrel update reads of that start
-await kestrel.start();                     // event and cron triggers; no HTTP because of http: null
+// event and cron triggers; no HTTP because of http: null
+await kestrel.start().catch(async (error: unknown) => {
+  await kestrel.stop();                    // the modules are set up: tear them down before the process ends
+  throw error;
+});
 export const kestrelHandler = createKestrelHandler(kestrel, { mountPath: "/api", trustProxy: false });
 export default defineNitroPlugin(() => {});
 

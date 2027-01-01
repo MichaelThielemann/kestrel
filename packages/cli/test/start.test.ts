@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFi
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { CLI_DIR, copyProject, loadTrace, MINIMAL, onPort, removeDir, runCli, startAndStop } from "./harness.ts";
 
@@ -31,7 +31,7 @@ function errorLine(stderr: string, message: string): Record<string, unknown> | u
 
 function slowTeardownCopy(
   during = "",
-  options: { load?: string; setup?: string; shutdownTimeoutMs?: number; hungRun?: boolean } = {},
+  options: { load?: string; setup?: string; shutdownTimeoutMs?: number; hungRun?: boolean; port?: number } = {},
 ): string {
   const dir = minimalCopy();
   removeDir(join(dir, "pipelines"));
@@ -72,7 +72,7 @@ export default defineModule({
 export default defineConfig({
   modules: [{ use: "./slow.ts", config: {} }],
   triggers: ${options.hungRun === true ? '[{ event: "go", pipeline: "hang" }]' : "[]"},
-  http: { port: 0 },
+  http: { port: ${options.port ?? 0} },
   shutdownTimeoutMs: ${options.shutdownTimeoutMs ?? 30_000},
 });
 `,
@@ -113,6 +113,17 @@ function shortWaits(dir: string): string[] {
     "const wait = globalThis.setTimeout;\nglobalThis.setTimeout = (run, ms, ...args) => wait(run, ms >= 60_000 ? 500 : ms, ...args);\n",
   );
   return ["--import", pathToFileURL(hook).href];
+}
+
+function lastLine(stderr: string): Record<string, unknown> {
+  return boundaryCast<Record<string, unknown>>(JSON.parse(stderr.trim().split("\n").at(-1) ?? "{}"), "json");
+}
+
+async function takenPort(): Promise<{ port: number; release: () => Promise<void> }> {
+  const other = createServer();
+  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const { port } = boundaryCast<AddressInfo>(other.address(), "host");
+  return { port, release: () => new Promise<void>((resolve) => other.close(() => resolve())) };
 }
 
 const NEVER = `setInterval(() => {}, 1_000);
@@ -446,5 +457,88 @@ describe("kestrel start and a signal while it is starting", { timeout: 180_000 }
     expect(result.timedOut).toBe(false);
     expect(result.stdout).not.toContain("teardown began");
     expect(result.code).not.toBe(0);
+  });
+});
+
+describe("kestrel start when start() fails after the boot", { timeout: 180_000 }, () => {
+  let taken: Awaited<ReturnType<typeof takenPort>>;
+  beforeAll(async () => {
+    taken = await takenPort();
+  });
+  afterAll(async () => {
+    await taken.release();
+  });
+  const LISTEN_FAILED = { message: "boot failed", level: "error", module: "kestrel", code: "listen-failed" };
+  const run = (dir: string, more: Partial<Parameters<typeof startAndStop>[1]> = {}) =>
+    startAndStop([], { cwd: dir, marker: "no signal is sent", timeoutMs: 20_000, ...more });
+
+  it("tears the modules down before it exits with 1, with the cause as the last line", async () => {
+    const result = await run(slowTeardownCopy("", { port: taken.port }));
+    expect(result.stdout).toContain("teardown ended");
+    expect(lastLine(result.stderr)).toMatchObject(LISTEN_FAILED);
+    expect(result.code).toBe(1);
+  });
+
+  it("does the same when a signal arrives while start() is still trying", async () => {
+    const dir = slowTeardownCopy("", { port: taken.port });
+    const result = await run(dir, { nodeArgs: slowListen(dir), marker: "listen requested" });
+    expect(result.stdout).toContain("teardown ended");
+    expect(lastLine(result.stderr)).toMatchObject(LISTEN_FAILED);
+    expect(result.code).toBe(1);
+  });
+
+  it("finishes the teardown when a signal arrives during it", async () => {
+    const result = await run(slowTeardownCopy("", { port: taken.port }), { marker: "teardown began" });
+    expect(result.stdout).toContain("teardown ended");
+    expect(result.stdout).toContain("kestrel stopping");
+    expect(result.stdout).not.toContain("stops once the start-up has ended");
+    expect(result.code).toBe(1);
+  });
+
+  it("logs an error nobody handled during the teardown and finishes it", async () => {
+    const result = await run(slowTeardownCopy(LATE_ERROR, { port: taken.port }));
+    expect(errorLine(result.stderr, "uncaughtException")).toMatchObject({ error: "late failure" });
+    expect(result.stdout).toContain("teardown ended");
+    expect(lastLine(result.stderr)).toMatchObject(LISTEN_FAILED);
+    expect(result.code).toBe(1);
+  });
+
+  it("ends a teardown that waits for what never happens, still with the cause as the last line", async () => {
+    const result = await run(slowTeardownCopy("await new Promise(() => {});", { port: taken.port }));
+    expect(result.timedOut).toBe(false);
+    expect(
+      errorLine(result.stderr, "shutdown did not end and nothing is left that could end it, ending the process"),
+    ).toMatchObject({ reason: "shutdown-abandoned" });
+    expect(lastLine(result.stderr)).toMatchObject(LISTEN_FAILED);
+    expect(result.code).toBe(1);
+  });
+
+  it("ends a teardown that never settles after the time limit, still with the cause as the last line", async () => {
+    const dir = slowTeardownCopy(NEVER, { port: taken.port, shutdownTimeoutMs: 600_000 });
+    const result = await run(dir, { nodeArgs: shortWaits(dir) });
+    expect(result.timedOut).toBe(false);
+    expect(errorLine(result.stderr, "shutdown after a failed start did not end, ending the process")).toMatchObject({
+      reason: "shutdown-hung",
+      drainSeconds: 5,
+      seconds: 1_805,
+    });
+    expect(lastLine(result.stderr)).toMatchObject(LISTEN_FAILED);
+    expect(result.code).toBe(1);
+  });
+});
+
+describe("kestrel start and a boot that never ends after a signal", { timeout: 180_000 }, () => {
+  it("names the cause and the fix and exits with 1 when nothing is left that could finish it", async () => {
+    const dir = slowTeardownCopy("", { setup: `${pausing("setup")}\n    await new Promise(() => {});` });
+    const result = await startAndStop([], { cwd: dir, marker: "setup began", timeoutMs: 20_000 });
+    expect(result.timedOut).toBe(false);
+    expect(
+      errorLine(result.stderr, "kestrel did not finish starting and nothing is left that could finish it"),
+    ).toMatchObject({
+      reason: "startup-abandoned",
+      signal: "SIGTERM",
+      hint: expect.stringContaining("setup") as unknown,
+    });
+    expect(result.code).toBe(1);
   });
 });
