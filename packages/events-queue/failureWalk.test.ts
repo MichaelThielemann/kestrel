@@ -160,8 +160,17 @@ describe("events/queue: each call to the store fails once", () => {
       expect((await walkEnqueue(false)).findings).toEqual([]);
     });
 
-    it.fails("is stored for each listener when a delivered row still holds its coalesceKey", async () => {
-      expect((await walkEnqueue(true)).findings).toEqual([]);
+    describe("when a delivered row still holds its coalesceKey", () => {
+      const isMissing = (finding: string) =>
+        finding.endsWith("(right after it reported success)") && finding.includes(": no row for ");
+
+      it("is stored for each listener once it is sent again", async () => {
+        expect((await walkEnqueue(true)).findings.filter((finding) => !isMissing(finding))).toEqual([]);
+      });
+
+      it.fails("is stored for each listener when it was accepted", async () => {
+        expect((await walkEnqueue(true)).findings.filter(isMissing)).toEqual([]);
+      });
     });
   });
 });
