@@ -1,5 +1,5 @@
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { createExistence, TargetId } from "./existence.ts";
 import type { IndexEntry, ReferencesError } from "./impl.ts";
 import { INDEX } from "./rebuild.ts";
@@ -77,9 +77,14 @@ export function createMarks({ db, existingOf, now }: MarkSources) {
     return isErr(settled) ? settled : ok(settled.value.changed);
   };
 
-  const correct = async (rows: readonly IndexEntry[]): Promise<Result<Exists, ReferencesError>> => {
+  const correct = async (
+    rows: readonly IndexEntry[],
+    stopped: () => ReferencesError | null,
+  ): Promise<Result<Exists, ReferencesError>> => {
     const held = [...rows];
     const settled = await settle(held, async (exists) => {
+      const end = stopped();
+      if (end !== null) return err(end);
       let written = 0;
       for (const [at, row] of held.entries()) {
         const broken = !exists(row);

@@ -95,4 +95,24 @@ describe("references/default: a mark never keeps an answer older than a later re
     expectOk(await refs.recheck("media", ["m1"]));
     expect(await marks()).toEqual([false]);
   });
+
+  it("stop ends a scan whose target changes under every answer", async () => {
+    const { db, referencesOn } = await indexed(1);
+    let lookUps = 0;
+    let stopping: Promise<void> | undefined;
+    const findMany = async (name: string, filter: Filter, options?: FindManyOptions) => {
+      if (name === "files") {
+        lookUps += 1;
+        const there = lookUps > 2 && lookUps < 50 && lookUps % 2 === 1;
+        await db.deleteMany("files", {});
+        if (there) expectOk(await db.createOne("files", { id: "m1", name: "a.png" }));
+        if (lookUps === 3) stopping = refs.stop();
+      }
+      return db.findMany(name, filter, options);
+    };
+    const refs = referencesOn({ ...db, findMany: boundaryCast<Persistence["findMany"]>(findMany, "host") });
+    expect(await refs.scan()).toMatchObject({ ok: false, error: { code: "TRANSIENT" } });
+    await stopping;
+    expect(lookUps).toBeLessThan(10);
+  });
 });

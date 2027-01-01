@@ -697,7 +697,7 @@ export function createReferencesDefault(
             }
             if (row.broken === known.get(key) || row.checkedAt === null) due.push(row);
           }
-          const corrected = await marks.correct(due);
+          const corrected = await marks.correct(due, whole.stopped);
           if (isErr(corrected)) return corrected;
           for (const row of due) known.set(keyOf(row), corrected.value(row));
           checked += rows.length;
