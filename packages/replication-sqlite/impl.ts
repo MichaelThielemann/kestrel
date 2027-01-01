@@ -68,6 +68,7 @@ import {
 } from "./listing.ts";
 import { emptyWalHeader } from "./walHeader.ts";
 import { SYNCED_PROOF_MS, syncedProofWriter } from "./syncedProof.ts";
+import { watchSyncLag } from "./syncLag.ts";
 import { measuredBytes, watchWriteBack, WriteBackError } from "./writeBack.ts";
 
 export interface Config {
@@ -301,14 +302,7 @@ export async function readOriginNonce(
   return isErr(origin) ? origin : ok(origin.value.nonce);
 }
 
-const SYNC_INTERVALS_BEHIND = 3;
-const SHORTEST_CRON_INTERVAL_MS = 60_000;
 const RETENTION_LISTING_MS = 5 * 60_000;
-const SYNC_CALLS_KEPT = 5;
-const SYNC_BEHIND_LOG =
-  "replication/sqlite: no sync has succeeded for several sync intervals; changes since the last successful sync are lost if this disk is lost";
-const SYNC_CAUGHT_UP_LOG = "replication/sqlite: syncs succeed again";
-
 export function restoreMarker(file: string): string {
   return `${file}.restore`;
 }
@@ -563,8 +557,6 @@ export function createReplicationSqlite(
   let lastSyncAt: number | null = null;
   let lastSyncError: KestrelError | null = null;
   let databaseBytes: number | null = null;
-  let lag: { since: string; lastSyncAt: number | null } | null = null;
-  const syncCalls: number[] = [];
   let lastSnapshotAt: number | null = null;
   let lastCheckpointAt: number | null = null;
   let restorePrepared: { generation: string; at: number } | null = null;
@@ -592,7 +584,16 @@ export function createReplicationSqlite(
   let handled = false;
   const unacknowledged: string[] = placedRestore ? [placedRestore.applied.generation] : [];
 
+  let current: { run: { started: boolean }; result: ReturnType<typeof runSync> } | null = null;
   const prove = syncedProofWriter(blobs, logger);
+  const syncLag = watchSyncLag({
+    logger,
+    now,
+    startedAt,
+    lastSyncAt: () => lastSyncAt,
+    lastSyncError: () => lastSyncError,
+    running: () => current?.run.started === true,
+  });
   const walBytes = (): number => (existsSync(walFile) ? statSync(walFile).size : 0);
   let settling = walBytes() >= config.checkpointBytes ? copyBackOnWorker(file) : null;
   void settling?.then(() => {
@@ -1063,7 +1064,7 @@ export function createReplicationSqlite(
       return;
     }
     if (stopping || sealedAs !== null) return;
-    watchSyncLag();
+    syncLag.check();
     if (generation === null) {
       if (!reading && settling === null && writeBack.retryDue()) writeBack.attempt(checkpointBeforeGeneration);
       return;
@@ -1291,7 +1292,7 @@ export function createReplicationSqlite(
     if (closed) return err(CLOSED_DURING_SYNC);
     lastSyncAt = t;
     if (config.databaseSizeNoteBytes !== undefined) databaseBytes = measuredBytes(file) ?? databaseBytes;
-    watchSyncLag();
+    syncLag.check();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     const proves =
       options.placedRestore !== undefined &&
@@ -1373,7 +1374,6 @@ export function createReplicationSqlite(
     },
   });
 
-  let current: { run: { started: boolean }; result: ReturnType<typeof runSync> } | null = null;
   let followUp: ReturnType<typeof runSync> | null = null;
   const startSync = (): ReturnType<typeof runSync> => {
     const run = { started: false };
@@ -1381,12 +1381,12 @@ export function createReplicationSqlite(
       .then(
         (outcome) => {
           lastSyncError = isErr(outcome) ? outcome.error : null;
-          watchSyncLag();
+          syncLag.check();
           return outcome;
         },
         (cause: unknown) => {
           lastSyncError = asFailure(SYNC_ENDED, cause);
-          watchSyncLag();
+          syncLag.check();
           throw cause;
         },
       )
@@ -1395,41 +1395,6 @@ export function createReplicationSqlite(
       });
     current = { run, result };
     return result;
-  };
-
-  function watchSyncLag(): void {
-    if (lag === null) {
-      if (syncBehind() === null) return;
-      lag = { since: new Date(lastSyncAt ?? startedAt).toISOString(), lastSyncAt };
-      logWarn(logger, SYNC_BEHIND_LOG, {
-        since: lag.since,
-        lastSyncError: lastSyncError?.message ?? null,
-        ...(lastSyncError === null ? {} : errorData(lastSyncError)),
-      });
-      return;
-    }
-    if (lastSyncAt === lag.lastSyncAt || syncBehind() !== null) return;
-    logger.info(SYNC_CAUGHT_UP_LOG, { since: lag.since });
-    lag = null;
-  }
-
-  const syncBehind = (): string | null => {
-    const interval = Math.max(0, ...syncCalls.slice(1).map((at, i) => at - (syncCalls[i] ?? 0)));
-    const since = lastSyncAt ?? startedAt;
-    if (interval === 0 || now() - since < SYNC_INTERVALS_BEHIND * Math.max(interval, SHORTEST_CRON_INTERVAL_MS))
-      return null;
-    const parts = [
-      lastSyncAt === null
-        ? `replication/sqlite: no sync has succeeded since this process started at ${new Date(since).toISOString()}`
-        : `replication/sqlite: no sync has succeeded since ${new Date(since).toISOString()}`,
-    ];
-    if (interval >= 1000) parts.push(`syncs are called about every ${Math.round(interval / 1000)} s`);
-    if (current?.run.started === true) parts.push("a sync is still running");
-    if (lastSyncError !== null) parts.push(`the last one failed: ${lastSyncError.message}`);
-    parts.push(
-      "a start on a fresh disk restores the replica as of the last successful sync and loses every change after it",
-    );
-    return parts.join("; ");
   };
 
   function notes(): ReplicationNote[] {
@@ -1455,7 +1420,7 @@ export function createReplicationSqlite(
     found.push(...(options.restoreNotes ?? []));
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
-    const behind = syncBehind();
+    const behind = syncLag.behind();
     if (behind !== null) found.push({ code: "sync-behind", text: behind });
     const unwritten = lost === null ? writeBack.note(startedAt, lastSyncError?.message ?? null) : null;
     if (unwritten !== null) found.push(unwritten);
@@ -1475,8 +1440,7 @@ export function createReplicationSqlite(
 
   return {
     sync() {
-      syncCalls.push(now());
-      if (syncCalls.length > SYNC_CALLS_KEPT) syncCalls.shift();
+      syncLag.called();
       if (current && !current.run.started) return current.result;
       if (followUp) return followUp;
       if (!current) return startSync();
