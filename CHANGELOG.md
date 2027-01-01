@@ -3732,6 +3732,10 @@ section and later are checked against the rule reference.
 - `events-queue`: a run that failed after its row had been moved to `dead` meanwhile, such as with `events.abandon`, set
   the older retrying rows of the same `coalesceKey` to `done` although the newer one was not delivered, so neither was.
   Older rows now give way only once the outcome of the newer run is stored. Affected: up to 6.1.0.
+- `events-queue`: an event with a `coalesceKey` could be lost without an error: when a row that no longer waited, such as
+  one an earlier release left, still held the key and the store refused to free it; when an event stored before its
+  listeners were known was fanned out onto such a key; and when the waiting row it collided with was claimed at that
+  moment. `emit` now fails in the first case, and the event is stored in the other two. Affected: up to 6.1.0.
 
 ## 6.1.0 – 2026-12-12
 

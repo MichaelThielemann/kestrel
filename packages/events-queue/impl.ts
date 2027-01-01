@@ -19,7 +19,7 @@ import { errorData, thrownName, type Logger } from "@michaelthielemann/kestrel/l
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 import { ABANDONED, deadEntryOf, rowData, storedFailure, type DeadEntry, type StoredFailure } from "./deadLetter.ts";
-import { supersedeOlder, supersessionOf } from "./coalesce.ts";
+import { createCoalesced, supersedeOlder, supersessionOf } from "./coalesce.ts";
 import { createClaims, isCoalesceConflict, type Claimed } from "./claims.ts";
 import { requeueDeadExceptLive, runAliveFailure, type RunAliveError } from "./requeue.ts";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
@@ -441,7 +441,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       for (const pipeline of pipelines) {
         const coalesceKey =
           typeof row.payload.coalesceKey === "string" ? `${pipeline}:${row.payload.coalesceKey}` : null;
-        const created = await db.createOne<QueueRow>(QUEUE, {
+        const created = await createCoalesced(db, QUEUE, {
           id: `${row.id}:${pipeline}`,
           name: row.name,
           payload: row.payload,
@@ -503,17 +503,6 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       knownLaneNames.add(name);
       if (running && !laneTimers.has(name)) scheduleLane(generation, name, 0);
     }
-  }
-
-  async function clearStaleCoalesceKey(key: string): Promise<boolean> {
-    const holder = await db.findOne<QueueRow>(QUEUE, { coalesceKey: key });
-    if (isErr(holder) || !holder.value || holder.value.state === "pending") return false;
-    const cleared = await db.updateMany<QueueRow>(
-      QUEUE,
-      { coalesceKey: key, state: { ne: "pending" } },
-      { coalesceKey: null },
-    );
-    return !isErr(cleared) && cleared.value > 0;
   }
 
   function sweepPendingRelays(): void {
@@ -716,15 +705,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
           originKey: coalesceKey,
           lane: laneOf(pipeline),
         };
-        let created = await db.createOne<QueueRow>(QUEUE, data0);
-        if (
-          isErr(created) &&
-          isCoalesceConflict(created.error) &&
-          coalesceKey !== null &&
-          (await clearStaleCoalesceKey(coalesceKey))
-        ) {
-          created = await db.createOne<QueueRow>(QUEUE, data0);
-        }
+        const created = await createCoalesced(db, QUEUE, data0);
         if (isErr(created)) {
           if (isCoalesceConflict(created.error)) continue;
           throw new QueueWriteError(created.error);

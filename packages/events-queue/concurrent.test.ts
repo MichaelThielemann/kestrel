@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { err } from "@michaelthielemann/kestrel/result";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
-import { createEventsQueue, QUEUE, type Config, type QueueRow } from "./impl.ts";
+import { createEventsQueue, QUEUE, QueueWriteError, type Config, type QueueRow } from "./impl.ts";
 import { RUN_TIMED_OUT } from "./runTimeout.ts";
 
 const CONFIG: Config = {
@@ -139,5 +141,88 @@ describe("events/queue: the process ends while a run past runTimeoutSeconds goes
 
     await nextProcess(db);
     expect(await rows()).toMatchObject([{ state: "pending", attempts: 2 }]);
+  });
+});
+
+describe("events/queue: a coalesceKey held by a row that does not wait", () => {
+  const refused = () => err(failure("TRANSIENT", "the store is read-only"));
+
+  async function heldByDoneRow() {
+    const made = await make();
+    made.queue.setDelivery([{ event: "x", pipeline: "p" }], async () => OK);
+    await made.queue.enqueue("x", { n: 1, coalesceKey: "k" });
+    expectOk(await made.db.updateMany<QueueRow>(QUEUE, {}, { state: "done" }));
+    return made;
+  }
+
+  it("is freed and the event is stored", async () => {
+    const { queue, rows } = await heldByDoneRow();
+    await queue.enqueue("x", { n: 2, coalesceKey: "k" });
+    expect(await rows()).toMatchObject([{ coalesceKey: null }, { payload: { n: 2 }, state: "pending" }]);
+  });
+
+  it("fails the enqueue when the key cannot be freed", async () => {
+    const { db, queue } = await heldByDoneRow();
+    vi.spyOn(db, "updateMany").mockResolvedValueOnce(refused());
+    await expect(queue.enqueue("x", { n: 2, coalesceKey: "k" })).rejects.toBeInstanceOf(QueueWriteError);
+  });
+
+  it("fails the enqueue when the holder cannot be read", async () => {
+    const { db, queue } = await heldByDoneRow();
+    vi.spyOn(db, "findOne").mockResolvedValueOnce(refused());
+    await expect(queue.enqueue("x", { n: 2, coalesceKey: "k" })).rejects.toBeInstanceOf(QueueWriteError);
+  });
+
+  it("stores the event when the waiting row it collided with has been claimed meanwhile", async () => {
+    const { db, queue, rows } = await make();
+    queue.setDelivery([{ event: "x", pipeline: "p" }], async () => OK);
+    vi.spyOn(db, "createOne").mockResolvedValueOnce(
+      err(failure("CONFLICT", "coalesceKey is taken", { details: { field: "coalesceKey" } })),
+    );
+    await queue.enqueue("x", { n: 2, coalesceKey: "k" });
+    expect(await rows()).toMatchObject([{ payload: { n: 2 }, state: "pending", coalesceKey: "p:k" }]);
+  });
+
+  async function unfanned() {
+    const made = await make();
+    expectOk(
+      await made.db.createOne<QueueRow>(QUEUE, {
+        name: "x",
+        payload: { n: 1, coalesceKey: "k" },
+        pipeline: "p",
+        state: "done",
+        attempts: 0,
+        createdAt: 1,
+        availableAt: 1,
+        lockedAt: null,
+        lockedBy: null,
+        startedAt: null,
+        finishedAt: 1,
+        error: null,
+        runId: null,
+        coalesceKey: "p:k",
+        originKey: "p:k",
+        lane: "main",
+      }),
+    );
+    await made.queue.enqueue("x", { n: 2, coalesceKey: "k" });
+    made.queue.setDelivery([{ event: "x", pipeline: "p" }], async () => OK);
+    return made;
+  }
+
+  it("is freed when a stored event is fanned out", async () => {
+    const { queue, rows } = await unfanned();
+    await queue.fanOutUnfanned();
+    expect(await rows()).toMatchObject([
+      { payload: { n: 1 }, coalesceKey: null },
+      { payload: { n: 2 }, pipeline: "p", state: "pending" },
+    ]);
+  });
+
+  it("keeps the stored event for the next tick when the key cannot be freed", async () => {
+    const { db, queue, rows } = await unfanned();
+    vi.spyOn(db, "updateMany").mockResolvedValueOnce(refused());
+    await queue.fanOutUnfanned();
+    expect(await rows()).toMatchObject([{ payload: { n: 1 } }, { payload: { n: 2 }, pipeline: null }]);
   });
 });

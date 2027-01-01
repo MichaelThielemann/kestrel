@@ -150,24 +150,26 @@ worker, a lane's own loop or the relay, clears the row's `coalesceKey` the momen
 running, so a fresh event with the same key can be enqueued again once that row is merely running,
 before it has finished. A claimed row that `stop()` hands back unstarted gets its key back, unless
 such a fresh row holds the key by then; the handed-back row then returns to `pending` without a
-`coalesceKey`, and both rows are delivered. If the key's holder is found to be some other, non-pending state (for
-example a row a pre-6.0 process claimed without knowing the column), `enqueue` clears it and
-writes the row instead of silently doing nothing. An event with no `coalesceKey` is never
-coalesced, and a `CONFLICT` on any other column still fails `emit` as before. `coalesceKey` is a
-plain string on the event's data; this module attaches no meaning to it beyond the key.
-**Coalescing keeps the first event's payload**: a later event that joins a pending row is dropped
-with its data, so a listener pipeline must read the current state rather than rely on the payload
-of the event it was started with. Each row also keeps its key in `originKey`, which is never
-cleared, so rows of the same key stay related after a claim. When a row fails, only the newest
-`pending` row of its key is kept: a failed row is superseded when a `pending` row holds the key or
-a newer `pending` row shares its `originKey`, and otherwise it supersedes every older `pending`
-row of its `originKey` (one waiting for its retry) once its own outcome is stored; a run whose row was moved to `dead`
-meanwhile stores none and changes no other row. A superseded row is marked `done` with its error
-kept, instead of being retried or moved to dead-letter, because the row that is kept does the same
-work, so a job requested again and again during an outage keeps at most one retrying row and
-dead-letters nothing. Each supersede is logged, and a relay reports a superseded row as `error`,
-never as `dead`. A failed row with no other pending row of its key, or only a running one, is
-retried as usual. Recording an outcome never writes the key back to the failed row.
+`coalesceKey`, and both rows are delivered. If the key's holder is found to be some other,
+non-pending state (for example a row a pre-6.0 process claimed without knowing the column),
+`enqueue` clears it and writes the row instead of silently doing nothing, as it does when it fans
+out a stored event; where the store refuses that, `emit` fails, and a fan-out keeps the stored event
+for the next tick. An event with no `coalesceKey` is never coalesced, and a `CONFLICT` on any other
+column still fails `emit` as before. `coalesceKey` is a plain string on the event's data; this
+module attaches no meaning to it beyond the key. **Coalescing keeps the first event's payload**: a
+later event that joins a pending row is dropped with its data, so a listener pipeline must read the
+current state rather than rely on the payload of the event it was started with. Each row also keeps
+its key in `originKey`, which is never cleared, so rows of the same key stay related after a claim.
+When a row fails, only the newest `pending` row of its key is kept: a failed row is superseded when
+a `pending` row holds the key or a newer `pending` row shares its `originKey`, and otherwise it
+supersedes every older `pending` row of its `originKey` (one waiting for its retry) once its own
+outcome is stored; a run whose row was moved to `dead` meanwhile stores none and changes no other
+row. A superseded row is marked `done` with its error kept, instead of being retried or moved to
+dead-letter, because the row that is kept does the same work, so a job requested again and again
+during an outage keeps at most one retrying row and dead-letters nothing. Each supersede is logged,
+and a relay reports a superseded row as `error`, never as `dead`. A failed row with no other pending
+row of its key, or only a running one, is retried as usual. Recording an outcome never writes the
+key back to the failed row.
 
 `delayMs` (default `{}`) holds a pipeline's rows back: `{ "<pipeline>": <milliseconds> }`, whole
 non-negative numbers checked in the config schema. A row of a pipeline with a delay is written, and

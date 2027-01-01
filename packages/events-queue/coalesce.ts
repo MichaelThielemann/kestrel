@@ -1,8 +1,38 @@
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { NewDocument, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { isErr } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { isCoalesceConflict } from "./claims.ts";
 import { rowData } from "./deadLetter.ts";
 import type { QueueRow } from "./impl.ts";
+
+async function freeKey(db: Persistence, collection: string, key: string): Promise<Result<boolean, PersistenceError>> {
+  const holder = await db.findOne<QueueRow>(collection, { coalesceKey: key });
+  if (isErr(holder)) return holder;
+  if (holder.value === null) return ok(true);
+  if (holder.value.state === "pending") return ok(false);
+  const cleared = await db.updateMany<QueueRow>(
+    collection,
+    { coalesceKey: key, state: { ne: "pending" } },
+    { coalesceKey: null },
+  );
+  return isErr(cleared) ? cleared : ok(true);
+}
+
+/**
+ * Writes `row`. A `coalesceKey` that no waiting row holds any more is freed and the row written again, so the answer is
+ * the store's conflict on `coalesceKey` only while a pending row holds the key.
+ */
+export async function createCoalesced(
+  db: Persistence,
+  collection: string,
+  row: NewDocument<QueueRow>,
+): Promise<Result<QueueRow, PersistenceError>> {
+  const created = await db.createOne<QueueRow>(collection, row);
+  if (!isErr(created) || !isCoalesceConflict(created.error) || typeof row.coalesceKey !== "string") return created;
+  const freed = await freeKey(db, collection, row.coalesceKey);
+  if (isErr(freed)) return freed;
+  return freed.value ? db.createOne<QueueRow>(collection, row) : created;
+}
 
 function originalKeyOf(row: QueueRow): string | null {
   if (row.pipeline === null || typeof row.payload.coalesceKey !== "string") return null;
