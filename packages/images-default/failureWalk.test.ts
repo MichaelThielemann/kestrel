@@ -11,7 +11,6 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import {
   describeFindings,
   walkFailures,
-  type WalkFinding,
   type WalkReport,
 } from "@michaelthielemann/kestrel-contracts/testing/failureWalk";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -134,22 +133,8 @@ function walkReplace(repeated: boolean): Promise<WalkReport> {
 describe("images/default: each call to a store fails once while a picture is replaced", () => {
   const announcedAt = ({ calls }: WalkReport): number => calls.findIndex(({ target }) => target === EVENTS) + 1;
 
-  describe("the public sizes show the stored picture once the same file is sent again", () => {
-    const walked = walkReplace(true);
-    const isAnnouncement = async () => {
-      const at = announcedAt(await walked);
-      return (finding: WalkFinding) => finding.at === at || (finding.at === at - 1 && finding.kind === "kept");
-    };
-
-    it("after a failure while the file is stored or the sizes are rendered", async () => {
-      const known = await isAnnouncement();
-      expect(describeFindings((await walked).findings.filter((finding) => !known(finding)))).toEqual([]);
-    });
-
-    it.fails("after the file was stored and the event was not", async () => {
-      const known = await isAnnouncement();
-      expect(describeFindings((await walked).findings.filter(known))).toEqual([]);
-    });
+  it("the public sizes show the stored picture once the same file is sent again", async () => {
+    expect(describeFindings((await walkReplace(true)).findings)).toEqual([]);
   });
 
   it("the public sizes show the stored picture after the scheduled runs alone, once the event is stored", async () => {

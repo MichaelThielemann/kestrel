@@ -157,27 +157,22 @@ describe("media/default: each call to a store fails once", () => {
       expect(describeFindings(await walk(replace, replace.run))).toEqual([]);
     });
 
-    describe.each([
-      ["after the scheduled runs alone", undefined],
-      ["once the earlier file is sent again", (media: Media) => media.replace(ID, pdf("old"))],
-    ] as const)("%s", (_repair, then) => {
-      const walked = walk(replace, then);
+    it("leaves the file whole once the earlier file is sent again", async () => {
+      expect(describeFindings(await walk(replace, (media) => media.replace(ID, pdf("old"))))).toEqual([]);
+    });
+
+    describe("after the scheduled runs alone", () => {
+      const walked = walk(replace);
       const isMixed = ({ problem }: WalkFinding) => problem.startsWith("ready: ");
+      const isLate = (finding: WalkFinding) => finding.kind === "late" && isMixed(finding);
+      const waitsForTheFile = (finding: WalkFinding) => finding.kind === "dead" && isMixed(finding);
 
-      it("leaves the file whole when a call was carried out and its answer was lost, and leaves nothing else", async () => {
-        expect(await lines(walked, (finding) => finding.kind === "kept" || !isMixed(finding))).toEqual([]);
-      });
-
-      it.fails("leaves the file whole when the claim could not be read", async () => {
-        expect(await lines(walked, (finding) => finding.kind === "refused" && isMixed(finding))).toEqual([]);
-      });
-
-      it.fails("leaves the file whole when the process ended", async () => {
-        expect(await lines(walked, (finding) => finding.kind === "dead" && isMixed(finding))).toEqual([]);
+      it("leaves the file whole, unless the process ended and the file is to be sent again", async () => {
+        expect(await lines(walked, (finding) => !isLate(finding) && !waitsForTheFile(finding))).toEqual([]);
       });
 
       it.fails("leaves the file whole when the store completes an upload after it reported a failure", async () => {
-        expect(await lines(walked, (finding) => finding.kind === "late" && isMixed(finding))).toEqual([]);
+        expect(await lines(walked, isLate)).toEqual([]);
       });
     });
   });
