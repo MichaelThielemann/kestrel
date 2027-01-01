@@ -3313,7 +3313,8 @@ section and later are checked against the rule reference.
   store finishes later, costs no changes. In 6.0.0 to 6.1.0 a snapshot that arrived this way became the newest
   generation, and a start on an empty disk restored it without the changes shipped since; a segment that arrived after
   its repetition could replace it when both were sent within one second or the clock went back. The generation of such a
-  snapshot now carries `abandoned.json`, a start leaves it out, and the next sync takes a new snapshot. A segment
+  snapshot now carries `abandoned.json`, a start leaves it out, and a later sync takes a new snapshot, up to an hour
+  after the store accepts one again. A segment
   uploaded again has a later time in its name than the attempt before it. In 7.0 a start beside such a snapshot of an
   older release is refused, as it has no checksum, and the error names the generation that holds the later changes and
   how to start from it. 6.x does not know `abandoned.json`; see `docs/upgrading.md` § replication-sqlite: an upload that arrives
@@ -3327,7 +3328,9 @@ section and later are checked against the rule reference.
   once by `replication.snapshot`. Until now every sync uploaded the whole database again. The syncs in between ship their
   changes, move `lastSyncAt` on and report the failure with the time of the next attempt (`details.nextAttemptAt`) until
   the snapshot is stored. The new note `snapshot-failed` in the health and in `notes` of `replication.readStatus` has the
-  fields `since`, `reason`, `attempts`, `nextAttemptAt` and `shippedUntil`.
+  fields `since`, `reason`, `attempts`, `nextAttemptAt` and `shippedUntil`. None of this holds before the first snapshot
+  of a process is stored: nothing is shipped then, and every sync uploads the whole database. So do not restart the app
+  while `snapshot-failed` stands, unless the fix needs it.
 - `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
   marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
 - `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, no longer leave a backup

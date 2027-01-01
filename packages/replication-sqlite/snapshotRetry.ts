@@ -53,7 +53,7 @@ export function createSnapshotRetry(now: () => number, shippedUntil: () => numbe
       {
         cause,
         details: { ...cause.details, reason, nextAttemptAt },
-        hint: `${advice === undefined ? "" : `${advice}; `}the store has to take a file of ${bytes} bytes within the timeout of its client`,
+        hint: `${advice === undefined ? "" : `${advice}; `}the store has to take a file of ${bytes} bytes within the timeout of its client; do not restart the app while this stands, unless the fix needs it: a new process ships no change before its first snapshot is stored`,
       },
     );
   };

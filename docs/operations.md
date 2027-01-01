@@ -82,7 +82,7 @@ failure names the file or object under `cause` and the fix under `hint`. Remove 
 | Work | While the store refuses | After the fix |
 |---|---|---|
 | Replica (`replication.sync`) | every sync fails, the database goes on | the next sync ships what is missing |
-| Snapshot of the replica | each attempt fails, the next ones follow at growing intervals of up to an hour; syncs go on shipping the changes, report the failure and show the note `snapshot-failed` | by itself with the next attempt, whose time the note names, or at once with `replication.snapshot` |
+| Snapshot of the replica | each attempt fails, the next ones follow at growing intervals of up to an hour; syncs go on shipping the changes, report the failure and show the note `snapshot-failed`. This holds for the running process only: after a restart nothing is shipped before the first snapshot is stored, and every sync uploads the whole database, so do not restart the app while the note stands | by itself with the next attempt, whose time the note names, or at once with `replication.snapshot` |
 | Write-ahead log of the database beside a replica | the disk of the database refuses to take it back: it grows with every write, syncs go on shipping, snapshots pause, and the replication shows the note `write-back-failed` | by itself with the next sync, within a minute between syncs |
 | Backup (`backup.run`) | every run fails, the last backup stays | the next run writes a new backup |
 | Image sizes (`images.resume`) | the job stops after a second picture is refused, no attempt is counted, the job names the reason | the next `images.resume` goes on at the first of the two |
@@ -225,7 +225,9 @@ than that needs a look at the server's own status. With the note `sync-behind`, 
 null, or when the server does not answer, the sync stands still. With the note `write-back-failed` the disk of the
 database takes no write, mostly because it is full, and snapshots pause: the replica is complete up to the time the
 note names, and a start on an empty disk loses the rest. With the note `snapshot-failed` the store does not take the
-snapshot: the replica is complete as long as `lastSyncAt` goes on. The note `lock-lost` hides these three, and a server before 7.0
+snapshot: the replica is complete as long as `lastSyncAt` goes on. Do not restart the app to clear that note: the new
+process ships nothing before its first snapshot is stored, and a start on an empty disk then loses everything saved
+since the restart. Remove the cause first; when the fix needs a restart, such as a new access key, restart after it. The note `lock-lost` hides these three, and a server before 7.0
 shows them without these codes, if at all, so there `lastSyncAt` and the log tell. Only with a `lastSyncAt` of the last
 minutes and none of these notes is `snapshotSeconds` longer, or does the environments file name another replica prefix.
 

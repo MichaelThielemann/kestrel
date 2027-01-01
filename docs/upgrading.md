@@ -1619,8 +1619,8 @@ new one stays wrong, so do not restore to a point in time between the failure an
 When the upload of a snapshot fails without an answer, 7.0 writes `abandoned.json` into that generation, and 7.0 and its
 `kestrel-ops` leave the snapshot out if the store finishes the upload later. 6.x does not know the file. After going back
 from 7.0 to 6.x, a start on an empty disk takes such a snapshot when it arrives late and sorts after every other
-generation, and then lacks what was saved after it. 7.0 takes a new snapshot, which sorts later, at the next sync that
-can store one, so this concerns an app that stopped before that. `kestrel update rollback` and `kestrel restore` place a
+generation, and then lacks what was saved after it. 7.0 tries a new snapshot, which sorts later, at intervals of a
+minute to an hour until the store takes one, so this concerns an app that stopped before that. `kestrel update rollback` and `kestrel restore` place a
 generation that sorts after all of these, and are not affected.
 
 Before you start 6.x by hand on an empty disk, start 7.0, call `replication.snapshot`, and go back once it reports
@@ -1641,7 +1641,8 @@ space, `sync-behind` for a replica that lacks changes.
 
 It also goes on while the store does not take a snapshot. 7.0 tries such a snapshot again at growing intervals of up to
 an hour, where 6.x uploaded the whole database with every sync. The syncs still fail until it is stored, and the note is
-`snapshot-failed`.
+`snapshot-failed`. Do not restart the app while it stands, unless the fix needs it: before the first snapshot of a
+process is stored, nothing is shipped and every sync uploads the whole database, as in 6.x.
 
 ### replication-sqlite: `siteId` is required
 

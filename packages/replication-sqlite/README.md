@@ -120,7 +120,7 @@ generation with that file whenever it arrives, and the next snapshot or retentio
 the file cannot be written or the removal fails, every later sync, snapshot, checkpoint and seal tries it again
 first and fails with `TRANSIENT` before it uploads anything, so no frame is shipped into the generation before
 it while a restore would pick the failed one. Once that is done the next sync ships into the generation before
-it and then takes a new snapshot, whose generation sorts after the failed one, so a tool that goes by the names
+it, and a sync after the pause described below takes a new snapshot, whose generation sorts after the failed one, so a tool that goes by the names
 alone takes the right one too; syncs fail while this snapshot cannot be stored, although their changes are
 in the replica. The snapshot is not taken when it would have gone over the generation of another process.
 While the replica holds no other snapshot, there is nothing to fall back on: the failed one keeps its checksum
@@ -140,6 +140,11 @@ sync after the store is back takes the snapshot unless an earlier attempt set a 
 where segments do not secure the changes: before the first snapshot of a process, when the write-ahead log does not go
 on where the replica ends, and over the generation of another process that has ended, which is tried with every listing
 for the retention.
+
+Do not restart the app to clear the note `snapshot-failed`. The running process secures every change in the segments of
+its generation; a new one has no generation before the store takes its first snapshot. Until then it uploads the whole
+database with every sync, and a start on an empty disk loses everything saved since the restart. Remove the cause first.
+When the fix itself needs a restart, such as a new access key, the first sync after it takes the snapshot.
 
 A generation is named by a time, then 12 hex digits of the same time in milliseconds, 12 hex digits of
 the time the snapshot was taken in milliseconds and 20 random hex digits (`20260927T101500Z-0192…9f…`),
@@ -274,7 +279,8 @@ scheduled one, therefore start no note. With a trigger that runs every three min
 start one, until the next scheduled sync. The note names the last
 successful sync, or the start of the process when there was none, says whether a sync is still running and
 gives the reason the last one failed for, without the text of an exception, which is in the log. A restart in that state on a fresh disk restores the replica as of the
-last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
+last successful sync, so alert on the code of this note, `sync-behind`. A failed run of the sync pipeline alone does not
+say that the replica lacks changes: runs also fail while the note `snapshot-failed` stands, although every change is shipped. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
 `health()` also stays `ok: true` with a note, `write-back-failed`, while SQLite cannot copy the write-ahead log back
@@ -486,8 +492,8 @@ start, a process that reported such a restore therefore overwrites `synced.json`
 of every sync, with the counts of a seal; `at` is the start of that sync by the machine's clock, `durationMs` the whole
 milliseconds from there until the file was written, by a clock that nobody sets. Everything committed before that start
 is in the replica. The file is written last, after the store has taken every segment and any `applied.json` that was due. A sync
-that failed, that could not write the log back into the database file, that left out a snapshot that was due or that
-ran while the process was stopping writes none. A reader takes the start of the sync as the store's time of the object
+that failed to ship, that could not write the log back into the database file or that
+ran while the process was stopping writes none; one that fails only because the store took no snapshot (`snapshot-failed`) writes it. A reader takes the start of the sync as the store's time of the object
 minus `durationMs`, not from `at`, and counts the proof only when the listing shows every segment it names. It says
 nothing about what was committed after that start, also when the snapshot, the listing or the acknowledgement of the same
 sync took long. The upload of the file itself is not part of `durationMs`.

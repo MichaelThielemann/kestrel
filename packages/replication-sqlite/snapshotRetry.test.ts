@@ -156,7 +156,7 @@ describe("replication/sqlite snapshot the store does not take", { timeout: 60_00
       `replication/sqlite: the snapshot of the database could not be stored, 2 attempts since ${iso(START + DAY)}, the last one: upload got no answer: storage unreachable; the replica holds every change up to ${iso(START + DAY + 2 * MINUTE)}; the first sync after ${iso(next)} tries again, replication.snapshot at once`,
     );
     expect(waiting.hint).toMatch(
-      /^check the endpoint and the network; the store has to take a file of \d+ bytes within the timeout of its client$/,
+      /^check the endpoint and the network; the store has to take a file of \d+ bytes within the timeout of its client; do not restart the app while this stands, unless the fix needs it: a new process ships no change before its first snapshot is stored$/,
     );
     expect(waiting.details).toMatchObject({ reason: "storage-unreachable", nextAttemptAt: next });
     expect(s.repl.notes()).toEqual([
