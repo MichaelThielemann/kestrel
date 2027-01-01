@@ -79,7 +79,7 @@ field names of the model or `createdAt` and `updatedAt`. An index naming a local
 each time with that locale's column for every localized field in it. A type or field the model does not have fails
 the config. The module always hands the complete list to the persistence module, so removing an entry drops its
 index. Every type also has an index on `updatedAt`, so that the latest change of a type is read without sorting its
-documents; beside it no index exists unless declared.
+documents; beside it no index exists unless declared. An index on a `json` field helps no filter on its value.
 Validates every write (unknown fields, types, required, unique, reserved names — persistence backs
 `unique` with an index, so a race that slips past the pre-check still answers the same field-shaped
 error). A field name may not start with `_`: that namespace is reserved for members the system adds

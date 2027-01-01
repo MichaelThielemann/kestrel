@@ -2837,7 +2837,8 @@ section and later are checked against the rule reference.
 - `persistence-sqlite`: `eq`, `ne` and `in` on a `json` field compare the value, as `persistence@2` says, where they compared the
   stored text. A row that another program had written in another notation, such as `[ "editor" ]` for the roles of an account,
   was not found by the value read from it. A filter on such a field now parses each row it looks at, and no index on the field
-  helps it: about 1 ms per 1,000 rows. Affected: up to 6.1.0.
+  helps it: about 1 ms per 1,000 rows with short values. The contract test of `persistence@2` holds other providers to the
+  same. Affected: up to 6.1.0.
 - `cli`: when `kestrel user` cannot take the lock on the database, it prints the cause the lock gives, where it said in
   every case that a running server holds the database.
 - `workflow-default`: planning a transition that is already planned removed the earlier plan before it stored the new one.

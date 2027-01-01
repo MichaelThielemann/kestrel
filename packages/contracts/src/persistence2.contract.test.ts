@@ -374,6 +374,18 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
         expect(expectOk(await db.findOne("held", { id: "1" }))).toEqual({ id: "1", title: "back", ...HELD });
       });
 
+      it("are matched by a filter on their value once declared again, in whatever notation the JSON text was written", async () => {
+        await undeclare();
+        expectOk(await db.writeUndeclared("held", "1", { tag: '[ "q", 1.0 ]' }));
+        expectOk(await db.writeUndeclared("held", "2", { tag: '["other"]' }));
+        expectOk(await db.ensureCollection("held", { title: "string", ...TYPES }));
+        const idsBy = async (tag: unknown): Promise<string[]> => expectOk(await db.findMany("held", { tag })).items.map((d) => d.id);
+        expect(await idsBy(["q", 1])).toEqual(["1"]);
+        expect(await idsBy({ in: [["q", 1]] })).toEqual(["1"]);
+        expect(await idsBy({ ne: ["q", 1] })).toEqual(["2"]);
+        expect(expectOk(await db.updateMany("held", { id: "1", tag: { eq: ["q", 1] } }, { title: "new" }))).toBe(1);
+      });
+
       it("stay unique where they were: a value another document holds is named before the write and refused by it", async () => {
         const fields = { title: "string", sku: { type: "string", unique: true }, rank: { type: "number", unique: true }, note: "string" } as const;
         expectOk(await db.ensureCollection("goods", fields));

@@ -10,6 +10,11 @@ export interface FindManyOptions extends FindOptions {
   withTotal?: boolean;
 }
 
+/**
+ * The types of a field. `eq`, `ne` and `in` on a `json` field compare the value and not the text it is stored as: a value
+ * stored in another notation, by another program for instance, is matched by the value a read answers. Whether another
+ * order of the keys of an object is another value is up to the provider.
+ */
 export type FieldType = "string" | "number" | "boolean" | "json";
 
 /** `unique` makes the persistence reject a second document with the same non-null value (`CONFLICT`, `details.field`). */
