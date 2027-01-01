@@ -986,9 +986,12 @@ section and later are checked against the rule reference.
   the last release, and a killed process leaves nothing to wait for, so the next start takes the lock at once. Before,
   `<file>.instance` carried a heartbeat and a start after an unclean stop in another PID namespace or after a restart
   of the machine waited for its TTL of 60 s. The lock needs a local disk. A check every 5 s finds a deleted or replaced lock
-  file, and a holder record that is missing or names another instance, and `health()` then reports `restartRequired`. A 7.0 process refuses to start with
+  file, and a holder record that is missing or names another instance, and `health()` then reports `restartRequired`.
+  Only a file that does not exist is missing: a lock file or record that cannot be read leaves the lock held, and
+  `health()` carries a `note` with the cause and the fix. A 7.0 process refuses to start with
   `instance-locked` while a `<file>.instance` of Kestrel 6 whose last heartbeat is younger than its TTL lies next to the
-  database, because a 6.x process does not see the new lock; stop it first. `acquireInstanceLock` moves from
+  database, because a 6.x process does not see the new lock; stop it first. It refuses as well when that file cannot
+  be read, for example because it belongs to another user. `acquireInstanceLock` moves from
   `@michaelthielemann/kestrel/instanceLock` to `@michaelthielemann/kestrel-contracts/helpers/instance-lock`
   and takes no `ttlMs` and no `heartbeatMs`; `@michaelthielemann/kestrel/instanceLock` keeps `instanceLockFile`, which
   now names `<file>.instance-lock`, the types `InstanceLock` and `InstanceLockOptions` and the new `heartbeatLockFile`.

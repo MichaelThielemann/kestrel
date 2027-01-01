@@ -120,7 +120,8 @@ a three-part one with further parts included; `verifyPassword` and `verifyPasswo
 holds for the process, with the holder's host, PID and start time beside it in `<file>.instance-lock.info`. It answers
 an `InstanceLock` whose `health()` reports a deleted or replaced lock file as `restartRequired`, refuses with
 `instance-locked` naming the holder, and refuses while a `<file>.instance` heartbeat file of Kestrel 6 is younger than
-its TTL. Holders in one process share the lock through a process-wide map under `Symbol.for("kestrel.instanceLocks")`
+its TTL or cannot be read. Only a file that does not exist counts as missing: while the lock is held, a lock file or
+holder record that cannot be read leaves it held, with a `note` in `health()`. Holders in one process share the lock through a process-wide map under `Symbol.for("kestrel.instanceLocks")`
 that every copy of the helper shares. `lockDatabaseFile(file, module, allowConcurrentProcesses)` takes it for a module
 and answers a `ProcessLock`; modules that name the same file in one process must agree on `allowConcurrentProcesses`,
 which they do through a second process-wide map under `Symbol.for("kestrel.instanceLocks.claims")`. `withLockHealth`

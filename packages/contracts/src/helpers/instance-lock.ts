@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { hostname } from "node:os";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -44,6 +44,7 @@ const ATTEMPTS = 5;
 const BUSY_WAIT_MS = 250;
 const BUSY_PAUSE_MS = 10;
 const CHECK_MS = 5_000;
+const INCOMPLETE_RECORD = "ERR_INCOMPLETE_HOLDER_RECORD";
 const HOLDERS_KEY = Symbol.for("kestrel.instanceLocks");
 const EXIT_KEY = Symbol.for("kestrel.instanceLocks.exit");
 
@@ -118,6 +119,12 @@ function unwatchExitWhenIdle(): void {
  * file and a holder record that is missing or names another instance; `health()` answers the
  * check's result without I/O, so it reports `restartRequired` at the next check. The check writes
  * nothing. Nothing in the process may open the lock file.
+ *
+ * Only a file that does not exist counts as missing. While the lock is held, a lock file or holder
+ * record that cannot be read, or a holder record that is incomplete, leaves the lock held: `health()`
+ * stays `ok: true` with a `note` that names the cause and the fix, and the check goes on. At the start,
+ * a heartbeat lock file of Kestrel 6 that exists or may exist and cannot be read, a lock file that
+ * cannot be opened and a holder record that cannot be written each throw `instance-locked`.
  */
 export function acquireInstanceLock(file: string, opts: InstanceLockOptions): InstanceLock {
   const lockPath = instanceLockFile(file);
@@ -157,7 +164,12 @@ function take(file: string, lockPath: string, opts: InstanceLockOptions): Holder
     host: hostname(),
     startedAt: new Date().toISOString(),
   };
-  writeFileSync(infoPath(lockPath), JSON.stringify(record));
+  try {
+    writeFileSync(infoPath(lockPath), JSON.stringify(record));
+  } catch (err) {
+    closeQuietly(connection);
+    throw unrecordable(file, lockPath, opts, err);
+  }
   const holder: Holder = {
     lockPath,
     record,
@@ -198,7 +210,7 @@ function lockExclusively(
   const deadline = performance.now() + BUSY_WAIT_MS;
   for (let replaced = 0; replaced < ATTEMPTS;) {
     const before = statIdentity(lockPath);
-    const connection = new DatabaseSync(lockPath, { timeout: 0 });
+    const connection = openLockFile(file, lockPath, opts);
     const opened = statIdentity(lockPath);
     try {
       connection.exec("PRAGMA journal_mode = MEMORY");
@@ -228,8 +240,28 @@ function lockExclusively(
   );
 }
 
+function openLockFile(file: string, lockPath: string, opts: InstanceLockOptions): DatabaseSync {
+  try {
+    return new DatabaseSync(lockPath, { timeout: 0 });
+  } catch (err) {
+    throw new KestrelBootError(
+      opts.module,
+      `${file}: the instance lock file ${lockPath} cannot be opened (${messageOf(err)}). Give the user this process runs as read and write access to it and its directory, or delete it if no process uses the database.`,
+      "instance-locked",
+    );
+  }
+}
+
+function unrecordable(file: string, lockPath: string, opts: InstanceLockOptions, err: unknown): KestrelBootError {
+  return new KestrelBootError(
+    opts.module,
+    `${file}: the holder record ${infoPath(lockPath)} of the instance lock cannot be written (${messageOf(err)}). Remove what stands at that path, or give the user this process runs as write access and free disk space.`,
+    "instance-locked",
+  );
+}
+
 function unusable(file: string, lockPath: string, opts: InstanceLockOptions, err: unknown): KestrelBootError {
-  const cause = err instanceof Error ? err.message : String(err);
+  const cause = messageOf(err);
   return new KestrelBootError(
     opts.module,
     `${file}: the instance lock file ${lockPath} cannot be used as a lock (${cause}). If no process uses the database, delete ${lockPath} and ${infoPath(lockPath)}; the next start creates them anew.`,
@@ -256,14 +288,18 @@ function healthOf(holder: Holder): ModuleHealth {
 
 function refresh(holder: Holder): void {
   if (holder.lost !== undefined) return;
+  let reading = holder.lockPath;
   try {
     const now = statIdentity(holder.lockPath);
     if (now === undefined) lose(holder, "was deleted");
     else if (now !== holder.identity) lose(holder, "was replaced by another file");
-    else checkRecord(holder);
+    else {
+      reading = infoPath(holder.lockPath);
+      checkRecord(holder);
+    }
     holder.note = undefined;
   } catch (err) {
-    holder.note = `the instance lock ${holder.lockPath} could not be checked: ${err instanceof Error ? err.message : String(err)}`;
+    holder.note = `the instance lock ${holder.lockPath} still counts as held but could not be checked: ${unreadable(reading, err)}`;
   }
 }
 
@@ -333,9 +369,16 @@ function readRecord(path: string): HolderRecord | undefined {
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
-  } catch {
-    return undefined;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return undefined;
+    throw err;
   }
+  const record = parseRecord(raw);
+  if (record !== undefined) return record;
+  throw Object.assign(new Error("it holds no complete holder record"), { code: INCOMPLETE_RECORD });
+}
+
+function parseRecord(raw: string): HolderRecord | undefined {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -360,11 +403,40 @@ function readRecord(path: string): HolderRecord | undefined {
   return { instanceId, pid, host, startedAt };
 }
 
+function unreadable(path: string, err: unknown): string {
+  return `${path} cannot be read (${messageOf(err)}). ${remedy(path, errorCode(err))}`;
+}
+
+function remedy(path: string, code: unknown): string {
+  switch (code) {
+    case "EACCES":
+    case "EPERM":
+      return `Give the user this process runs as read access to ${path} and its directory.`;
+    case "EMFILE":
+    case "ENFILE":
+      return "Raise the limit of open files (ulimit -n) for this process.";
+    case "EISDIR":
+      return `Remove the directory at ${path} and restart this process.`;
+    case "ENOTDIR":
+      return `Make every part of the path before ${basename(path)} a directory.`;
+    case INCOMPLETE_RECORD:
+      return "Restart this process, which writes the record anew.";
+    default:
+      return `Check ${path} and the disk it is on.`;
+  }
+}
+
 function refusal(file: string, lockPath: string, optOut: string): string {
   const advice = `Stop that process, or set ${optOut} to run several processes on this database on purpose.`;
-  const seen = readRecord(infoPath(lockPath));
-  if (seen === undefined)
-    return `${file} is in use by another process that has not recorded its host and PID (lock file ${lockPath}). ${advice}`;
+  const unrecorded = `${file} is in use by another process that has not recorded its host and PID (lock file ${lockPath}). ${advice}`;
+  let seen: HolderRecord | undefined;
+  try {
+    seen = readRecord(infoPath(lockPath));
+  } catch (err) {
+    if (errorCode(err) === INCOMPLETE_RECORD) return unrecorded;
+    return `${file} is in use by another process (lock file ${lockPath}), and who holds it is unknown: ${unreadable(infoPath(lockPath), err)} ${advice}`;
+  }
+  if (seen === undefined) return unrecorded;
   const sameProcess =
     seen.pid === process.pid && seen.host === hostname()
       ? " This is this process: the lock is held by another worker thread or through another route."
@@ -373,15 +445,21 @@ function refusal(file: string, lockPath: string, optOut: string): string {
 }
 
 function refuseHeartbeatLock(file: string, legacyPath: string, opts: InstanceLockOptions): void {
+  const optOut = opts.optOut ?? DEFAULT_OPT_OUT;
   let raw: string;
   let mtimeMs: number;
   try {
     raw = readFileSync(legacyPath, "utf8");
     mtimeMs = statSync(legacyPath).mtimeMs;
-  } catch {
-    return;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT") return;
+    throw new KestrelBootError(
+      opts.module,
+      `${file}: whether a process of Kestrel 6 uses this database is unknown, because its heartbeat lock file ${unreadable(legacyPath, err)} Set ${optOut} to run several processes on this database on purpose.`,
+      "instance-locked",
+    );
   }
-  const advice = `A process of Kestrel 6 does not see the lock of this version: stop it, or delete ${legacyPath} once no process uses the database. Set ${opts.optOut ?? DEFAULT_OPT_OUT} to run several processes on this database on purpose.`;
+  const advice = `A process of Kestrel 6 does not see the lock of this version: stop it, or delete ${legacyPath} once no process uses the database. Set ${optOut} to run several processes on this database on purpose.`;
   const seen = readHeartbeat(raw);
   if (seen === undefined) {
     if (Date.now() - mtimeMs > HEARTBEAT_DEFAULT_TTL_MS) return;
@@ -436,6 +514,10 @@ function readHeartbeat(raw: string): Heartbeat | undefined {
 
 function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function errorCode(err: unknown): unknown {

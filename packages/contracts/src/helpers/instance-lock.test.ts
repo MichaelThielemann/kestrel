@@ -1,12 +1,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -455,6 +457,72 @@ describe("the health of an instance lock", () => {
     expect(reasonOf(thrownBy(() => take()))).toContain(String(other.child.pid));
   }, 20_000);
 
+  function noteOf(lock: InstanceLock): string {
+    const health = lock.health();
+    expect(health.ok).toBe(true);
+    return health.ok ? (health.note ?? "") : "";
+  }
+
+  it("keeps a lock whose holder record is a directory for a while, and reports nothing once it reads again", () => {
+    const lock = take();
+    renameSync(infoFile(), join(dir, "aside"));
+    mkdirSync(infoFile());
+    check();
+
+    expect(noteOf(lock)).toContain("could not be checked");
+    expect(noteOf(lock)).toContain(`Remove the directory at ${infoFile()}`);
+    check();
+    expect(noteOf(lock)).toContain("EISDIR");
+    rmdirSync(infoFile());
+    renameSync(join(dir, "aside"), infoFile());
+    check();
+    expect(lock.health()).toEqual({ ok: true });
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "keeps a lock whose holder record it may not read (skipped as root, who reads every file)",
+    () => {
+      const lock = take();
+      chmodSync(infoFile(), 0o000);
+      check();
+
+      expect(noteOf(lock)).toContain("EACCES");
+      expect(noteOf(lock)).toContain("read access");
+      chmodSync(infoFile(), 0o600);
+      check();
+      expect(lock.health()).toEqual({ ok: true });
+    },
+  );
+
+  it("keeps a lock whose holder record is cut off, and still finds the other holder a later read names", () => {
+    const lock = take();
+    writeFileSync(infoFile(), '{"instanceId": "');
+    check();
+    expect(noteOf(lock)).toContain("no complete holder record");
+    expect(noteOf(lock)).toContain("Restart this process");
+
+    writeFileSync(
+      infoFile(),
+      JSON.stringify({ instanceId: randomUUID(), pid: 4242, host: "other-host", startedAt: "2026-01-01" }),
+    );
+    check();
+    expect(lock.health()).toMatchObject({ ok: false, restartRequired: true });
+  });
+
+  it("keeps a lock whose directory became a file, and says that it could not be checked", () => {
+    const nested = join(dir, "data");
+    const lock = take(join(nested, "app.db"));
+    renameSync(nested, join(dir, "moved"));
+    writeFileSync(nested, "");
+    check();
+
+    expect(noteOf(lock)).toContain("ENOTDIR");
+    rmSync(nested);
+    renameSync(join(dir, "moved"), nested);
+    check();
+    expect(lock.health()).toEqual({ ok: true });
+  });
+
   it("removes the files on release when it is healthy and does not throw when they are gone", () => {
     const lock = take();
     lock.release();
@@ -517,9 +585,80 @@ describe("a heartbeat lock file of Kestrel 6", () => {
     expect(existsSync(lockFile())).toBe(true);
   });
 
+  function refusesUnreadable(cause: string): void {
+    const err = thrownBy(() => take());
+    expect(err).toMatchObject({ code: "instance-locked", module: "store/sqlite" });
+    const reason = reasonOf(err);
+    expect(reason).toContain(`${file}.instance cannot be read`);
+    expect(reason).toContain(cause);
+    expect(reason).toContain("Kestrel 6");
+    expect(reason).toContain("allowConcurrentProcesses: true");
+    expect(existsSync(`${file}.instance-lock`)).toBe(false);
+  }
+
+  it("refuses the start when a directory stands in its place", () => {
+    mkdirSync(`${file}.instance`);
+    refusesUnreadable("EISDIR");
+  });
+
+  it("refuses the start when it is a symlink that leads to itself", () => {
+    symlinkSync(`${file}.instance`, `${file}.instance`);
+    refusesUnreadable("ELOOP");
+  });
+
+  it("refuses the start when a part of its path is a file", () => {
+    writeFileSync(join(dir, "plain"), "");
+    file = join(dir, "plain", "app.db");
+    refusesUnreadable("ENOTDIR");
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "refuses the start when it may not be read (skipped as root, who reads every file)",
+    () => {
+      chmodSync(heartbeat(5_000), 0o000);
+      refusesUnreadable("EACCES");
+    },
+  );
+
   it("is not looked at for a database that takes no lock", () => {
     mkdirSync(dir, { recursive: true });
     heartbeat(1_000);
     expect(take(":memory:").health()).toEqual({ ok: true });
   });
+});
+
+describe("files of the instance lock that stand in the way of a start", () => {
+  function refusal(): string {
+    const err = thrownBy(() => take());
+    expect(err).toMatchObject({ code: "instance-locked", module: "store/sqlite" });
+    return reasonOf(err);
+  }
+
+  it("refuses a lock file that cannot be opened, naming it and what to do", () => {
+    mkdirSync(lockFile());
+    const reason = refusal();
+    expect(reason).toContain(`${lockFile()} cannot be opened`);
+    expect(reason).toContain("delete");
+  });
+
+  it("refuses a holder record that cannot be written, and does not keep the lock", () => {
+    mkdirSync(infoFile());
+    const reason = refusal();
+    expect(reason).toContain(`${infoFile()} of the instance lock cannot be written`);
+    expect(reason).toContain("EISDIR");
+
+    rmdirSync(infoFile());
+    expect(take().health()).toEqual({ ok: true });
+  });
+
+  it("names why the holder of a lock is unknown when its record cannot be read", async () => {
+    const holder = start(holderScript());
+    expect(await holder.line).toBe("won");
+    rmSync(infoFile());
+    mkdirSync(infoFile());
+
+    const reason = refusal();
+    expect(reason).toContain("who holds it is unknown");
+    expect(reason).toContain("EISDIR");
+  }, 20_000);
 });
