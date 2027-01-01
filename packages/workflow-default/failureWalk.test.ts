@@ -50,7 +50,11 @@ const PIPELINES = [
   }),
   definePipeline({
     name: "plan",
-    steps: ["authn.requireUser", "authz.require:pages.publish", "workflow.schedule:pages?transition=publish"],
+    steps: [
+      "authn.requireUser",
+      "authz.require:pages.publish",
+      { atomic: ["workflow.schedule:pages?transition=publish"] },
+    ],
   }),
   definePipeline({
     name: "runPlan",
@@ -180,7 +184,6 @@ type Site = Awaited<ReturnType<typeof site>>;
 type Request = [pipeline: string, input: Input];
 
 const IN_A_MINUTE = 60_000;
-const NO_PLAN = "no plan is stored";
 const planAt = (params: Record<string, string>, at: number): Request => ["plan", { params, body: { at } }];
 
 const OPERATIONS: Record<string, (site: Site) => Promise<Request>> = {
@@ -253,7 +256,7 @@ const walkNewPlan = (): Promise<WalkReport> =>
     repair: async () => {},
     problems: async ({ rowsOf }) => {
       const plans = (await rowsOf("workflow_schedules")).length;
-      return plans === 1 ? [] : [plans === 0 ? NO_PLAN : `${plans} plans are stored`];
+      return plans === 1 ? [] : [`${plans} plans are stored`];
     },
     tearDown: ({ stop }) => stop(),
   });
@@ -265,15 +268,9 @@ describe("workflow/default: each call to the store fails once", () => {
     expect(calls.at(-1)).toMatchObject({ method: "commit" });
   });
 
-  describe("a new time for a planned publication", () => {
-    it("never leaves two plans", async () => {
-      const { findings } = await walkNewPlan();
-      expect(describeFindings(findings.filter(({ problem }) => problem !== NO_PLAN))).toEqual([]);
-    });
-
-    it.fails("leaves the earlier plan when the new one is not stored", async () => {
-      const { findings } = await walkNewPlan();
-      expect(describeFindings(findings.filter(({ problem }) => problem === NO_PLAN))).toEqual([]);
-    });
+  it("a new time for a planned publication leaves one plan, the earlier or the new one", async () => {
+    const { calls, findings } = await walkNewPlan();
+    expect(describeFindings(findings)).toEqual([]);
+    expect(calls.at(-1)).toMatchObject({ method: "commit" });
   });
 });
