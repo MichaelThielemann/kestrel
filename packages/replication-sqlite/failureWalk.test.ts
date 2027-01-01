@@ -166,3 +166,34 @@ describe("replication/sqlite: each call to the blob store fails once in a run of
     });
   });
 });
+
+describe("replication/sqlite: each call to the blob store fails once in the seal at shutdown", () => {
+  it.each(["refused", "kept", "dead", "late"] as const)(
+    "a start on an empty disk restores every synced row, before and after the next start: %s",
+    async (kind) => {
+      const { calls, findings } = await walkFailures({
+        kinds: [kind],
+        setUp: async (faults) => {
+          const running = site(faults);
+          for (let i = 0; i < 2; i++) {
+            running.insert();
+            expectOk(await running.sync());
+            running.clock.t += 1_000;
+          }
+          running.insert();
+          return running;
+        },
+        operation: ({ seal }) => seal(),
+        repair: async (stopped) => {
+          await stopped.note("the shutdown");
+          stopped.restart();
+          await repair(stopped, { dead: false });
+        },
+        problems: ({ problems }) => problems(),
+        tearDown: async ({ close }) => close(),
+      });
+      expect(describeFindings(findings)).toEqual([]);
+      expect(calls.map(({ target }) => target.split("/").at(-1))).toContain("sealed.json");
+    },
+  );
+});
