@@ -19,7 +19,7 @@ import {
   type WalkReport,
 } from "@michaelthielemann/kestrel-contracts/testing/failureWalk";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import type { StoreFaults } from "@michaelthielemann/kestrel-contracts/testing/storeFaults";
+import type { FaultKind, StoreFaults } from "@michaelthielemann/kestrel-contracts/testing/storeFaults";
 import eventsModule from "@michaelthielemann/kestrel-events-inmemory";
 import revisionsModule from "@michaelthielemann/kestrel-revisions-default";
 import workflowModule from "./module.ts";
@@ -217,9 +217,9 @@ beforeEach(() => {
 });
 afterEach(() => void vi.restoreAllMocks());
 
-const walkGroup = (operation: (site: Site) => Promise<Request>): Promise<WalkReport> =>
+const walkGroup = (operation: (site: Site) => Promise<Request>, kind: FaultKind): Promise<WalkReport> =>
   walkFailures({
-    kinds: ["refused", "kept", "dead"],
+    kinds: [kind],
     setUp: async (faults) => {
       const made = await site(faults);
       const request = await operation(made);
@@ -230,7 +230,7 @@ const walkGroup = (operation: (site: Site) => Promise<Request>): Promise<WalkRep
       return { ok: s.status === 200 };
     },
     repair: async (s, { dead }) => {
-      if (s.status === 200 || (s.faults.hit?.method === "commit" && !dead)) return;
+      if (s.status === 200 || (s.faults.hit?.method === "commit" && kind === "kept")) return;
       if ((await s.site.stored()) !== s.before) s.left.push("it stored a part of the change");
       if (dead) return;
       if (s.status < 500) s.left.push(`the failure of the store was answered with ${s.status}`);
@@ -262,10 +262,12 @@ const walkNewPlan = (): Promise<WalkReport> =>
   });
 
 describe("workflow/default: each call to the store fails once", () => {
-  it.each(Object.keys(OPERATIONS))("%s is stored whole or not at all", async (name) => {
-    const { calls, findings } = await walkGroup(OPERATIONS[name]!);
-    expect(describeFindings(findings)).toEqual([]);
-    expect(calls.at(-1)).toMatchObject({ method: "commit" });
+  describe.each(Object.entries(OPERATIONS))("%s", (_name, operation) => {
+    it.each(["refused", "kept", "dead"] as const)("is stored whole or not at all: %s", async (kind) => {
+      const { calls, findings } = await walkGroup(operation, kind);
+      expect(describeFindings(findings)).toEqual([]);
+      expect(calls.at(-1)).toMatchObject({ method: "commit" });
+    });
   });
 
   it("a new time for a planned publication leaves one plan, the earlier or the new one", async () => {
