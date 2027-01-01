@@ -932,7 +932,7 @@ A script around `kestrel update` needs a look:
 runs no step. Before, it logged a warning and ran the pipeline against modules that were already torn down.
 Search for `.run(` calls that can outlive the shutdown, such as timers, signal handlers and queue consumers of
 the host, and stop them before `stop()` or treat the `503` as the end of the work. Runs that start while `stop()`
-is still draining are accepted as before.
+is still draining are accepted as before, and `stop()` waits for them.
 
 ### The instance lock
 

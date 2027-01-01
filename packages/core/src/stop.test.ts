@@ -1,10 +1,12 @@
 import { Server } from "node:http";
-import { createServer, type AddressInfo } from "node:net";
+import { connect, createServer, type AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot, type Kestrel } from "./boot.ts";
 import { boundaryCast } from "./cast.ts";
+import type { Context } from "./context.ts";
 import { defineModule, type TeardownOptions } from "./defineModule.ts";
+import { definePipeline } from "./definePipeline.ts";
 import { silentLogger } from "./logger.ts";
 
 const booted: Kestrel[] = [];
@@ -212,5 +214,89 @@ describe("what a module's teardown is told about the deadline", () => {
     });
     await expect(booting).rejects.toThrow("no");
     expect(told).toEqual([undefined]);
+  });
+});
+
+describe("a run that starts after the last run ended, while stop() still waits for connections", () => {
+  async function waiting() {
+    const order: string[] = [];
+    const held: { release: () => void } = { release: () => {} };
+    const released = new Promise<void>((resolve) => {
+      held.release = resolve;
+    });
+    const gated = defineModule({
+      name: "gated/steps",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({
+        wait: async (ctx: Context) => {
+          await released;
+          order.push("run ended");
+          return { ok: true as const, value: ctx };
+        },
+        answer: async (ctx: Context) => ({ ok: true as const, value: ctx }),
+      }),
+      describe: () => ({
+        wait: { summary: "waits", reads: [], writes: [] },
+        answer: { summary: "answers", reads: [], writes: [] },
+      }),
+      teardown() {
+        order.push("torn down");
+      },
+    });
+    const kestrel = await boot({
+      config: {
+        modules: [{ use: "./gated", config: {} }],
+        triggers: [{ http: "POST /notes", pipeline: "answer" }],
+        http: { port: 0 },
+      },
+      modules: { "./gated": gated },
+      pipelines: [
+        definePipeline({ name: "late", steps: ["gated.wait"] }),
+        definePipeline({ name: "answer", steps: ["gated.answer"] }),
+      ],
+      logger: silentLogger,
+    });
+    booted.push(kestrel);
+    const { http } = await kestrel.start();
+    const socket = connect(http?.port ?? 0, "127.0.0.1");
+    await new Promise((resolve) => socket.once("connect", resolve));
+    socket.write("POST /notes HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{");
+    socket.resume();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return { kestrel, order, release: held.release, finishRequest: () => socket.end("}") };
+  }
+
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+  it("is waited for like the others before the modules are torn down", async () => {
+    const { kestrel, order, release, finishRequest } = await waiting();
+    const stopping = kestrel.stop();
+    await pause();
+    const late = kestrel.run("late", { trigger: { kind: "event", name: "x" } });
+    finishRequest();
+    await pause();
+    expect(order).toEqual([]);
+
+    release();
+    expect(await stopping).toEqual({ drained: true });
+    expect((await late).status).toBe(200);
+    expect(order).toEqual(["run ended", "torn down"]);
+  });
+
+  it("is left behind when the deadline passes, and stop() says so", async () => {
+    const { kestrel, order, release, finishRequest } = await waiting();
+    const stopping = kestrel.stop({ timeoutMs: 600 });
+    await pause();
+    void kestrel.run("late", { trigger: { kind: "event", name: "x" } });
+    finishRequest();
+
+    expect(await stopping).toEqual({ drained: false });
+    expect(order).toEqual(["torn down"]);
+    release();
   });
 });

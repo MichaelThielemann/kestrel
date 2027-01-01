@@ -3736,6 +3736,9 @@ section and later are checked against the rule reference.
   one an earlier release left, still held the key and the store refused to free it; when an event stored before its
   listeners were known was fanned out onto such a key; and when the waiting row it collided with was claimed at that
   moment. `emit` now fails in the first case, and the event is stored in the other two. Affected: up to 6.1.0.
+- `core`: a run started with `kestrel.run()` during `stop()`, after every earlier run had ended while connections were
+  still open, was not waited for, so the modules were torn down under it. It is waited for within `shutdownTimeoutMs`
+  like the others, and `drained` is `false` when it has not ended by then. Affected: up to 6.1.0.
 
 ## 6.1.0 – 2026-12-12
 

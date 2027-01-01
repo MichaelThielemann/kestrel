@@ -172,6 +172,12 @@ export function createLifecycle(parts: LifecycleParts): Lifecycle {
       s.closeAllConnections();
       await closing;
     }
+    while (runs.active() > 0) {
+      if (Date.now() >= deadline || !(await runs.drain(deadline - Date.now()))) {
+        drained = false;
+        break;
+      }
+    }
     detachAll(stoppers, logger);
     torndown = true;
     await teardownAll(ordered, instances, logger, deadline);

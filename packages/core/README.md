@@ -136,7 +136,8 @@ the remaining connections, stops the event triggers and tears the modules down i
 order. `teardown(instance, { timeoutMs })` is told what is left of the deadline, at least 1000: a module that waits for
 work of its own should give up after that, since `stop()` itself limits no teardown. Once `stop()` has drained and begins tearing modules down, `kestrel.run()` answers with status 503, code `TRANSIENT` and
 `retryable: true` without running a step; an unknown pipeline name still throws. Runs that start
-while `stop()` is draining are accepted as before. The deadline is `stop({ timeoutMs })`
+while `stop()` is draining are accepted and waited for like the others, also one that starts when every
+earlier run has ended and only connections are left. The deadline is `stop({ timeoutMs })`
 or the top-level config `shutdownTimeoutMs` (default 30000); the returned `{ drained }` says whether
 everything finished inside it. The instance shuts down once: every further call, also one after a failed shutdown,
 waits for the same teardown and gets the same result or error, with the deadline of the first call. A call while
