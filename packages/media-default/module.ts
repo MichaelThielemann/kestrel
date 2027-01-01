@@ -299,7 +299,7 @@ function metadataWarnings(status: MetadataStatus, unstrippableImages: "reject" |
     found.push({
       check: "metadata-pending",
       message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; one whose stored original is not the recorded one stays counted until that is put right, and one whose stored bytes are missing stays counted until its bytes are put back or it is trashed`,
-      hint: `media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until its answer says pending: 0 ${GUIDE}`,
+      hint: `media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until pending in its answer is 0 or counts only the items whose reason in failed is missing or not-as-recorded, which stay in it until their original is put right ${GUIDE}`,
     });
   }
   if (unstrippableImages === "reject" && status.uncleanable.length > 0) {
@@ -442,7 +442,7 @@ const PURGE_RESULT_SCHEMA = {
             type: "string",
             enum: Object.keys(PURGE_FAILURE_REASONS),
             description:
-              "delete-failed: the delete was tried and did not finish; not-tried: the store refused another item before this one was tried. A later minor release may add values; a client treats one it does not know as delete-failed",
+              "delete-failed: the delete was tried and did not finish; delete-in-progress: another call is deleting the item, so nothing is wrong; not-tried: the store refused another item before this one was tried. A later minor release may add values; a client treats one it does not know as delete-failed",
           },
         },
         required: ["id", "message", "reason"],

@@ -63,12 +63,14 @@ export function createUploads(rt: Runtime) {
     const stripped = stripImageMetadata(blob.value);
     const cleaned = stripped.kind === "unsupported" || stripped.kind === "malformed" ? null : sha256(stripped.data);
     const pixels = imageSize(blob.value);
+    const unknownOr = (noted: number | null | undefined, read: number | undefined): boolean =>
+      (noted ?? null) === null || noted === read;
     const cleanedBefore =
       current === cleaned &&
       (item.replaceClaim ?? null) === null &&
       item.replaced !== true &&
-      pixels?.width === item.width &&
-      pixels?.height === item.height;
+      unknownOr(item.width, pixels?.width) &&
+      unknownOr(item.height, pixels?.height);
     const recorded = [item.checksum, item.sourceChecksum].filter((checksum) => typeof checksum === "string");
     if (recorded.length > 0 && !recorded.includes(current) && !writtenUnder(item, current) && !cleanedBefore)
       return err(
@@ -253,9 +255,9 @@ export function createUploads(rt: Runtime) {
     return deleted.value ? ok() : err(beingDeleted(id));
   };
 
-  const undoUpload = async (id: string, key: string, name: string): Promise<void> => {
+  const undoUpload = async (id: string, key: string, name: string, startedAt: number): Promise<void> => {
     const keys = [...(config.publicCopy === undefined ? [] : [rt.locations.copyKey(id, name)]), key];
-    const withdrawn = await rt.holds.withdraw(id, keys);
+    const withdrawn = await rt.holds.withdraw(id, keys, now() - startedAt >= config.uploadStaleAfterMs);
     if (isErr(withdrawn))
       logger.error(`media/default: could not remove the files of the abandoned upload ${id}`, {
         id,
@@ -374,7 +376,7 @@ export function createUploads(rt: Runtime) {
       );
       if (isErr(marked))
         logger.error(`media/default: could not mark ${id} as failed`, { id, key, ...errorData(marked.error) });
-      await undoUpload(id, key, name);
+      await undoUpload(id, key, name, at);
     };
     const stored = await blobs.put(key, data, { contentType });
     if (isErr(stored)) {
@@ -398,7 +400,7 @@ export function createUploads(rt: Runtime) {
     );
     if (isErr(ready)) return ready;
     if (ready.value === 0) {
-      await undoUpload(id, key, name);
+      await undoUpload(id, key, name, at);
       return err(
         failure(
           "TRANSIENT",

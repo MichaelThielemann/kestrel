@@ -162,7 +162,7 @@ section and later are checked against the rule reference.
   `delete-in-progress`: a second delete of it, `media.uploadWithId` under its id, `media.update` of it, which answered 404, and
   `media.renameFolder` and `media.removeFolder` for a folder it lies in. They took part in the delete before, which could remove
   the file of an item imported under the same id. `media.purge` lists such an item
-  under `failed`, deletes the others, and answers 503 when it deleted none. A client repeats the request. A delete that a crash interrupted is
+  under `failed` with `reason: "delete-in-progress"`, deletes the others, and answers 503 when it deleted none. A client repeats the request. A delete that a crash interrupted is
   finished at the next start, as before, or by the next such request once `uploadStaleAfterMs` has passed.
   Upgrade rule: none, by hand
 - `kestrel-upgrade` parses with `@babel/parser` 8. `kestrel-upgrade` and `kestrel-cli` run on Node 22.18 or newer in the
@@ -1730,8 +1730,8 @@ section and later are checked against the rule reference.
 - `content-default`: `translatedLocales(type, row, locales)` in the `./impl` entry says which locales a stored row
   has, the rule behind `_translations`, for code that reads rows from persistence itself, and `stampColumn(CHANGED, locale)`
   names the column it needs of each locale beside the fields.
-- `media-default`: each entry of `failed` of `media.purge` has a `reason`, `delete-failed` or `not-tried`, and
-  `PURGE_FAILURE_REASONS` lists the two. `TRASH_SKIP_REASONS` lists the reasons of a skipped id, and the type
+- `media-default`: each entry of `failed` of `media.purge` has a `reason`, `delete-failed`, `delete-in-progress`
+  (another request is deleting the item, which is no fault) or `not-tried`, and `PURGE_FAILURE_REASONS` lists them. `TRASH_SKIP_REASONS` lists the reasons of a skipped id, and the type
   `TrashSkipReason` follows it.
 - `media-default`: the failure of `media.reconcile` and `media.reconcileDelete` has `details.untried`, the number of files
   it did not try to delete.

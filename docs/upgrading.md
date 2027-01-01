@@ -1344,13 +1344,15 @@ it for example, therefore belongs in the renderer.
   and a JPEG, PNG, WebP or GIF without one counts as not yet looked at. While there are such originals, the boot of
   the instance reports a `metadata-pending` warning with their number; `kestrel check` boots a scratch copy and does
   not read the stored rows, so it cannot show it. Run the step `media.stripStored` (the pipeline of `examples/minimal`
-  behind `POST /admin/media/strip-stored`) until its answer says `pending: 0`; use `limit` and `after` to page through
+  behind `POST /admin/media/strip-stored`) until `pending` in its answer is 0 or
+  counts only the items whose `reason` in `failed` is `missing` or `not-as-recorded`; use `limit` and `after` to page through
   a large library. It rewrites each original and its public copy without EXIF, GPS position, camera and the like, and
   **it cannot be undone**: the metadata is gone from the stored file (the checksum it had before stays in
   `sourceChecksum`), so take a backup first if the files are not kept elsewhere. Public copies are served as
   `immutable` for a year, so a CDN or a browser that already fetched one keeps the file with its metadata: purge the
   cache for the media paths after the run. An original whose bytes are missing stays in the count, and the step names it
-  under `failed`: put its bytes back from a backup or trash the item to end the count. While `unstrippableImages` is `"reject"`, the boot also reports `metadata-uncleanable` with the ids of
+  under `failed`: put its bytes back from a backup or trash the item to end the count. So does one that is not the original its row
+  records (`not-as-recorded`): put the recorded one back or send the right file with `media.replace`. While `unstrippableImages` is `"reject"`, the boot also reports `metadata-uncleanable` with the ids of
   stored originals that the setting would refuse today, an AVIF, HEIC, HEIF, TIFF or JPEG XL file or a JPEG, PNG, WebP
   or GIF that cannot be read to its end: convert or save the file as JPEG or PNG, upload it, point the pages at the new
   item, then trash and purge the old one. With `"store"` that warning is not raised, and the list stays in the answer

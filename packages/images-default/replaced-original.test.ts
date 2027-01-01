@@ -244,6 +244,34 @@ describe("images/default: the sizes of a picture whose original was replaced wit
       expect(w.warnings[0]?.data?.hint).toContain("media.replace");
     });
 
+    it("are not written by images.resume before it looks at the original again", async () => {
+      const w = await diverged();
+      expectOk(await w.db.updateMany(VARIANTS, { mediaId: ID }, { originalHash: "" }));
+      await w.resume();
+      const rows = await w.rows();
+      await w.resume();
+      await w.resume();
+      expect(await w.rows()).toEqual(rows);
+    });
+
+    it("do not keep another picture waiting when they fill everything images.resume reads at once", async () => {
+      const w = await diverged();
+      const other = "00000000-0000-4000-8000-000000000002";
+      expectOk(await w.media.uploadWithId(other, w.before, "others"));
+      expectOk(await w.images.generate(other));
+      await w.resume();
+      const [row] = await w.rows();
+      const add = async (id: string, change: Partial<Variant>) =>
+        expectOk(await w.db.createOne(VARIANTS, { ...row!, ...change, id, slot: id }));
+      for (let i = 0; i < 200; i++) await add(`full-${i}`, { originalHash: "", updatedAt: 1 });
+      for (let i = 0; i < 1000; i++)
+        await add(`filler-${i}`, { mediaId: `00000000-0000-3000-8000-${String(i).padStart(12, "0")}` });
+      expectOk(await w.db.updateMany(VARIANTS, { mediaId: other }, { originalHash: "" }));
+      await w.resume();
+      await w.resume();
+      expect(expectOk(await w.db.count(VARIANTS, { mediaId: other, originalHash: "" }))).toBe(0);
+    });
+
     it("are loaded again by images.resume only after an hour, and count as failed in the job of images.sync", async () => {
       const w = await diverged();
       await w.resume();

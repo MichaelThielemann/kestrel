@@ -41,6 +41,7 @@ export type TrashSkipReason = keyof typeof TRASH_SKIP_REASONS;
 /** The values the `reason` of an entry in `failed` of `media.purge` takes, with the situation each one stands for. */
 export const PURGE_FAILURE_REASONS = {
   "delete-failed": "the delete of the item was tried and did not finish",
+  "delete-in-progress": "another call is deleting the item, so this one left it alone",
   "not-tried": "the delete of the item was not tried, because the store refused another item",
 } as const;
 

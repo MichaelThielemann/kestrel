@@ -149,6 +149,61 @@ describe("media/default replace: an item that leaves the library meanwhile", () 
   });
 });
 
+describe("media/default replace: a write that lands after the item has another file", () => {
+  const late = async (meanwhile: (w: World) => Promise<unknown>, { readFor = 0 } = {}) => {
+    const w = await world();
+    const { put, get } = { put: w.blobs.put.bind(w.blobs), get: w.blobs.get.bind(w.blobs) };
+    w.blobs.get = async (key) => {
+      w.blobs.get = get;
+      w.clock.at += readFor;
+      return get(key);
+    };
+    w.blobs.put = async (key, ...rest) => {
+      w.blobs.put = put;
+      await meanwhile(w);
+      return put(key, ...rest);
+    };
+    expectErr(await w.media.replace(ID, pdf("new")), "CONFLICT");
+    expect(await w.state()).toMatchObject({ original: "new", recorded: "old" });
+    return w.errors;
+  };
+
+  it("is logged as one that began before the delete when the item was deleted and imported again", async () => {
+    const errors = await late(async ({ media, clock }) => {
+      clock.at += 11;
+      expectOk(await media.remove(ID));
+      expectOk(await media.uploadWithId(ID, pdf("old"), "docs"));
+    });
+    expect(errors).toEqual([
+      {
+        message: `media/default: a call that began before ${ID} was deleted and stored again overwrote or removed the file recorded for it`,
+        fields: { id: ID, key: ORIGINAL, hint: "replace the file of the item again" },
+      },
+    ]);
+  });
+
+  it("is logged as one whose claim ran out when another replacement took over, from half of uploadStaleAfterMs on", async () => {
+    const errors = await late(
+      async ({ media, clock }) => {
+        clock.at += CONFIG.uploadStaleAfterMs / 2 + 1;
+        expectOk(await media.replace(ID, { ...pdf("old"), data: pdf("two").data }));
+        expectOk(await media.replace(ID, pdf("old")));
+      },
+      { readFor: CONFIG.uploadStaleAfterMs / 2 - 1 },
+    );
+    expect(errors).toEqual([
+      {
+        message: `media/default: a call whose claim on ${ID} had run out overwrote or removed the file recorded for it`,
+        fields: {
+          id: ID,
+          key: ORIGINAL,
+          hint: "replace the file of the item again; if the blob store is slow, raise uploadStaleAfterMs, since a claim can run out after half of it",
+        },
+      },
+    ]);
+  });
+});
+
 describe("media/default replace: a store that fails", () => {
   it("leaves a mark in the row when the earlier file cannot be put back", async () => {
     const w = await world();
@@ -253,7 +308,10 @@ describe("media/default remove: a delete another call has under way", () => {
       return remove(key);
     };
     expectOk(await w.media.purge([ID]));
-    expect(during).toMatchObject({ ok: true, value: { ids: [other], failed: [{ id: ID, reason: "delete-failed" }] } });
+    expect(during).toMatchObject({
+      ok: true,
+      value: { ids: [other], failed: [{ id: ID, reason: "delete-in-progress" }] },
+    });
   });
 
   it("refuses an import under the id meanwhile and takes it afterwards", async () => {

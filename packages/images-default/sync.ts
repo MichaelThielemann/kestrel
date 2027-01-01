@@ -384,7 +384,8 @@ export function createSync(rt: Runtime) {
     const list = takeTurns([...unfinished, replaced.value.ids], REPAIR_SAMPLE);
     const toRepair = new Set(unfinished.flat());
     const showEarlier = new Set(replaced.value.ids);
-    const passedOver = new Set(mediaIdsOf(replaced.value.mixed).filter((id) => !showEarlier.has(id)));
+    const moreMixed = replaced.value.mixed.length === REPAIR_SAMPLE;
+    const passedOver = new Set(moreMixed ? mediaIdsOf(replaced.value.mixed).filter((id) => !showEarlier.has(id)) : []);
     const tried = new Set<string>();
     let refused: KestrelError | null = null;
     const loop = pictures((mediaId, error) =>

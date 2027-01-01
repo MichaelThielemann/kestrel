@@ -50,7 +50,7 @@ export function createClaims(rt: Runtime) {
     };
 
     const leaveToOwner = async (): Promise<void> => {
-      const withdrawn = await rt.holds.withdraw(id, [key]);
+      const withdrawn = await rt.holds.withdraw(id, [key], now() >= until);
       if (isErr(withdrawn))
         logger.error(`media/default: the file written for ${id}, which was deleted meanwhile, could not be removed`, {
           id,

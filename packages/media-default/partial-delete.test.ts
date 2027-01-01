@@ -37,12 +37,14 @@ async function world() {
   const store = createFakeBlobstore();
   const stored = createFakePersistence();
   const before: { restore?: () => Promise<void> } = {};
+  const contested = new Set<unknown>();
   const db: typeof stored = {
     ...stored,
     async updateMany(collection, filter, patch) {
       const hook = "status" in patch && patch.status === "ready" ? before.restore : undefined;
       if (hook !== undefined) delete before.restore;
       await hook?.();
+      if ("status" in patch && patch.status === "removing" && contested.has(filter.id)) return ok(0);
       return stored.updateMany(collection, filter, patch);
     },
   };
@@ -87,6 +89,7 @@ async function world() {
     media,
     store,
     refused,
+    contested,
     unlistable,
     tried,
     errors,
@@ -119,6 +122,47 @@ describe("media.purge while the store refuses to delete", () => {
 
     w.refused.clear();
     expect(expectOk(await w.media.purge([second]))).toEqual({ ids: [second], skipped: [] });
+  });
+
+  it("names an item another call is deleting with a reason of its own, and logs no error for it", async () => {
+    const w = await world();
+    const [first = "", second = ""] = await w.trashed("a", "b");
+    const remove = w.store.remove.bind(w.store);
+    let during: Awaited<ReturnType<typeof w.media.purge>> | undefined;
+    w.store.remove = async (key) => {
+      w.store.remove = remove;
+      during = await w.media.purge([first, second]);
+      return remove(key);
+    };
+    expect(expectOk(await w.media.purge([first, second]))).toEqual({
+      ids: [first],
+      skipped: [{ id: second, reason: "not_found" }],
+    });
+    expect(during).toMatchObject({
+      ok: true,
+      value: { ids: [second], failed: [{ id: first, reason: "delete-in-progress" }] },
+    });
+    expect(w.errors).toEqual([]);
+    expect(w.infos.filter(({ data }) => data?.reason === "delete-in-progress")).toEqual([
+      {
+        message: `media/default: this call did not delete ${first}, because another call is deleting it`,
+        data: expect.objectContaining({
+          id: first,
+          hint: expect.stringContaining("delete it again") as unknown,
+        }) as unknown,
+      },
+    ]);
+  });
+
+  it("deletes the other items when other calls keep changing one", async () => {
+    const w = await world();
+    const [first = "", second = "", third = ""] = await w.trashed("a", "b", "c");
+    w.contested.add(first);
+    expect(expectOk(await w.media.purge([first, second, third]))).toMatchObject({
+      ids: [second, third],
+      failed: [{ id: first, reason: "delete-failed" }],
+    });
+    expect(w.errors).toMatchObject([{ data: { id: first, reason: "stale" } }]);
   });
 
   it.each([

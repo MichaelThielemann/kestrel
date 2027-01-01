@@ -473,11 +473,12 @@ too: it stays as it is for a file that never was, and is rendered once for one t
 row is left alone.
 
 When the stored original is not the one its item records, because a file was put into the blob store by hand or a
-process stopped while it replaced it, `images.refresh`, `images.sync` and `images.resume` do not render the sizes again. The
-log names the item once, with `reason: "original-not-as-recorded"` and both checksums, and the job of `images.sync` counts it
-under `failed`. `images.sync` and `images.refresh` look at the stored file again each time, `images.resume` once an hour or as soon
-as the item records another original. Send the right file with
-`media.replace`, or put the recorded original back. A size that was never rendered still is.
+process stopped while it replaced it, `images.refresh`, `images.sync` and `images.resume` do not render sizes again from it.
+They notice it only where a size has to be rendered again: the stored file is not loaded while every size shows the recorded
+original, and the job of `images.sync` counts such a picture as done. Where they notice it, the log names the item once, with
+`reason: "original-not-as-recorded"` and both checksums, and the job counts it under `failed`. `images.sync` and
+`images.refresh` look at the stored file again each time, `images.resume` once an hour or as soon as the item records another
+original. Send the right file with `media.replace`, or put the recorded original back. A size that was never rendered still is.
 
 ## `images.variantsChanged`
 

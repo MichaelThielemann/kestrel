@@ -253,7 +253,7 @@ describe("the boot warnings about stored originals", () => {
     expect(first[0]!.message).toContain("2 stored original(s)");
     expect(first[0]!.message).toMatch(/stays counted until its bytes are put back or it is trashed$/);
     expect(first[0]!.hint).toBe(
-      'media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until its answer says pending: 0 (docs/upgrading.md, "6.x → 7.0 › Media and images")',
+      'media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until pending in its answer is 0 or counts only the items whose reason in failed is missing or not-as-recorded, which stay in it until their original is put right (docs/upgrading.md, "6.x → 7.0 › Media and images")',
     );
     expectOk(await (await open(db, blobs)).stripStored());
     expect(await boot(db, blobs)).toEqual([]);

@@ -194,14 +194,26 @@ export function createHolds(rt: Runtime) {
     return isErr(cleared) ? cleared : ok(true);
   };
 
-  const warnOfOverwrite = async (item: MediaItem, keys: readonly string[]): Promise<Result<void, MediaError>> => {
+  const warnOfOverwrite = async (
+    item: MediaItem,
+    keys: readonly string[],
+    lapsed: boolean,
+  ): Promise<Result<void, MediaError>> => {
     if (!isAvailable(item) || rt.rows.claimed(item) || item.checksum === null || !keys.includes(item.key)) return ok();
     const stored = await blobs.get(item.key);
     if (isErr(stored)) return stored;
     if (stored.value === null || sha256(stored.value) !== item.checksum)
       logger.error(
-        `media/default: a call that took longer than uploadStaleAfterMs overwrote or removed the file recorded for ${item.id}`,
-        { id: item.id, key: item.key, hint: "replace the file of the item again, or raise uploadStaleAfterMs" },
+        lapsed
+          ? `media/default: a call whose claim on ${item.id} had run out overwrote or removed the file recorded for it`
+          : `media/default: a call that began before ${item.id} was deleted and stored again overwrote or removed the file recorded for it`,
+        {
+          id: item.id,
+          key: item.key,
+          hint: lapsed
+            ? "replace the file of the item again; if the blob store is slow, raise uploadStaleAfterMs, since a claim can run out after half of it"
+            : "replace the file of the item again",
+        },
       );
     return ok();
   };
@@ -209,7 +221,7 @@ export function createHolds(rt: Runtime) {
   const endRemoval = async (row: MediaItem): Promise<Result<boolean, MediaError>> =>
     rt.rows.claimed(row) ? ok(true) : deleteAsRead(row);
 
-  const withdraw = async (id: string, keys: readonly string[]): Promise<Result<void, MediaError>> => {
+  const withdraw = async (id: string, keys: readonly string[], lapsed: boolean): Promise<Result<void, MediaError>> => {
     for (let attempt = 0; attempt < UPDATE_ATTEMPTS; attempt += 1) {
       const found = await db.findOne<MediaItem>(COLLECTION, { id });
       if (isErr(found)) return found;
@@ -226,7 +238,7 @@ export function createHolds(rt: Runtime) {
         const ended = await endRemoval(row);
         if (isErr(ended)) return ended;
         if (ended.value) return ok();
-      } else return warnOfOverwrite(row, keys);
+      } else return warnOfOverwrite(row, keys, lapsed);
     }
     return err(changedMeanwhile(id, "its files were not removed"));
   };

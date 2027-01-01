@@ -409,7 +409,9 @@ the folder rows of its subtree.
 
 `media.purge` deletes the other items as well when the store refuses one, and names that one under
 `failed: [{ id, message, reason }]`. It stops when the store refuses two items in a row or can answer later;
-the items it did not come to are under `failed` too and stay in the trash. `ids` holds only what is
+the items it did not come to are under `failed` too and stay in the trash. It goes on past an item another call is
+deleting, as when two requests empty the trash at the same time, and past one other calls keep changing; the first is
+logged as info, not as an error. `ids` holds only what is
 deleted, so `images.removeMany` and `media.deleted` cover exactly that, and repeating the purge with the
 ids of `failed` finishes them. When it deleted nothing and at least one failed, the step answers with
 the first error, and its `details` carry `failed` and `skipped` beside what the error already had.
@@ -421,6 +423,7 @@ know as `delete-failed`.
 | Reason | Situation |
 |---|---|
 | `delete-failed` | the delete of the item was tried and did not finish |
+| `delete-in-progress` | another call is deleting the item, so this one left it alone |
 | `not-tried` | the delete of the item was not tried, because the store refused another item |
 
 `media.remove` and `media.removeFolder` stay final deletes. `media.removeFolder` leaves the trashed
@@ -524,7 +527,8 @@ PDF in a newsletter, therefore needs a new name and a new URL for every version.
   rewrites an original and leaves an item alone that a replacement holds, which `media.syncPublic` does too for the
   public copy. A claim that outlives its expiry (`uploadStaleAfterMs`) can be taken over, so a process that stopped
   halfway does not hold the item for good; the same file sent again then repairs the new bytes left behind the old
-  row. The holder checks that the claim is still its own before each write, and prolongs it when half its time is over.
+  row. The holder checks that the claim is still its own before each write, and prolongs it when half its time is over, so
+  it can run out half of `uploadStaleAfterMs` after such a check at the earliest.
 - A replacement that does not get through puts the earlier bytes back and answers the cause: the failure of the store or
   the database, or `CONFLICT` with `details.reason` `trashed` or `deleted` when the item left the library meanwhile,
   `replace-in-progress` when its claim lapsed and another replacement took over, and `stale` for any other change. A
@@ -535,7 +539,8 @@ PDF in a newsletter, therefore needs a new name and a new URL for every version.
   then, and written or removed until the two agree. A file that is in the trash or deleted therefore has no public copy,
   and one in the library has that of its own original, whatever ran at the same time.
 - What the claim cannot close is the span between its check and the write itself: a holder that stalls in one call of the
-  store for longer than `uploadStaleAfterMs` can still write once after another process took over. The error log says so,
+  store for longer than half of `uploadStaleAfterMs` can still write once after another process took over, and so can one whose
+  item was deleted and stored again under the same id meanwhile. The error log says which of the two it was,
   and replacing the file again repairs it.
 - `media.syncPublic` reads every public copy and compares its checksum, since a copy of the earlier file can have the size
   of the new one; without the option it compares the sizes only and reads nothing. Run it once before you switch the

@@ -290,6 +290,18 @@ describe("media.stripStored on the stored originals", () => {
     expect(expectOk(await env.media.get(id))).toMatchObject({ checksum, sourceChecksum: null, height: 48 });
   });
 
+  it("repairs the row of a rewritten item that has no dimensions, as of a JPEG with stray bytes between its segments", async () => {
+    const env = await setup();
+    const source = jpeg();
+    const stray = bytes([...source.subarray(0, 2)], [0], [...source.subarray(2)]);
+    const { id, key, width, height } = await legacyUpload(env, "photo.jpg", "image/jpeg", stray);
+    expect([width, height]).toEqual([null, null]);
+    const cleaned = jpegWithoutMetadata(48);
+    expectOk(await env.blobs.put(key, cleaned, { contentType: "image/jpeg" }));
+    expect(expectOk(await env.media.stripStored())).toMatchObject({ ids: [id], failed: [], pending: 0 });
+    expect(expectOk(await env.media.get(id))).toMatchObject({ checksum: sha(cleaned), size: cleaned.byteLength });
+  });
+
   it("finishes a run that stopped after it wrote the original and before it recorded it", async () => {
     const env = await setup();
     const source = jpeg(6);

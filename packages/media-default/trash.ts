@@ -19,6 +19,11 @@ import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
 import type { MediaReason } from "./reasons.ts";
 import { searchMatches } from "./searchTexts.ts";
 
+const beingDeleted = ({ details }: MediaError): boolean =>
+  details?.reason === ("delete-in-progress" satisfies MediaReason);
+const heldByOthers = (error: MediaError): boolean =>
+  beingDeleted(error) || error.details?.reason === ("stale" satisfies MediaReason);
+
 export function createTrash(rt: Runtime) {
   const { db, logger, now, retentionMs, writes } = rt.env;
   const notRestored = (item: MediaItem | null): TrashSkipReason =>
@@ -228,10 +233,9 @@ export function createTrash(rt: Runtime) {
       const current = id;
       const handled = await items.handle(current, async () => {
         const purged = await purgeOne(current, outcome);
-        if (isErr(purged)) refusals.set(current, purged.error);
-        return isErr(purged) && purged.error.details?.reason === ("delete-in-progress" satisfies MediaReason)
-          ? ok()
-          : purged;
+        if (!isErr(purged)) return purged;
+        refusals.set(current, purged.error);
+        return heldByOthers(purged.error) ? ok() : purged;
       });
       if (!isErr(handled)) continue;
       stopped = handled.error;
@@ -239,6 +243,14 @@ export function createTrash(rt: Runtime) {
     }
     const failed: PurgeFailure[] = [];
     for (const [id, error] of refusals) {
+      if (beingDeleted(error)) {
+        failed.push({ id, message: error.message, reason: "delete-in-progress" });
+        logger.info(`media/default: this call did not delete ${id}, because another call is deleting it`, {
+          id,
+          ...errorData(error),
+        });
+        continue;
+      }
       failed.push({ id, message: error.message, reason: "delete-failed" });
       logger.error(`media/default: could not delete ${id}: ${error.message}`, { id, ...errorData(error) });
     }

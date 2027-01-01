@@ -46,7 +46,11 @@ const readme = readFileSync(join(dir, "README.md"), "utf8");
 
 describe.each([
   ["the reasons of a skipped id", TRASH_SKIP_REASONS, ["delete_started", "not_found", "not_trashed"]],
-  ["the reasons of an id a purge did not delete", PURGE_FAILURE_REASONS, ["delete-failed", "not-tried"]],
+  [
+    "the reasons of an id a purge did not delete",
+    PURGE_FAILURE_REASONS,
+    ["delete-failed", "delete-in-progress", "not-tried"],
+  ],
 ])("media/default: %s", (_name, list, values) => {
   it("lists them", () => {
     expect(Object.keys(list).sort()).toEqual(values);

@@ -22255,9 +22255,10 @@
                             "type": "string",
                             "enum": [
                               "delete-failed",
+                              "delete-in-progress",
                               "not-tried"
                             ],
-                            "description": "delete-failed: the delete was tried and did not finish; not-tried: the store refused another item before this one was tried. A later minor release may add values; a client treats one it does not know as delete-failed"
+                            "description": "delete-failed: the delete was tried and did not finish; delete-in-progress: another call is deleting the item, so nothing is wrong; not-tried: the store refused another item before this one was tried. A later minor release may add values; a client treats one it does not know as delete-failed"
                           }
                         },
                         "required": [
@@ -22771,9 +22772,10 @@
                             "type": "string",
                             "enum": [
                               "delete-failed",
+                              "delete-in-progress",
                               "not-tried"
                             ],
-                            "description": "delete-failed: the delete was tried and did not finish; not-tried: the store refused another item before this one was tried. A later minor release may add values; a client treats one it does not know as delete-failed"
+                            "description": "delete-failed: the delete was tried and did not finish; delete-in-progress: another call is deleting the item, so nothing is wrong; not-tried: the store refused another item before this one was tried. A later minor release may add values; a client treats one it does not know as delete-failed"
                           }
                         },
                         "required": [
