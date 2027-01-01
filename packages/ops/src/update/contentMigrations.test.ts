@@ -32,7 +32,7 @@ if (!db.prepare("SELECT 1 AS hit FROM content_migrations WHERE id = 'count-hits'
   if (process.env.EXTRA === "yes") db.exec("INSERT INTO content_migrations VALUES ('unplanned', 0, 0, 0)");
 }
 db.close();
-writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [] }));
+writeFileSync(process.env.KESTREL_BOOT_REPORT, JSON.stringify({ schema: 1, localStart: true, warnings: [], undelivered: process.env.RAISED?.split(" ") }));
 createServer((req, res) => {
   res.statusCode = req.url === "/ready" ? 200 : 404;
   res.end();
@@ -382,6 +382,26 @@ describe("content migrations through a local start of the release", () => {
       foreign.closeAllConnections();
       await new Promise((resolve) => foreign.close(resolve));
     }
+  });
+
+  it("names the events the start raised that no pipeline gets, and nothing when it raised none", async () => {
+    const quiet = setup();
+    const raising = setup({ RAISED: "news.converted news.counted" });
+    for (const { h, database, blobsDir } of [quiet, raising])
+      await runContentMigrations(await h.context(), {
+        database,
+        blobsDir,
+        expected: ["count-hits"],
+        instanceState: [],
+      });
+    const lost = ({ output }: UpdateHarness): string[] =>
+      output.warn.filter((text) => text.includes("no pipeline gets it"));
+    expect(lost(quiet.h)).toEqual([]);
+    expect(lost(raising.h)).toEqual([
+      expect.stringMatching(
+        /^the start on the copy raised news\.converted, news\.counted for the content migrations count-hits, and no pipeline gets it: /,
+      ),
+    ]);
   });
 
   it("starts nothing when no content migration is pending", async () => {

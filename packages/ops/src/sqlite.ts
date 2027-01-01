@@ -14,6 +14,8 @@ export const USERS_TABLE = "authn_users";
 export const FACTORS_TABLE = "mfa_factors";
 /** The table the audit log lives in. */
 export const AUDIT_TABLE = "audit_entries";
+/** The table the content migrations record each applied migration in. */
+export const CONTENT_LEDGER = "content_migrations";
 const QUEUE_TABLE = "events_queue";
 const RECOVERY_TABLES = ["authn_recoveries", "mfa_recoveries"];
 

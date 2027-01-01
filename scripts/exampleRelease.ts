@@ -83,11 +83,14 @@ export const MOVES_THE_GALLERY = "2026-12-26-gallery";
 /** The title and the path the migration {@link MOVES_THE_GALLERY} gives the page `gallery`. */
 export const MOVED_GALLERY = { title: "Moved pictures", slug: "moved-pictures" };
 
-const movesTheGallery = defineMigration({
-  id: MOVES_THE_GALLERY,
-  collection: "pages",
-  up: ({ document }) => (document.slug === "gallery" ? MOVED_GALLERY : {}),
-});
+const movesTheGallery = (keepsAddress: boolean): Migration => {
+  const { title } = MOVED_GALLERY;
+  return defineMigration({
+    id: MOVES_THE_GALLERY,
+    collection: "pages",
+    up: ({ document }) => (document.slug === "gallery" ? (keepsAddress ? { title } : MOVED_GALLERY) : {}),
+  });
+};
 
 /** The pipeline of a release that {@link ReleaseShape.migrates}: its host runs it once after the start with the build of the release, so that every page is rendered again. */
 export const CHECK_BUILD = "checkBuild";
@@ -98,6 +101,9 @@ export const AFTER_MIGRATIONS = [
   "rebuildLinksAfterMigrations",
   "rebuildPathsAfterMigrations",
 ];
+
+/** The pipeline of a release that {@link ReleaseShape.migrates} that listens to {@link CONVERTED_EVENT}. */
+export const AFTER_CONVERSION = "noteConversion";
 
 /** What a test adds to the reference instance. */
 export interface Added {
@@ -111,8 +117,10 @@ export interface ReleaseShape {
   beside?: Beside;
   /** Stores its events with `events-queue`, where the reference instance keeps them in memory. */
   queue?: boolean;
-  /** Brings the content migration {@link MOVES_THE_GALLERY} and the pipeline {@link CHECK_BUILD}. */
+  /** Brings the content migration {@link MOVES_THE_GALLERY} and the pipelines {@link CHECK_BUILD} and {@link AFTER_CONVERSION}. */
   migrates?: boolean;
+  /** The migration changes only the title of the page, so that no address moves and no redirect is written. */
+  keepsAddress?: boolean;
 }
 
 /** Boots the reference instance of this release, with the options the 6.1.0 fixture booted with, on the database `file` and the store `blobs` or the directory of that name. */
@@ -143,7 +151,13 @@ export async function bootExample(
     "delivery-static": (config) => (options.migrates === true ? { ...config, movedFilesSeconds: 0 } : config),
     "migrations-default": (config) =>
       options.migrates === true
-        ? { ...config, migrations: [...boundaryCast<Migration[]>(config.migrations, "host"), movesTheGallery] }
+        ? {
+            ...config,
+            migrations: [
+              ...boundaryCast<Migration[]>(config.migrations, "host"),
+              movesTheGallery(options.keepsAddress === true),
+            ],
+          }
         : config,
   };
   const modules = input.modules.map((entry) => {
@@ -156,19 +170,24 @@ export async function bootExample(
     ...input,
     http: { ...boundaryCast<Record<string, unknown>>(input.http ?? {}, "host"), port: 0, host: "127.0.0.1" },
     modules: [...modules, ...Object.keys(added).map((use) => ({ use, config: {} }))],
-    triggers: [...(input.triggers ?? []), ...triggers],
+    triggers: [
+      ...(input.triggers ?? []),
+      ...(options.migrates === true ? [{ event: CONVERTED_EVENT, pipeline: AFTER_CONVERSION }] : []),
+      ...triggers,
+    ],
   };
   const checkBuild = definePipeline({
     name: CHECK_BUILD,
     steps: ["replication.checkRestored", "delivery.checkBuild", "delivery.requestIndexes"],
   });
+  const noteConversion = definePipeline({ name: AFTER_CONVERSION, steps: ["migrations.list"] });
   const loaded = { ...(await loadModules(PROJECT, { ...config, modules })), ...own, ...added };
   return boot({
     config,
     modules: loaded,
     pipelines: [
       ...(await loadPipelines(PROJECT, "pipelines")),
-      ...(options.migrates === true ? [checkBuild] : []),
+      ...(options.migrates === true ? [checkBuild, noteConversion] : []),
       ...pipelines,
     ],
     root: PROJECT,
@@ -195,12 +214,22 @@ export function writeServer(dir: string): void {
 
 /** The program of {@link writeServer}. */
 export async function serve(): Promise<void> {
-  const { DB = "", BLOBS = "", PORT = "0", BESIDE = "nothing", QUEUE = "", MIGRATES = "", RENDER = "" } = process.env;
+  const {
+    DB = "",
+    BLOBS = "",
+    PORT = "0",
+    BESIDE = "nothing",
+    QUEUE = "",
+    MIGRATES = "",
+    KEEPS_ADDRESS = "",
+    RENDER = "",
+  } = process.env;
   const kestrel = await bootExample(DB, BLOBS, {
     localStart: localStartRequested(),
     beside: boundaryCast<Beside>(BESIDE, "host"),
     queue: QUEUE === "yes",
     migrates: MIGRATES === "yes",
+    keepsAddress: KEEPS_ADDRESS === "yes",
   });
   writeBootReport(kestrel);
   await kestrel.start();

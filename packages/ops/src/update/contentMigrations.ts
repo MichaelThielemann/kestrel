@@ -8,7 +8,7 @@ import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helper
 import { messageOf, OpsError } from "../errors.ts";
 import { EMBEDDED_SECRET_LENGTH, fixedText, literal, Redactor } from "../redact.ts";
 import { secretEnvNames, secretValues } from "../secrets.ts";
-import { tables } from "../sqlite.ts";
+import { CONTENT_LEDGER, tables } from "../sqlite.ts";
 import { HOLDER_SCRIPT, type HeldRelease, type HolderMessage } from "./localStartHolder.ts";
 import { reportedStart } from "./bootReport.ts";
 import { putBackState, warnUndelivered, warnUnlisted } from "./startedWork.ts";
@@ -22,9 +22,6 @@ export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
 
 /** The copy {@link runContentMigrations} keeps of `database` while the release is started on it. */
 export const untouchedCopy = (database: string): string => `${database}.unstarted`;
-
-/** The table the content migrations record each applied migration in. */
-export const CONTENT_LEDGER = "content_migrations";
 
 /** What {@link runContentMigrations} works on. */
 export interface ContentMigrationInput {

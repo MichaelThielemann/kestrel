@@ -1,5 +1,16 @@
+import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { fixedText, literal } from "../redact.ts";
-import { AUDIT_TABLE, lossReport, SESSIONS_TABLE, sharedTables, tableNames, type LossReport } from "../sqlite.ts";
+import {
+  AUDIT_TABLE,
+  CONTENT_LEDGER,
+  lossReport,
+  SESSIONS_TABLE,
+  sharedTables,
+  tableNames,
+  type LossReport,
+} from "../sqlite.ts";
 import { contentTables } from "./instanceStateTables.ts";
 
 /** What a release wrote since the generation it started on, which a rollback discards. */
@@ -8,15 +19,29 @@ export interface Written {
   loss: LossReport;
   /** The tables that differ in stored content. One is enough to hold an automatic rollback and to make `update rollback` ask. */
   content: string[];
-  /** The other tables that differ, without login sessions: instance state, and audit entries that were only added or removed. */
+  /** The other tables that differ, without login sessions: instance state, audit entries that were only added or removed, and content migrations whose event was only noted as raised. */
   bookkeeping: string[];
+}
+
+function appliedMigrations(file: string): Array<Record<string, unknown>> {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return boundaryCast<Array<Record<string, unknown>>>(
+      db.prepare(`SELECT * FROM "${CONTENT_LEDGER}" ORDER BY "id"`).all(),
+      "host",
+    ).map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => column !== "announced")));
+  } finally {
+    db.close();
+  }
 }
 
 /**
  * Compares the database `current` with `start`, the state a release started on at `since`, for every rollback alike. A
  * table counts as stored content unless it holds login sessions, or `current` has it and `instanceState` names it while
  * the content model of `current` records no content type of that name, or both databases have it, it is the audit log and
- * no entry was changed: an entry changes only when a person is made anonymous, which a rollback would undo. A named
+ * no entry was changed: an entry changes only when a person is made anonymous, which a rollback would undo. The content
+ * migrations do not count either when both databases have them and their rows differ in no column but `announced`, in
+ * which a start notes that it raised `migrations.applied`: a rollback returns to a database without these migrations. A named
  * table that only `current` has is one the release added; one that only `start` has lost its rows and counts as content.
  */
 export function compareWritten(
@@ -33,7 +58,10 @@ export function compareWritten(
     if (table === SESSIONS_TABLE) continue;
     const kept =
       (present.has(table) && instanceState.includes(table) && !types.has(table)) ||
-      (shared.has(table) && table === AUDIT_TABLE && diff.changed === 0);
+      (shared.has(table) && table === AUDIT_TABLE && diff.changed === 0) ||
+      (shared.has(table) &&
+        table === CONTENT_LEDGER &&
+        isDeepStrictEqual(appliedMigrations(current), appliedMigrations(start)));
     written[kept ? "bookkeeping" : "content"].push(table);
   }
   return written;

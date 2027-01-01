@@ -1785,8 +1785,9 @@ section and later are checked against the rule reference.
   `update.localBoot.timeoutSeconds` ends the deploy before the new release starts. See `docs/operations.md` § Migrating the
   cutover copy.
 - `ops`: after an update with content migrations, `migrations.applied` is raised once by the first start of the new release,
-  with `events-direct` as with `events-queue`, and not by the start on the copy. When the verification fails after that, the
-  run is held and `update rollback` asks, since the release then wrote stored content. For every other event a start on the
+  with `events-direct` as with `events-queue`, and not by the start on the copy. That the release notes this in
+  `content_migrations` does not hold an automatic rollback; the automatic redirects its listeners write after a migration that
+  moved a page do, and so do the events in `events_queue`. For every other event a start on the
   copy raised, `update prepare` and `update deploy` name it in a warning when the release keeps its events in memory, since
   nobody gets it. They also name a table such a start changed that belongs neither to the migrations nor to what the
   modules name. See `docs/operations.md` § Migrating the cutover copy.

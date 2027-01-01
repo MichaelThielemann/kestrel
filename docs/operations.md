@@ -1128,6 +1128,9 @@ counts as one. A changed table counts as stored content unless it is one of thes
 - `authn_sessions`: a rollback ends every login session anyway.
 - `audit_entries`, while entries were only added or removed. Visitors add some without signing in, through failed logins.
   A changed entry counts, since entries change when a person is made anonymous.
+- `content_migrations`, when both databases have the table and its rows differ in no column but `announced`, in which the
+  first start of a release notes that it raised `migrations.applied`. A migration that was added, removed or changed in
+  another column counts.
 - a table that holds only instance state: each row comes from other stored data, the configuration or the build, and the
   app writes it again after a start on the earlier state. The modules of Kestrel name theirs themselves (`instanceState` of
   their definition), such as the path and reference indexes, the outcome of a render and the recorded content model. A
@@ -1142,7 +1145,8 @@ stored content all the same, with a warning that names the module, the table and
 they cannot judge. The deploy records the names in the journal, so every later command judges by those of the release it
 rolls back. For a table nobody named, any difference counts as stored content, and so does the loss of a named table that
 only the earlier state has. A named table the release added counts as instance state. Everything the previous release
-wrote after a rollback started it is stored content, apart from login sessions and added audit entries.
+wrote after a rollback started it is stored content, apart from login sessions, added audit entries and that note in
+`content_migrations`.
 
 What a release changes in the stored content at its first start, without anybody saving, does not hold the run when its
 modules name the tables: the deploy takes that work over from the copy before the promotion, see
@@ -1244,9 +1248,10 @@ in `update prepare` already. Run once by hand what listens to them after the upd
 release renders all of them again when it runs `delivery.checkBuild` with its build, also those a migration moved, and a
 release that renders none fails its verification (`render-started`).
 
-The new release notes in `content_migrations` that it raised `migrations.applied`, and the pipelines that listen to it may
-write automatic redirects. Both are stored content, so when the verification of an update with content migrations fails
-after that, the run is held, as after a save, and `update rollback` asks before it goes back. Every way back leads to the
+The note in `content_migrations` that the new release raised `migrations.applied` holds no run. What the pipelines that
+listen to the event write may: after a migration that moved a page these are automatic redirects, and with `events-queue`
+the events themselves in `events_queue`. Both are stored content, so when the verification fails after that, the run is
+held, as after a save, and `update rollback` asks before it goes back. Every way back leads to the
 cutover backup, which knows neither the migrations nor the event: the next update applies them again, and its release
 raises the event again. A listener that acts outside the database therefore acts once for each of the two updates.
 

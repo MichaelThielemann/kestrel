@@ -1,12 +1,13 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { boot, silentLogger } from "@michaelthielemann/kestrel";
 import type { Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { loadConfig, loadModules } from "@michaelthielemann/kestrel/load";
+import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import { CLI_DIR, copyProject, MINIMAL, removeDir, runWithInput, tempDir } from "./harness.ts";
 
 async function loginAs(dir: string, username: string, password: string): Promise<boolean> {
@@ -40,6 +41,24 @@ async function loginInCwd(dir: string, username: string, password: string): Prom
   }
 }
 
+async function bootProject(dir: string): Promise<void> {
+  const previous = process.cwd();
+  process.chdir(dir);
+  try {
+    const config = await loadConfig(join(dir, "kestrel.config.ts"));
+    const kestrel = await boot({
+      config: { ...config, http: null },
+      modules: await loadModules(dir, config),
+      pipelines: await loadPipelines(dir, "pipelines"),
+      root: dir,
+      logger: silentLogger,
+    });
+    await kestrel.stop();
+  } finally {
+    process.chdir(previous);
+  }
+}
+
 describe("kestrel user set-password", { timeout: 120_000 }, () => {
   it("sets the password of an account from standard input and leaves it out of every output", async () => {
     const dir = copyProject(MINIMAL, "user-set");
@@ -51,6 +70,30 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
       expect(result.stdout + result.stderr).not.toContain(password);
       expect(await loginAs(dir, "admin", password)).toBe(true);
       expect(await loginAs(dir, "admin", "not-the-password-1")).toBe(false);
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("leaves a content migration whose event is still to be raised to the next start of the app", async () => {
+    const dir = copyProject(MINIMAL, "user-migration");
+    try {
+      await bootProject(dir);
+      const file = join(dir, "data", "kestrel.db");
+      const announced = (sql?: string): unknown[] => {
+        const db = new DatabaseSync(file);
+        if (sql !== undefined) db.exec(sql);
+        const rows = db.prepare("SELECT announced FROM content_migrations").all();
+        db.close();
+        return rows.map((row) => row.announced);
+      };
+      expect(announced()).toEqual([1]);
+      expect(announced("UPDATE content_migrations SET announced = 0")).toEqual([0]);
+      const result = await runWithInput(["user", "set-password", "admin"], "Another-Password-22\n", dir);
+      expect(result.code, result.stderr).toBe(0);
+      expect(announced()).toEqual([0]);
+      await bootProject(dir);
+      expect(announced()).toEqual([1]);
     } finally {
       removeDir(dir);
     }

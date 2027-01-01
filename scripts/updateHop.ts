@@ -40,7 +40,7 @@ export interface HopOptions extends ReleaseShape {
 
 function deployed(
   run: CloudFoundryRun,
-  { whileVerifying, booted, beside, queue, migrates }: HopOptions,
+  { whileVerifying, booted, beside, queue, migrates, keepsAddress }: HopOptions,
 ): ReleaseInstance {
   const file = join(run.root, "disk-of-the-new-release", "kestrel.db");
   let kestrel: Kestrel | null = null;
@@ -54,6 +54,7 @@ function deployed(
         beside: beside ?? "nothing",
         queue: queue === true,
         migrates: migrates === true,
+        keepsAddress: keepsAddress === true,
       });
       kestrel = started;
       booted?.(started);
@@ -83,7 +84,11 @@ export async function startHop(shape: HopOptions = {}): Promise<Hop> {
   );
   run.addRelease({ version: "7.0.0", modules: true, ready: shape.ready ?? "not-ready" });
   writeServer(join(run.root, "releases", "7.0.0"));
-  const given = { QUEUE: shape.queue === true ? "yes" : "", MIGRATES: shape.migrates === true ? "yes" : "" };
+  const given = {
+    QUEUE: shape.queue === true ? "yes" : "",
+    MIGRATES: shape.migrates === true ? "yes" : "",
+    KEEPS_ADDRESS: shape.keepsAddress === true ? "yes" : "",
+  };
   return {
     run,
     options: (local = shape.beside ?? "nothing", timeoutSeconds = 60, render = []) => ({

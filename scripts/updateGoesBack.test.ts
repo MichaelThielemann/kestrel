@@ -114,45 +114,30 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
     expect(run.liveRows()).toEqual(before);
   });
 
-  it.each([
-    ["keeps events in memory", false],
-    ["stores events", true],
-  ])(
-    "is held when the release, which %s, raised the event of a content migration, and the update after the rollback raises it once more",
-    async (_what, queue) => {
-      const raised: string[][] = [];
-      const { run, options } = await startHop({
-        migrates: true,
-        queue,
-        booted: (kestrel) => {
-          const listeners: string[] = [];
-          raised.push(listeners);
-          kestrel.observe({
-            runStart: ({ trigger: by, pipeline }) => {
-              if (by.kind === "event" && by.name === "migrations.applied") listeners.push(pipeline);
-            },
-          });
-        },
-        whileVerifying: (kestrel) => kestrel.run(CHECK_BUILD, { trigger, payload: { build: "7.0.0" } }),
-      });
-      hops.push(run);
-      await run.app?.sync();
-      const before = run.liveRows();
-      for (const nth of [1, 2]) {
-        expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);
-        const update = await run.update(["deploy"], options());
-        expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.refused);
-        expect(update.json.message).toContain("the new release wrote since its start: content_migrations (1 changed)");
-        expect(raised).toHaveLength(nth);
-        expect([...(raised.at(-1) ?? [])].sort()).toEqual(AFTER_MIGRATIONS);
-        const back = await run.update(["rollback"], { ...options(), answers: { "rollback-accepted": "prod" } });
-        expect(back.code, String(back.json.message)).toBe(UPDATE_EXIT.done);
-        expect(run.current().version).toBe("6.1.0");
-        expect(run.liveRows()).toEqual(before);
-      }
-    },
-    240_000,
-  );
+  it("goes back on its own when the release raised the event of a content migration, and leaves neither the migration nor its note", async () => {
+    const raised: string[] = [];
+    const { run, options } = await startHop({
+      migrates: true,
+      keepsAddress: true,
+      booted: (kestrel) =>
+        void kestrel.observe({
+          runStart: ({ trigger: by, pipeline }) => {
+            if (by.kind === "event" && by.name === "migrations.applied") raised.push(pipeline);
+          },
+        }),
+      whileVerifying: (kestrel) => kestrel.run(CHECK_BUILD, { trigger, payload: { build: "7.0.0" } }),
+    });
+    hops.push(run);
+    await run.app?.sync();
+    const before = run.liveRows();
+    expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);
+    const update = await run.update(["deploy"], options());
+    expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.rolledBack);
+    expect(update.json.message).toContain("content_migrations (1 changed)");
+    expect(raised.sort()).toEqual(AFTER_MIGRATIONS);
+    expect(run.current().version).toBe("6.1.0");
+    expect(run.liveRows()).toEqual(before);
+  });
 
   it("goes back on its own when somebody only signed in", async () => {
     const { run, options } = await hop("converts", signIn);
