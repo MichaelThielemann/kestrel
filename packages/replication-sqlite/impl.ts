@@ -1303,8 +1303,6 @@ export function createReplicationSqlite(
     if (config.databaseSizeNoteBytes !== undefined) databaseBytes = measuredBytes(file) ?? databaseBytes;
     syncLag.check();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
-    const unstored = snapshotRetry.error();
-    if (unstored !== null) return err(unstored);
     const proves =
       options.placedRestore !== undefined &&
       now() - startedAt < SYNCED_PROOF_MS &&
@@ -1317,6 +1315,8 @@ export function createReplicationSqlite(
         { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: t },
         began,
       );
+    const unstored = snapshotRetry.error();
+    if (unstored !== null) return err(unstored);
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: removed });
   };
   const sealNow = async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {

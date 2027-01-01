@@ -289,6 +289,36 @@ describe("synced.json of a process that restored a placed generation", () => {
     expect(run.proofs()).toBe(2);
   });
 
+  it("is written by every sync while the store takes no snapshot, since the changes are in the replica all the same", async () => {
+    const run = process();
+    run.insert();
+    expectOk(await run.repl.sync());
+    run.hooks.refuses = (key) => key.endsWith("/snapshot.db");
+    expectErr(await run.repl.snapshot(), "TRANSIENT");
+    for (let minute = 1; minute <= 40; minute++) {
+      run.clock.at = START + minute * MINUTE;
+      run.insert();
+      expectErr(await run.repl.sync(), "TRANSIENT");
+      const status = await run.repl.status();
+      expect(await run.proof()).toMatchObject({ lastFrame: status.shippedFrames, at: run.clock.at });
+    }
+    expect(run.proofs()).toBe(41);
+    expect(run.repl.notes().map((note) => note.code)).toEqual(["snapshot-failed"]);
+  });
+
+  it("is not written while a snapshot that failed is not marked as given up, since a start could still take it", async () => {
+    const run = process();
+    run.insert();
+    expectOk(await run.repl.sync());
+    run.hooks.refuses = (key) => key.endsWith("/snapshot.db") || key.endsWith("/abandoned.json");
+    expectErr(await run.repl.snapshot(), "TRANSIENT");
+    for (let minute = 1; minute <= 3; minute++) {
+      run.clock.at = START + minute * MINUTE;
+      expectErr(await run.repl.sync(), "TRANSIENT");
+    }
+    expect(run.proofs()).toBe(1);
+  });
+
   it("is not written by a sync of a process that is stopping, whose seal says the same", async () => {
     const run = process();
     run.insert();
@@ -312,7 +342,7 @@ describe("synced.json of a process that restored a placed generation", () => {
     expect(run.repl.health()).toEqual({ ok: true });
     expect(run.warnings).toHaveLength(1);
     expect(run.warnings[0]?.message).toBe(
-      "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync itself succeeded, and an automatic rollback will be held when nothing else reached the replica lately",
+      "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync shipped every change all the same, and an automatic rollback will be held when nothing else reached the replica lately",
     );
     expect(JSON.stringify(run.warnings[0]?.data)).toContain("the store answered 503");
     run.hooks.refuses = () => false;

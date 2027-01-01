@@ -16,7 +16,7 @@ export interface SyncedProof extends Pick<Seal, "lineage" | "lastFrame" | "segme
 export const SYNCED_PROOF_MS = 24 * 60 * 60_000;
 
 const UNWRITTEN =
-  "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync itself succeeded, and an automatic rollback will be held when nothing else reached the replica lately";
+  "replication/sqlite: could not write synced.json, which shows that the replica is current; the sync shipped every change all the same, and an automatic rollback will be held when nothing else reached the replica lately";
 
 /** Returns what writes a proof under a key, for a sync that began when `performance.now()` was `began`. A store that refuses it is logged once until it accepts one again, and fails nothing. */
 export function syncedProofWriter(
