@@ -82,6 +82,7 @@ failure names the file or object under `cause` and the fix under `hint`. Remove 
 | Work | While the store refuses | After the fix |
 |---|---|---|
 | Replica (`replication.sync`) | every sync fails, the database goes on | the next sync ships what is missing |
+| Snapshot of the replica | each attempt fails, the next ones follow at growing intervals of up to an hour; syncs go on shipping the changes, report the failure and show the note `snapshot-failed` | by itself with the next attempt, whose time the note names, or at once with `replication.snapshot` |
 | Write-ahead log of the database beside a replica | the disk of the database refuses to take it back: it grows with every write, syncs go on shipping, snapshots pause, and the replication shows the note `write-back-failed` | by itself with the next sync, within a minute between syncs |
 | Backup (`backup.run`) | every run fails, the last backup stays | the next run writes a new backup |
 | Image sizes (`images.resume`) | the job stops after a second picture is refused, no attempt is counted, the job names the reason | the next `images.resume` goes on at the first of the two |
@@ -106,8 +107,9 @@ A failure with `retryable: true` (the store is busy or unreachable, or a tempora
 the same work is repeated as it is.
 
 `lastSyncAt` of `replication.readStatus` says up to when the replica holds every change, no more: it goes on while the
-write-ahead log cannot be written back. An alert on `lastSyncAt` therefore reads `notes` as well, `sync-behind` for a
-replica that lacks changes and `write-back-failed` for a disk that needs space. The note names the time up to which
+write-ahead log cannot be written back and while the store takes no snapshot. An alert on `lastSyncAt` therefore reads
+`notes` as well, `sync-behind` for a replica that lacks changes, `write-back-failed` for a disk that needs space and
+`snapshot-failed` for a store that does not take the whole database. Each of the three names the time up to which
 the replica is complete, which is what a start on an empty disk goes back to.
 
 ## Backups and restore
@@ -222,7 +224,8 @@ A running app writes a snapshot into a new generation at least every 24 hours by
 than that needs a look at the server's own status. With the note `sync-behind`, with a `lastSyncAt` that is old or
 null, or when the server does not answer, the sync stands still. With the note `write-back-failed` the disk of the
 database takes no write, mostly because it is full, and snapshots pause: the replica is complete up to the time the
-note names, and a start on an empty disk loses the rest. The note `lock-lost` hides these two, and a server before 7.0
+note names, and a start on an empty disk loses the rest. With the note `snapshot-failed` the store does not take the
+snapshot: the replica is complete as long as `lastSyncAt` goes on. The note `lock-lost` hides these three, and a server before 7.0
 shows them without these codes, if at all, so there `lastSyncAt` and the log tell. Only with a `lastSyncAt` of the last
 minutes and none of these notes is `snapshotSeconds` longer, or does the environments file name another replica prefix.
 

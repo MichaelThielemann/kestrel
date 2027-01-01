@@ -121,13 +121,25 @@ the file cannot be written or the removal fails, every later sync, snapshot, che
 first and fails with `TRANSIENT` before it uploads anything, so no frame is shipped into the generation before
 it while a restore would pick the failed one. Once that is done the next sync ships into the generation before
 it and then takes a new snapshot, whose generation sorts after the failed one, so a tool that goes by the names
-alone takes the right one too; that sync fails while this snapshot cannot be stored, although its changes are
+alone takes the right one too; syncs fail while this snapshot cannot be stored, although their changes are
 in the replica. The snapshot is not taken when it would have gone over the generation of another process.
 While the replica holds no other snapshot, there is nothing to fall back on: the failed one keeps its checksum
 and gets no `abandoned.json`, a start restores it when it has arrived, and it is removed after the next one is
 stored. A process killed while it reads or uploads
 a snapshot leaves the replica as its last sync left it, or with the new generation, whose snapshot holds
 every frame that sync shipped.
+
+A snapshot the store did not take is tried again after a pause, so that a sync every minute does not upload the
+whole database each time. The pause is one minute and doubles with every attempt up to an hour; it is fixed. Every sync
+in between ships its changes, moves `lastSyncAt` on and then fails with `TRANSIENT`, as the one that tried the snapshot
+did. The message and the note `snapshot-failed` of the health name the last cause, the number of attempts and the time
+of the next one, which the details of the error carry as `nextAttemptAt`; the fix is the `hint` of the error and stands
+in the note. `replication.snapshot` does not wait, ends the pause when it succeeds and leaves its end where it was when
+it fails. Attempts that end before the upload, as while the store cannot be listed, do not count, so the first
+sync after the store is back takes the snapshot unless an earlier attempt set a pause that still runs. There is no pause
+where segments do not secure the changes: before the first snapshot of a process, when the write-ahead log does not go
+on where the replica ends, and over the generation of another process that has ended, which is tried with every listing
+for the retention.
 
 A generation is named by a time, then 12 hex digits of the same time in milliseconds, 12 hex digits of
 the time the snapshot was taken in milliseconds and 20 random hex digits (`20260927T101500Z-0192…9f…`),
@@ -279,7 +291,7 @@ the end: `replication/sqlite: the write-ahead log is not written back into the d
 `replication/sqlite: the write-ahead log is written back into the database file again`.
 
 Each hint has a stable code: `restore-prepared`, `restore-applied`, `restore-rejected`, `restore-superseded`,
-`replica-unused`, `superseded-generation`, `empty-start`, `sync-behind`, `write-back-failed`, `other-writer`, `restore-elsewhere`, `database-size`, `local-start`, `lock-check-failed`,
+`replica-unused`, `superseded-generation`, `empty-start`, `sync-behind`, `snapshot-failed`, `write-back-failed`, `other-writer`, `restore-elsewhere`, `database-size`, `local-start`, `lock-check-failed`,
 when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see below). `replication.readStatus`
 returns them as `notes`, a list of `{ code, text }` in the order of the joined `note`, with the facts of the text as
 fields where the type `ReplicationNote` names them; the module exports the codes as `REPLICATION_NOTE_CODES`.

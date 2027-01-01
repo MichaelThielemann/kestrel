@@ -290,7 +290,7 @@ describe("replication/sqlite beside a newer generation of another process", () =
     shared.refuse("/snapshot.db");
     clock.at += 1000;
     expectErr(await app.repl.snapshot(), "TRANSIENT");
-    expect(app.notes()).toEqual([aheadNote(other, own, 5)]);
+    expect(app.notes()).toEqual([expect.objectContaining({ code: "snapshot-failed" }), aheadNote(other, own, 5)]);
   });
 
   it("is noted again when the other process goes on writing after the snapshot of this one", async () => {

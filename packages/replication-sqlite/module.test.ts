@@ -1958,6 +1958,7 @@ describe("replication/sqlite readStatus notes", () => {
       "restore-prepared",
       "restore-rejected",
       "restore-superseded",
+      "snapshot-failed",
       "superseded-generation",
       "sync-behind",
       "wal-lost",

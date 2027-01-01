@@ -6133,6 +6133,63 @@
                       "code": {
                         "type": "string",
                         "enum": [
+                          "snapshot-failed"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "since": {
+                        "type": "number"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "storage-access-denied",
+                          "storage-credentials-rejected",
+                          "storage-credentials-expired",
+                          "storage-full",
+                          "storage-name-too-long",
+                          "storage-read-only",
+                          "storage-unreachable",
+                          "storage-missing",
+                          "storage-misconfigured",
+                          "storage-unsupported",
+                          "storage-busy",
+                          "storage-io-failed",
+                          "storage-damaged",
+                          "storage-unknown"
+                        ]
+                      },
+                      "attempts": {
+                        "type": "number"
+                      },
+                      "nextAttemptAt": {
+                        "type": "number"
+                      },
+                      "shippedUntil": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text",
+                      "since",
+                      "reason",
+                      "attempts",
+                      "nextAttemptAt",
+                      "shippedUntil"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
                           "restore-prepared"
                         ]
                       },
@@ -50894,6 +50951,63 @@
                           "reason",
                           "failing",
                           "walBytes",
+                          "shippedUntil"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "snapshot-failed"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "storage-access-denied",
+                              "storage-credentials-rejected",
+                              "storage-credentials-expired",
+                              "storage-full",
+                              "storage-name-too-long",
+                              "storage-read-only",
+                              "storage-unreachable",
+                              "storage-missing",
+                              "storage-misconfigured",
+                              "storage-unsupported",
+                              "storage-busy",
+                              "storage-io-failed",
+                              "storage-damaged",
+                              "storage-unknown"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "number"
+                          },
+                          "nextAttemptAt": {
+                            "type": "number"
+                          },
+                          "shippedUntil": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text",
+                          "since",
+                          "reason",
+                          "attempts",
+                          "nextAttemptAt",
                           "shippedUntil"
                         ]
                       },

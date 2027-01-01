@@ -41,7 +41,8 @@ function staleMessage({
     fixedText`${measured}${literal(configured ? `, over app.replicaMaxAgeHours (${limit})` : "")} while the app runs; the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):`,
     fixedText`  note sync-behind, lastSyncAt old or null also without a note, or no answer from the server: the sync stands still, and a start on an empty disk loses what was written since; fix the last error that the note or the log of the app names`,
     fixedText`  note write-back-failed, also beside sync-behind: snapshots pause, and the replica is complete only up to the time the note names, so a start on an empty disk loses the rest; free space on the disk of the database, or fix the reason the note names`,
-    fixedText`  note lock-lost, which hides these two, or a server before 7.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell whether the replica lacks something`,
+    fixedText`  note snapshot-failed: the store does not take the snapshot, and the replica is complete as long as lastSyncAt goes on; do what the note names, then wait for its next attempt or call replication.snapshot`,
+    fixedText`  note lock-lost, which hides these three, or a server before 7.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell whether the replica lacks something`,
     fixedText`  lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above ${limit} h, or app.replicaPrefix (${literal(replicaPrefix)}) is not the prefix the app writes to; only then raise app.replicaMaxAgeHours or correct app.replicaPrefix`,
     ...(configured
       ? []
@@ -55,7 +56,7 @@ function staleMessage({
  * Judges the age of the newest generation (`generation`, last written at `lastFrameAt`) against `now`. A running app
  * writes a snapshot into a new generation at least once per `snapshotSeconds`, so a newest generation older than the
  * limit means that its sync stands still, that its snapshots pause because the disk of the database takes no
- * write, or that the limit or the replica prefix does not fit the app. The object store alone does not tell these
+ * write, that the store does not take them, or that the limit or the replica prefix does not fit the app. The object store alone does not tell these
  * apart, so the message names each with its sign in the server's status; only a recent `lastSyncAt` without a note
  * speaks for the limit or the prefix. Without `app.replicaMaxAgeHours` the limit is {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
  */

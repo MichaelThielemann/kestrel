@@ -395,6 +395,30 @@ describe("replication/sqlite: a replica that holds a failed commit", () => {
     expect(await run.restored()).toEqual(run.live());
   });
 
+  it("gets a new generation in the next sync also while a snapshot that failed waits for its next attempt", async () => {
+    const run = setup();
+    const repl = run.start();
+    expectOk(await repl.sync());
+    run.add(3, "before");
+    const refusal = storageFailure(
+      "blobstore/fs: could not write the file",
+      Object.assign(new Error("full"), { code: "ENOSPC" }),
+    );
+    run.state.put = (key) => (key.endsWith("/snapshot.db") ? refusal : null);
+    expectErr(await repl.snapshot(), "TRANSIENT");
+    const { asCommitted, before } = run.failCommit();
+    run.writeIndex(asCommitted);
+    expectErr(await repl.sync(), "TRANSIENT");
+    expect(repl.notes().map((note) => note.code)).toEqual(["snapshot-failed"]);
+    run.writeIndex(before);
+    run.add(20, "after");
+    expectErr(await repl.sync(), "TRANSIENT");
+    expect(repl.notes()).toEqual([]);
+    run.state.put = () => null;
+    expectOk(await repl.sync());
+    expect(await run.restored()).toEqual(run.live());
+  });
+
   it("gets a new generation from a stop", async () => {
     const run = await shippedFailedCommit();
     run.add(20, "after");

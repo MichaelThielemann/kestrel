@@ -67,6 +67,7 @@ import {
   type ReplicaListing,
 } from "./listing.ts";
 import { emptyWalHeader } from "./walHeader.ts";
+import { createSnapshotRetry } from "./snapshotRetry.ts";
 import { SYNCED_PROOF_MS, syncedProofWriter } from "./syncedProof.ts";
 import { watchSyncLag } from "./syncLag.ts";
 import { measuredBytes, watchWriteBack, WriteBackError } from "./writeBack.ts";
@@ -142,6 +143,7 @@ export {
   type ReplicationNoteCode,
   type RestorePreparedNote,
   type RestoreStartNote,
+  type SnapshotFailedNote,
   type WriteBackFailedNote,
 } from "./noteCodes.ts";
 
@@ -149,7 +151,7 @@ export interface Status {
   generation: string | null;
   lineage: number;
   shippedFrames: number;
-  /** Everything committed before this time is in the replica, in epoch milliseconds; null before the first sync of the process that succeeded. A sync counts once it shipped every change, also when the write-ahead log could not be written back into the database file; read the notes beside it. */
+  /** Everything committed before this time is in the replica, in epoch milliseconds; null before the first sync of the process that succeeded. A sync counts once it shipped every change, also when the write-ahead log could not be written back into the database file or the store did not take a snapshot; read the notes beside it. */
   lastSyncAt: number | null;
   lastSnapshotAt: number | null;
   lastCheckpointAt: number | null;
@@ -586,6 +588,9 @@ export function createReplicationSqlite(
 
   let current: { run: { started: boolean }; result: ReturnType<typeof runSync> } | null = null;
   const prove = syncedProofWriter(blobs, logger);
+  const snapshotRetry = createSnapshotRetry(now, () => lastSyncAt);
+  const snapshotDue = (at: number): boolean =>
+    lastSnapshotAt !== null && at - lastSnapshotAt >= config.snapshotSeconds * 1000;
   const syncLag = watchSyncLag({
     logger,
     now,
@@ -810,6 +815,8 @@ export function createReplicationSqlite(
       if (isErr(put)) {
         const markers = [originKey, namedKey].filter((key) => key !== null);
         const refused = !isErr(summed) && wroteNothing(put.error);
+        const again = snapshotOwed || snapshotDue(now()) || (!refused && !isErr(summed));
+        if (generation !== null && over === undefined && again) snapshotRetry.failed(put.error, image.byteLength);
         if (refused && namedKey === null) return put;
         if (refused || isErr(summed)) {
           for (const key of [checksumKey(snapshotKey), ...markers]) if (isErr(await blobs.remove(key))) break;
@@ -820,13 +827,14 @@ export function createReplicationSqlite(
           return put;
         }
         unanswered = { generation: gen, snapshot: snapshotKey, markers };
-        snapshotOwed = over === undefined;
+        snapshotOwed ||= over === undefined;
         await abandonUnanswered();
         return put;
       }
       if (placedRestore) unacknowledged.push(gen);
       generation = gen;
       snapshotOwed = false;
+      snapshotRetry.clear();
       others.started(gen, passed);
       superseded = named;
       seq = 0;
@@ -846,6 +854,7 @@ export function createReplicationSqlite(
     const error = diverged(cursor);
     logWarn(logger, error.message, { generation, ...errorData(error) });
     generation = null;
+    snapshotRetry.clear();
     const snap = await answered(
       "replication/sqlite: could not start a new generation, so the changes since the last sync are not in the replica",
       takeSnapshot,
@@ -1270,16 +1279,16 @@ export function createReplicationSqlite(
       shippedBytes += result.value.bytes;
       frames += result.value.frames;
     }
-    const snapshotDue = lastSnapshotAt !== null && t - lastSnapshotAt >= config.snapshotSeconds * 1000;
-    if (written && !stopping && snapshotDue) {
-      const snap = await takeSnapshot().catch(skippedSnapshot);
-      if (isErr(snap)) return snap;
-      written = snap.value !== null;
-    } else if (written && !stopping && snapshotOwed) {
-      const snap = await takeSnapshot(undefined, unlessOvertaken).catch(skippedSnapshot);
+    const overdue = snapshotDue(t);
+    if (!overdue && !snapshotOwed) snapshotRetry.clear();
+    else if (written && !stopping && !snapshotRetry.waiting()) {
+      const snap = await takeSnapshot(undefined, overdue ? undefined : unlessOvertaken).catch(skippedSnapshot);
       if (!isErr(snap)) written = snap.value !== null;
-      else if (snap.error === "overtaken") snapshotOwed = false;
-      else return err(snap.error);
+      else if (snap.error === "overtaken") {
+        snapshotOwed = false;
+        snapshotRetry.clear();
+      } else if (snapshotRetry.error()?.cause !== snap.error) return err(snap.error);
+      else if (unanswered !== null) return err(snapshotRetry.error() ?? snap.error);
     }
     const pruned: Awaited<ReturnType<typeof prune>> = stopping ? ok({ removed: 0, due: null }) : await prune();
     if (isErr(pruned)) return pruned;
@@ -1294,6 +1303,8 @@ export function createReplicationSqlite(
     if (config.databaseSizeNoteBytes !== undefined) databaseBytes = measuredBytes(file) ?? databaseBytes;
     syncLag.check();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
+    const unstored = snapshotRetry.error();
+    if (unstored !== null) return err(unstored);
     const proves =
       options.placedRestore !== undefined &&
       now() - startedAt < SYNCED_PROOF_MS &&
@@ -1422,6 +1433,8 @@ export function createReplicationSqlite(
     if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
     const behind = syncLag.behind();
     if (behind !== null) found.push({ code: "sync-behind", text: behind });
+    const unstored = snapshotRetry.note();
+    if (unstored !== null) found.push(unstored);
     const unwritten = lost === null ? writeBack.note(startedAt, lastSyncError?.message ?? null) : null;
     if (unwritten !== null) found.push(unwritten);
     const other = others.note();

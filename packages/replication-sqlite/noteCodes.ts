@@ -22,6 +22,8 @@ export const REPLICATION_NOTE_CODES = {
   "sync-behind": "no sync has succeeded for several sync intervals",
   "write-back-failed":
     "the write-ahead log could not be written back into the database file, so it grows, and no snapshot is taken while that fails; syncs still ship every change",
+  "snapshot-failed":
+    "the store did not take the last snapshot, which is tried again at growing intervals; syncs still ship every change",
   "other-writer": "another process writes into the same replica",
   "restore-elsewhere":
     "another process writes into the same replica, and a listing showed origin.json, which marks a placed restore, in a generation newer than the one this process had then; the replica does not say which of the two processes is to go on",
@@ -48,6 +50,22 @@ export interface WriteBackFailedNote {
   failing: boolean;
   /** The size of the `-wal` file after the last attempt. */
   walBytes: number;
+  /** The time up to which the replica holds every change; null before the first sync of the process that succeeded. */
+  shippedUntil: number | null;
+}
+
+/** The note from a snapshot the store did not take until one is stored. Times are epoch milliseconds. */
+export interface SnapshotFailedNote {
+  code: "snapshot-failed";
+  text: string;
+  /** When the first attempt failed. */
+  since: number;
+  /** Why the last attempt failed. */
+  reason: StorageReason;
+  /** How many attempts failed since. */
+  attempts: number;
+  /** The first sync after this time tries again; `replication.snapshot` does not wait for it. */
+  nextAttemptAt: number;
   /** The time up to which the replica holds every change; null before the first sync of the process that succeeded. */
   shippedUntil: number | null;
 }
@@ -109,6 +127,7 @@ export type RestoreStartNote = RestoreFacts & { text: string };
 
 type NoteWithFacts =
   | WriteBackFailedNote
+  | SnapshotFailedNote
   | RestorePreparedNote
   | ReplicaUnusedNote
   | ReplicaUncheckedNote
@@ -138,6 +157,15 @@ const FACTS: Record<NoteWithFacts["code"], ReadonlyArray<Record<string, object>>
       reason: { type: "string", enum: Object.keys(STORAGE_REASONS) },
       failing: { type: "boolean" },
       walBytes: NUMBER,
+      shippedUntil: NUMBER_OR_NULL,
+    },
+  ],
+  "snapshot-failed": [
+    {
+      since: NUMBER,
+      reason: { type: "string", enum: Object.keys(STORAGE_REASONS) },
+      attempts: NUMBER,
+      nextAttemptAt: NUMBER,
       shippedUntil: NUMBER_OR_NULL,
     },
   ],

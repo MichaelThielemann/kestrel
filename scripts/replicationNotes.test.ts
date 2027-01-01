@@ -4,6 +4,7 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "../packages/contracts/src/blobstore.ts";
 import { databaseLossState } from "../packages/contracts/src/helpers/database-file.ts";
+import { storageFailure } from "../packages/contracts/src/helpers/storage-reason.ts";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { definePipeline } from "../packages/core/src/definePipeline.ts";
 import type { Deps } from "../packages/core/src/defineModule.ts";
@@ -377,6 +378,31 @@ describe("the facts of the replication notes", () => {
     ]);
   });
 
+  it("snapshot-failed passes the schema with its reason, its attempts and its times", async () => {
+    const { dir, file } = folder();
+    database(file);
+    const { blobs } = memory();
+    const app = await boot(dir, file, blobs);
+    await app.run("replication.sync");
+    const put = blobs.put.bind(blobs);
+    blobs.put = async (key, ...rest) =>
+      key.endsWith("/snapshot.db")
+        ? err(storageFailure("upload", Object.assign(new Error("full"), { code: "ENOSPC" })))
+        : put(key, ...rest);
+    await expect(app.run("replication.snapshot")).rejects.toThrow("no space left");
+    expect((await app.status()).notes).toEqual([
+      {
+        code: "snapshot-failed",
+        text: expect.stringContaining("no space left") as unknown,
+        reason: "storage-full",
+        attempts: 1,
+        since: expect.any(Number) as unknown,
+        nextAttemptAt: expect.any(Number) as unknown,
+        shippedUntil: expect.any(Number) as unknown,
+      },
+    ]);
+  });
+
   it("the schema refuses a note without the facts of its code", async () => {
     const { dir, file } = folder();
     database(file);
@@ -396,6 +422,7 @@ describe("the facts of the replication notes", () => {
       "restore-prepared",
       "restore-rejected",
       "restore-superseded",
+      "snapshot-failed",
       "superseded-generation",
       "write-back-failed",
     ];

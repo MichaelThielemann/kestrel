@@ -108,18 +108,21 @@ describe("backup create of a running app whose replica is stale", () => {
     expect(created.stderr).toContain(
       "the server's own status tells the cause (replication.readStatus, the health route, the system page of an admin):",
     );
-    const [standing, paused, unshown, setting] = causesOf(created.stderr);
+    const [standing, paused, untaken, unshown, setting] = causesOf(created.stderr);
     expect(standing).toMatch(
       /note sync-behind, lastSyncAt old or null also without a note, or no answer from the server: the sync stands still, and a start on an empty disk loses what was written since/,
     );
     expect(paused).toMatch(
       /note write-back-failed, also beside sync-behind: snapshots pause.*complete only up to the time the note names, .*a start on an empty disk loses the rest.*free space/,
     );
+    expect(untaken).toMatch(
+      /note snapshot-failed: the store does not take the snapshot, and the replica is complete as long as lastSyncAt goes on; do what the note names/,
+    );
     expect(setting).toMatch(
       /lastSyncAt a few minutes old and none of these notes: the app's snapshotSeconds is above 12 h, or app\.replicaPrefix \(database\/\) is not the prefix the app writes to; only then raise app\.replicaMaxAgeHours or correct app\.replicaPrefix/,
     );
     expect(unshown).toMatch(
-      /note lock-lost, which hides these two, or a server before 7\.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell/,
+      /note lock-lost, which hides these three, or a server before 7\.0, which shows them without these codes, if at all: lastSyncAt and the log of the app tell/,
     );
     expect(created.stderr).not.toContain("nothing is lost");
     expect(created.stderr).not.toContain("has stopped");
@@ -140,7 +143,7 @@ describe("backup create of a running app whose replica is stale", () => {
     s.shift(30 * HOUR);
     const clock = (): number => Date.now() + 30 * HOUR;
     const [created, checked] = [await s.backup(), await s.h.run(["status"], { clock })];
-    expect(causesOf(created.stderr)).toHaveLength(5);
+    expect(causesOf(created.stderr)).toHaveLength(6);
     expect(causesOf(checked.stderr)).toEqual(causesOf(created.stderr));
     expect(checked.stderr).not.toContain("stopped");
   });

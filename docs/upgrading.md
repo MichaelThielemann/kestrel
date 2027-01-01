@@ -1639,6 +1639,10 @@ every change; only the write-ahead log cannot be written back into the database 
 on failed syncs does not notice that any more. Let it read `notes` as well: `write-back-failed` for a disk that needs
 space, `sync-behind` for a replica that lacks changes.
 
+It also goes on while the store does not take a snapshot. 7.0 tries such a snapshot again at growing intervals of up to
+an hour, where 6.x uploaded the whole database with every sync. The syncs still fail until it is stored, and the note is
+`snapshot-failed`.
+
 ### replication-sqlite: `siteId` is required
 
 The config of `replication-sqlite` needs `siteId` from 7.0; a start without it fails with `invalid-module-config`.

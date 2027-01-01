@@ -90,6 +90,7 @@ describe("a snapshot whose first upload was stored and lost its answer", () => {
         app.exec(
           `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${rows}) INSERT INTO t (v) SELECT 'row ' || i FROM n`,
         );
+      let passed = 0;
       const replication = createReplicationSqlite(
         {
           file,
@@ -101,6 +102,7 @@ describe("a snapshot whose first upload was stored and lost its answer", () => {
           restoreOnStart: true,
         },
         store,
+        () => Date.now() + passed,
       );
       cleanups.push(() => replication.close());
       insert(50);
@@ -110,6 +112,7 @@ describe("a snapshot whose first upload was stored and lost its answer", () => {
       expectErr(await replication.snapshot(), "TRANSIENT");
       expect(state.snapshotPuts).toBe(2);
       state.losing = false;
+      passed = 60_000;
       insert(500);
       expectOk(await replication.sync());
 

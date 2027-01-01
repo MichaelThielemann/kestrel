@@ -1535,6 +1535,7 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect(keys("/sealed.json")).toEqual([]);
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation: first, ...atSnapshot, check: "ok" });
     unreachable = false;
+    l.clock.advance(60_000);
     const next = expectOk(await repl.sync()).generation;
     expect(next > (orphan ?? "")).toBe(true);
     expect(segments().length).toBeGreaterThan(shipped.length);

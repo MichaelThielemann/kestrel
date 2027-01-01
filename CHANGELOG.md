@@ -3323,6 +3323,11 @@ section and later are checked against the rule reference.
   A restore or an update names the generation it places after every one in the replica, also one
   whose snapshot the store may still finish, and refuses, naming it, when that one is stamped more than 30 s after the
   store's time. `promotionName` takes the listing of the new `stableNames`.
+- `replication-sqlite`: a snapshot the store does not take is tried again at growing intervals of up to an hour, and at
+  once by `replication.snapshot`. Until now every sync uploaded the whole database again. The syncs in between ship their
+  changes, move `lastSyncAt` on and report the failure with the time of the next attempt (`details.nextAttemptAt`) until
+  the snapshot is stored. The new note `snapshot-failed` in the health and in `notes` of `replication.readStatus` has the
+  fields `since`, `reason`, `attempts`, `nextAttemptAt` and `shippedUntil`.
 - `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
   marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
 - `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, no longer leave a backup

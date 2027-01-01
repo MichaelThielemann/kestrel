@@ -176,7 +176,7 @@ describe("replication/sqlite snapshot upload that failed without an answer", () 
     const first = expectOk(await s.repl.sync()).generation;
     s.shared.holdBack("/snapshot.db");
     for (const value of ["second", "third", "fourth"]) {
-      s.clock.t += MINUTE;
+      s.clock.t += 2 * MINUTE;
       s.save(value);
       if (value === "second") expectErr(await s.repl.snapshot(), "TRANSIENT");
       else expectErr(await s.repl.sync(), "TRANSIENT");
@@ -428,6 +428,7 @@ describe("replication/sqlite retention beside a generation without a snapshot", 
     s.shared.holdBack("/snapshot.db");
     expectErr(await s.repl.snapshot(), "TRANSIENT");
     s.shared.answer();
+    s.clock.t += MINUTE;
     expectOk(await s.repl.sync());
     expect(await s.shared.keys("/abandoned.json")).toHaveLength(1);
     for (let hour = 0; hour < 76; hour++) {
@@ -584,7 +585,7 @@ describe("replication/sqlite restore to a time beside a snapshot that was given 
     expectErr(await s.repl.sync(), "TRANSIENT");
     const wanted = s.clock.t;
     s.shared.answer();
-    s.clock.t += MINUTE;
+    s.clock.t += 2 * MINUTE;
     s.save("fourth");
     expectOk(await s.repl.sync());
     await s.shared.arrive();
