@@ -76,9 +76,11 @@ export const TRANSFER_ENTRY_REASONS = {
   conflict: "the entry collides with a stored one, and the check named no reason",
   changed: "the site holds the entry with other content, and the import does not write over it",
   "changed-since-check":
-    "somebody changed or deleted the stored document or account after the check, so the import leaves it alone",
+    "somebody changed or deleted the stored document or account after the check, so the import leaves it alone; check the file again to compare it with what is stored now",
   "version-not-noted":
-    "the check noted no version of the stored document or no state of the stored account, so nobody can tell whether it was changed since, and the import leaves it alone",
+    "the check noted no version of the stored document or no state of the stored account, so nobody can tell whether it was changed since, and the import leaves it alone; check the file again to compare it with what is stored now",
+  "same-account":
+    "another entry of the file stands for the same stored account, and the import has already changed the account with that one; keep one entry per account in the file and check it again",
   "not-checked": "the check pass has no result for the entry",
   "broken-reference":
     "a ref field, link or media id in the entry points at something neither the file nor the site holds, and includeBroken is off",

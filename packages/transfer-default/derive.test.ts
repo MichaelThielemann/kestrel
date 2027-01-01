@@ -150,15 +150,16 @@ describe("deriveTransferPipelines", () => {
         "transfer.loadEntry:load",
         { atomic: ["project.lock", ...group.atomic, "project.audit"] },
       ]);
-      const unheld = derive("project.changeUser");
-      expect(unheld.pipelines).toEqual([]);
-      expect(unheld.refused).toEqual([
-        {
-          pipeline: "load",
-          message:
-            'the save pipeline "save" runs none of authn.updateUser, authn.activateUser, authn.deactivateUser, so an import could write over an account that somebody changed after the check',
-        },
-      ]);
+      const others = ["authn.updateUser", "authn.activateUser", "authn.deactivateUser"].filter((step) => step !== own);
+      for (const unheld of [derive("project.changeUser"), derive("project.changeUser", { atomic: others })]) {
+        expect(unheld.pipelines).toEqual([]);
+        expect(unheld.refused).toEqual([
+          {
+            pipeline: "load",
+            message: `the save pipeline "save" does not run ${own}, so an import could write over an account that somebody changed after the check; run ${own} in it, or remove the route "load"`,
+          },
+        ]);
+      }
     },
   );
 

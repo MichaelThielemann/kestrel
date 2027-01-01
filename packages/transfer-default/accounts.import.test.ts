@@ -28,6 +28,7 @@ import { ENTRIES, ENTRIES_SCHEMA, type EntryRow } from "./store.ts";
 const CLARA = "0d0d0d0d-0000-4000-8000-00000000000d";
 const AGAIN = "0e0e0e0e-0000-4000-8000-00000000000e";
 const SINCE = "skipped: changed-since-check";
+const SAME = "skipped: same-account";
 const NOT_NOTED = "skipped: version-not-noted";
 
 type Point = "beforeUpdate" | "afterUpdate" | "beforeSwitch" | "afterSwitch";
@@ -210,16 +211,23 @@ async function outcomes(id: string): Promise<string[]> {
   return items.map(({ outcome, reason }) => (outcome === "skipped" ? `${outcome}: ${reason}` : String(outcome)));
 }
 
-async function checked(user: { id?: string; roles?: string[]; active?: boolean }) {
-  const entry = { id: CLARA, username: "clara", roles: ["editor"], active: true, ...user };
+interface FileUser {
+  id?: string;
+  username?: string;
+  roles?: string[];
+  active?: boolean;
+}
+
+async function checked(...given: FileUser[]) {
+  const users = given.map((user) => ({ id: CLARA, username: "clara", roles: ["editor"], active: true, ...user }));
   const manifest = {
     format: "kestrel-transfer",
     formatVersion: 1,
     kestrelVersion: "6.1.0",
     createdAt: "2026-12-01T10:00:00.000Z",
-    areas: { users: { count: 1 } },
+    areas: { users: { count: users.length } },
   };
-  const data = new TextEncoder().encode(JSON.stringify({ manifest, content: {}, media: [], users: [entry] }));
+  const data = new TextEncoder().encode(JSON.stringify({ manifest, content: {}, media: [], users }));
   const body = { size: data.length, sha256: createHash("sha256").update(data).digest("hex") };
   const id = String((await ask("createUpload", { body })).id);
   const files = [{ field: "file", filename: "site.json", contentType: "application/json", data }];
@@ -311,6 +319,31 @@ describe("an account that somebody changes between the check and the start of an
     expect(entry).not.toMatch(/created|updated/);
     expect(await stored(id)).toMatchObject({ roles: ["editor"], active: true });
     expect(await stored(CLARA)).toBeNull();
+  });
+});
+
+describe("two entries of a file that stand for the same stored account", () => {
+  const both = () =>
+    checked(
+      { id: clara, username: "clara-by-id", roles: ["editor"], active: true },
+      { id: AGAIN, username: "clara", roles: ["owner"], active: false },
+    );
+
+  it("change it once, and the other one names the import as the cause, not somebody else", async () => {
+    const job = await both();
+    expect([...(await job.start())].sort()).toEqual([SAME, SAME, "updated", "updated"]);
+    const { roles, active } = (await stored()) ?? {};
+    expect([
+      [["editor"], true],
+      [["owner"], false],
+    ]).toContainEqual([roles, active]);
+  });
+
+  it("are both left alone as changed when somebody changed the account after the check", async () => {
+    const job = await both();
+    await change({ roles: [] });
+    expect(await job.start()).toEqual([SINCE, SINCE, SINCE, SINCE]);
+    expect(await stored()).toMatchObject({ roles: [], active: true });
   });
 });
 

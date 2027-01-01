@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -313,7 +314,8 @@ describe("the steps that change the stored account of an imported entry", () => 
   async function changeAs(
     step: (typeof STEPS)[number],
     between: (instance: AuthnMulti, anna: PublicUser) => Promise<unknown> = async () => undefined,
-    held = true,
+    expected: (instance: AuthnMulti, compared: string | undefined) => Promise<string | undefined> = async (_, state) =>
+      state,
   ) {
     const instance = await setUp();
     const anna = await created(instance, "anna", ["editor"]);
@@ -335,7 +337,8 @@ describe("the steps that change the stored account of an imported entry", () => 
           "check.load": async (ctx: Context) => {
             await between(instance, anna);
             states.push(ctx.accountState);
-            return ok({ ...ctx, ...(held ? { expectedAccountState: ctx.accountState } : {}) });
+            const expectedAccountState = await expected(instance, ctx.accountState);
+            return ok({ ...ctx, ...(expectedAccountState === undefined ? {} : { expectedAccountState }) });
           },
           "check.see": async (ctx: Context) => {
             states.push(ctx.accountState);
@@ -345,7 +348,7 @@ describe("the steps that change the stored account of an imported entry", () => 
         writes: { "check.load": ["expectedAccountState?"] },
       },
     );
-    return { answer, states, stored: expectOk(await instance.getUser(anna.id)) };
+    return { answer, states, stored: expectOk(await instance.getUser(anna.id)), instance };
   }
 
   it.each([
@@ -372,6 +375,25 @@ describe("the steps that change the stored account of an imported entry", () => 
     },
   );
 
+  it("authn.updateImportedUser refuses the state of another account for the one params.id names, and changes neither", async () => {
+    provesObjectBinding("authn/multi", "updateImportedUser");
+    let berta = "";
+    const { answer, states, stored, instance } = await changeAs(
+      "authn.updateImportedUser",
+      async (authn) => {
+        berta = (await created(authn, "berta", ["editor"])).id;
+      },
+      async (authn) => {
+        const planned = expectOk(await authn.planImport({ id: berta, username: "berta", roles: ["editor"] }));
+        return planned.accountState;
+      },
+    );
+    expect(answer).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "account-changed" } });
+    expect(states).toHaveLength(1);
+    expect(stored).toMatchObject({ username: "anna", roles: ["editor"], active: true });
+    expect(expectOk(await instance.getUser(berta))).toMatchObject({ username: "berta", roles: ["editor"] });
+  });
+
   it.each(STEPS)("%s says the same of an account that is gone", async (step) => {
     const { answer, stored } = await changeAs(step, (instance, { id }) => instance.deleteUser(id));
     expect(answer).toMatchObject({ status: 409, details: { reason: "account-changed" } });
@@ -379,7 +401,7 @@ describe("the steps that change the stored account of an imported entry", () => 
   });
 
   it.each(STEPS)("%s changes nothing without an expected state", async (step) => {
-    const { answer, states, stored } = await changeAs(step, undefined, false);
+    const { answer, states, stored } = await changeAs(step, undefined, async () => undefined);
     expect(answer).toMatchObject({ status: 500, code: "INTERNAL" });
     expect(states).toHaveLength(1);
     expect(stored).toMatchObject({ roles: ["editor"], active: step !== "authn.activateImportedUser" });

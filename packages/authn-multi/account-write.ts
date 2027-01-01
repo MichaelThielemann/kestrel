@@ -27,7 +27,7 @@ export function accountState({ id, username, roles, active, createdAt }: PublicU
 function accountChanged(id: string): AuthnMultiError {
   return failure(
     "CONFLICT",
-    `authn/multi: user ${id} was changed or deleted since the state this write is held to was read, so nothing was written`,
+    `authn/multi: user ${id} is not in the state this change expects: it was changed or deleted meanwhile, so nothing was written`,
     {
       details: { reason: ACCOUNT_CHANGED satisfies AuthnReason },
       hint: "read the account again and repeat the change if it is still wanted",

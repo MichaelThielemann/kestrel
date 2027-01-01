@@ -9,22 +9,27 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { DeclaredEntry } from "./declaredData.ts";
 import type { RouteKind } from "./derive.ts";
 import { comparedWith } from "./rejudge.ts";
-import { ENTRIES, JOBS, NOTHING_STORED, type EntryRow, type JobRow } from "./store.ts";
+import { CHANGED_BY_ANOTHER_ENTRY, ENTRIES, JOBS, NOTHING_STORED, type EntryRow, type JobRow } from "./store.ts";
 
 const CORRECTED = "corrected";
 const CHANGED_SINCE = "changed-since-check";
 const NOT_NOTED = "version-not-noted";
+const SAME_ACCOUNT = "same-account";
 
 /**
  * The reasons of an entry that leaves its stored document or account alone right before the write: it is another version than
- * the check compared with, or no version was noted, as in a job that an older release checked.
+ * the check compared with, no version was noted, as in a job that an older release checked, or another entry of the file has
+ * changed the same account.
  */
-export const LEFT_ALONE: readonly string[] = [CHANGED_SINCE, NOT_NOTED];
+export const LEFT_ALONE: readonly string[] = [CHANGED_SINCE, NOT_NOTED, SAME_ACCOUNT];
 
-function leftAlone(row: Pick<EntryRow, "pass">, noted = true): Partial<EntryRow> {
+function leftAlone(
+  row: Pick<EntryRow, "pass">,
+  reason: typeof CHANGED_SINCE | typeof NOT_NOTED | typeof SAME_ACCOUNT,
+): Partial<EntryRow> {
   return {
     state: "settled",
-    ...(noted ? { reason: CHANGED_SINCE } : { reason: NOT_NOTED }),
+    reason,
     failure: null,
     ...(row.pass === "relink" ? {} : { outcome: "skipped" as const }),
   };
@@ -80,7 +85,8 @@ interface Stores {
 
 function accountSince(row: EntryRow, kind: RouteKind, noted: string | null): Since {
   if (kind === "user") return {};
-  return noted === null ? { ends: leftAlone(row, false) } : { account: noted };
+  if (noted === null) return { ends: leftAlone(row, NOT_NOTED) };
+  return noted === CHANGED_BY_ANOTHER_ENTRY ? { ends: leftAlone(row, SAME_ACCOUNT) } : { account: noted };
 }
 
 async function documentSince(
@@ -97,7 +103,7 @@ async function documentSince(
   if (isErr(fresh)) return fresh;
   const storedAt = fresh.value?.storedAt ?? null;
   const isNoted = deepEqual(inFile ?? null, row.check?.undeclaredInFile ?? null);
-  const ends = leftAlone(row, storedAt !== null);
+  const ends = leftAlone(row, storedAt !== null ? CHANGED_SINCE : NOT_NOTED);
   if (document === null)
     return ok(!single ? {} : isNoted ? { query: { expectedUpdatedAt: NOTHING_STORED } } : { ends });
   if (storedAt !== null && document.updatedAt <= storedAt) return ok({ query: { expectedUpdatedAt: storedAt } });
@@ -131,7 +137,8 @@ async function documentSince(
  * no version was noted and the document otherwise holds what the import wrote, with the new `ids` of its references.
  *
  * The entry of a user who is stored, and the one of their active flag, are held to the state noted with `user`, the entry
- * of the user: the write itself compares it and is not made in any other one. Without a noted state they are left alone.
+ * of the user: the write itself compares it and is not made in any other one. Without a noted state, and once
+ * another entry of the file has changed the account, they are left alone.
  *
  * A check run and an entry that creates what it writes get nothing. Neither does a medium, its texts and its framing: an
  * import writes over no stored medium, and a text or a framing only where none is stored.
@@ -174,12 +181,17 @@ export async function staleEnd(
   maxAttempts: number,
 ): Promise<Result<Partial<EntryRow> | null, KestrelError>> {
   if (row.pass === "check") return ok(null);
-  if (row.area === "users" || row.area === "flag")
-    return ok(event.status === 409 && event.details?.reason === ACCOUNT_CHANGED ? leftAlone(row) : null);
+  if (row.area === "users" || row.area === "flag") {
+    if (event.status !== 409 || event.details?.reason !== ACCOUNT_CHANGED) return ok(null);
+    const { jobId, sourceId } = row;
+    const user = await db.findOne<EntryRow>(ENTRIES, { jobId, area: "users", collection: null, sourceId });
+    if (isErr(user)) return user;
+    return ok(leftAlone(row, user.value?.accountState === CHANGED_BY_ANOTHER_ENTRY ? SAME_ACCOUNT : CHANGED_SINCE));
+  }
   if (row.area !== "content" || event.status !== 409 || event.details?.reason !== "stale") return ok(null);
   const { updatedAt } = event.details;
   const own = typeof updatedAt === "number" && updatedAt <= (row.storedAt ?? NOTHING_STORED);
-  if (!own && row.attempts >= maxAttempts) return ok(leftAlone(row));
+  if (!own && row.attempts >= maxAttempts) return ok(leftAlone(row, CHANGED_SINCE));
   const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
   if (isErr(job)) return job;
   if (job.value?.phase === "cancelled")

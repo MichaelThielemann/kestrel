@@ -857,6 +857,17 @@ back a role somebody took away after the check, and
 `media.importTexts` in place of `media.update` and `images.importFraming` in place of `images.setFraming`, without which an
 import would replace a text or a crop somebody set meanwhile.
 
+### Imports that change accounts with a step of the project
+
+Only for a project with a route of `kind` `updateUser`, `activateUser` or `deactivateUser` in `transfer-default` whose save
+pipeline changes the account with a step of its own. `deriveTransferPipelines` refuses such a route and the server does not
+start, because an import could then write over an account that somebody changed after the check. There are two ways out:
+
+- Run the step of the `kind` in the save pipeline: `authn.updateUser` for `updateUser`, `authn.activateUser` for
+  `activateUser`, `authn.deactivateUser` for `deactivateUser`. A step of the project may stand beside it, but must not write
+  the roles or the active flag itself: an import does not hold that write to the account the check compared.
+- Remove the route. An import then leaves entries that need it out as `no-route`.
+
 ### Uploads of transfer files
 
 Only for a client that calls `transfer.createUpload` itself. When the caller has an upload of the same size and SHA-256

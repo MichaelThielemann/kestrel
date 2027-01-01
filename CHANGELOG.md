@@ -125,7 +125,8 @@ section and later are checked against the rule reference.
   entry of the account and that of its active flag, and when `transfer.retry` ran days later. Whoever may start
   imports could check a file, wait and confirm. An import now changes an account only in the state its check compared, or in
   the one it left itself; the write compares it, also against another process on the same database. Any other account keeps
-  what is stored, and both entries are skipped as `changed-since-check`. A job checked before the update has no such state:
+  what is stored, and both entries are skipped as `changed-since-check`. When two entries of a file match one account, the first
+  one written changes it and the other one is skipped as `same-account`. A job checked before the update has no such state:
   its entries that would change an account are skipped as `version-not-noted`, so check the file again. With 6.1.0, confirm an
   import that overwrites accounts right after its check, and compare the accounts afterwards.
 - `authn-multi`: a user who changed the password at the moment an administrator set another one could keep the account.
@@ -291,10 +292,15 @@ section and later are checked against the rule reference.
   `content.update` and `content.set` of an import pipeline. `media.importTexts` takes the place of `media.update` and
   `images.importFraming` that of `images.setFraming`, and `media.expectTexts` and `images.expectFraming` are left out.
   `authn.updateImportedUser`, `authn.activateImportedUser` and `authn.deactivateImportedUser` take the place of `authn.updateUser`,
-  `authn.activateUser` and `authn.deactivateUser`, each in an atomic group with `transfer.recordAccount` behind it. A route of
-  `kind` `updateUser`, `activateUser` or `deactivateUser` whose save pipeline runs none of these steps is refused. A project that calls `deriveTransferPipelines` changes nothing;
+  `authn.activateUser` and `authn.deactivateUser`, each in an atomic group with `transfer.recordAccount` behind it. A project that calls `deriveTransferPipelines` changes nothing here;
   one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import
   pipelines written by hand.
+  Upgrade rule: none, by hand
+- `transfer-default`: a route that changes a stored account is refused, also by `deriveTransferPipelines`, unless its save pipeline runs the
+  step of its `kind`: `authn.updateUser` for `updateUser`, `authn.activateUser` for `activateUser`, `authn.deactivateUser` for
+  `deactivateUser`. A project whose save pipeline changes the account with a step of its own started with 6.1.0 and no longer
+  starts. Run the `authn.*` step in that save pipeline, or remove the route. See `docs/upgrading.md` § Imports that change
+  accounts with a step of the project.
   Upgrade rule: none, by hand
 - `site-default`: after a change of the routes, `prefixPrimary`, `reservedPaths` or a `liveWhen`, the server answers before the new paths are
   complete, and until then saves and deletes of routed entries, their import and restore, and changes of the mounts are refused with

@@ -12,7 +12,15 @@ import type { FoundRef, ImportCheck } from "@michaelthielemann/kestrel-contracts
 import { declaredData } from "./declaredData.ts";
 import { comparedWith } from "./rejudge.ts";
 import { incomingData, uniqueMatches } from "./rows.ts";
-import { ENTRIES, JOBS, NOTHING_STORED, type EntryCheck, type EntryRow, type JobRow } from "./store.ts";
+import {
+  CHANGED_BY_ANOTHER_ENTRY,
+  ENTRIES,
+  JOBS,
+  NOTHING_STORED,
+  type EntryCheck,
+  type EntryRow,
+  type JobRow,
+} from "./store.ts";
 
 interface Judged {
   storedAt: number | null;
@@ -160,7 +168,8 @@ export function createRecorder({
 
     /**
      * Notes that the run `runId` has left the account of its entry in the state `left`, which the entry of the user and that
-     * of its active flag are held to from then on. Refused for a run that no longer holds its entry, whose write has to be
+     * of its active flag are held to from then on. Every other entry of the job that was judged against the account as it
+     * was before the write is marked with {@link CHANGED_BY_ANOTHER_ENTRY}. Refused for a run that no longer holds its entry, whose write has to be
      * rolled back with it.
      */
     async recordAccount(runId: string, left: unknown): Promise<Result<string, KestrelError>> {
@@ -184,11 +193,19 @@ export function createRecorder({
           ),
         );
       const { jobId, sourceId } = found.value;
-      const moved = await db.updateMany<EntryRow>(
-        ENTRIES,
-        { jobId, area: "users", collection: null, sourceId },
-        { accountState: left },
-      );
+      const user = { jobId, area: "users", collection: null, sourceId } as const;
+      const before = await db.findOne<EntryRow>(ENTRIES, user);
+      if (isErr(before)) return before;
+      const judged = before.value?.accountState ?? left;
+      if (judged !== left) {
+        const marked = await db.updateMany<EntryRow>(
+          ENTRIES,
+          { jobId, area: "users", accountState: judged },
+          { accountState: CHANGED_BY_ANOTHER_ENTRY },
+        );
+        if (isErr(marked)) return marked;
+      }
+      const moved = await db.updateMany<EntryRow>(ENTRIES, user, { accountState: left });
       return isErr(moved) ? moved : ok(left);
     },
   };

@@ -370,7 +370,7 @@ export interface EntryRow extends Document {
   overwrite?: OverwritePlan | null;
   /** The `updatedAt` of the stored document the entry was judged against, {@link NOTHING_STORED} when there was none; every write of the job itself to that document moves it on, so another value in the store is somebody else's change. `null` when no version was noted. */
   storedAt?: number | null;
-  /** On the entry of a user: the state of the stored account the entry was judged against, as `authn.planImport` marks it; every write of the job itself to that account, also by the entry of its active flag, moves it on. `null` when no state was noted. */
+  /** On the entry of a user: the state of the stored account the entry was judged against, as `authn.planImport` marks it; every write of the job itself to that account, also by the entry of its active flag, moves it on. {@link CHANGED_BY_ANOTHER_ENTRY} once an entry of the file that stands for the same account changed it. `null` when no state was noted. */
   accountState?: string | null;
   updatedAt: number;
 }
@@ -403,6 +403,9 @@ export const UNSCHEDULED = { ...UNJUDGED, generation: 0 } as const satisfies Par
 
 /** The version of a document that is not stored, as `content.set` takes it for `expectedUpdatedAt`; older than any stored one. */
 export const NOTHING_STORED = 0;
+
+/** The `accountState` of an entry whose stored account the import has changed with another entry of the file. */
+export const CHANGED_BY_ANOTHER_ENTRY = "another-entry";
 
 /** The members of a new job that only the check pass and the import set. */
 export const UNCHECKED = {

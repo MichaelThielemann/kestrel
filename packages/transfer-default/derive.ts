@@ -130,7 +130,11 @@ const RECORD_WRITE = "transfer.recordWrite";
 const GUARDED_WRITES = new Set(["content.update", "content.set", "content.removeTranslation"]);
 
 const RECORD_ACCOUNT = "transfer.recordAccount";
-const ACCOUNT_KINDS: ReadonlySet<RouteKind> = new Set(["updateUser", "activateUser", "deactivateUser"]);
+const ACCOUNT_KINDS: ReadonlyMap<RouteKind, string> = new Map([
+  ["updateUser", "authn.updateUser"],
+  ["activateUser", "authn.activateUser"],
+  ["deactivateUser", "authn.deactivateUser"],
+]);
 const ACCOUNT_WRITES: ReadonlyMap<string, string> = new Map([
   ["authn.updateUser", "authn.updateImportedUser"],
   ["authn.activateUser", "authn.activateImportedUser"],
@@ -288,7 +292,7 @@ function refuseRequestBound(
  * place of `authn.updateUser`, `authn.activateUser` and `authn.deactivateUser` in a route that changes a stored user, each
  * with `transfer.recordAccount` behind it in one atomic group, so that the import writes a stored user only in the state its
  * check compared, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A route that changes a
- * stored user is refused when its save pipeline runs none of these steps. A check pipeline runs the same prefix, the steps
+ * stored user is refused when its save pipeline does not run the step of its `kind`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`) without `authz.fields`, since a check answers no entry, `redirects.correct` in the place of `redirects.validate`, so that the corrected addresses are compared and the import alone refuses one, the owning module's `planImport` steps, `content.planComplete` for a save pipeline
  * with `content.complete`, and `transfer.recordCheck` with the names of what these steps write. `content.planImport` runs with `completeWhen=true` where neither
@@ -315,18 +319,18 @@ export function deriveTransferPipelines(
       derived.refused.push({ pipeline: route.pipeline, message: `the save pipeline "${route.save}" is not booted` });
       continue;
     }
-    const changesAccount = ACCOUNT_KINDS.has(route.kind);
-    if (changesAccount && !pipelineSteps(save.steps).some((spec) => ACCOUNT_WRITES.has(stepNameOf(spec)))) {
+    const accountWrite = ACCOUNT_KINDS.get(route.kind);
+    if (accountWrite !== undefined && !pipelineSteps(save.steps).some((spec) => stepNameOf(spec) === accountWrite)) {
       derived.refused.push({
         pipeline: route.pipeline,
-        message: `the save pipeline "${route.save}" runs none of ${[...ACCOUNT_WRITES.keys()].join(", ")}, so an import could write over an account that somebody changed after the check`,
+        message: `the save pipeline "${route.save}" does not run ${accountWrite}, so an import could write over an account that somebody changed after the check; run ${accountWrite} in it, or remove the route "${route.pipeline}"`,
       });
       continue;
     }
     const load = `transfer.loadEntry:${route.pipeline}`;
     const written = mapEntries(save.steps, (spec) => substitute(spec));
     const mirrored = afterIdentify(
-      [load, ...(changesAccount ? heldToAccount(written) : written)],
+      [load, ...(accountWrite !== undefined ? heldToAccount(written) : written)],
       remapStep(route, save.steps),
     );
     refuseRequestBound(derived, route.save, mirrored, describe, "an import run");

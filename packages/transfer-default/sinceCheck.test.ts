@@ -379,6 +379,29 @@ describe("the state of the stored account an entry is held to", () => {
     },
   );
 
+  it("is that of no entry any more once another one of the file has changed the account, also while its run is on", async () => {
+    const { db, row } = await stored({ runId: "run", pass: "import", accountState: "checked", ...USER });
+    const ids: string[] = [];
+    for (const other of [
+      { sourceId: "same", accountState: "checked" },
+      { sourceId: "other", accountState: "theirs" },
+    ])
+      ids.push(expectOk(await db.createOne<EntryRow>(ENTRIES, { ...ROW, ...USER, ...other })).id);
+    const recorder = createRecorder({ db, now: () => 9 });
+    expectOk(await recorder.recordAccount("run", "checked"));
+    const states = () => Promise.all(ids.map(async (id) => (await readRow(db, id))?.accountState));
+    expect(await states()).toEqual(["checked", "theirs"]);
+    expectOk(await recorder.recordAccount("run", "written"));
+    expect((await readRow(db, row.id))?.accountState).toBe("written");
+    const marked = (await states())[0];
+    expect(await states()).toEqual([expect.not.stringMatching(/^(checked|written)$/), "theirs"]);
+    const same = { ...LEFT, reason: "same-account" };
+    expect(await look({}, "updateUser", marked)).toEqual({ ends: same });
+    const event = { status: 409, details: { reason: "account-changed" } };
+    for (const area of ["users", "flag"] as const)
+      expect(expectOk(await staleEnd(db, { ...row, area, sourceId: "same" }, event, 5))).toEqual(same);
+  });
+
   it("is noted by the check, and by a write for both entries of the account", async () => {
     const { db, row } = await stored({ runId: "run", pass: "check", claimedAt: 5, ...USER });
     const recorder = createRecorder({ db, now: () => 9 });

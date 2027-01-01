@@ -260,9 +260,13 @@ running import, and for `transfer.retry`. The write itself compares the state (`
 `authn.activateImportedUser` and `authn.deactivateImportedUser`, which the derived pipelines run in place of the steps of the
 save pipelines), and `transfer.recordAccount` notes in the same transaction which state it left, so that the import does not
 take its own writes for a change. A new password is no change. An account without a noted state, as in a job that an older
-release checked, is left alone as `version-not-noted`. Two entries of a file that match the same account change it once: the
-second is left out. A route that changes a stored account needs a save pipeline that runs `authn.updateUser`,
-`authn.activateUser` or `authn.deactivateUser`; `deriveTransferPipelines` refuses any other.
+release checked, is left alone as `version-not-noted`. Two entries of a file can match the same account, one by its
+id and one by its name. The import changes the account with the first it writes; the other one is `skipped` as
+`same-account`, and so is its `flag`. Check the file again to import what was left out.
+
+A route that changes a stored account needs a save pipeline that runs the step of its `kind`: `authn.updateUser` for
+`updateUser`, `authn.activateUser` for `activateUser`, `authn.deactivateUser` for `deactivateUser`.
+`deriveTransferPipelines` refuses any other. Run that step in the save pipeline, or remove the route.
 
 **A stored medium.** An import replaces no stored file, whatever `conflictMode` says: an entry whose id or name in the folder
 is taken is skipped.
@@ -598,8 +602,9 @@ of this list.
 | `invalid` | the check found the entry invalid and named no reason |
 | `conflict` | the entry collides with a stored one, and the check named no reason |
 | `changed` | the site holds the entry with other content, and the import does not write over it |
-| `changed-since-check` | somebody changed or deleted the stored document or account after the check, so the import leaves it alone |
-| `version-not-noted` | the check noted no version of the stored document or no state of the stored account, so nobody can tell whether it was changed since, and the import leaves it alone |
+| `changed-since-check` | somebody changed or deleted the stored document or account after the check, so the import leaves it alone; check the file again to compare it with what is stored now |
+| `version-not-noted` | the check noted no version of the stored document or no state of the stored account, so nobody can tell whether it was changed since, and the import leaves it alone; check the file again to compare it with what is stored now |
+| `same-account` | another entry of the file stands for the same stored account, and the import has already changed the account with that one; keep one entry per account in the file and check it again |
 | `not-checked` | the check pass has no result for the entry |
 | `broken-reference` | a link or media id in the entry points at nothing, and includeBroken is off |
 | `hidden-blocks` | the stored document has hidden blocks the file lacks, and removeHiddenBlocks is off |
