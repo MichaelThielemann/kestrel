@@ -69,24 +69,42 @@ its checksum before anything is written next to `file`. `<key>` passes when it m
 checksum is missing or differs, the checksum of any kept version: a `backup.run` that stopped after its upload of
 `<key>` leaves the checksum of the backup before next to it, and the version it wrote first vouches for the new bytes.
 Two processes that back up at the same time, or an upload of `<key>` that failed and that the store finished later,
-can leave an older state in `<key>` than the newest version holds. The restore then takes the newest version that
+can leave another state in `<key>` than the newest version holds. The restore then takes the newest version that
 matches its own checksum instead, names it as `key` in the answer and logs a warning. When `<key>` matches its own
 checksum, it is restored also when the newest version holds another state, since someone may have copied an older
-version there on purpose; a warning then names that version. Of two processes that back up at the same time, the slower
-one can leave its older state that way. When the version that could vouch for `<key>` is already pruned, as with
-`versions: 1` and two processes that end with the file of one beside the checksum of the other, the restore is refused.
+version there on purpose; a warning then names that version. When no kept version vouches for `<key>`, as after a failed
+upload of `<key>` that arrives once its version is pruned, or with `versions: 1` and two processes, the restore takes the
+newest version if it matches its own checksum and holds the state that `<key>-sha256` names, with a warning; keep a copy
+of `<key>` before the next `backup.run` replaces it.
 A backup that passes neither, or a checksum that cannot be read, is read again with its checksum: when they still
 differ, the restore is refused with `Err(CONFLICT)` (not retryable) naming both keys; when the second reads pass, a
 backup ran at the same time and the restore is refused with `Err(TRANSIENT)`. A backup without a checksum, as
 releases before 6.1 wrote them, is refused with `Err(CONFLICT)` carrying `details.missing: true`; a checksum missing
 at the first read is read once more first. At the start each is a boot error, and no file is created; the error
 names a way that needs no running app: copy the newest version that matches its checksum over `<key>`, and its
-checksum over `<key>-sha256`. On a running app the next `backup.run` writes the backup with its checksum again.
+checksum over `<key>-sha256`, after keeping a copy of `<key>` to compare with. On a running app the next `backup.run` writes the backup with its checksum again.
+
+**What the checksums cannot tell.** A blobstore only overwrites, and an upload that was reported as failed can still
+arrive at any later time, so no name, clock or checksum proves which of two states is the newer one. The warnings above
+say that two states differ; to find out which one you want, download both and compare their content.
+
+- With `versions: 0`, a late upload of `<key>` and a late one of its checksum, from failed runs with the same content,
+  replace a later good backup, and the restore brings back the older state without a warning.
+- When the clock ran ahead during a failed run and was corrected after a restart, the version of that run can arrive
+  later and sort as the newest one; with `<key>` and its checksum of the same content arriving as well, the restore
+  brings back that state without a warning.
+- Let only one process back up to one `<key>`: of two at the same time, the one that read the database first can write
+  last, and its state is restored with a warning; two that name a version in the same millisecond write over each other,
+  and the restore can be refused although both reported success.
+- When late uploads of two failed runs leave `<key>` and `<key>-sha256` with different states, neither of them the one of
+  the newest version, the restore is refused; the copy described above repairs it.
+
+Each of these ends with the next `backup.run` that succeeds after the last late upload.
 
 With `versions: 0` there is no version to vouch for `<key>`: a `backup.run` that stops between its upload of `<key>`
 and of its checksum leaves a backup that the start refuses, and a restore that reads between the two uploads is
-refused the same way. The boot error then names a repair in the store: download `<key>`, check it with SQLite's
-`integrity_check`, and write `{"sha256": <hex of the file>, "size": <bytes>}` over `<key>-sha256`, or put the file in
+refused the same way. The boot error then names a repair in the store: download `<key>`, look at its newest entries,
+since it can be an older backup whose upload arrived late, check it with SQLite's `integrity_check`, and write `{"sha256": <hex of the file>, "size": <bytes>}` over `<key>-sha256`, or put the file in
 place yourself. Do not start with `restoreOnStart` off and an empty database to run `backup.run`: it replaces the
 only backup. Setup warns when `restoreOnStart` is on with `versions: 0`. The
 checksum guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can

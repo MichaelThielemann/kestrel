@@ -3336,10 +3336,12 @@ section and later are checked against the rule reference.
 - `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, no longer leave a backup
   the next start on an empty disk refuses. In 6.1.0 the file of one run could end beside the checksum of the other, while
   both runs reported success. Runs in one process now go one after the other, and for two processes any kept version can
-  vouch for the latest backup, not only the newest one. When the latest backup holds an older state than the newest
-  version, the restore takes that version and logs a warning. Two cases between two processes remain: when the slower one
-  also writes its checksum last, its older state is restored, with a warning that names the newest version, and with
-  `versions: 1` the start can still be refused, since the version that could vouch is pruned. Names of versions rise also
+  vouch for the latest backup, not only the newest one. When the latest backup holds another state than the newest
+  version, the restore takes that version and logs a warning. When no kept version vouches for the latest backup, such as
+  after a failed upload that arrives once its version is pruned, the restore takes the newest version if it holds the
+  state the checksum of the latest backup names, with a warning instead of a refusal. The warnings say that two states
+  differ and how to compare them, not which one is older. The README lists what remains, such as two processes that back
+  up to one key and failed uploads that arrive later with `versions: 0`. Names of versions rise also
   when the clock goes back, with a warning when they run more than a minute ahead of it.
 - `workflow-default`: `approve` of the template `review` no longer puts a document online whose required field was emptied
   during the review. Only `submit` asked for the fields.

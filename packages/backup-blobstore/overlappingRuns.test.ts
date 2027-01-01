@@ -160,7 +160,9 @@ describe("backup/blobstore runs of two processes at the same time", () => {
       const version = versionKey(KEY, START + 1000);
       const started = await s.start();
       expect(started).toMatchObject({ key: version, found: "state two" });
-      expect(started.warnings).toEqual([expect.stringContaining("the version was restored instead")]);
+      expect(started.warnings).toEqual([expect.stringContaining("hold different states")]);
+      expect(started.warnings[0]).toContain("compare the content of both");
+      expect(started.warnings[0]).not.toContain("older");
       expect(await backupTime(s.store, KEY, version)).toBe("2026-01-01T00:00:01.000Z");
     },
   );
@@ -172,10 +174,12 @@ describe("backup/blobstore runs of two processes at the same time", () => {
     expect(await s.start()).toEqual({ key: KEY, found: "state one", warnings: [] });
   });
 
-  it("are refused at the start with versions: 1, which keeps no version that vouches, and the error names the copy to make", async () => {
+  it("restore the version the checksum of the latest backup names with versions: 1, which keeps none that vouches", async () => {
     const s = setUp({ versions: 1 });
     await overlapping(s, [START, START + 1000]);
-    expect((await s.start()).refused).toContain(`copy the newest version ${KEY}.<time> that matches its checksum`);
+    const started = await s.start();
+    expect(started).toMatchObject({ key: versionKey(KEY, START + 1000), found: "state two" });
+    expect(started.warnings).toEqual([expect.stringContaining("matches neither its checksum nor a kept version")]);
   });
 
   it("stage the newer version as well when the latest backup is asked for", async () => {
@@ -255,22 +259,95 @@ describe("backup/blobstore version names and the clock", () => {
   });
 });
 
-describe("backup/blobstore upload that failed without an answer", () => {
-  it("does not hide a later backup when it arrives after that one", async () => {
-    const s = setUp();
+describe("backup/blobstore uploads that failed without an answer", () => {
+  function withLate(s: ReturnType<typeof setUp>) {
     const late: Array<() => Promise<unknown>> = [];
+    const clock = { at: START };
+    let failing: string | null = null;
     const blobs = delegate(s.store);
     blobs.put = async (key, data, options) => {
-      if (key !== KEY || late.length > 0) return s.store.put(key, data, options);
+      if (key !== failing) return s.store.put(key, data, options);
+      failing = null;
       late.push(() => s.store.put(key, data, options));
       return err(failure("TRANSIENT", "no answer"));
     };
-    const backup = createBackupBlobstore(s.config, blobs, () => START);
-    s.save("state one");
-    expectErr(await backup.backup(), "TRANSIENT");
-    s.save("state two");
-    expectOk(await backup.backup());
-    for (const arrive of late) await arrive();
-    expect(await s.start()).toMatchObject({ key: versionKey(KEY, START + 1), found: "state two" });
+    const backup = createBackupBlobstore(s.config, blobs, () => (clock.at += 1000));
+    return {
+      clock,
+      run: async (text: string, lost?: string): Promise<void> => {
+        s.save(text);
+        failing = lost ?? null;
+        const result = await backup.backup();
+        if (lost === undefined) expectOk(result);
+        else expectErr(result, "TRANSIENT");
+      },
+      arrive: async (): Promise<void> => {
+        for (const put of late.splice(0)) await put();
+      },
+    };
+  }
+
+  it("does not hide a later backup when it arrives after that one", async () => {
+    const s = setUp();
+    const runs = withLate(s);
+    await runs.run("state one", KEY);
+    await runs.run("state two");
+    await runs.arrive();
+    expect(await s.start()).toMatchObject({ key: versionKey(KEY, START + 2000), found: "state two" });
+  });
+
+  it.each([undefined, "a-signing-key-of-at-least-thirty-two-characters"])(
+    "does not stop the start when it arrives after its version was pruned, with signingKey %s",
+    async (signingKey) => {
+      const s = setUp({ signingKey });
+      const runs = withLate(s);
+      await runs.run("state one", KEY);
+      for (const text of ["state two", "state three", "state four"]) await runs.run(text);
+      await runs.arrive();
+      const newest = versionKey(KEY, runs.clock.at);
+      const started = await s.start();
+      expect(started).toMatchObject({ key: newest, found: "state four" });
+      expect(started.warnings).toEqual([expect.stringContaining("keep a copy of the latest backup")]);
+      const staged = expectOk(await createBackupBlobstore(s.config, s.store).prepareRestore());
+      expect(staged.key).toBe(newest);
+    },
+  );
+
+  it("refuses the start while the checksum of the latest backup names another state than the newest version", async () => {
+    const s = setUp({ versions: 1 });
+    const runs = withLate(s);
+    await runs.run("state one", KEY);
+    await runs.run("state two", checksumKey(KEY, KEY));
+    await runs.run("state three");
+    await runs.arrive();
+    const { refused } = await s.start();
+    expect(refused).toContain("or an upload that had failed arrived later");
+    expect(refused).toContain(`copy the newest version ${KEY}.<time> that matches its checksum`);
+    expect(refused).toContain(`Keep a copy of ${KEY}`);
+  });
+
+  it.each(["damaged", "without a checksum"])("refuses the start while the newest version is %s", async (state) => {
+    const s = setUp();
+    const runs = withLate(s);
+    await runs.run("state one", KEY);
+    for (const text of ["state two", "state three", "state four"]) await runs.run(text);
+    await runs.arrive();
+    const newest = versionKey(KEY, runs.clock.at);
+    if (state === "damaged") expectOk(await s.store.put(newest, new TextEncoder().encode("cut")));
+    else expectOk(await s.store.remove(checksumKey(KEY, newest)));
+    expect((await s.start()).refused).toContain(`${KEY} does not match its checksum`);
+  });
+
+  it("refuses the start with versions: 0, although versions of an earlier setting are left, and asks to compare before the repair", async () => {
+    const s = setUp();
+    const runs = withLate(s);
+    await runs.run("state one");
+    expectOk(await s.store.put(KEY, new TextEncoder().encode("state two")));
+    s.config.versions = 0;
+    const { refused } = await s.start();
+    expect(refused).toContain("With versions: 0 no version");
+    expect(refused).toMatch(
+      /can be an older backup whose upload arrived late.*look at its newest entries.*integrity_check/,
+    );
   });
 });
