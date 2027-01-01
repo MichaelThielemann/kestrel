@@ -210,6 +210,7 @@ describe("images/default while the store refuses to write", () => {
     await whenIdle(w.images);
     expect(await w.job()).toMatchObject({ state: "error", done: 3, cursor: "m02" });
     w.state.only = "m00";
+    expectOk(await w.db.updateMany(VARIANTS, { mediaId: "m00" }, { originalHash: "of an earlier original" }));
     expectErr(await w.images.refresh("m00"), "TRANSIENT");
     for (let run = 0; run < 2; run += 1) expectErr(await w.resume(), "TRANSIENT");
     expect(await w.job()).toMatchObject({ state: "done", done: 6 });

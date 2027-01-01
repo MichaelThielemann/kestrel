@@ -33,10 +33,14 @@ import {
   PROVENANCE_INPUT,
   PUBLIC_SYNC_SCHEMA,
   RECONCILE_SCHEMA,
+  REMOVE_ERRORS,
+  REMOVE_FOLDER_ERRORS,
+  REMOVE_TRASHED_ERRORS,
+  RENAME_FOLDER_ERRORS,
   STRIP_STORED_SCHEMA,
   TEXTS_INPUT,
   TEXTS_REFUSED,
-  TOO_LONG,
+  UPDATE_ERRORS,
   UPLOAD_TOO_LONG,
 } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
@@ -828,13 +832,13 @@ export default defineModule({
         409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)",
         413: "file exceeds maxBytes",
         415: 'type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject"',
-        503: "an upload under params.id is still under way",
+        503: "an upload under params.id is still under way, or the files of an earlier item with this id are being deleted (`details.reason` `delete-in-progress`)",
       },
     },
     replace: {
       effect: "write",
       summary:
-        "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the following steps run as for a new file, so an event a failed run did not send is sent then. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
+        "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the following steps run as for a new file, so an event a failed run did not send is sent then, and one that was sent is sent again. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
       reads: ["params.id", "files"],
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
@@ -994,11 +998,7 @@ export default defineModule({
         },
       },
       output: WRITTEN_ITEM_SCHEMA,
-      errors: {
-        400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}, ${TOO_LONG}, or ${KEPT_FIELD}`,
-        404: "not found",
-        409: 'the folder already has a file with that name (`details.reason` `name-taken`, `details.field: "location"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)',
-      },
+      errors: UPDATE_ERRORS,
     },
     expectTexts: {
       effect: "read",
@@ -1034,7 +1034,7 @@ export default defineModule({
       reads: ["params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "missing id" },
+      errors: REMOVE_ERRORS,
     },
     removeTrashed: {
       effect: "write",
@@ -1043,7 +1043,7 @@ export default defineModule({
       reads: ["params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "missing id", 409: "the item is not in the trash (`details.reason` `not-trashed`)" },
+      errors: REMOVE_TRASHED_ERRORS,
     },
     reconcile: {
       effect: "write",
@@ -1135,11 +1135,7 @@ export default defineModule({
         properties: { folder: { type: "string" }, moved: { type: "number" } },
         required: ["folder", "moved"],
       }),
-      errors: {
-        400: `missing or invalid path, or ${FOLDER_TOO_LONG}, also for a folder inside it`,
-        404: "folder not found",
-        409: "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
-      },
+      errors: RENAME_FOLDER_ERRORS,
     },
     listFolderItems: {
       effect: "read",
@@ -1266,7 +1262,7 @@ export default defineModule({
         },
         required: ["ok", "removed", "ids"],
       },
-      errors: { 400: "invalid path", 404: "folder not found", 409: "folder not empty or still referenced" },
+      errors: REMOVE_FOLDER_ERRORS,
     },
   }),
 });

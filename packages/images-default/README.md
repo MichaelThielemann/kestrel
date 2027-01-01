@@ -450,19 +450,31 @@ refresh that an event runs finds the framing fitted.
 `media.replace` of `media-default` (with `replaceOriginals`) puts new bytes under the id of an item, so the planned
 rows and the renders no longer describe its original. `images.refresh` (id from params/payload/event, or `ids`, the
 step a `media.replaced` event reaches) plans every stored row of the item again from the current bytes (dimensions,
-crops, the placeholder at the path of a row that never rendered) and renders every variant again at its path. A row
+crops, the placeholder at the path of a row that never rendered) and renders each variant again at its path that does
+not show them yet. A variant stays as it is when it was rendered from the same bytes with the same specification,
+dimensions and crop, and its stored file and public copy have the recorded length. So the same file sent again renders
+nothing, raises no event and keeps every `?v=`. A row
 that had failed gets a fresh attempt budget, and an item without rows is rendered as `images.generate` does. The
 paths do not change: a variant's `?v=` follows its render count as for any later render, and `images.variantsChanged`
 is raised once the new renders are at their paths. While another process holds the item's lease, the step leaves
-the item to it and asks it to render again, which also plans the rows again.
+the item to it and asks it to render again, which plans the rows again and renders all of them.
+
+To have a picture rendered in full, remove its files under `<prefix><id>/` from the blob store and run `images.refresh`
+for it. A changed size in `sizes` renders that size of every picture.
 
 Each row notes the SHA-256 of the original it was planned and rendered from (`originalHash`). Where the module that
 holds the originals also provides `media-view@1`, as `media-default` does, `images.sync` and each run of `images.resume`
 compare it with the checksum of the stored original and do the work of `images.refresh` for an item that lags behind, so
 a replacement whose event was lost is made up for. `images.resume` takes up to 500 rows in a run and goes on from there
 in the next. Bytes from which only metadata was removed count as the same picture. A row without the checksum, stored
-by a release before 7.0, counts as unknown and is left as it is; `images.refresh` with the `ids` of the items notes it, which
-renders their sizes once more.
+by a release before 7.0, shows an earlier original exactly when the file was replaced since, which `media-view@1` says
+too: it stays as it is for a file that never was, and is rendered once for one that was. Without `media-view@1` such a
+row is left alone.
+
+When the stored original is not the one its item records, because a file was put into the blob store by hand or a
+process stopped while it replaced it, `images.refresh`, `images.sync` and `images.resume` do not render the sizes again. The
+log names the item once, with `reason: "original-not-as-recorded"` and both checksums. Send the right file with
+`media.replace`, or put the recorded original back. A size that was never rendered still is.
 
 ## `images.variantsChanged`
 
@@ -903,7 +915,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `images.listSizes` | Effective sizes (defaults/config merged with the sizes registered in this process) | – | `result` | – | object[] | – | – | no |
 | `images.plan` | Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id | – | no |
 | `images.generate` | Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped). A run an event started leaves out an unknown id given alone too, with result.items empty | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id; 404 media item not found or not ready | – | no |
-| `images.refresh` | Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id; 404 media item not found or not ready | – | no |
+| `images.refresh` | Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render those again at their paths that do not show them yet: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A variant that is rendered from these bytes with the same size, crop and specification, and whose files are stored, stays as it is. Where media-view@1 says that the stored original is not the recorded one, nothing is planned and the log names it. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty | – | `result` | { id?: string \| null, ids?: string[], … } | object | 400 missing media id; 404 media item not found or not ready | – | no |
 | `images.reframe` | After the original of the item params.id was replaced: fit its stored framing to the new picture, narrowing or removing each crop that does not fit, raise its version and add framingRefit to the result when a crop changed. It does this once per original and reads it only where a framing is stored; a failure is logged and the run goes on without framingRefit. Place it behind media.replace; images.refresh does the same | `params.id`, `result?` | `result.framingRefit?` | – | { framingRefit?: object, … } | 400 missing id | – | no |
 | `images.sync` | Start a sync job, or resume a paused/error/stale one | – | `result` | – | { id: string, state: "running" \| "paused" \| "done" \| "error", total: number, done: number, failed: number, cursor: string, startedAt: number, updatedAt: number, finishedAt: number \| null, error: string \| null, reason?: string \| null, … } | 409 a fresh job is already running | – | no |
 | `images.resume` | Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron) | – | `result` | – | object \| null | 409 images are shutting down | – | no |

@@ -4437,10 +4437,11 @@
                             "enum": [
                               "missing",
                               "unreadable",
+                              "not-as-recorded",
                               "copy-write",
                               "unknown"
                             ],
-                            "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
+                            "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                           }
                         },
                         "required": [
@@ -4467,10 +4468,11 @@
                             "enum": [
                               "missing",
                               "unreadable",
+                              "not-as-recorded",
                               "copy-write",
                               "unknown"
                             ],
-                            "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
+                            "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                           }
                         },
                         "required": [
@@ -19181,7 +19183,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); another request is deleting an item this one touches (`details.reason` `delete-in-progress`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19844,7 +19846,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21231,7 +21233,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); another request is deleting an item this one touches (`details.reason` `delete-in-progress`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21463,7 +21465,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

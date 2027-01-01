@@ -1,16 +1,18 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createMediaDefault, type Config as MediaConfig } from "@michaelthielemann/kestrel-media-default/impl";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import {
   DEFAULT_DECODE_ONCE_MAX_BYTES,
   DEFAULT_LIMIT_INPUT_PIXELS,
   DEFAULT_RENDER_CONCURRENCY,
   DEFAULT_RENDER_TIMEOUT_MS,
+  ITEMS,
   VARIANTS,
   createImages,
   whenIdle,
@@ -71,9 +73,13 @@ async function world(viewsOf: (media: MediaView) => MediaView | undefined = (med
     return { data: data.slice(), width, height, format, ext: format, contentType: `image/${format}` };
   };
   const views = viewsOf(media);
+  const emitted: string[] = [];
+  const events: Events = { emit: async (name) => void emitted.push(name), on: () => () => undefined };
+  const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+  const logger: Logger = { ...silentLogger, warn: (message, data) => void warnings.push({ message, data }) };
   const images = await createImages(
     CONFIG,
-    { blobs, db, media, ...(views === undefined ? {} : { views }), logger: silentLogger, render },
+    { blobs, db, media, ...(views === undefined ? {} : { views }), logger, render, events },
     now,
   );
   const [before, after] = [await picture("#112233"), await picture("#ccbbaa", 24)];
@@ -99,7 +105,7 @@ async function world(viewsOf: (media: MediaView) => MediaView | undefined = (med
     }
     return shown;
   };
-  return { db, media, images, after, before, seen, resume, sync, rows, shows };
+  return { blobs, warnings, emitted, db, media, images, after, before, seen, resume, sync, rows, shows };
 }
 
 describe("images/default: the sizes of a picture whose original was replaced without images.refresh", () => {
@@ -128,18 +134,27 @@ describe("images/default: the sizes of a picture whose original was replaced wit
     expect(w.seen.renders).toBe(renders);
   });
 
-  it("stay as they are without a noted checksum until images.refresh notes one", async () => {
+  for (const by of ["resume", "sync"] as const)
+    it(`are rendered again by images.${by}, once, also when they were stored without a checksum`, async () => {
+      const w = await world();
+      expectOk(await w.db.updateMany(VARIANTS, {}, { originalHash: null }));
+      expectOk(await w.media.replace(ID, w.after));
+      await w[by]();
+      expect(await w.shows()).toEqual(["after", "after"]);
+      const { renders } = w.seen;
+      await w.resume();
+      await w.sync();
+      expect(w.seen.renders).toBe(renders);
+    });
+
+  it("are neither rendered nor written without a checksum while the file was never replaced", async () => {
     const w = await world();
     expectOk(await w.db.updateMany(VARIANTS, {}, { originalHash: null }));
-    expectOk(await w.media.replace(ID, w.after));
+    const [rows, { renders }] = [await w.rows(), w.seen];
     await w.resume();
     await w.sync();
-    expect(await w.shows()).toEqual(["before", "before"]);
-    expectOk(await w.images.refresh(ID));
-    expect(await w.shows()).toEqual(["after", "after"]);
-    expectOk(await w.media.replace(ID, w.before));
-    await w.resume();
-    expect(await w.shows()).toEqual(["before", "before"]);
+    expect(w.seen.renders).toBe(renders);
+    expect(await w.rows()).toEqual(rows);
   });
 
   it("stay as they are while the provider does not vouch for the bytes, and without a provider that knows them", async () => {
@@ -167,7 +182,7 @@ describe("images/default: the sizes of a picture whose original was replaced wit
         const [row] = await w.rows();
         return {
           ok: true,
-          value: known.map(({ id, checksums }) => ({ id, checksums: [...checksums, row?.originalHash ?? ""] })),
+          value: known.map((entry) => ({ ...entry, checksums: [...entry.checksums, row?.originalHash ?? ""] })),
         };
       },
     }));
@@ -188,5 +203,105 @@ describe("images/default: the sizes of a picture whose original was replaced wit
     await w.resume();
     expect(await w.shows()).toEqual(["after", "after"]);
     expect((await w.rows()).map((row) => row.height)).toEqual([12, 18]);
+  });
+
+  describe("when the stored original is not the one the item records", () => {
+    const KEY = `media/${ID}/photo.jpg`;
+    const diverged = async () => {
+      const w = await world();
+      expectOk(await w.media.replace(ID, w.after));
+      expectOk(await w.blobs.put(KEY, w.before.data, { contentType: "image/jpeg" }));
+      return { ...w, rendered: w.seen.renders };
+    };
+
+    it("are not rendered by images.resume, images.sync or images.refresh, and the log names it once", async () => {
+      const w = await diverged();
+      for (let run = 0; run < 3; run++) await w.resume();
+      await w.sync();
+      expectOk(await w.images.refresh(ID));
+      await w.resume();
+      expect(w.seen.renders).toBe(w.rendered);
+      expect(w.warnings).toHaveLength(1);
+      expect(w.warnings[0]?.message).toContain(`the stored original of media/${ID} is not the one its item records`);
+      expect(w.warnings[0]?.data).toMatchObject({ mediaId: ID, reason: "original-not-as-recorded" });
+      expect(w.warnings[0]?.data?.hint).toContain("media.replace");
+    });
+
+    it("are rendered again once the recorded original is back, and the next difference is logged again", async () => {
+      const w = await diverged();
+      await w.resume();
+      expectOk(await w.blobs.put(KEY, w.after.data, { contentType: "image/jpeg" }));
+      await w.resume();
+      expect(await w.shows()).toEqual(["after", "after"]);
+      expectOk(await w.blobs.put(KEY, w.before.data, { contentType: "image/jpeg" }));
+      expectOk(await w.images.refresh(ID));
+      expect(await w.shows()).toEqual(["after", "after"]);
+      expect(w.warnings).toHaveLength(2);
+    });
+
+    it("are rendered in full once the recorded original is back, when a late write asked for that meanwhile", async () => {
+      const w = await world();
+      expectOk(await w.blobs.put(KEY, w.after.data, { contentType: "image/jpeg" }));
+      expectOk(await w.db.updateMany(ITEMS, { mediaId: ID }, { request: "late-write", redo: true }));
+      const { renders } = w.seen;
+      await w.resume();
+      expect(w.seen.renders).toBe(renders);
+      expectOk(await w.blobs.put(KEY, w.before.data, { contentType: "image/jpeg" }));
+      await w.resume();
+      expect(w.seen.renders).toBe(renders + 2);
+    });
+
+    it("still get a size that waits for its render", async () => {
+      const w = await diverged();
+      await w.resume();
+      expectOk(await w.db.updateMany(VARIANTS, { size: "wide" }, { state: "pending", attempts: 0 }));
+      await w.resume();
+      expect(w.seen.renders).toBe(w.rendered + 1);
+      expect((await w.rows()).map((row) => row.state)).toEqual(["done", "done"]);
+    });
+  });
+});
+
+describe("images/default: images.refresh for the original the sizes were made from", () => {
+  const again = async (change: (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>) => {
+    const w = await world();
+    await change(w);
+    w.emitted.length = 0;
+    const [rows, { renders }] = [await w.rows(), w.seen];
+    const answered = expectOk(await w.images.refresh(ID));
+    await whenIdle(w.images);
+    return { rows, now: await w.rows(), rendered: w.seen.renders - renders, emitted: w.emitted, answered };
+  };
+
+  it("renders no size again, writes no row and raises no variantsChanged when the stored file is sent again", async () => {
+    const { rows, now, rendered, emitted, answered } = await again(async ({ media, images, after }) => {
+      expectOk(await media.replace(ID, after));
+      expectOk(await images.refresh(ID));
+      expect(expectOk(await media.replace(ID, after))?.replaced).toBe(false);
+    });
+    expect({ rendered, emitted, now }).toEqual({ rendered: 0, emitted: [], now: rows });
+    expect(answered.map((variant) => variant.state)).toEqual(["done", "done"]);
+  });
+
+  it("renders a size whose stored file or public copy is missing or has another length", async () => {
+    for (const key of [`media-variants/${ID}/thumb.webp`, `site/media/${ID}/variants/thumb.webp`])
+      for (const broken of [
+        (w: Awaited<ReturnType<typeof world>>) => w.blobs.remove(key),
+        (w: Awaited<ReturnType<typeof world>>) => w.blobs.put(key, new Uint8Array([1]), { contentType: "image/webp" }),
+      ])
+        expect((await again(async (w) => expectOk(await broken(w)))).rendered, key).toBe(1);
+  });
+
+  it("renders a size that failed, has another specification or has no noted checksum", async () => {
+    for (const patch of [
+      { state: "error" },
+      { spec: "other" },
+      { originalHash: null },
+      { renderedCrop: "1,1,2,2" },
+    ] as const)
+      expect(
+        (await again((w) => w.db.updateMany(VARIANTS, { size: "thumb" }, patch))).rendered,
+        JSON.stringify(patch),
+      ).toBe(1);
   });
 });

@@ -137,11 +137,11 @@
       "addedIn": "6.0.1"
     },
     "media-view.contract.test.ts": {
-      "hash": "bbf8b7a4cb9c6140904719622353321f7145e9f28f7caf7a3173d58ca311ae5c",
+      "hash": "b951994bef6568486d05a56149ba955d1bc51d3d98afd7473fa08fe11456eec1",
       "addedIn": "Unreleased"
     },
     "media-view.ts": {
-      "hash": "b5e76888a7576de385a71de86a60f71b4318818e588240e2196dbe35b16a712b",
+      "hash": "bc914f3469de5aa1c779eb47f771e202ce9a3052816ebcd106923f903b02e6f9",
       "addedIn": "Unreleased"
     },
     "media.contract.test.ts": {

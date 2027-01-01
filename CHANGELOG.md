@@ -158,6 +158,12 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `media-default`: while a request deletes an item, others that touch it answer 503 `TRANSIENT` with `details.reason`
+  `delete-in-progress`: a second delete of it, `media.uploadWithId` under its id, `media.update` of it, which answered 404, and
+  `media.renameFolder` and `media.removeFolder` for a folder it lies in. They took part in the delete before, which could remove
+  the file of an item imported under the same id. A client repeats the request. A delete that a crash interrupted is
+  finished at the next start, as before, or by the next such request once `uploadStaleAfterMs` has passed.
+  Upgrade rule: none, by hand
 - `kestrel-upgrade` parses with `@babel/parser` 8. `kestrel-upgrade` and `kestrel-cli` run on Node 22.18 or newer in the
   22 line and on Node 24.11 or newer (`^22.18.0 || >=24.11.0`), no longer on Node 23 or 24.0 to 24.10. In an upgrade
   rule of your own that reads the tree of `parseTs`, `walk` or `findAll`, a dynamic `import()` is an
@@ -1841,8 +1847,8 @@ section and later are checked against the rule reference.
 - `contracts`: `media-view@1` (`@michaelthielemann/kestrel-contracts/media-view`), what a visitor may see of files
   in one language: `viewsOf(ids, { locale? })` answers the public path, the texts, and whether a person or an AI made
   the file and each text, without the tool and the model; it leaves out a file in the trash. `media-default` provides
-  it. `checksumsOf(ids)` answers the SHA-256 of the stored bytes, and of earlier bytes that show the same, for a module
-  that keeps something made from a file. The shared suite is
+  it. `checksumsOf(ids)` answers the SHA-256 of the stored bytes, and of earlier bytes that show the same, and whether
+  the file was ever `replaced`, for a module that keeps something made from a file. The shared suite is
   `@michaelthielemann/kestrel-contracts/media-view.contract.test`.
 - `contracts`: `images@1` (`@michaelthielemann/kestrel-contracts/images`), the sizes of pictures: `picturesOf(ids)`
   answers the focus, the displayed dimensions of the original, and per size its dimensions, format, path and crop; a
@@ -2056,8 +2062,8 @@ section and later are checked against the rule reference.
   `db.problems`, and exits with `2` for a file that is no database or a project without `persistence-sqlite`.
 - `media-default`: the refusal of an upload or replacement whose metadata cannot be removed carries
   `details: { reason: "metadata-format", format }` (the sniffed type) or `{ reason: "metadata-unreadable" }`, and every
-  entry of `failed` and `copyFailed` of `media.stripStored` carries `reason`: `missing`, `unreadable`, `copy-write` or
-  `unknown`. A client words the failures without comparing messages.
+  entry of `failed` and `copyFailed` of `media.stripStored` carries `reason`: `missing`, `unreadable`, `not-as-recorded`,
+  `copy-write` or `unknown`. An original that is not the one the row records is left as it is. A client words the failures without comparing messages.
 - `revisions-default`: working copies for live pages. With `workingCopies: ["pages"]` in the module config, an edit to a
   locale whose status is live is stored in the table `revisions_working_copies` instead of changing the page, and a
   person with the right to publish applies it later. The steps `revisions.saveCopy`, `readCopy`, `applyCopy`,
@@ -2123,16 +2129,23 @@ section and later are checked against the rule reference.
   puts the bytes of one uploaded file under the id of a ready item and keeps its blob key, public URL, name, folder and
   texts; `size`, `checksum`, `width`, `height`, `provenance` and `updatedAt` follow the new file and the public copy is
   written again. The new file must be published as the same type as the stored one, otherwise the step answers
-  `UNSUPPORTED` with `details: { reason: "type-mismatch", expected }`; the same bytes again change nothing, and the steps behind it run again.
+  `UNSUPPORTED` with `details: { reason: "type-mismatch", expected }`; the same bytes again change nothing, and the steps behind it run again, so a
+  request that did not get to its end is completed by sending the file again.
   Without the option the step answers `CONFLICT` with `details.reason: "replace-disabled"` and `media.serve` keeps
   answering originals as `immutable`. With it, `media.serve` answers `no-cache` and an `ETag` of the stored checksum
   instead, which the HTTP transports already turn into a 304 for a matching `If-None-Match`. Turn it on only where every
   host serving `/media/` revalidates originals; a browser or CDN that loaded a file as `immutable` before keeps it for up
-  to a year. The earlier bytes are overwritten for good; a write that fails halfway puts them back, and a second replacement of the same item is refused with `CONFLICT` (`details.reason: "replace-in-progress"`) while one holds the claim the row carries (`replaceClaim`, `replaceUntil`; a claim that outlives `uploadStaleAfterMs` can be taken over), across processes too; `media.stripStored` takes the same claim and `media.syncPublic` leaves a held item's public copy alone. Also `Media.replace` and `Media.originalsReplaceable` on the
+  to a year. The earlier bytes are overwritten for good; a write that fails halfway puts them back or, when the store refuses that too,
+  logs the key and marks the row until the file is sent again. A file that is moved to the trash or deleted meanwhile has no public copy
+  afterwards, and the step answers `CONFLICT` with `details.reason` `trashed` or `deleted`. With the option `media.syncPublic`
+  compares the checksum of every public copy, which takes one `get` of the blob store for each file; run it once before the option is switched off again. A second replacement of the same item is refused with `CONFLICT` (`details.reason: "replace-in-progress"`) while one holds the claim the row carries (`replaceClaim`, `replaceUntil`; a claim that outlives `uploadStaleAfterMs` can be taken over), across processes too; `media.stripStored` takes the same claim and `media.syncPublic` leaves a held item's public copy alone. Also `Media.replace` and `Media.originalsReplaceable` on the
   module's own interface; `media@1` is unchanged.
 - `images-default`: step `images.refresh` (id from params or payload, or `ids`) plans the stored variant rows of an item
-  again from its current original and renders every variant again at its path, for an item whose original was
-  replaced. A pipeline runs it on `media.replaced`, next to `delivery.markDependents:media`.
+  again from its current original and renders every variant again at its path that does not show it yet, for an item whose
+  original was replaced. A pipeline runs it on `media.replaced`, next to `delivery.markDependents:media`. Each size notes the
+  checksum of its original, and where the originals come with `media-view@1`, `images.sync` and `images.resume` render the
+  sizes again that show an earlier one, so a lost event is made up for, also for sizes stored by an earlier release. An
+  original that is not the recorded one is not rendered, and the log says so (`original-not-as-recorded`).
 - `content-default`: the step `content.expect:<type>` compares the stored `updatedAt` of the document of `params.id`
   with `?expectedUpdatedAt=`, declared in `requiredQuery`, and answers the stale `CONFLICT` or `NOT_FOUND`, without
   writing. `content.expect:<type>?optional` compares a value that is sent and lets a run without one pass. It is for the
@@ -2841,6 +2854,9 @@ section and later are checked against the rule reference.
   was not found by the value read from it. A filter on such a field now parses each row it looks at, and no index on the field
   helps it: about 1 ms per 1,000 rows with short values. The contract test of `persistence@2` holds other providers to the
   same. Affected: up to 6.1.0.
+- `media-default`: a file that is deleted while `media.stripStored` cleans it stays deleted. The run could write the original
+  and the public file again after the delete had removed them. A `media.purge` no longer deletes an item that is restored at
+  that moment. Affected: 6.1.0, `media.purge` from 6.0.0.
 - `cli`: when `kestrel user` cannot take the lock on the database, it prints the cause the lock gives, where it said in
   every case that a running server holds the database.
 - `workflow-default`: planning a transition that is already planned removed the earlier plan before it stored the new one.
@@ -2871,34 +2887,6 @@ section and later are checked against the rule reference.
   while the sync runs. It decided on the row it had read before, and deleted the original and the public copy of the
   repeated import, whose row stayed `ready`. Such an import no longer answers `409` (`exists`) either when the sync marks
   the unfinished upload as failed at that moment.
-- `media-default`, `images-default`: a `media.replace` that did not get to its end is completed by sending the file again. The
-  step took the file for the one already there as soon as the row named its checksum: after a stop between the two files the
-  earlier file could not be stored again, and an event that could not be sent was never sent, so the image sizes went on
-  showing the earlier picture. The step now compares the stored bytes, and the run goes on for the same file too:
-  `events.emit:media.replaced` behind it announces the file each time it is sent, and `images.refresh` renders its sizes.
-  `images.sync` and `images.resume` find the pictures whose sizes show an earlier original, and render them again.
-  Each size notes the checksum of its original from this release on. Sizes stored before have none, count as unknown and
-  are not rendered again after the update. To note it, run `images.refresh` with the `ids` of the pictures, which renders
-  them once; needed only where an original was replaced before the update and its sizes still show the earlier picture, or
-  to have later replacements noticed without their event.
-- `media-default`: a `media.replace` that fails puts the earlier file back also when the database does not answer at that
-  moment. A failed read of its claim counted as a claim of somebody else: the new file stayed behind the old row, which
-  no run repaired, and the answer was the `CONFLICT` of a change that had not happened. The answer is now the failure
-  itself. An earlier file that cannot be put back is logged with its key, and the row keeps a mark until the file is sent
-  again.
-- `media-default`: a file that is moved to the trash or deleted while `media.replace` runs has no public copy afterwards.
-  The replacement could write the public file, and after a delete also the original, when the other request had already
-  removed it, so a file somebody had taken offline stayed public. The same held for `media.stripStored`, and a `media.purge`
-  could delete an item that was restored at that moment. `media.replace` names the cause with `details.reason` `trashed` or
-  `deleted`.
-- `media-default`: a public copy that holds the earlier file after a `media.restore` and a `media.replace` at the same time is
-  put right by both, and `media.syncPublic` recognises it also when both files have the same size. With `replaceOriginals` it
-  reads every public copy to compare the checksum, which takes one `get` of the blob store for each file in a run;
-  without the option it reads none. Projects that had `replaceOriginals` on and switched it off run it once with the option on.
-- `media-default`: a second delete of an item and a `media.uploadWithId` under its id are refused with 503 and
-  `details.reason` `delete-in-progress` while a delete removes its files. Both went on, and the first delete could then
-  remove the file of the new item. A delete that a crash interrupted is finished at the next start, as before, or by
-  `media.syncPublic` after `uploadStaleAfterMs`.
 - `validate-jsonschema`, `contracts`: a link or a picture in a text with HTML keeps an address with white space in front of its
   first colon, such as `Prices 2024: List.pdf`. A save removed it without naming it, although it has no scheme and leads
   to a file beside the page. The first white space is now stored as a percent code, `Prices%202024: List.pdf`, which leads

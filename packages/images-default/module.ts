@@ -791,7 +791,7 @@ export default defineModule({
     refresh: {
       effect: "write",
       summary:
-        "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty",
+        "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render those again at their paths that do not show them yet: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A variant that is rendered from these bytes with the same size, crop and specification, and whose files are stored, stays as it is. Where media-view@1 says that the stored original is not the recorded one, nothing is planned and the log names it. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty",
       reads: [],
       writes: ["result"],
       input: GENERATE_INPUT_SCHEMA,

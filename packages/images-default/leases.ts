@@ -348,7 +348,7 @@ export function createLeases(rt: Runtime) {
     }
     if (!eligible(media.value.contentType)) return ok(undefined);
     if (lease.redo && slot !== undefined) {
-      const replanned = await rt.planning.replanItem(media.value, lease);
+      const replanned = await rt.planning.replanItem(media.value, lease, { every: true });
       if (isErr(replanned)) return replanned;
       const stored = await rt.store.rowsOfItem(mediaId);
       if (isErr(stored)) return stored;
@@ -363,7 +363,9 @@ export function createLeases(rt: Runtime) {
                 state: { in: ["done", "error", "failed"] },
                 size: { in: state.effective.map((size) => size.name) },
               },
-              { state: "pending", attempts: 0, error: null, errorCode: null, updatedAt: now() },
+              replanned.value === "refused"
+                ? { originalHash: "" }
+                : { state: "pending", attempts: 0, error: null, errorCode: null, updatedAt: now() },
             );
       if (isErr(requeued)) return requeued;
     }

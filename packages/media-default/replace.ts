@@ -141,6 +141,7 @@ export function createReplace(rt: Runtime) {
       metadataState: metadataStateOf(stripping, stripped, essence, file.data),
       provenance: parsedProvenance.value,
       updatedAt: nextUpdatedAt(now(), stored.updatedAt),
+      replaced: true,
     };
     try {
       const previous = await blobs.get(item.key);

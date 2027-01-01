@@ -12,6 +12,7 @@ export const MEDIA_REASONS = {
   deleted: "the item was deleted while its file was replaced",
   "delete-in-progress": "another call is deleting the item",
   missing: "the blob store has no original for the item",
+  "not-as-recorded": "the stored original is not the one the row of the item records",
   unreadable: "the stored original cannot be read to its end or is of a type whose metadata cannot be removed",
   "copy-write": "the metadata of the original is removed, but its public copy could not be written",
   exists: "the id or the folder is taken",

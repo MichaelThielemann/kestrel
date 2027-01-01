@@ -42,6 +42,8 @@ export interface MediaChecksums {
   id: string;
   /** The sha256 of the stored bytes in lower-case hexadecimal, followed by those of other bytes that show the same, such as the ones the file had with its metadata. What was made from any of them is up to date. */
   checksums: readonly string[];
+  /** Whether another file ever took the place of the one stored first. While it is `false`, whatever was made from the file is up to date, also when the caller does not know from which bytes. Removing metadata does not count. */
+  replaced: boolean;
 }
 
 /** `VALIDATION`: the provider does not know the asked language. */
@@ -65,7 +67,7 @@ export interface MediaView {
    * what `viewsOf` leaves out: a file whose checksum the provider does not know, or cannot vouch for because its bytes
    * are being replaced. A caller treats a file that is left out as unknown, not as changed. Takes any number of ids.
    */
-  checksumsOf(ids: readonly string[]): Promise<Result<MediaChecksums[], MediaViewError>>;
+  checksumsOf(ids: readonly string[]): Promise<Result<MediaChecksums[], KestrelError<"TRANSIENT">>>;
 }
 
 export const MEDIA_VIEW = defineContract<MediaView>()("media-view@1", ["viewsOf", "checksumsOf"]);

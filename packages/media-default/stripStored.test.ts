@@ -210,10 +210,10 @@ describe("media.stripStored on the stored originals", () => {
     const env = await setup();
     const source = jpeg();
     const { id, key } = await legacyUpload(env, "photo.jpg", "image/jpeg", source);
-    expect(expectOk(await env.media.checksumsOf([id]))).toEqual([{ id, checksums: [sha(source)] }]);
+    expect(expectOk(await env.media.checksumsOf([id]))).toEqual([{ id, checksums: [sha(source)], replaced: false }]);
     expectOk(await env.media.stripStored());
     expect(expectOk(await env.media.checksumsOf([id]))).toEqual([
-      { id, checksums: [sha(env.blobs.blobs.get(key)!), sha(source)] },
+      { id, checksums: [sha(env.blobs.blobs.get(key)!), sha(source)], replaced: false },
     ]);
   });
 
@@ -248,6 +248,57 @@ describe("media.stripStored on the stored originals", () => {
       }),
     );
     expect(row).toMatchObject({ replaceClaim: null, replaceUntil: null });
+  });
+
+  it("leaves an item to media.replace whose stored original is not the one the row records", async () => {
+    const env = await setup({ replaceOriginals: true });
+    const first = jpeg(6);
+    const before = await legacyUpload(env, "photo.jpg", "image/jpeg", first);
+    const stored = jpeg(1, 0x56);
+    expectOk(await env.blobs.put(before.key, stored, { contentType: "image/jpeg" }));
+    const lapsed = { replaceClaim: "someone", replaceUntil: 20 };
+    expectOk(await env.db.updateMany(COLLECTION, { id: before.id }, lapsed));
+
+    const outcome = expectOk(await env.media.stripStored());
+
+    expect(outcome.counts).toMatchObject({ failed: 1, changed: 0 });
+    expect(outcome.failed[0]).toMatchObject({ id: before.id, reason: "not-as-recorded" });
+    expect(sha(env.blobs.blobs.get(before.key)!)).toBe(sha(stored));
+    expect(expectOk(await env.db.findOne(COLLECTION, { id: before.id }))).toMatchObject({
+      checksum: before.checksum,
+      sourceChecksum: null,
+      ...lapsed,
+    });
+    const again = await env.media.replace(before.id, { filename: "photo.jpg", contentType: "image/jpeg", data: first });
+    expect(expectOk(again)?.replaced).toBe(true);
+    expect(containsGps(env.blobs.blobs.get(before.key)!)).toBe(false);
+  });
+
+  it("finishes a run that stopped after it wrote the original and before it recorded it", async () => {
+    const env = await setup();
+    const source = jpeg(6);
+    const before = await legacyUpload(env, "photo.jpg", "image/jpeg", source);
+    const put = env.blobs.put.bind(env.blobs);
+    let reached = (): void => undefined;
+    const stopped = new Promise<void>((resolve) => (reached = resolve));
+    env.blobs.put = async (key, ...rest) => {
+      const written = await put(key, ...rest);
+      if (key !== before.key) return written;
+      reached();
+      return new Promise(() => undefined);
+    };
+    void env.media.stripStored();
+    await stopped;
+    env.blobs.put = put;
+    expectOk(await env.db.updateMany(COLLECTION, { id: before.id }, { replaceUntil: 20 }));
+
+    expect(expectOk(await env.media.stripStored())).toMatchObject({ ids: [before.id], failed: [] });
+
+    expect(expectOk(await env.db.findOne(COLLECTION, { id: before.id }))).toMatchObject({
+      checksum: sha(env.blobs.blobs.get(before.key)!),
+      sourceChecksum: sha(source),
+      replaceClaim: null,
+    });
   });
 
   it("writes none of its bytes over a replacement that finished after it read the original", async () => {

@@ -9223,7 +9223,7 @@
           "409": "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)",
           "413": "file exceeds maxBytes",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"",
-          "503": "an upload under params.id is still under way"
+          "503": "an upload under params.id is still under way, or the files of an earlier item with this id are being deleted (`details.reason` `delete-in-progress`)"
         }
       }
     },
@@ -9233,7 +9233,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the following steps run as for a new file, so an event a failed run did not send is sent then. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
+        "summary": "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the following steps run as for a new file, so an event a failed run did not send is sent then, and one that was sent is sent again. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
         "reads": [
           "params.id",
           "files"
@@ -10164,7 +10164,8 @@
         "errors": {
           "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)",
           "404": "not found",
-          "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
+          "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)",
+          "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
         }
       }
     },
@@ -11571,7 +11572,8 @@
         "errors": {
           "400": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`), also for a folder inside it",
           "404": "folder not found",
-          "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`"
+          "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
+          "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
         }
       }
     },
@@ -11656,7 +11658,8 @@
         "errors": {
           "400": "invalid path",
           "404": "folder not found",
-          "409": "folder not empty or still referenced"
+          "409": "folder not empty or still referenced",
+          "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
         }
       }
     },
@@ -11725,7 +11728,8 @@
           ]
         },
         "errors": {
-          "400": "missing id"
+          "400": "missing id",
+          "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
         }
       }
     },
@@ -11755,7 +11759,8 @@
         },
         "errors": {
           "400": "missing id",
-          "409": "the item is not in the trash (`details.reason` `not-trashed`)"
+          "409": "the item is not in the trash (`details.reason` `not-trashed`)",
+          "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
         }
       }
     },
@@ -12841,10 +12846,11 @@
                     "enum": [
                       "missing",
                       "unreadable",
+                      "not-as-recorded",
                       "copy-write",
                       "unknown"
                     ],
-                    "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
+                    "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                   }
                 },
                 "required": [
@@ -12871,10 +12877,11 @@
                     "enum": [
                       "missing",
                       "unreadable",
+                      "not-as-recorded",
                       "copy-write",
                       "unknown"
                     ],
-                    "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
+                    "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                   }
                 },
                 "required": [
@@ -13763,7 +13770,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty",
+        "summary": "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render those again at their paths that do not show them yet: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. A variant that is rendered from these bytes with the same size, crop and specification, and whose files are stored, stays as it is. Where media-view@1 says that the stored original is not the recorded one, nothing is planned and the log names it. A stored framing is fitted to the new picture as images.reframe does. An item without variants gets them as images.generate gives them. A run an event started leaves out an unknown id given alone too, with result.items empty",
         "reads": [],
         "writes": [
           "result"
@@ -32387,7 +32394,8 @@
               ]
             },
             "errors": {
-              "400": "missing id"
+              "400": "missing id",
+              "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
             }
           }
         },
@@ -32690,7 +32698,8 @@
             "errors": {
               "400": "invalid path",
               "404": "folder not found",
-              "409": "folder not empty or still referenced"
+              "409": "folder not empty or still referenced",
+              "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
             }
           }
         },
@@ -49945,7 +49954,8 @@
             "errors": {
               "400": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`), also for a folder inside it",
               "404": "folder not found",
-              "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`"
+              "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
+              "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
             }
           }
         }
@@ -57222,10 +57232,11 @@
                         "enum": [
                           "missing",
                           "unreadable",
+                          "not-as-recorded",
                           "copy-write",
                           "unknown"
                         ],
-                        "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
+                        "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                       }
                     },
                     "required": [
@@ -57252,10 +57263,11 @@
                         "enum": [
                           "missing",
                           "unreadable",
+                          "not-as-recorded",
                           "copy-write",
                           "unknown"
                         ],
-                        "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
+                        "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                       }
                     },
                     "required": [
@@ -60053,7 +60065,8 @@
             "errors": {
               "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)",
               "404": "not found",
-              "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
+              "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)",
+              "503": "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)"
             }
           }
         },

@@ -87,7 +87,9 @@ describe("media/default replace sent again after one that did not finish", () =>
         expect(expectOk(await w.media.replace(ID, pdf(text)))?.replaced).toBe(true);
         expect(await w.stored()).toEqual([text, text]);
         expect(expectOk(await w.media.get(ID))?.checksum).toBe(sha(pdf(text).data));
-        expect(expectOk(await w.media.checksumsOf([ID]))).toEqual([{ id: ID, checksums: [sha(pdf(text).data)] }]);
+        expect(expectOk(await w.media.checksumsOf([ID]))).toEqual([
+          { id: ID, checksums: [sha(pdf(text).data)], replaced: true },
+        ]);
       });
 
   it("names no checksum for an item whose bytes may not be those of its row", async () => {
@@ -136,7 +138,7 @@ describe("media/default replace and the steps behind it", () => {
     expect(await send(1)).toEqual({ emitted: [2], statuses: [503, 200] });
   });
 
-  it("announces the same file each time it is sent", async () => {
+  it("announces again when a request is repeated with the stored bytes", async () => {
     expect(await send(0)).toEqual({ emitted: [1, 2], statuses: [200, 200] });
   });
 });

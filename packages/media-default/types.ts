@@ -66,6 +66,8 @@ export interface MediaItem extends Document {
   replaceClaim?: string | null;
   /** When the claim lapses, so that a process that stopped cannot hold the row for good; `null` when none is held. */
   replaceUntil?: number | null;
+  /** `true` once `replace` has stored another file under the item; missing or `null` as long as it holds the first one. */
+  replaced?: boolean | null;
 }
 
 /** `pending`: the original may still carry metadata and `media.stripStored` has not looked at it. `cleaned`: its metadata was removed. `clean`: it carried none. `uncleanable`: its format cannot be cleaned, or it cannot be read to its end. A row without a state counts as `pending` for a type in {@link STRIPPABLE_TYPES} and as `uncleanable` for one in {@link UNSTRIPPABLE_TYPES}. */
@@ -190,8 +192,8 @@ export interface PurgeOutcome extends TrashOutcome {
   failed?: PurgeFailure[];
 }
 
-/** Why `stripStored` could not clean an item or write its public copy: its bytes are `missing`, it cannot be read to its end or is not a cleanable format (`unreadable`), the public copy could not be written (`copy-write`), or a store refused or the item changed meanwhile (`unknown`). */
-export type StripFailureReason = "missing" | "unreadable" | "copy-write" | "unknown";
+/** Why `stripStored` could not clean an item or write its public copy: its bytes are `missing`, it cannot be read to its end or is not a cleanable format (`unreadable`), its bytes are not those its row records (`not-as-recorded`), the public copy could not be written (`copy-write`), or a store refused or the item changed meanwhile (`unknown`). */
+export type StripFailureReason = "missing" | "unreadable" | "not-as-recorded" | "copy-write" | "unknown";
 
 /** An item `stripStored` could not finish, with the message of the store and a `reason` that does not depend on its wording. */
 export interface StripFailure extends MoveFailure {

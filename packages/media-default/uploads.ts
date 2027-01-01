@@ -22,6 +22,8 @@ import {
   sha256,
   unstrippableMessage,
 } from "./helpers.ts";
+import { writtenUnder } from "./claims.ts";
+import type { MediaReason } from "./reasons.ts";
 import { imageSize } from "./imageSize.ts";
 import { namedFolder } from "./limits.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
@@ -57,7 +59,27 @@ export function createUploads(rt: Runtime) {
           },
         ),
       );
+    const current = sha256(blob.value);
     const stripped = stripImageMetadata(blob.value);
+    const cleaned = stripped.kind === "unsupported" || stripped.kind === "malformed" ? null : sha256(stripped.data);
+    const onlyOriginal = (item.replaceClaim ?? null) === null && item.replaced !== true;
+    const recorded = [item.checksum, item.sourceChecksum].filter((checksum) => typeof checksum === "string");
+    if (
+      recorded.length > 0 &&
+      !recorded.includes(current) &&
+      !writtenUnder(item, current) &&
+      !(onlyOriginal && current === cleaned)
+    )
+      return err(
+        failure(
+          "CONFLICT",
+          `media/default: the stored original of ${item.id} is not the one its row records, so its metadata was not removed`,
+          {
+            details: { reason: "not-as-recorded" satisfies MediaReason },
+            hint: `send the right file with media.replace (replaceOriginals), or put the original with the checksum ${recorded.join(" or ")} back at ${item.key}`,
+          },
+        ),
+      );
     if (stripped.kind === "unsupported")
       return err(
         failure(
@@ -66,7 +88,7 @@ export function createUploads(rt: Runtime) {
           { details: { reason: "unreadable" } },
         ),
       );
-    if (stripped.kind === "malformed")
+    if (stripped.kind === "malformed" || cleaned === null)
       return err(
         failure(
           "UNSUPPORTED",
@@ -74,8 +96,6 @@ export function createUploads(rt: Runtime) {
           { details: { reason: "unreadable" } },
         ),
       );
-    const current = sha256(blob.value);
-    const cleaned = sha256(stripped.data);
     if (current === cleaned && item.checksum === cleaned && item.size === stripped.data.byteLength) {
       if (item.metadataState === "cleaned" || item.metadataState === "clean")
         return ok({ copyError: null, changed: false });
@@ -85,7 +105,7 @@ export function createUploads(rt: Runtime) {
       );
       return isErr(marked) ? marked : ok({ copyError: null, changed: false });
     }
-    const held = await rt.claims.claim(item);
+    const held = await rt.claims.claim(item, cleaned);
     if (isErr(held)) return held;
     if (held.value === null) return beingReplaced(item.id);
     const claim = held.value;

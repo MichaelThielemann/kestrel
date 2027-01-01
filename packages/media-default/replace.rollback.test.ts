@@ -217,6 +217,29 @@ describe("media/default remove: a delete another call has under way", () => {
     expect(await w.state()).toEqual({ original: "new", copy: "new", recorded: "new", claim: null });
   });
 
+  for (const [name, call] of Object.entries({
+    "an update of the item": ({ media }: World) => media.update(ID, { filename: "renamed.pdf" }),
+    "the new name of its folder": ({ media }: World) => media.renameFolder("docs", "elsewhere"),
+    "the delete of its folder": ({ media }: World) => media.removeFolder("docs"),
+  }))
+    it(`refuses ${name} until the first is done`, async () => {
+      const w = await world();
+      const remove = w.blobs.remove.bind(w.blobs);
+      let during: unknown;
+      w.blobs.remove = async (key) => {
+        w.blobs.remove = remove;
+        during = await call(w);
+        return remove(key);
+      };
+      expectOk(await w.media.remove(ID));
+      expect(during).toMatchObject({
+        ok: false,
+        error: { code: "TRANSIENT", details: { reason: "delete-in-progress" } },
+      });
+      expect(await call(w)).toMatchObject({ ok: true });
+      expect(expectOk(await w.blobs.list(""))).toEqual([]);
+    });
+
   it("refuses an import under the id meanwhile and takes it afterwards", async () => {
     const w = await world();
     const remove = w.blobs.remove.bind(w.blobs);

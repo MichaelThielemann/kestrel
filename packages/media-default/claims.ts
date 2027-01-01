@@ -9,14 +9,18 @@ import { sha256 } from "./helpers.ts";
 
 const HOLD_ATTEMPTS = 3;
 
-/** The claim under which the original of an item is overwritten. */
+/** Whether the last holder of a claim on the row wrote the bytes with this checksum in place of the recorded ones, which show the same. */
+export const writtenUnder = (item: Pick<MediaItem, "replaceClaim">, checksum: string): boolean =>
+  item.replaceClaim?.endsWith(`:${checksum}`) === true;
+
+/** The claim under which the original of an item is overwritten. `writes` is the checksum of bytes that show the same as the recorded ones: kept in the claim, it lets {@link writtenUnder} tell them from another file when the holder stopped before it recorded them. */
 export function createClaims(rt: Runtime) {
   const { config, blobs, db, logger, now } = rt.env;
 
-  const claim = async (item: MediaItem): Promise<Result<RowClaim | null, MediaError>> => {
+  const claim = async (item: MediaItem, writes?: string): Promise<Result<RowClaim | null, MediaError>> => {
     if (rt.rows.claimed(item)) return ok(null);
     const { id, key } = item;
-    const token = randomUUID();
+    const token = writes === undefined ? randomUUID() : `${randomUUID()}:${writes}`;
     const span = config.uploadStaleAfterMs;
     const guard = {
       id,

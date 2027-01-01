@@ -244,6 +244,9 @@ export function createAdmin(rt: Runtime) {
       if (isErr(dims)) return dims;
       if (dims.value === null) return ok(null);
       const { decodable, ow, oh, original } = dims.value;
+      const asRecorded = await rt.originals.asRecorded(mediaId, original);
+      if (isErr(asRecorded)) return asRecorded;
+      if (!asRecorded.value) return ok(null);
       const fitted = await rt.store.refitStored(
         row.value,
         decodable ? { width: ow, height: oh } : null,

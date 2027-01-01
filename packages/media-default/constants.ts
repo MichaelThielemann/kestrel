@@ -33,6 +33,7 @@ export const ITEMS_SCHEMA: Schema = {
   metadataState: "string",
   replaceClaim: "string",
   replaceUntil: "number",
+  replaced: "boolean",
 };
 
 /** The schema of {@link LEGACY_KEYS}: the old key, the item it belonged to (`null` for a blob no row named) and when it was recorded. */

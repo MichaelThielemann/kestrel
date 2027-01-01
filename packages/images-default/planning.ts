@@ -4,7 +4,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { Lease, NewVariant, Original, Pruned, Retired, Variant, VariantState } from "./types.ts";
-import { cropOf, fileOf, PLACEMENT_CONCURRENCY, pool, slotOf, UNDECODABLE } from "./helpers.ts";
+import { cropOf, fileOf, PLACEMENT_CONCURRENCY, pool, renderedCropOf, slotOf, UNDECODABLE } from "./helpers.ts";
 import { PRUNED, RETIRED, VARIANTS } from "./collections.ts";
 import { effectiveCrop, formatCrop, type Framing, type PixelCrop } from "./framing.ts";
 import { eligible } from "./generate.ts";
@@ -338,25 +338,58 @@ export function createPlanning(rt: Runtime) {
     return ok({ changed });
   }
 
-  async function replanItem(item: MediaFile, lease: Lease): Promise<Result<boolean, KestrelError>> {
+  async function upToDate(
+    rows: Array<{ row: Variant; fresh: NewVariant }>,
+    original: Original,
+  ): Promise<Result<Set<string>, KestrelError>> {
+    const same = rows.filter(
+      ({ row, fresh }) =>
+        row.state === "done" &&
+        row.originalHash === original.hash &&
+        row.spec === fresh.spec &&
+        row.key === fresh.key &&
+        row.width === fresh.width &&
+        row.height === fresh.height &&
+        cropOf(row) === fresh.crop &&
+        renderedCropOf(row) === fresh.crop,
+    );
+    const [first] = same;
+    if (first === undefined) return ok(new Set());
+    const held = await rt.copies.heldSizes(first.row.mediaId);
+    if (isErr(held)) return held;
+    return ok(new Set(same.flatMap(({ row }) => (held.value(row) ? [row.id] : []))));
+  }
+
+  async function replanItem(
+    item: MediaFile,
+    lease: Lease,
+    { every = false }: { every?: boolean } = {},
+  ): Promise<Result<"planned" | "refused" | "none", KestrelError>> {
     const mediaId = item.id;
     const stored = await rt.store.rowsOfItem(mediaId);
     if (isErr(stored)) return stored;
-    if (stored.value.size === 0) return ok(false);
+    if (stored.value.size === 0) return ok("none");
     const framed = await rt.store.readFraming(mediaId);
     if (isErr(framed)) return framed;
     const dims = await originalDimensions(item);
     if (isErr(dims)) return dims;
     if (dims.value === null) {
       const absent = await missingOriginal(item);
-      return isErr(absent) ? absent : ok(false);
+      return isErr(absent) ? absent : ok("none");
     }
     const { decodable, ow, oh, original } = dims.value;
-    let touched = false;
-    for (const size of state.effective) {
+    const asRecorded = await rt.originals.asRecorded(mediaId, original);
+    if (isErr(asRecorded)) return asRecorded;
+    if (!asRecorded.value) return ok("refused");
+    const plans = state.effective.flatMap((size) => {
       const row = stored.value.get(size.name);
-      if (row === undefined) continue;
-      const fresh = newRow(item, size, decodable, ow, oh, framed.value, original.hash);
+      if (row === undefined) return [];
+      return [{ row, fresh: newRow(item, size, decodable, ow, oh, framed.value, original.hash) }];
+    });
+    const kept = every || !decodable ? ok(new Set<string>()) : await upToDate(plans, original);
+    if (isErr(kept)) return kept;
+    for (const { row, fresh } of plans) {
+      if (kept.value.has(row.id)) continue;
       const dimsPatch = {
         spec: fresh.spec,
         width: fresh.width,
@@ -375,18 +408,17 @@ export function createPlanning(rt: Runtime) {
             : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
       const updated = await rt.leases.updateAsRead(row, patch);
       if (isErr(updated)) return updated;
-      touched = true;
       if (updated.value === null) {
         const handed = await rt.leases.handBack(mediaId, true);
-        return isErr(handed) ? handed : ok(touched);
+        return isErr(handed) ? handed : ok("planned");
       }
       if (config.publicCopy !== undefined && row.state !== "planned" && row.bytes === 0) {
         const overwritten = await rt.leases.putCopyHeld(lease, fileOf(row), original.data, original.publishedType);
         if (isErr(overwritten)) return overwritten;
-        if (overwritten.value === "lost") return ok(touched);
+        if (overwritten.value === "lost") return ok("planned");
       }
     }
-    return ok(touched);
+    return ok("planned");
   }
 
   async function planIds(mediaIds: string[]): Promise<Result<void, KestrelError>> {

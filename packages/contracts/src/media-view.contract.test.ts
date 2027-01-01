@@ -160,7 +160,8 @@ export function mediaViewContractTests(make: () => Promise<MediaViewUnderTest>):
         [b, createHash("sha256").update(new Uint8Array([4, 5])).digest("hex")],
         [a, createHash("sha256").update(file("a.pdf").data).digest("hex")],
       ]);
-      expect(membersOf(answered[0])).toEqual(["checksums", "id"]);
+      expect(membersOf(answered[0])).toEqual(["checksums", "id", "replaced"]);
+      expect(answered.map(({ replaced }) => replaced)).toEqual([false, false]);
       expect(expectOk(await view.checksumsOf([]))).toEqual([]);
     });
 

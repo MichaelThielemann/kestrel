@@ -371,19 +371,17 @@ export function createSync(rt: Runtime) {
     );
     if (isErr(recent)) return recent;
     const mediaIdsOf = (rows: Array<{ mediaId: string }>): string[] => rows.map((row) => row.mediaId);
-    const list = takeTurns(
-      [
-        mediaIdsOf(cutOff.value.items),
-        mediaIdsOf(requested.value.items),
-        mediaIdsOf(stalePending.value.items),
-        mediaIdsOf(stalePlanned.value.items),
-        mediaIdsOf(failedOnce.value.items),
-        mediaIdsOf(respecced),
-        replaced.value,
-        unstarted,
-      ],
-      REPAIR_SAMPLE,
-    );
+    const unfinished = [
+      mediaIdsOf(cutOff.value.items),
+      mediaIdsOf(requested.value.items),
+      mediaIdsOf(stalePending.value.items),
+      mediaIdsOf(stalePlanned.value.items),
+      mediaIdsOf(failedOnce.value.items),
+      mediaIdsOf(respecced),
+      unstarted,
+    ];
+    const list = takeTurns([...unfinished, replaced.value], REPAIR_SAMPLE);
+    const toRepair = new Set(unfinished.flat());
     const showEarlier = new Set(replaced.value);
     const tried = new Set<string>();
     let refused: KestrelError | null = null;
@@ -394,7 +392,9 @@ export function createSync(rt: Runtime) {
       if (rt.leases.stopping()) return rt.leases.shuttingDown();
       tried.add(id);
       const repaired = await loop.handle(id, async () => {
-        const done = await (showEarlier.has(id) ? rt.originals.refresh(id) : rt.runs.repair(id));
+        const caughtUp = showEarlier.has(id) ? await rt.originals.refresh(id) : ok([]);
+        if (isErr(caughtUp) || !toRepair.has(id)) return isErr(caughtUp) ? caughtUp : ok(undefined);
+        const done = await rt.runs.repair(id);
         return isErr(done) ? done : ok(undefined);
       });
       if (!isErr(repaired)) continue;

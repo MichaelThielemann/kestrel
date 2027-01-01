@@ -66,7 +66,7 @@ export function createMaintenance(rt: Runtime) {
           outcome.failed.push({
             id: item.id,
             message: stripped.error.message,
-            reason: why === "missing" || why === "unreadable" ? why : "unknown",
+            reason: why === "missing" || why === "unreadable" || why === "not-as-recorded" ? why : "unknown",
           });
           outcome.counts.failed += 1;
           logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, {

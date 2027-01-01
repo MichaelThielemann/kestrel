@@ -150,9 +150,10 @@ export function createReads(rt: Runtime) {
       const chunk = unique.slice(i, i + IDS_CHUNK);
       const page = await db.findMany<MediaItem>(COLLECTION, { id: { in: chunk }, ...READY }, { limit: chunk.length });
       if (isErr(page)) return err(transientOnly(page.error));
-      for (const { id, checksum, sourceChecksum, replaceClaim } of page.value.items) {
+      for (const { id, checksum, sourceChecksum, replaceClaim, replaced } of page.value.items) {
         if (typeof checksum !== "string" || (replaceClaim ?? null) !== null) continue;
-        known.set(id, { id, checksums: typeof sourceChecksum === "string" ? [checksum, sourceChecksum] : [checksum] });
+        const checksums = typeof sourceChecksum === "string" ? [checksum, sourceChecksum] : [checksum];
+        known.set(id, { id, checksums, replaced: replaced === true });
       }
     }
     return ok(unique.flatMap((id) => known.get(id) ?? []));

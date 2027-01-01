@@ -60,6 +60,19 @@ export function createCopies(rt: Runtime) {
     return ok(listed.value.length);
   }
 
+  async function heldSizes(mediaId: string): Promise<Result<(row: Variant) => boolean, KestrelError>> {
+    const rendered = await blobs.list(`${config.prefix}${mediaId}/`);
+    if (isErr(rendered)) return rendered;
+    const sizes = new Map(rendered.value.map(({ key, size }) => [key, size]));
+    const hidden = config.publicCopy === undefined ? ok(true) : await rt.store.isHidden(mediaId);
+    if (isErr(hidden)) return hidden;
+    if (hidden.value) return ok((row) => sizes.get(row.key) === row.bytes);
+    const copied = await blobs.list(`${publicTree()}${mediaId}/variants/`);
+    if (isErr(copied)) return copied;
+    for (const { key, size } of copied.value) sizes.set(key, size);
+    return ok((row) => sizes.get(row.key) === row.bytes && sizes.get(copyKey(mediaId, fileOf(row))) === row.bytes);
+  }
+
   async function loadOriginal(mediaId: string): Promise<Result<Original | null, KestrelError>> {
     const loaded = await library.load(mediaId);
     if (isErr(loaded)) return loaded;
@@ -218,6 +231,7 @@ export function createCopies(rt: Runtime) {
     putCopy,
     removeAllCopies,
     loadOriginal,
+    heldSizes,
     contentFor,
     requeueUnrecorded,
     removeRetiredRender,

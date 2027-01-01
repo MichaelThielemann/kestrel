@@ -475,6 +475,7 @@ describe("images/default: a run that waits for a slot", () => {
 
   it("of a replaced original keeps the order to plan again, also when a queued run of the picture waits already", async () => {
     const { w, images, run } = await busy();
+    expectOk(await w.db.updateMany(VARIANTS, { mediaId: "a" }, { originalHash: "of an earlier original" }));
     expectOk(await images.setFraming("a", CORNER));
     const queued = images.generate("a");
     await until("a waits", () => w.asked("a"));

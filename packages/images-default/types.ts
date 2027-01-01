@@ -50,7 +50,7 @@ export interface Variant extends Document {
   originalWidth: number | null;
   /** The height of the original after its EXIF orientation, as the row was planned; `0` or `null` when it is not known. */
   originalHeight: number | null;
-  /** The sha256 of the original the row was planned and, once it is `done`, rendered from; `""` when the two differ, so the size has to be planned again; `null` when it is not known, as for a row stored before it was recorded, which is left alone. */
+  /** The sha256 of the original the row was planned and, once it is `done`, rendered from; `""` when the two differ, so the size has to be planned again; `null` when it is not known, as for a row stored before it was recorded, which is up to date as long as the file was never replaced. */
   originalHash: string | null;
 }
 

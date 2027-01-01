@@ -136,9 +136,9 @@ export const FAILURE_LIST = {
       message: { type: "string" },
       reason: {
         type: "string",
-        enum: ["missing", "unreadable", "copy-write", "unknown"],
+        enum: ["missing", "unreadable", "not-as-recorded", "copy-write", "unknown"],
         description:
-          "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile",
+          "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; not-as-recorded: the stored original is not the one the row records; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile",
       },
     },
     required: ["id", "message", "reason"],
@@ -189,4 +189,29 @@ export const PUBLIC_SYNC_SCHEMA = {
   type: "object",
   properties: { written: { type: "number" }, removed: { type: "number" }, missing: { type: "number" } },
   required: ["written", "removed", "missing"],
+};
+
+const BEING_DELETED = "another request is deleting an item this one touches (`details.reason` `delete-in-progress`)";
+export const REMOVE_ERRORS = { 400: "missing id", 503: BEING_DELETED };
+export const REMOVE_TRASHED_ERRORS = {
+  ...REMOVE_ERRORS,
+  409: "the item is not in the trash (`details.reason` `not-trashed`)",
+};
+export const REMOVE_FOLDER_ERRORS = {
+  400: "invalid path",
+  404: "folder not found",
+  409: "folder not empty or still referenced",
+  503: BEING_DELETED,
+};
+export const RENAME_FOLDER_ERRORS = {
+  400: `missing or invalid path, or ${FOLDER_TOO_LONG}, also for a folder inside it`,
+  404: "folder not found",
+  409: "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
+  503: BEING_DELETED,
+};
+export const UPDATE_ERRORS = {
+  400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}, ${TOO_LONG}, or ${KEPT_FIELD}`,
+  404: "not found",
+  409: 'the folder already has a file with that name (`details.reason` `name-taken`, `details.field: "location"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)',
+  503: BEING_DELETED,
 };
