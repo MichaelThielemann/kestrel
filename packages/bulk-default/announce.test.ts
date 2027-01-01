@@ -217,6 +217,37 @@ describe("bulk.finished that could not be raised", () => {
     expect(new Set(raised.map(({ jobId }) => jobId)).size).toBe(150);
   });
 
+  it("goes on from the front in the next pass when a pass took the last job owed", async () => {
+    const { add, lifecycle, raised, refuses } = await bench();
+    refuses.with = "the mailbox is locked";
+    for (let n = 0; n < 100; n += 1) expectOk(await lifecycle.finish(await add(`job-${String(n).padStart(3, "0")}`)));
+    raised.length = 0;
+    expectOk(await lifecycle.announceOwed());
+    expect(raised).toHaveLength(100);
+    expectOk(await lifecycle.announceOwed());
+    expect(raised).toHaveLength(200);
+  });
+
+  it.each([
+    ["removed", { phase: "removing" }],
+    ["started again", { phase: "resuming", generation: 1, announced: null }],
+    ["told of by another process", { announced: true }],
+  ])("is not raised for a job %s while the jobs before it are told of", async (_what, patch) => {
+    const { add, db, lifecycle, raised, refuses } = await bench();
+    refuses.with = "the mailbox is locked";
+    for (const id of ["a", "b"]) expectOk(await lifecycle.finish(await add(id)));
+    raised.length = 0;
+    refuses.with = null;
+    let release = (): void => undefined;
+    refuses.after = new Promise((resolve) => (release = resolve));
+    const pass = lifecycle.announceOwed();
+    await expect.poll(() => raised.length).toBe(1);
+    expectOk(await db.updateMany(JOBS, { id: "b" }, patch));
+    release();
+    expectOk(await pass);
+    expect(raised.map(({ jobId }) => jobId)).toEqual(["a"]);
+  });
+
   it("is not raised again while its first listener still runs, and carries one eventId when two processes raise it", async () => {
     const { add, lifecycle, another, raised, refuses, row } = await bench();
     let release = (): void => undefined;

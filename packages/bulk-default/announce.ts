@@ -29,6 +29,10 @@ export function createAnnouncing({ db, events, logger }: LifecycleDeps): Announc
   const raise = async (job: JobRow, eventId: string): Promise<Result<void, KestrelError>> => {
     const failed = await failedIn(job.id);
     if (isErr(failed)) return failed;
+    const { id, phase, generation } = job;
+    const owed = await db.findOne<JobRow>(JOBS, { id, phase, generation, announced: false });
+    if (isErr(owed)) return owed;
+    if (owed.value === null) return ok(undefined);
     try {
       await events.emit("bulk.finished", {
         eventId,
@@ -80,11 +84,11 @@ export function createAnnouncing({ db, events, logger }: LifecycleDeps): Announc
       const owed = await db.findMany<JobRow>(
         JOBS,
         { announced: false, phase: { in: [...ENDED_PHASES] }, id: { gt: from } },
-        { sort: { id: "asc" }, limit: OWED_PER_PASS },
+        { sort: { id: "asc" }, limit: OWED_PER_PASS + 1 },
       );
       if (isErr(owed)) return owed;
-      const jobs = owed.value.items;
-      behind = jobs.length < OWED_PER_PASS ? "" : (jobs.at(-1)?.id ?? "");
+      const jobs = owed.value.items.slice(0, OWED_PER_PASS);
+      behind = owed.value.items.length > OWED_PER_PASS ? (jobs.at(-1)?.id ?? "") : "";
       const ids = new Set(jobs.map((job) => job.id));
       for (const id of logged.keys())
         if (id > from && (behind === "" || id <= behind) && !ids.has(id)) logged.delete(id);
