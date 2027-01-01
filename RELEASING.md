@@ -12,7 +12,7 @@ All packages share one version and are published together from the workspace.
 2. `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm api:check && pnpm test:s3 && pnpm test:walks` (`test:s3` builds the pinned MinIO release from source on
    first use, starts it in Podman or, with `KESTREL_S3_CONTAINER_RUNTIME=docker`, Docker, and runs the S3 suites that `pnpm test`
    skips; `test:walks` runs the `*.slow.test.ts` files, which fail each call to a store once while pages are delivered, a
-   bulk job runs and a file is imported, and takes up to twenty minutes)
+   bulk job runs and a file is imported, and takes ten minutes, on a busy machine up to thirty)
 3. `./scripts/smoke-consumer.sh` – installs the packed tarballs into a throwaway project outside the
    workspace and boots it. This is the only check that sees the published shape (`publishConfig`,
    `files`, peer dependencies). The install runs without install scripts and resolves third-party
