@@ -2871,6 +2871,19 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `events-queue`: `events.retryDead:one` no longer puts back a row that another call had requeued meanwhile, such as one
+  of a second administrator, whose run then went on while the event was claimed and run a second time. The later call
+  answers 404. Affected: up to 6.1.0.
+- `events-queue`: a run that failed after its row had been moved to `dead` meanwhile, such as with `events.abandon`, set
+  the older retrying rows of the same `coalesceKey` to `done` although the newer one was not delivered, so neither was.
+  Older rows now give way only once the outcome of the newer run is stored. Affected: up to 6.1.0.
+- `events-queue`: an event with a `coalesceKey` could be lost without an error: when a row that no longer waited, such as
+  one an earlier release left, still held the key and the store refused to free it; when an event stored before its
+  listeners were known was fanned out onto such a key; and when the waiting row it collided with was claimed at that
+  moment. `emit` now fails in the first case, and the event is stored in the other two. Affected: up to 6.1.0.
+- `core`: a run started with `kestrel.run()` during `stop()`, after every earlier run had ended while connections were
+  still open, was not waited for, so the modules were torn down under it. It is waited for within `shutdownTimeoutMs`
+  like the others, and `drained` is `false` when it has not ended by then. Affected: up to 6.1.0.
 - `persistence-sqlite`: `eq`, `ne` and `in` on a `json` field compare the value, as `persistence@2` says, where they compared the
   stored text. A row that another program had written in another notation, such as `[ "editor" ]` for the roles of an account,
   was not found by the value read from it. A filter on such a field now parses each row it looks at, and no index on the field
@@ -3726,19 +3739,6 @@ section and later are checked against the rule reference.
   are, so somebody who may create or rename accounts could send commands to the terminal of the operator and write a line of
   their own into the list the operator confirms. With one of these releases, run them with `--answers <file>` and
   `2>&1 | cat -v`, and compare the names with the list of accounts in the admin.
-- `events-queue`: `events.retryDead:one` no longer puts back a row that another call had requeued meanwhile, such as one
-  of a second administrator, whose run then went on while the event was claimed and run a second time. The later call
-  answers 404. Affected: up to 6.1.0.
-- `events-queue`: a run that failed after its row had been moved to `dead` meanwhile, such as with `events.abandon`, set
-  the older retrying rows of the same `coalesceKey` to `done` although the newer one was not delivered, so neither was.
-  Older rows now give way only once the outcome of the newer run is stored. Affected: up to 6.1.0.
-- `events-queue`: an event with a `coalesceKey` could be lost without an error: when a row that no longer waited, such as
-  one an earlier release left, still held the key and the store refused to free it; when an event stored before its
-  listeners were known was fanned out onto such a key; and when the waiting row it collided with was claimed at that
-  moment. `emit` now fails in the first case, and the event is stored in the other two. Affected: up to 6.1.0.
-- `core`: a run started with `kestrel.run()` during `stop()`, after every earlier run had ended while connections were
-  still open, was not waited for, so the modules were torn down under it. It is waited for within `shutdownTimeoutMs`
-  like the others, and `drained` is `false` when it has not ended by then. Affected: up to 6.1.0.
 
 ## 6.1.0 – 2026-12-12
 
