@@ -113,7 +113,7 @@ export const DEAD_SCHEMA: JsonSchema = {
               code: { type: "string" },
               reason: { type: "string" },
             },
-            required: ["runId"],
+            required: [],
           },
           createdAt: { type: "number" },
           availableAt: { type: "number" },

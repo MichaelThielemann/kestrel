@@ -1825,8 +1825,9 @@ section and later are checked against the rule reference.
   run takes it over, so its log lines are found with the id of the request that raised the event. A stored event without
   it runs as before, and an earlier release runs one that has it.
 - `events-queue`: an entry of `events.listDead` has `requestId` and `failure`, with `runId`, `step`, `code` and `reason` of
-  the event run that failed last. The new nullable column `failure` of `events_queue` keeps it; a dead letter of an
-  earlier release has none.
+  the event run that failed last. Where no run answered, `failure` has no `runId` and its `reason` names why: `run-threw`,
+  or `pipeline-unknown` for a row whose pipeline the process does not have. The new nullable column `failure` of
+  `events_queue` keeps it; a dead letter of an earlier release has none.
 - `core`: `errorCodeOf(error)` of `@michaelthielemann/kestrel/logger` answers the `code` of an error, and the name the
   system has, such as `EDQUOT`, for an error number that Node has no name for.
 - `core`: `errorData(error)` gives the log keys of a failure, with the texts of its causes, for a module's own lines.

@@ -12,12 +12,15 @@ export type DeadReason = "abandoned" | "crashed" | "failed";
 
 /** What a dead letter keeps of the run that failed last, besides its error text. */
 export interface DeadFailure {
-  /** The failed run, under which the log has the causes. */
-  runId: string;
+  /** The failed run, under which the log has the causes; absent when no run began or the run left no id. */
+  runId?: string;
   step?: string;
   /** Absent when it is no {@link fixedWord}. */
   code?: string;
-  /** The `details.reason` of the failure, absent when it is no {@link fixedWord}. */
+  /**
+   * The `details.reason` of the failure, absent when it is no {@link fixedWord}. Without a `runId` it names why no run
+   * answered: `run-threw`, the run threw, or `pipeline-unknown`, the process has no pipeline of the row's name.
+   */
   reason?: string;
 }
 
@@ -35,7 +38,7 @@ export interface DeadEntry {
   error: string;
   /** Why the row is dead: an administrator gave it up, the process ended while its handler ran, or its handler failed. */
   reason: DeadReason;
-  /** The run that failed last; absent when no run failed and for a row a release before 7.0 gave up. */
+  /** What failed last; absent when no attempt failed this way and for a row a release before 7.0 gave up. */
   failure?: DeadFailure;
   createdAt: number;
   availableAt: number;
@@ -55,15 +58,15 @@ export function rowData(row: {
   return { id: row.id, event: row.name, pipeline: row.pipeline, ...eventOrigin(row.payload) };
 }
 
-/** The `failure` to store with a row that dies at `at`, `null` when no run of it failed. */
+/** The `failure` to store with a row that dies at `at`, `null` when there is neither a run nor a reason to name. */
 export function storedFailure(failed: Partial<FailedRun>, at: number): StoredFailure | null {
   const { runId, step } = failed;
-  if (runId === undefined) return null;
   const code = fixedWord(failed.code);
   const reason = fixedWord(failed.reason);
+  if (runId === undefined && reason === undefined) return null;
   return {
     at,
-    runId,
+    ...(runId === undefined ? {} : { runId }),
     ...(step === undefined ? {} : { step }),
     ...(code === undefined ? {} : { code }),
     ...(reason === undefined ? {} : { reason }),

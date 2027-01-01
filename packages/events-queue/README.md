@@ -14,8 +14,8 @@ that throws counts the same way, and the rest of its batch runs on; so does a ro
 process does not have, after an update removed or renamed it or while processes of different releases
 share the store. Such a row is not run. Its retries leave a process that has the pipeline the time to
 claim it; once it is `dead`, add a pipeline of that name and requeue it with `events.retryDead`. The
-log lines name the cause in `reason`, `run-threw` or `pipeline-unknown`, and `events.listDead` has no
-`failure` for either, since no run answered.
+log lines name the cause in `reason`, `run-threw` or `pipeline-unknown`, and `events.listDead` has it in
+`failure.reason`, without a `runId`, since no run answered.
 A row stuck in `running` longer than `lockTtlSeconds` (its process ended) is picked up again. If its
 pipeline had started, that run counts as a failed attempt with the error `process ended while the
 handler ran`: the row is requeued after the same backoff, or is `dead` at `maxAttempts` with the
@@ -92,7 +92,7 @@ Config (all optional): `pollMs` 500, `batch` 20, `maxAttempts` 5, `backoffSecond
 Steps: `events.emit:<name>`, `events.readQueueStatus`, `events.listDead` (`?limit`, max 500;
 each item names its `pipeline`, the `runId` and `requestId` the event came from, and in `failure` the
 `runId`, `step`, `code` and `reason` of the run that failed last; the server log has its causes under
-that `runId`), `events.retryDead:all` / `events.retryDead:one`
+that `runId`; without a `runId`, `reason` is `run-threw` or `pipeline-unknown`), `events.retryDead:all` / `events.retryDead:one`
 (`params.id`, retries one pipeline's copy), `events.listRunning` (`?limit`, max 500), `events.abandon`
 (`params.id`), `events.purgeDone` (cron), `events.relay`.
 Not included: delivery across processes or a shared worker pool (the lock only prevents double

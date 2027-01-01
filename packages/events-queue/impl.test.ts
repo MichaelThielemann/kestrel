@@ -1,3 +1,5 @@
+import { validateSchema } from "@michaelthielemann/kestrel/schema";
+import { DEAD_SCHEMA } from "./module.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   Document,
@@ -3774,6 +3776,21 @@ describe("events/queue: a run that throws", () => {
           'events/queue: no pipeline "p1" in the process that claimed the event (removed or renamed, or processes of different releases share the store); add a pipeline of that name, a dead event is then requeued with events.retryDead',
       },
     ]);
+  });
+
+  it.each([
+    ["run-threw", undefined],
+    ["pipeline-unknown", ["p2", "p3"]],
+  ])("names the cause %s in the failure of the dead letter, with no run id", async (reason, known) => {
+    const { queue, rows } = await make({ batch: 3, maxAttempts: 1 });
+    queue.setDelivery(entries, delivering("p1").run);
+    if (known) queue.setPipelines(known);
+    await queue.enqueue("x", {});
+    await queue.tick();
+    expect((await rows())[0]).toMatchObject({ pipeline: "p1", state: "dead" });
+    const { items } = expectOk(await queue.listDead(10));
+    expect(items.map((item) => [item.reason, item.failure])).toEqual([["failed", { reason }]]);
+    expect(validateSchema(DEAD_SCHEMA, { items })).toEqual([]);
   });
 
   it("leaves the retry of an unknown pipeline to a process on the same store that has it", async () => {
