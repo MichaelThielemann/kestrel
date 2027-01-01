@@ -337,15 +337,17 @@ export async function createMigrations(
     return failedOn(migration, id, locale, written.error.message);
   }
 
-  async function applyTo(run: Run, listed: ContentDocument): Promise<Result<boolean, MigrationsError>> {
+  async function applyTo(run: Run, id: string): Promise<Result<boolean, MigrationsError>> {
     const { migration, dry, localizedFields, rewritten } = run;
     const { collection } = migration;
-    const { id } = listed;
+    const found = await content.get(collection, id);
+    if (isErr(found)) return err(fromContent(found.error));
+    if (found.value === null) return ok(false);
+    let version = found.value.updatedAt;
     const readLocales = () => localesFor(deps, collection, id, content.model().locales ?? [], localizedFields);
-    const carried: Record<string, unknown> = {};
+    let carried: Record<string, unknown> = {};
     const earlier = rewritten.get(id);
-    const done = new Set<string | undefined>(earlier?.updatedAt === listed.updatedAt ? earlier.locales : []);
-    let version = listed.updatedAt;
+    const done = new Set<string | undefined>(earlier?.updatedAt === version ? earlier.locales : []);
     let locales = await readLocales();
     let refused: { locale: string | undefined; document: Record<string, unknown> } | undefined;
     let tries = 0;
@@ -360,7 +362,21 @@ export async function createMigrations(
       if (isErr(stored)) return err(fromContent(stored.error));
       if (stored.value === null) return ok(changed);
       if (stored.value.updatedAt !== version) {
+        tries += 1;
+        if (tries === TRIES_PER_DOCUMENT)
+          return failedOn(
+            migration,
+            id,
+            locale,
+            `the document was saved ${TRIES_PER_DOCUMENT} times while it was migrated`,
+            {
+              reason: "document-changing",
+              hint: "apply the migrations again while nothing else saves this document",
+            },
+          );
         version = stored.value.updatedAt;
+        done.clear();
+        carried = {};
         locales = await readLocales();
         if (isErr(locales) || !locales.value.includes(locale)) continue;
       }
@@ -387,18 +403,6 @@ export async function createMigrations(
         if (isErr(latest)) return err(fromContent(latest.error));
         if (latest.value === null) return ok(changed);
         if (latest.value.updatedAt === current.updatedAt) return written;
-        tries += 1;
-        if (tries === TRIES_PER_DOCUMENT)
-          return failedOn(
-            migration,
-            id,
-            locale,
-            `the document was saved ${TRIES_PER_DOCUMENT} times while it was migrated`,
-            {
-              reason: "document-changing",
-              hint: "apply the migrations again while nothing else saves this document",
-            },
-          );
         refused = patch === null ? undefined : { locale, document: { ...current, ...patch } };
         continue;
       }
@@ -437,9 +441,9 @@ export async function createMigrations(
       },
       ...(changedEarlier === undefined ? {} : { changedEarlier }),
     };
-    const changed: string[] = [];
-    const createdSince = new Set<string>();
-    const walk = async (filter: Filter): Promise<Result<number, MigrationsError>> => {
+    const changed = new Set<string>();
+    const createdSince = new Map<string, number>();
+    const walk = async (filter: Filter, until = Infinity): Promise<Result<number, MigrationsError>> => {
       let cursor: string | undefined;
       let visited = 0;
       for (;;) {
@@ -447,23 +451,24 @@ export async function createMigrations(
         const page = await content.list(collection, from, { sort: { id: "asc" }, limit: config.chunk });
         if (isErr(page)) return err(fromContent(page.error));
         const { items } = page.value;
-        for (const document of items) {
-          if (createdSince.has(document.id)) continue;
-          if (document.createdAt >= start) createdSince.add(document.id);
+        for (const { id, createdAt } of items) {
+          if (createdAt > until || createdSince.get(id) === createdAt) continue;
+          if (createdAt >= start) createdSince.set(id, createdAt);
           visited += 1;
-          const applied = await applyTo(run, document);
+          const applied = await applyTo(run, id);
           if (isErr(applied)) return applied;
-          if (applied.value) changed.push(`${collection}/${document.id}`);
+          if (applied.value) changed.add(`${collection}/${id}`);
         }
         cursor = items.at(-1)?.id;
         if (items.length < config.chunk) return ok(visited);
       }
     };
     let walked = await walk({});
-    while (!dry && !isErr(walked) && walked.value > 0) walked = await walk({ createdAt: { gte: start } });
+    const until = now();
+    while (!dry && !isErr(walked) && walked.value > 0) walked = await walk({ createdAt: { gte: start } }, until);
     if (isErr(walked)) return walked;
     for (const key of changed) changedEarlier?.add(key);
-    return ok({ id: migration.id, documents: changed.length, durationMs: now() - start });
+    return ok({ id: migration.id, documents: changed.size, durationMs: now() - start });
   }
 
   async function list(): Promise<Result<{ applied: LedgerEntry[]; pending: PendingMigration[] }, MigrationsError>> {

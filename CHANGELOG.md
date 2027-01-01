@@ -1363,6 +1363,14 @@ section and later are checked against the rule reference.
   `prune()` takes the names of the sizes alone. `sourceMajor` and `PROVENANCE_TABLE` are gone from `kestrel-ops`, and `check` of
   `GateWarning` in `kestrel-authz-roles/impl` has no `public-write` any more, which fails the boot. Drop what reads them.
   Upgrade rule: none, by hand
+- `migrations-default`: a migration whose `up` returns a promise, as an `async` function does, fails with `MIGRATION_FAILED`, also at a
+  start with `mode: "apply"`. It was recorded as applied with no document changed, and an error in it ended the process. `migrations@1` declares
+  `up` without a promise, so only code that is not type-checked could pass one. Look through the migrations of the site, applied ones
+  included: one with such an `up` has changed nothing. Write its `up` without `async` and `await` and give it a new `id`, since the
+  ledger `content_migrations` holds the old one and the corrected `up` would never run under it. Take the entry with the old `id` out of the config; its
+  row in the ledger may stay, nothing runs for it. While the old entry is in the config, `migrations.upgrade` runs its
+  `up` for every revision recorded before it was applied, so restoring one fails with `MIGRATION_FAILED`.
+  Upgrade rule: none, by hand
 - The interfaces the `./impl` entries export, such as `AuthnMulti`, `Media`, `Images`, `Delivery`, `References` and `Validator`, and
   `Kestrel` of the core have new required members. Code that calls them is not concerned; a typed stand-in of a test, which
   implements one in full, does not compile until it has them. Add the members, or narrow the stand-in with `Pick` to those the test uses.
@@ -2819,14 +2827,12 @@ section and later are checked against the rule reference.
   `POST /admin/users/:id/audit/anonymize` for that user again. The media list with a search or with subfolders orders
   items with the same value by their `id`.
 - `migrations-default`: a run keeps what is saved in a document between its read and its write, by a request of the same process
-  or by a second process with `allowConcurrentProcesses: true`, and migrates it. It wrote over the save although that was
+  or by a second process with `allowConcurrentProcesses: true`, and migrates it. That takes a provider of `content-locales@1`, such as
+  `content-default`; with one of `content@1` alone such a save is still lost. Up to 6.1.0 it wrote over the save although that was
   answered with 200; where versions are recorded, the text is still in the history. A document that is saved five times while
   it is migrated fails the migration with `details.reason: "document-changing"`. A document deleted during the run no longer
-  fails it, and one created during it is migrated. A run repeated in the same process after a failure leaves the documents
+  fails it, and one created before the run has been through the collection is migrated. A run repeated in the same process after a failure leaves the documents
   alone that it had rewritten, and a start that fails on a migration names the fix where there is one. Affected: up to 6.1.0.
-- `migrations-default`: a migration whose `up` returns a promise fails with `MIGRATION_FAILED`. It was recorded as applied with
-  no document changed, and an error in it ended the process. `migrations@1` declares `up` without a promise, so only code that
-  is not type-checked could pass one. Affected: up to 6.1.0.
 - `transfer-default`: an export no longer lacks entries without a word when others are created, moved or deleted while it
   reads them, or a language of an entry created or deleted between the reads of two languages. The export reads a collection,
   the media or the users again until it has read every entry that was there from the start. After five rounds in which it could not it

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { createContentDefault, type ContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -114,8 +115,9 @@ function twoConnections(): { migrating: Persistence; serving: Persistence } {
   return { migrating: createPersistenceSqlite({ file }), serving: createPersistenceSqlite({ file }) };
 }
 
-const pendingOf = async ({ migrations }: Awaited<ReturnType<typeof setup>>) =>
-  expectOk(await migrations.list()).pending.map(({ id }) => id);
+type Run = Awaited<ReturnType<typeof setup>>;
+
+const pendingOf = async ({ migrations }: Run) => expectOk(await migrations.list()).pending.map(({ id }) => id);
 
 describe("migrations/default: a save by a second process during a run", () => {
   it("is migrated when it was answered before the run", async () => {
@@ -210,6 +212,28 @@ describe("migrations/default: a document that changes its shape during a run", (
     expect((await run.read(id, EN))?.body).toEqual(renamed("one"));
   });
 
+  it.each([
+    ["saved", (run: Run, id: string) => run.other.update("pages", id, { body: old("again") }, DE)],
+    [
+      "restored from the trash",
+      (run: Run, id: string) =>
+        run.other.restoreEntry(
+          { type: "pages", documentId: id, kind: "translation", locale: "de" },
+          { title: "Prices", body: old("again") },
+        ),
+    ],
+  ])("migrates a language again that is %s in the old shape before the next one is written", async (_, change) => {
+    const run = await setup({ migration: rename });
+    const id = await run.create();
+    expectOk(await run.other.update("pages", id, { title: "Preise", body: old("one") }, EN));
+    run.atWrite(async (write) => {
+      if (write === 2) expectOk(await change(run, id));
+    });
+    expectOk(await run.migrations.apply());
+    const stored = [(await run.read(id))?.body, (await run.read(id, EN))?.body];
+    expect(stored).toEqual([renamed("again"), renamed("one")]);
+  });
+
   it("does not bring a translation back that is removed before its turn", async () => {
     const run = await setup({ migration: rename });
     const id = await run.create();
@@ -232,6 +256,37 @@ describe("migrations/default: a document that changes its shape during a run", (
     });
     expect(expectOk(await run.migrations.apply())).toMatchObject({ applied: [{ documents: 3 }] });
     for (const id of ids) expect((await run.read(id))?.title).toBe("Prices!");
+  });
+
+  it("migrates a document that is created, deleted before its turn and brought back from the trash", async () => {
+    const run = await setup({ migration: rename, config: { chunk: 2 } });
+    const idOf = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const create = async (n: number) => void expectOk(await run.other.imports.createWithId("pages", idOf(n), PAGE, DE));
+    await create(1);
+    await create(2);
+    run.atWrite(async (write) => {
+      if (write === 1) for (const n of [3, 4, 5]) await create(n);
+      if (write === 3) expectOk(await run.other.remove("pages", idOf(4)));
+      if (write !== 4) return;
+      await setTimeout(2);
+      const entry = { type: "pages", documentId: idOf(4), kind: "document", locale: "de" } as const;
+      expectOk(await run.other.restoreEntry(entry, PAGE));
+    });
+    expectOk(await run.migrations.apply());
+    expect((await run.read(idOf(4)))?.body).toEqual(renamed("first"));
+  });
+
+  it("ends although every document it writes is followed by a new one", async () => {
+    const run = await setup({ migration: rename });
+    await run.create();
+    const most = 400;
+    run.atWrite(async (write) => {
+      if (write > most) return;
+      const id = `00000000-0000-4000-8000-${String(write).padStart(12, "0")}`;
+      expectOk(await run.other.imports.createWithId("pages", id, PAGE, DE));
+    });
+    expectOk(await run.migrations.apply());
+    expect(run.writes()).toBeLessThan(most);
   });
 
   it("drops a refusal that no longer holds for the stored document", async () => {
@@ -292,6 +347,18 @@ describe("migrations/default: a document that is saved again and again during a 
     run.atWrite(async () => {});
     expectOk(await run.migrations.apply());
     expect((await run.read(run.id))?.body).toEqual(renamed("save 5"));
+  });
+
+  it("fails after five rounds as well when every second write meets a save of both languages", async () => {
+    const run = await setup({ migration: rename });
+    const id = await run.create();
+    expectOk(await run.other.update("pages", id, { title: "Preise", body: old("one") }, EN));
+    run.atWrite(async (write) => {
+      if (write % 2 === 1 || write > 40) return;
+      for (const locale of [DE, EN]) expectOk(await run.other.update("pages", id, { body: old("again") }, locale));
+    });
+    expect(expectErr(await run.migrations.apply(), "MIGRATION_FAILED").details?.reason).toBe("document-changing");
+    expect(run.writes()).toBe(10);
   });
 
   it("names the fix when that fails a start", async () => {

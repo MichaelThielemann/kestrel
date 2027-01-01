@@ -23,7 +23,7 @@ import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/mark
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { defineMigration, mapBlocks, omit, renameBlock, type Block } from "./helpers.ts";
-import { createMigrations, type Config, type MigrationsDefault } from "./impl.ts";
+import { createMigrations, LEDGER, type Config, type MigrationsDefault } from "./impl.ts";
 
 const noLogger: Logger = { step() {}, info() {}, error() {} };
 
@@ -551,6 +551,14 @@ describe("migrations/default asynchronous up", () => {
     for (const dry of [true, false])
       expect(expectErr(await migrations.apply({ dry }), "MIGRATION_FAILED").message).toMatch(/up returned a promise/);
     expect(expectOk(await migrations.list()).pending).toEqual([{ id: "m1", collection: "pages" }]);
+  });
+
+  it("refuses it for a revision recorded before the ledger named the migration", async () => {
+    const up = boundaryCast<Migration["up"]>(async () => ({ title: "X" }), "host");
+    const { migrations, db } = await createTestMigrations({ migrations: [{ id: "m1", collection: "pages", up }] });
+    expectOk(await db.createOne(LEDGER, { id: "m1", appliedAt: 5, documents: 0, durationMs: 0 }));
+    const refused = await migrations.upgrade("pages", "00000000-0000-4000-8000-000000000001", { title: "A" }, 1);
+    expect(expectErr(refused, "MIGRATION_FAILED").message).toMatch(/up returned a promise/);
   });
 });
 

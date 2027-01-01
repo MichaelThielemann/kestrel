@@ -37,12 +37,21 @@ Boot fails for a collection, field or option the model does not have.
 
 **Saves during a run.** A document may be saved while a run is at it, by a request of the same process or by a second
 process with `allowConcurrentProcesses: true`. With a `content-locales@1` provider the run writes a document only in the version it
-read. When it was saved in between, the save stays, the run reads the document again and applies `up` to what is stored now. The
-fifth time this happens to one document the migration fails with `MIGRATION_FAILED` and `details.reason: "document-changing"`, and the last
+read. When it was saved in between, the save stays, the run reads the document again and applies `up` to what is stored now, in
+every locale, also one it has already written. The fifth time this happens to one document the migration fails with `MIGRATION_FAILED` and `details.reason: "document-changing"`, and the last
 save stays: apply the migrations again while nothing else saves that document. A document that is deleted meanwhile is left
-out; a translation that is added before the run leaves its document, and a document that is created or brought back from
-the trash before the run ends, are migrated too. What is stored in the old shape after that stays in it, so stop a process that runs
-an earlier release before the migration starts. With a provider of `content@1` alone a save between the read and the
+out; a translation that is added or restored before the run is done with its document is migrated too, and so is a document
+that is created or brought back from the trash until the run has been through the collection once. The run then takes only
+these, so it ends also where documents are created faster than it migrates them.
+
+What a save or a restore stores in the old shape in a document the run is done with, or in a new one after that point, is not
+migrated, although the ledger names the migration as applied. So stop a process that runs an earlier release before the migration starts,
+and restore nothing from the trash meanwhile. Where it has happened, add the same `up` under a new `id`: it runs over every
+document again and changes those in the old shape.
+
+Within one process `up` also runs a second time on what it has already changed when such a document is saved before the run is
+done with it, or is deleted and restored during the run. A document created during the run in the new shape goes through `up` as well.
+With a provider of `content@1` alone a save between the read and the
 write is lost, since `content.update` takes no version: let nobody save during a run.
 
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
