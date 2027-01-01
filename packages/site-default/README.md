@@ -431,7 +431,7 @@ again without a pause: 0.1 s with 10,000 entries and 0.7 s with 50,000.
 | `site.omitHiddenBlocks:<arg>` | Leave every hidden block (hidden: true) and its subtree out of the named fields of the <arg> result, one document or each item of a list; everything else passes through | `result` | `result` | – | { … } | – | – | no |
 | `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts, and _missingAbove, the page above that is not stored | `result` | `result` | – | { _paths: object, _missingAbove?: object \| null, … } | – | – | no |
 
-Used by 17 of 150 pipelines in `examples/minimal`.
+Used by 17 of 151 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

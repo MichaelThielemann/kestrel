@@ -48442,34 +48442,6 @@
               ]
             }
           }
-        },
-        {
-          "spec": "links.rebuild",
-          "name": "links.rebuild",
-          "module": "links/default",
-          "description": {
-            "effect": "write",
-            "summary": "Rebuild the link index",
-            "reads": [],
-            "writes": [
-              "result"
-            ],
-            "output": {
-              "type": "object",
-              "properties": {
-                "documents": {
-                  "type": "number"
-                },
-                "entries": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "documents",
-                "entries"
-              ]
-            }
-          }
         }
       ]
     },
@@ -48531,6 +48503,39 @@
             }
           }
         },
+        {
+          "spec": "links.rebuild",
+          "name": "links.rebuild",
+          "module": "links/default",
+          "description": {
+            "effect": "write",
+            "summary": "Rebuild the link index",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "documents": {
+                  "type": "number"
+                },
+                "entries": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "documents",
+                "entries"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rebuildLinksAfterMigrations",
+      "steps": [
         {
           "spec": "links.rebuild",
           "name": "links.rebuild",
@@ -63971,6 +63976,10 @@
       {
         "event": "migrations.applied",
         "pipeline": "rebuildIndexesAfterMigrations"
+      },
+      {
+        "event": "migrations.applied",
+        "pipeline": "rebuildLinksAfterMigrations"
       },
       {
         "event": "site.pathsMoved",

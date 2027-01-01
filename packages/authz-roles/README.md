@@ -278,7 +278,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `authz.keepFields:<arg>` | Name the fields of <arg> the caller may change, those authz.fields:<arg> lets it read whole, so that the write behind this step leaves every other field as it is and refuses a request that sends one; a caller kept to no grant may change every field | `identity?` | `keptFields?` | – | – | 403 no field grant on <arg> for a caller without an identity or a configured role | – | no |
 | `authz.validateRoles:<arg>` | Validate the role names at payload.<arg> against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept | `payload.<arg>` | – | object | – | 400 the value is not an array of known role names | – | no |
 
-Used by 111 of 150 pipelines in `examples/minimal`.
+Used by 111 of 151 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

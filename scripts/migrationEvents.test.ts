@@ -6,7 +6,7 @@ import { CHECK_BUILD, MOVED_GALLERY } from "./exampleRelease.ts";
 import { promotedDatabase, startHop } from "./updateHop.ts";
 import { query, trigger } from "./upgradeFixtureCopy.ts";
 
-const LISTENERS = ["rebuildIndexesAfterMigrations", "rebuildPathsAfterMigrations"];
+const LISTENERS = ["rebuildIndexesAfterMigrations", "rebuildLinksAfterMigrations", "rebuildPathsAfterMigrations"];
 const RUNS_OUT = 60_000;
 
 const runs: CloudFoundryRun[] = [];

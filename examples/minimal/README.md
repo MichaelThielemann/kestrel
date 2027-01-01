@@ -42,7 +42,8 @@ writes `redirects.json` when the redirects changed (on `redirects.stale`, on `de
 An old path leads there only to a path the page is exported at (`waitForDelivery`), and
 `rebuildPathsAfterMigrations` recomputes every path after `migrations.applied`, and
 `rebuildIndexesAfterMigrations` rebuilds the reference index (then `references.scan` marks broken
-references again) and the link index. `events-direct` runs both only for an apply through
+references again), and `rebuildLinksAfterMigrations` the link index, so one that fails does not
+leave out the other. `events-direct` runs all three only for an apply through
 `POST /admin/migrations/apply`, not for the one at boot. `restorePageRevision` runs
 `migrations.upgrade:pages` right after `revisions.restore:pages`, so a revision recorded before a
 block rename restores with the new block type.

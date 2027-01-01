@@ -12,6 +12,8 @@ import {
   type ModuleDefinition,
 } from "@michaelthielemann/kestrel";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { Context } from "@michaelthielemann/kestrel/context";
 import type { RevisionPage } from "@michaelthielemann/kestrel-contracts/revisions";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { STATUS as DELIVERY_STATUS_COLLECTION } from "@michaelthielemann/kestrel-delivery-static/impl";
@@ -303,14 +305,38 @@ describe("examples/minimal migrations wiring", () => {
     const events = config.triggers
       .filter((t) => "event" in t && t.event === "migrations.applied")
       .map((t) => t.pipeline);
-    expect(events).toEqual(["rebuildPathsAfterMigrations", "rebuildIndexesAfterMigrations"]);
-    const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
-    expect(pipelines.get("rebuildIndexesAfterMigrations")).toEqual([
-      "references.rebuild",
-      "references.scan",
-      "links.rebuild",
+    expect(events).toEqual([
+      "rebuildPathsAfterMigrations",
+      "rebuildIndexesAfterMigrations",
+      "rebuildLinksAfterMigrations",
     ]);
+    const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
+    expect(pipelines.get("rebuildIndexesAfterMigrations")).toEqual(["references.rebuild", "references.scan"]);
+    expect(pipelines.get("rebuildLinksAfterMigrations")).toEqual(["links.rebuild"]);
   });
+
+  it("rebuilds the link index after migrations.applied also when the reference index cannot be rebuilt", async () => {
+    const capture: { events?: Events } = {};
+    const failingRebuild = (mod: ModuleDefinition): ModuleDefinition => {
+      if (mod.name !== "references/default") return mod;
+      return defineModule({
+        ...mod,
+        steps: (instance: never) => ({
+          ...mod.steps?.(instance),
+          rebuild: async (ctx: Context) => ctx.fail("TRANSIENT", "references: the store is busy"),
+        }),
+      });
+    };
+    const { kestrel, dispose } = await bootIsolated(undefined, capture, failingRebuild);
+    const ended: string[] = [];
+    kestrel.observe({ runEnd: ({ pipeline, status }) => void ended.push(`${pipeline} ${status}`) });
+    await capture.events!.emit("migrations.applied", { migrations: ["m"], documents: 1 });
+    await vi.waitFor(() => {
+      expect(ended).toContain("rebuildIndexesAfterMigrations 503");
+      expect(ended).toContain("rebuildLinksAfterMigrations 200");
+    });
+    await dispose();
+  }, 30_000);
 });
 
 describe("examples/minimal index file wiring", () => {
@@ -1089,7 +1115,8 @@ describe("content model wiring", () => {
 
 async function bootIsolated(
   withPipelines?: (pipelines: PipelineDefinition[]) => PipelineDefinition[],
-  capture?: { persistence?: Persistence },
+  capture?: { persistence?: Persistence; events?: Events },
+  replace: (mod: ModuleDefinition) => ModuleDefinition = (mod) => mod,
 ): Promise<{ kestrel: Awaited<ReturnType<typeof boot>>; blobRoot: string; dispose: () => Promise<void> }> {
   const configInput = await loadConfig(join(root, "kestrel.config.ts"));
   const dataDir = tempDir("kestrel-minimal-");
@@ -1111,12 +1138,15 @@ async function bootIsolated(
   };
   const loadedModules = await loadModules(root, isolated);
   const wrap = (mod: ModuleDefinition): ModuleDefinition => {
-    if (capture === undefined || mod.name !== "persistence/sqlite") return mod;
+    if (capture === undefined) return replace(mod);
+    const key =
+      mod.name === "persistence/sqlite" ? "persistence" : mod.name === "events/inmemory" ? "events" : undefined;
+    if (key === undefined) return replace(mod);
     return defineModule({
       ...mod,
       async setup(config, deps) {
         const real = await mod.setup(config, deps);
-        capture.persistence = boundaryCast<Persistence>(real, "host");
+        Object.assign(capture, { [key]: real });
         return real;
       },
     });

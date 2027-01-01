@@ -2858,6 +2858,9 @@ section and later are checked against the rule reference.
 - `media-default`: a file that is deleted while `media.stripStored` cleans it stays deleted. The run could write the original
   and the public file again after the delete had removed them. A `media.purge` no longer deletes an item that is restored at
   that moment. Affected: 6.1.0, `media.purge` from 6.0.0.
+- `links-default`: the example rebuilds the link index after `migrations.applied` in a pipeline of its own,
+  `rebuildLinksAfterMigrations`. Behind `references.rebuild` in one pipeline, it was left out whenever that step failed.
+  A site that composes the two steps in one pipeline separates them the same way.
 - `references-default`: a mark that says whether a target is there could end with an older answer than the latest one.
   `references.scan` wrote what it had looked up before a delete or a recheck that ran meanwhile, and so did the slower of
   two rechecks in two processes; the report of missing targets was wrong until the next scan. Both now ask again after

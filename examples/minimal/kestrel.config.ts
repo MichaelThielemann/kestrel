@@ -261,6 +261,7 @@ export default defineConfig({
     { http: "GET /admin/pages/tree", pipeline: "pageTree" },
     { event: "migrations.applied", pipeline: "rebuildPathsAfterMigrations" },
     { event: "migrations.applied", pipeline: "rebuildIndexesAfterMigrations" },
+    { event: "migrations.applied", pipeline: "rebuildLinksAfterMigrations" },
     { event: "site.pathsMoved", pipeline: "pathsMovedRedirects" },
     { event: "redirects.stale", pipeline: "refreshRedirects" },
     { event: "delivery.pathsChanged", pipeline: "refreshRedirects" },

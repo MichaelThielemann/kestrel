@@ -273,7 +273,7 @@ collections of the content model, whether or not that collection has a row to re
 | `references.reportScope` | Whether references.report leaves rows out for the caller, as result.filtered | – | `result` | – | { filtered: boolean, … } | – | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | 503 another process has taken the index over meanwhile (`details.reason` `reference-index-taken-over`) | – | no |
 
-Used by 21 of 150 pipelines in `examples/minimal`.
+Used by 21 of 151 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 
