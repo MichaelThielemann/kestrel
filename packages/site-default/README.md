@@ -345,9 +345,9 @@ Several processes on one database take turns: one that stores new paths holds th
 the others go on with the earlier paths, announce nothing and refuse saves with the same reason, without `done` and `total`.
 A process whose re-renders have waited over a minute for this says so in the `note` of `health()`, with what to do. A start waits
 until the paths are complete. When the process that stores them stops halfway, the next start of any process takes over after 5 s and
-completes them, with every move of the first attempt. No running process does that by itself: until that start the running ones serve
-the earlier paths and refuse saves, and `site.applyRebuild` refuses as well. So restart one of them. Only a `site.planRebuild`
-that finds more than 1,000 changed paths takes over too, since it stores them itself.
+completes them, with every move of the first attempt. No running process does that by itself: until then the running ones serve
+the earlier paths and refuse saves. So start the stopped one again, restart one of the others, or run a pipeline with `site.planRebuild` and
+`site.applyRebuild` in one that runs: `site.planRebuild` takes over as well and stores the paths by the routes of its own process.
 
 A process that stood still meanwhile, such as a suspended one, notices that it lost the row and stops there, but the part it was
 about to write, up to 500 rows, is written all the same. It then computes the paths again and stores what differs. It does not when
@@ -384,7 +384,7 @@ At run time a rebuild is a pipeline, whose steps refuse with the same reason whi
 ```
 
 The plan reads everything outside the group. Up to 1,000 changed paths are stored by the group, in one go. A larger
-difference is stored by `site.planRebuild` itself, in small groups like after a change of the configuration, so other requests
+difference, or any one after a rebuild that stopped halfway, is stored by `site.planRebuild` itself, in small groups like after a change of the configuration, so other requests
 get their turn: saves of routed entries are refused with `site-paths-building` until it is stored, the earlier paths stay in
 use until then, and a later failure of the pipeline does not take it back. The group recomputes the documents saved since the
 plan; after more than 500 of them it stores nothing and refuses with `rebuild-outdated`. A tail already held keeps its holder, an

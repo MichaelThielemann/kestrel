@@ -294,7 +294,7 @@ describe("site/default: a process that computed the paths before another one beg
     20_000,
   );
 
-  it("applies no plan made while the other stood still", async () => {
+  it("stores the paths in site.planRebuild while the other stands still, also when that one then goes on", async () => {
     const post = await seeded();
     const own = await up(await starting(MOUNTED));
     await titled(own, post);
@@ -304,27 +304,48 @@ describe("site/default: a process that computed the paths before another one beg
     const plan = expectOk(await own.paths.planRebuild());
     stalled.open();
     const p = await up(other);
-    expect(await own.paths.applyRebuild(plan, null)).toMatchObject({
-      ok: false,
-      error: { code: "TRANSIENT", details: { reason: "site-paths-building" } },
-    });
+    expectOk(await own.paths.applyRebuild(plan, null));
+    await expectComplete(own);
     await expectComplete(p);
   }, 20_000);
 
-  it("keeps saves and site.applyRebuild refused in the running processes until one starts", async () => {
-    const post = await seeded();
+  it("applies no plan made from the rows of a stopped rebuild", async () => {
+    await seeded();
     const own = await up(await starting(MOUNTED));
-    await titled(own, post);
-    const dead = gate();
-    await starting(TOP_LEVEL, standingBefore(COUNTED, dead));
-    await dead.reached;
-    const refused = { code: "TRANSIENT", details: { reason: "site-paths-building" } };
     const plan = expectOk(await own.paths.planRebuild());
-    expect(await own.paths.applyRebuild(plan, null)).toMatchObject({ ok: false, error: refused });
-    expect(await saveIn(own, "posts", async () => post)).toMatchObject(refused);
-    await expectComplete(await up(await starting(MOUNTED)));
-    expect(await saveIn(own, "posts", async () => post)).toBeNull();
-  }, 20_000);
+    expect(await own.paths.applyRebuild({ ...plan, stoppedAt: 1 }, null)).toMatchObject({
+      ok: false,
+      error: { code: "TRANSIENT", details: { reason: "site-paths-building" } },
+    });
+  });
+
+  it.each<[string, number, Write]>([
+    ["replaced a few paths", 0, COUNTED],
+    ["replaced more paths than one group stores", POSTS, COUNTED],
+    ["took the lock and replaced none", 0, (collection, target) => collection === META && idOf(target) === "seq"],
+  ])(
+    "is replaced by a running process with site.planRebuild and site.applyRebuild when the other %s",
+    async (_case, more, write) => {
+      const post = await seeded();
+      const own = await up(await starting(MOUNTED));
+      await own.db.scope({ pipeline: "seed", group: 1 }, async () => {
+        for (let i = 0; i < more; i += 1)
+          expectOk(await own.raw.create("posts", { slug: `p-${i}`, title: "P", status: "published" }));
+        return "commit";
+      });
+      const dead = gate();
+      await starting(TOP_LEVEL, standingBefore(write, dead));
+      await dead.reached;
+      const refused = { code: "TRANSIENT", details: { reason: "site-paths-building" } };
+      expect(await saveIn(own, "posts", async () => post)).toMatchObject(refused);
+      const plan = expectOk(await own.paths.planRebuild());
+      expectOk(await own.paths.applyRebuild(plan, null));
+      expect(await saveIn(own, "posts", async () => post)).toBeNull();
+      await expectComplete(own);
+      await expectComplete(await up(await starting(MOUNTED)));
+    },
+    30_000,
+  );
 
   it("names its configuration when the other emptied the name and nothing is left to change", async () => {
     const post = await seeded();

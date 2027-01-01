@@ -303,6 +303,7 @@ export function createPathRebuild({
     return {
       ...current,
       baseSeq: seq,
+      stoppedAt: null,
       previous: true,
       docs: current.derived.rows,
       claims,
@@ -364,7 +365,7 @@ export function createPathRebuild({
           return await replace(current, routes, heldPace);
         }
         await release();
-        return current;
+        return { ...current, stoppedAt: null };
       } catch (error) {
         if (error instanceof LockLost || !(await holdsOn())) {
           isHolder = false;
@@ -547,7 +548,7 @@ export function createPathRebuild({
         if (settled === planned) break;
         planned = settled;
       }
-      if (planned.change.changed.length <= STORED_IN_GROUP) return planned;
+      if (planned.stoppedAt === null && planned.change.changed.length <= STORED_IN_GROUP) return planned;
       const stored = await storeBeside(planned);
       if (stored !== null) return stored;
       await refuseForeign();

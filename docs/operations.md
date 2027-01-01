@@ -957,7 +957,8 @@ stops is safe: `delivery.publishAll` waits until the paths are complete, for ten
 `paths-building`, `paths-failed` or `paths-stopping`, the cause and the fix, and renders nothing.
 
 With several processes, one that is killed while it stores the paths leaves the others serving the earlier ones and refusing every save of a routed
-entry with `site-paths-building`. No running process goes on with its work: start the killed one again or restart one of the others.
+entry with `site-paths-building`. No running process goes on with its work by itself: start the killed one again, restart one of the others, or run a pipeline with
+`site.planRebuild` and `site.applyRebuild` in one that runs, which stores the paths by the routes of that process.
 
 `site.planRebuild` and `links.rebuild` give requests their turn as well. With more than 1,000 changed paths `site.planRebuild`
 stores them itself, and saves of routed entries are refused meanwhile, for about a second with 10,000 entries that all changed and
