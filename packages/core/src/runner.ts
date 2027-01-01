@@ -99,7 +99,7 @@ export function createRunTracker(now: () => number = () => Date.now()): ActiveRu
             idle.delete(onIdle);
             resolve(false);
           },
-          Math.max(0, timeoutMs),
+          Math.min(Math.max(0, timeoutMs), 2 ** 31 - 1),
         );
         idle.add(onIdle);
       });

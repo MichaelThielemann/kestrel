@@ -2882,6 +2882,8 @@ section and later are checked against the rule reference.
   atomic group, which keeps the earlier plan when anything fails and leaves one plan. The boot warns of a pipeline that
   runs it outside one (`schedule-outside-atomic-group`); write the step as
   `{ atomic: ["workflow.schedule:<collection>?transition=<name>"] }`.
+- `core`: a `shutdownTimeoutMs`, or a `stop({ timeoutMs })`, above 2147483647 no longer gives the drain up at once: it
+  counts as 2147483647, the longest a timer of Node can wait. Affected: up to 6.1.0.
 - `events-queue`: a run of the worker that does not end no longer keeps the shutdown from finishing. The teardown waited
   for it without limit, so the database was not closed and `replication-sqlite` did not seal: the process hung until it was
   killed, or ended with the teardown unfinished, and on a disk that does not survive the process the changes since the last

@@ -26,7 +26,8 @@ boot. The object is closed: an unknown top-level key aborts the boot.
 | `longRunThresholdMs` | integer | `300000` | Run time from which a run is noted in `kestrel.health()` and a cron tick skipped behind it is an error |
 | `stepLog` | `"all"` \| `"errors"` \| `"off"` | `"all"` | Which steps write a `step` log line (see Logging) |
 
-`shutdownTimeoutMs` limits the drain, not the teardown. Each module's `teardown` is told what is left of it, at least
+`shutdownTimeoutMs` limits the drain, not the teardown; a value above 2147483647, the longest a timer of Node can wait,
+counts as that. Each module's `teardown` is told what is left of it, at least
 1 s. `events/queue` waits that long for a run of its worker that is still going, then leaves it behind, so that the
 database is closed and `replication-sqlite` seals after it. The grace period of the environment, after which it kills the
 process, has to cover `shutdownTimeoutMs`, that second and the teardown itself, the upload of the seal included. With

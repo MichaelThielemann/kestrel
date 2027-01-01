@@ -1281,6 +1281,13 @@ describe("createRunTracker", () => {
     await run;
   });
 
+  it("waits as long as a timer can when the deadline is longer than that", async () => {
+    const tracker = createRunTracker();
+    const run = tracker.track(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await tracker.drain(3_000_000_000)).toBe(true);
+    await run;
+  });
+
   it("counts a throwing run down again", async () => {
     const tracker = createRunTracker();
     await expect(
