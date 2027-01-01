@@ -475,6 +475,10 @@ describe("kestrel start when start() fails after the boot", { timeout: 180_000 }
   it("tears the modules down before it exits with 1, with the cause as the last line", async () => {
     const result = await run(slowTeardownCopy("", { port: taken.port }));
     expect(result.stdout).toContain("teardown ended");
+    expect(errorLine(result.stderr, "kestrel could not start, tearing the modules down")).toMatchObject({
+      level: "error",
+      code: "listen-failed",
+    });
     expect(lastLine(result.stderr)).toMatchObject(LISTEN_FAILED);
     expect(result.code).toBe(1);
   });

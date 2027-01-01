@@ -166,7 +166,7 @@ async function endFailedStart(
 ): Promise<never> {
   const report = () => core.consoleLogger.error("boot failed", cause);
   const drainMs = signalled() ? kestrel.config.shutdownTimeoutMs : FATAL_TIMEOUT_MS;
-  core.consoleLogger.info("kestrel could not start, tearing the modules down", cause);
+  core.consoleLogger.error("kestrel could not start, tearing the modules down", cause);
   watch(report);
   installFatalHandlers(core, kestrel, signalled, watch);
   limitShutdown(core, drainMs, "a failed start", report);
