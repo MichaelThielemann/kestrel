@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
@@ -16,7 +17,7 @@ import {
   type Starting,
 } from "./__fixtures__/processes.ts";
 import { routesHash, type RoutesConfig } from "./routes.ts";
-import { DOCS, META, PATHS, RUNS, type MetaRow } from "./table.ts";
+import { DOCS, META, PATHS, RUNS, type DocRow, type MetaRow } from "./table.ts";
 
 const MODEL = modelOf(["de", "en"]);
 const LEASE_MS = 200;
@@ -36,11 +37,15 @@ afterEach(async () => {
   running = [];
 });
 
-const starting = (config: RoutesConfig, wrap?: (db: Persistence) => Persistence): Promise<Starting> =>
+const starting = (
+  config: RoutesConfig,
+  wrap?: (db: Persistence) => Persistence,
+  model: ContentModel = MODEL,
+): Promise<Starting> =>
   startingProcess(
     {
       file: join(dir, "site.db"),
-      model: MODEL,
+      model,
       config,
       shared: true,
       leaseMs: LEASE_MS,
@@ -180,4 +185,105 @@ describe("site/default: a process that another one with other routes took the wr
     await planned;
     await expectRepaired([earlier, await up(next)], post);
   }, 30_000);
+});
+
+describe("site/default: a process that computed the paths before another one began to replace them and stopped halfway", () => {
+  const LOCK: Write = (collection, target, patch) =>
+    collection === META && idOf(target) === "build" && isRecord(patch) && patch.ref !== null;
+  const COUNTED: Write = (collection, _target, patch) =>
+    collection === RUNS && isRecord(patch) && patch.announced === false;
+  const ROWS: Write = (collection) => collection === DOCS || collection === PATHS;
+  const RESERVING = { ...MOUNTED, reservedPaths: ["/api"] };
+
+  const titled = async (p: SiteProcess, id: string): Promise<void> =>
+    void expectOk(await p.raw.update("posts", id, { title: "Past the index" }));
+  const addressesIn = async (p: SiteProcess): Promise<Array<string | null>> =>
+    expectOk(await p.db.findMany<DocRow>(DOCS, { type: "posts", locale: "de" })).items.map(({ tail }) => tail);
+
+  it.each<[string, RoutesConfig, number]>([
+    ["compares its own paths", MOUNTED, 0],
+    ["compares its own paths, with more entries than it computes one by one", MOUNTED, 600],
+    ["starts with changed routes", RESERVING, 0],
+    ["starts with changed routes, with more entries than it computes one by one", RESERVING, 600],
+  ])(
+    "leaves no path of the other when it %s",
+    async (_case, config, more) => {
+      const post = await seeded();
+      const before = await up(await starting(TOP_LEVEL));
+      await before.db.scope({ pipeline: "seed", group: 1 }, async () => {
+        for (let i = 0; i < more; i += 1)
+          expectOk(await before.raw.create("posts", { slug: `p-${i}`, title: "P", status: "published" }));
+        return "commit";
+      });
+      const own = await up(await starting(MOUNTED));
+      await titled(own, post);
+      const held = gate();
+      const planned = await starting(config, standingBefore(LOCK, held));
+      await held.reached;
+      const dead = gate();
+      await starting(TOP_LEVEL, standingBefore(COUNTED, dead));
+      await dead.reached;
+      held.open();
+      const p = await up(planned);
+      expect(new Set((await addressesIn(p)).map((tail) => tail?.split("/")[0]))).toEqual(new Set(["blog"]));
+      await expectComplete(p);
+      await expectComplete(await up(await starting(config)));
+    },
+    20_000,
+  );
+
+  it("lets no process store a path over the rows of the other while it computes its own again", async () => {
+    const post = await seeded();
+    const own = await up(await starting(MOUNTED));
+    const plan = expectOk(await own.paths.planRebuild());
+    await titled(own, post);
+    const held = gate();
+    const again = gate();
+    let isReleased = false;
+    const AFTER_RELEASE: Write = (collection, target, patch) => {
+      if (collection === META && idOf(target) === "build" && isRecord(patch) && patch.ref === null) isReleased = true;
+      return isReleased && LOCK(collection, target, patch);
+    };
+    const planned = await starting(MOUNTED, (db) =>
+      standingBefore(AFTER_RELEASE, again)(standingBefore(LOCK, held)(db)),
+    );
+    await held.reached;
+    const dead = gate();
+    await starting(TOP_LEVEL, standingBefore(COUNTED, dead));
+    await dead.reached;
+    held.open();
+    await again.reached;
+    const refused = { code: "TRANSIENT", details: { reason: "site-paths-building" } };
+    expect(await saveIn(own, "posts", async () => post)).toMatchObject(refused);
+    expect(await own.paths.applyRebuild(plan, null)).toMatchObject({ ok: false, error: refused });
+    again.open();
+    await expectComplete(await up(planned));
+  }, 20_000);
+
+  it("names its configuration when the other emptied the name and nothing is left to change", async () => {
+    const post = await seeded();
+    const own = await up(await starting(MOUNTED));
+    await titled(own, post);
+    const held = gate();
+    const planned = await starting(MOUNTED, standingBefore(LOCK, held));
+    await held.reached;
+    expect(await saveIn(own, "posts", async () => post)).toBeNull();
+    const dead = gate();
+    await starting(TOP_LEVEL, standingBefore(ROWS, dead));
+    await dead.reached;
+    held.open();
+    const p = await up(planned);
+    expect(expectOk(await p.db.findOne<MetaRow>(META, { id: "routes" }))?.hash).toBe(routesHash(MOUNTED, MODEL));
+    await expectComplete(p);
+  }, 20_000);
+
+  it("removes the rows of a language only the other one knew", async () => {
+    await seeded();
+    const held = gate();
+    const planned = await starting(MOUNTED, standingBefore(LOCK, held));
+    await held.reached;
+    await up(await starting(TOP_LEVEL, undefined, modelOf(["de", "en", "fr"])));
+    held.open();
+    await expectComplete(await up(planned));
+  }, 20_000);
 });

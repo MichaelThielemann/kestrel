@@ -61,11 +61,14 @@ export function createPathStock({ db, table, locales, readMounts, wanted, now }:
       await db.findMany<MetaRow>(META, { id: { in: ["seq", LOCK_ID, ROUTES_ID] } }, { limit: 3 }),
       "persistence@2",
     ).items;
-    isForeign = isForeignTo(
-      wanted,
-      rows.find(({ id }) => id === ROUTES_ID),
-    );
-    return { seq: rows.find(({ id }) => id === "seq")?.value ?? 0, lock: lockStateOf(rows), isForeign };
+    const routes = rows.find(({ id }) => id === ROUTES_ID);
+    isForeign = isForeignTo(wanted, routes);
+    const { held, version } = lockStateOf(rows);
+    return {
+      seq: rows.find(({ id }) => id === "seq")?.value ?? 0,
+      lock: { held: held || routes?.hash === null, version },
+      isForeign,
+    };
   }
 
   async function untouched({ version }: LockState): Promise<boolean> {

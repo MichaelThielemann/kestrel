@@ -220,19 +220,25 @@ async function run(seed: number, outcomes: Map<string, number>): Promise<void> {
   }
   await until(() => [...processes].every(isIdle));
 
-  processes.clear();
-  const last = await start(one(["earlier", "next"] as const));
-  await until(() => isIdle(last));
-  await atOnce(last, () => expectComplete(last.site!));
-  const added = await atOnce(last, () =>
-    saveIn(
-      last.site!,
-      "posts",
-      async () => expectOk(await last.parts.raw.create("posts", { title: "L", slug: "last", status: "published" })).id,
-    ),
-  );
-  expect(added, `seed ${seed}: the last process saves`).toBeNull();
-  await atOnce(last, () => expectComplete(last.site!));
+  const stored = await storedHash(first);
+  const keeping: Release = stored === routesHash(CONFIG.next, MODEL) ? "next" : "earlier";
+  for (const release of [keeping, keeping === "next" ? "earlier" : "next"] as const) {
+    processes.clear();
+    const last = await start(release);
+    await until(() => isIdle(last));
+    await atOnce(last, () => expectComplete(last.site!));
+    const added = await atOnce(last, () =>
+      saveIn(
+        last.site!,
+        "posts",
+        async () =>
+          expectOk(await last.parts.raw.create("posts", { title: "L", slug: `last-${release}`, status: "published" }))
+            .id,
+      ),
+    );
+    expect(added, `seed ${seed}: the last process saves`).toBeNull();
+    await atOnce(last, () => expectComplete(last.site!));
+  }
   for (const db of opened) db.close();
 }
 

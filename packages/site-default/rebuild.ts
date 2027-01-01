@@ -55,6 +55,8 @@ const withoutTurns: Pace = () => Promise.resolve();
 export interface RebuildPlan {
   /** The newest run the plan reflects. */
   baseSeq: number;
+  /** The runs of rebuilds that had stopped halfway before the plan read the stored rows. */
+  interrupted: readonly string[];
   /** Whether paths were stored before, so that a difference is a move. */
   previous: boolean;
   bases: Base[];
@@ -192,19 +194,24 @@ export function createPathRebuild({
   }
 
   async function plan(pace: Pace, read: (documents: number) => void = () => {}): Promise<RebuildPlan> {
+    const interrupted = (await interruptedRuns()).map(({ id }) => id);
     const baseSeq = await settledSeq();
     const docs = await every<DocRow>(DOCS, pace);
     const claims = await every<ClaimRow>(PATHS, pace);
     const previous = (await routesRow.read()) !== null;
     const bases = await sources.readAllBases(pace, read);
     const mounts = sources.contentMounts(await sources.storedMounts());
-    return derived({ baseSeq, previous, bases, docs, claims, mounts }, pace);
+    return derived({ baseSeq, interrupted, previous, bases, docs, claims, mounts }, pace);
   }
 
   async function touchedSince(seq: number): Promise<Set<string>> {
     return new Set(
       need(await db.findMany<RunRow>(RUNS, { seq: { gt: seq } }), "persistence@2").items.flatMap((run) => run.touched),
     );
+  }
+
+  async function missesInterruption({ interrupted }: RebuildPlan): Promise<boolean> {
+    return (await interruptedRuns()).some(({ id }) => !interrupted.includes(id));
   }
 
   async function replan(
@@ -220,16 +227,14 @@ export function createPathRebuild({
       const { type, id } = splitKey(key);
       if (config.routes[type]) bases.push(...((await sources.readBases(type, id)) ?? []));
     }
-    const docs = [
-      ...stale.docs.filter((row) => isKept(row.type, row.docId)),
-      ...(await byIds<DocRow>(
-        db,
-        DOCS,
-        [...keys].flatMap((key) => locales.map((locale) => `${key}/${locale}`)),
-      )),
-    ];
+    const docs = stale.docs.filter((row) => isKept(row.type, row.docId));
     const claims = stale.claims.filter((claim) => isKept(claim.type, claim.docId));
     for (const part of chunks([...new Set([...keys].map((key) => splitKey(key).id))])) {
+      docs.push(
+        ...need(await db.findMany<DocRow>(DOCS, { docId: { in: part } }), "persistence@2").items.filter(
+          (row) => !isKept(row.type, row.docId),
+        ),
+      );
       claims.push(
         ...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@2").items.filter(
           (claim) => !isKept(claim.type, claim.docId),
@@ -239,6 +244,7 @@ export function createPathRebuild({
     return derived(
       {
         baseSeq,
+        interrupted: stale.interrupted,
         previous: stale.previous,
         bases,
         docs,
@@ -250,6 +256,7 @@ export function createPathRebuild({
   }
 
   async function upToDate(stale: RebuildPlan, pace: Pace): Promise<RebuildPlan> {
+    if (await missesInterruption(stale)) return plan(pace);
     const seq = await settledSeq();
     if (seq === stale.baseSeq) return stale;
     const keys = await touchedSince(stale.baseSeq);
@@ -389,7 +396,9 @@ export function createPathRebuild({
           if (await stock.load(pace)) return null;
           continue;
         }
-        if ((await touchedSince(current.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
+        isIncomplete ||= routes?.hash === null;
+        const isOutdated = (await touchedSince(current.baseSeq)).size > REPLANNED_ONE_BY_ONE;
+        if (isOutdated || (await missesInterruption(current))) {
           await release();
           continue;
         }
@@ -577,7 +586,7 @@ export function createPathRebuild({
 
     async apply(stale, runId) {
       refuseSave();
-      if (await lock.isHeld()) throw heldElsewhere();
+      if ((await lock.isHeld()) || (await missesInterruption(stale))) throw heldElsewhere();
       await refuseForeign();
       if ((await touchedSince(stale.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
         throw outdated(REPLANNED_ONE_BY_ONE);
