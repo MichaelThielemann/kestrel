@@ -2,7 +2,7 @@ import { isErr, ok, type KestrelError, type Result } from "@michaelthielemann/ke
 import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { contentFieldDefinition, keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { depthRefusal } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import {
   heldFields,
@@ -15,12 +15,13 @@ import {
 } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
-import type { ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import type { RevisionsError } from "@michaelthielemann/kestrel-contracts/revisions";
 import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Copies, WorkingCopy } from "./copies.ts";
+import { datesAsStored, stored } from "./copies.document.ts";
 import { isSameSnapshot, snapshotFields, withoutSize } from "./impl.ts";
 import type { Instance } from "./module.ts";
 import { NO_LOCALE } from "./module.ts";
@@ -206,20 +207,6 @@ async function baseOf(
   return isErr(base) ? base : ok(base.value?.snapshot ?? null);
 }
 
-async function stored(
-  revisions: Instance,
-  collection: string,
-  id: string,
-  locale: string,
-): Promise<Result<ContentDocument | null, ContentError>> {
-  if (revisions.content === undefined) return ok(null);
-  return revisions.content.get(
-    collection,
-    id,
-    revisions.defaultLocale === NO_LOCALE ? {} : { locale, fallback: false },
-  );
-}
-
 function copyStep(
   revisions: Instance,
   verb: string,
@@ -232,20 +219,6 @@ function copyStep(
       throw new Error(`revisions.${verb}:${arg}: origin must be "import"`);
     return build(collection, listed(revisions, verb, arg, collection), flags);
   });
-}
-
-function datesAsStored(
-  revisions: Instance,
-  collection: string,
-  fields: Record<string, unknown>,
-): Record<string, unknown> {
-  const stored = { ...fields };
-  for (const [name, raw] of Object.entries(revisions.content?.model().types[collection]?.fields ?? {})) {
-    if (contentFieldDefinition(raw).type !== "date" || typeof stored[name] !== "string") continue;
-    const checked = revisions.content?.validate(collection, { [name]: stored[name] }, "update");
-    if (checked?.ok) stored[name] = checked.data[name];
-  }
-  return stored;
 }
 
 function shownCopy(kept: KeptFields | undefined, copy: WorkingCopy): WorkingCopy | Omit<WorkingCopy, "bytes"> {
@@ -367,6 +340,10 @@ export function saveCopyStep(revisions: Instance) {
           current.value === null || typeof current.value.updatedAt !== "number" ? null : current.value.updatedAt,
         headRevisionId: head.value,
         trackEditors: flags.distinctEditor === "true",
+        documentStillThere: async () => {
+          const found = await stored(revisions, collection, id, where);
+          return isErr(found) ? found : ok(found.value !== null);
+        },
         ...(rebase.value === undefined ? {} : { rebaseOnto: rebase.value }),
       });
       if (isErr(saved)) return ctx.fail(shownRefusal(ctx.keptFields, saved.error));

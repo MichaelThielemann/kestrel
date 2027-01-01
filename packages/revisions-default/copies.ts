@@ -47,6 +47,11 @@ export interface SaveCopy {
   expectedUpdatedAt: number;
   /** The document as stored now: its `updatedAt`, or null when it does not exist. */
   documentUpdatedAt: number | null;
+  /**
+   * Whether the document is still stored, asked once a first copy is stored: a removal that ran since
+   * `documentUpdatedAt` was read did not find the copy. It is taken back where the document is gone or cannot be read.
+   */
+  documentStillThere(): Promise<Result<boolean, KestrelError>>;
   /** The revision head now. */
   headRevisionId: string | null;
   /** Whether to remember who saved, which only the four-eyes rule of the apply step needs. */
@@ -132,6 +137,13 @@ function stale(updatedAt: number | null, copy: WorkingCopy | null): KestrelError
   return failure("CONFLICT", "revisions/default: the working copy or the document changed since it was read", {
     details: { reason: "stale" satisfies RevisionsReason, updatedAt, ...(copy === null ? {} : { copy }) },
   });
+}
+
+function noDocument({ collection, documentId, locale }: SaveCopy): KestrelError {
+  return failure(
+    "NOT_FOUND",
+    `revisions/default: no ${collection} "${documentId}" in ${locale} to keep a working copy of`,
+  );
 }
 
 export async function createCopies(db: Persistence, maxSnapshotBytes: number, nextTime: () => number): Promise<Copies> {
@@ -236,13 +248,7 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
         if (updated.value === 1) return ok(viewOf(fresh.value, request.actorId));
         row = fresh.value;
       }
-      if (request.documentUpdatedAt === null)
-        return err(
-          failure(
-            "NOT_FOUND",
-            `revisions/default: no ${request.collection} "${request.documentId}" in ${request.locale} to keep a working copy of`,
-          ),
-        );
+      if (request.documentUpdatedAt === null) return err(noDocument(request));
       if (request.documentUpdatedAt !== request.expectedUpdatedAt) return err(stale(request.documentUpdatedAt, null));
       const created = await db.createOne<CopyRow>(COPIES, {
         id,
@@ -264,6 +270,12 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
         return err(
           stale(winner.value?.updatedAt ?? null, winner.value === null ? null : viewOf(winner.value, request.actorId)),
         );
+      }
+      const there = await request.documentStillThere();
+      if (isErr(there) || !there.value) {
+        const undone = await db.deleteMany(COPIES, { id, updatedAt: created.value.updatedAt });
+        if (isErr(undone)) return err(storageError(undone.error));
+        return err(isErr(there) ? there.error : noDocument(request));
       }
       return ok(viewOf(created.value, request.actorId));
     },

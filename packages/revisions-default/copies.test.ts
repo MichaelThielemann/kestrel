@@ -1511,6 +1511,7 @@ describe("revisions/default working copies: over the size limit", () => {
         headRevisionId: null,
         actorId: null,
         trackEditors: false,
+        documentStillThere: async () => ok(true),
       }),
       "VALIDATION",
     );
@@ -1519,5 +1520,52 @@ describe("revisions/default working copies: over the size limit", () => {
     );
     expect(error.hint).toBe("raise maxSnapshotBytes of revisions/default");
     expect(error.details).toEqual({ reason: "tooLarge", bytes: 72, maxSnapshotBytes: 40 });
+  });
+});
+
+describe("revisions/default working copies: a save beside a removal", () => {
+  it("keeps no copy when the page is removed while its first copy is saved", async () => {
+    const db = createFakePersistence();
+    const page = { id: "", updatedAt: 0 };
+    let due = false;
+    const createOne = async (collection: string, row: Record<string, unknown>) => {
+      if (collection === COPIES && due) {
+        due = false;
+        const removed = await wired.run([{ atomic: ["content.remove:pages", "revisions.remove:pages"] }], {
+          params: { id: page.id },
+        });
+        expect(removed.status).toBe(200);
+      }
+      return db.createOne(collection, row);
+    };
+    const wired = await wire(undefined, { ...db, createOne: boundaryCast<typeof db.createOne>(createOne, "host") });
+    Object.assign(page, await seed(wired));
+    due = true;
+    const saved = await save(wired, "alice", page.id, page.updatedAt, { title: "Edit" });
+    expect(saved.status).toBe(404);
+    expect((await read(wired, "alice", page.id)).result).toBeNull();
+    expect(expectOk(await wired.db.count(COPIES, {}))).toBe(0);
+  });
+
+  it("takes a first copy back when the page cannot be read behind it", async () => {
+    const db = createFakePersistence();
+    const copies = await createCopies(db, 1000, () => 1);
+    const error = expectErr(
+      await copies.save({
+        collection: "pages",
+        documentId: "a",
+        locale: "de",
+        fields: { title: "Edit" },
+        expectedUpdatedAt: 1,
+        documentUpdatedAt: 1,
+        headRevisionId: null,
+        actorId: null,
+        trackEditors: false,
+        documentStillThere: async () => err(failure("TRANSIENT", "the store is busy")),
+      }),
+      "TRANSIENT",
+    );
+    expect(error.message).toBe("the store is busy");
+    expect(expectOk(await db.count(COPIES, {}))).toBe(0);
   });
 });
