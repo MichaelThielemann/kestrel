@@ -38,9 +38,9 @@ export function createLost(
     if (media === undefined || recordsWrites(job.pipeline)) return ok(false);
     const file = await media.file(row.targetId);
     if (isErr(file)) return file;
-    return ok(
-      kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === job.body.folder,
-    );
+    if (kind === "deleteMedia") return ok(file.value === null);
+    const movesOnly = Object.keys(job.body).every((field) => field === "folder");
+    return ok(movesOnly && file.value !== null && file.value.folder === job.body.folder);
   };
 
   const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {

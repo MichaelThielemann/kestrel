@@ -77,6 +77,43 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     ]);
   });
 
+  const storedAlt = async (site: Site, id: string): Promise<unknown> =>
+    expectOk(await site.kestrel.contracts.get(PERSISTENCE).findOne("media_items", { id }))?.alt ?? null;
+  const moveWithAlt = async (moment: "before" | "after", body: Record<string, unknown>) => {
+    const boot = server({ delivery });
+    const first = await boot();
+    const media = [await first.addMedia("one.pdf"), await first.addMedia("two.pdf")];
+    const { id } = await first.start("startMoveMedias", "owner", await first.listed(media), { body });
+    return { id, media, second: await endsAt(first, moment, media[0], boot) };
+  };
+
+  it("does not call a change stored that was not written, when a move with a text is cancelled", async () => {
+    const { id, media, second } = await moveWithAlt("before", { folder: "", alt: "Cover" });
+    await second.answered("cancelBulkJob", "owner", { params: { id } });
+    await second.age();
+    const job = await second.until("owner", id, "cancelled");
+    expect(JSON.stringify(await storedAlt(second, media[0] ?? ""))).not.toContain("Cover");
+    expect(job.failures.items).toEqual([]);
+    expect(job.left.items).toContain(media[0]);
+  });
+
+  it("writes the text of a move after a restart although the medium lies in the target folder already", async () => {
+    const { id, media, second } = await moveWithAlt("before", { folder: "", alt: "Cover" });
+    expect(await second.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
+    expect(JSON.stringify(await storedAlt(second, media[0] ?? ""))).toContain("Cover");
+  });
+
+  it("does not name a medium as left over that is moved, when the job is cancelled after its run was lost", async () => {
+    const { id, media, second } = await moveWithAlt("after", { folder: "brochures" });
+    await second.answered("cancelBulkJob", "owner", { params: { id } });
+    await second.age();
+    const job = await second.until("owner", id, "cancelled");
+    expect(job.left.items).not.toContain(media[0]);
+    expect(job.failures.items).toEqual([
+      lostBehindTheWrite(media[0], ["events.emit:media.updated"], "save the medium once more"),
+    ]);
+  });
+
   it("deletes the rest after a restart and reports the document deleted before it, whose event may be missing", async () => {
     const boot = server({ delivery });
     const first = await boot();
