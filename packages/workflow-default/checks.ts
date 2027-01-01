@@ -199,6 +199,27 @@ export function runsStep(manifest: Pick<SchedulePipelines, "pipelines">, name: s
 }
 
 /**
+ * Every `workflow.schedule` outside an atomic group, shaped for `kestrel.warn`, where a module offers an atomic scope.
+ * Planning stores the new plan and removes the earlier one in two writes.
+ */
+export function schedulesOutsideGroup({
+  modules,
+  pipelines,
+}: Pick<Manifest, "modules" | "pipelines">): ModuleWarningInput[] {
+  if (!modules.some(({ atomicScope }) => atomicScope)) return [];
+  return pipelines.flatMap(({ name: pipeline, steps }) =>
+    steps
+      .filter(({ name, atomic }) => name === "workflow.schedule" && atomic === undefined)
+      .map(({ spec }) => ({
+        check: "schedule-outside-atomic-group",
+        pipeline,
+        message: `pipeline "${pipeline}" runs ${spec} outside an atomic group; when removing the earlier plan fails or two processes plan at once, both plans stay and the earlier time runs`,
+        hint: `put ${spec} into an { atomic: [...] } group`,
+      })),
+  );
+}
+
+/**
  * Every pipeline a request starts that hands the history of an account to another one without `authn.requireAbsentUser`
  * in front, shaped for `kestrel.warn`: while the account exists, its owner can run a transition that a rule keeps from
  * the person who ran an earlier one.

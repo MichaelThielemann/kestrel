@@ -10,7 +10,7 @@ import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corr
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isKept, keptFailure, partedGaps } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type {
   HistoryEntry,
   TransitionBlock,
@@ -26,45 +26,22 @@ import type {
 import type { Err } from "@michaelthielemann/kestrel/result";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
+import {
+  ensureTables,
+  entryOf,
+  HISTORY,
+  SCHEDULES,
+  scheduleOf,
+  targetFilter,
+  type HistoryRow,
+  type ScheduleRow,
+} from "./tables.ts";
 import type { WorkflowReason } from "./reasons.ts";
 export { WORKFLOW_REASONS, type WorkflowReason } from "./reasons.ts";
+export { HISTORY, SCHEDULES, type ScheduleRow } from "./tables.ts";
 
-export const HISTORY = "workflow_history";
-export const SCHEDULES = "workflow_schedules";
 /** The locale recorded when the content model declares no locales at all. */
 export const NO_LOCALE = "*";
-
-interface HistoryRow extends Document {
-  collection: string;
-  documentId: string;
-  locale: string;
-  transition: string;
-  from: string;
-  to: string;
-  actorId: string | null;
-  actorName: string | null;
-  scheduledById: string | null;
-  scheduledByName: string | null;
-  comment: string | null;
-  at: number;
-}
-
-/** A stored schedule. */
-export interface ScheduleRow extends Document {
-  collection: string;
-  documentId: string;
-  locale: string;
-  transition: string;
-  at: number;
-  byId: string | null;
-  byName: string | null;
-  createdAt: number;
-  state: "pending" | "running" | "missed";
-  blocked: TransitionBlock | null;
-  claimedUntil: number;
-  /** Whether a missed schedule was reported; `null` while it is not missed, and on one that was missed while nothing reported them, see {@link WorkflowDefault.reportsMissed}. */
-  announced: boolean | null;
-}
 
 /** A target normalised to its definition: the locale is the default locale when the state is not kept per locale. */
 export interface Located {
@@ -192,46 +169,6 @@ const blocked = ({ block, cause, hint }: Refusal): WorkflowError =>
 const isLive = ({ definition }: ExpandedWorkflow, state: string | undefined): boolean =>
   state !== undefined && definition.states[state]?.live === true;
 
-function entryOf(row: HistoryRow): HistoryEntry {
-  return {
-    id: row.id,
-    collection: row.collection,
-    documentId: row.documentId,
-    locale: row.locale,
-    transition: row.transition,
-    from: row.from,
-    to: row.to,
-    actor: { id: row.actorId, name: row.actorName },
-    scheduledBy:
-      row.scheduledById === null && row.scheduledByName === null
-        ? null
-        : { id: row.scheduledById, name: row.scheduledByName },
-    comment: row.comment,
-    at: row.at,
-  };
-}
-
-function scheduleOf(row: ScheduleRow): WorkflowSchedule {
-  return {
-    id: row.id,
-    collection: row.collection,
-    documentId: row.documentId,
-    locale: row.locale,
-    transition: row.transition,
-    at: row.at,
-    by: { id: row.byId, name: row.byName },
-    createdAt: row.createdAt,
-    state: row.state === "missed" ? "missed" : "pending",
-    blocked: row.blocked,
-  };
-}
-
-const targetFilter = (target: WorkflowTarget): Record<string, string> => ({
-  collection: target.collection,
-  documentId: target.documentId,
-  locale: target.locale,
-});
-
 export async function createWorkflowDefault(
   config: WorkflowConfig,
   workflows: Readonly<Record<string, ExpandedWorkflow>>,
@@ -243,44 +180,7 @@ export async function createWorkflowDefault(
   const locales = model.locales !== undefined && model.locales.length > 0 ? model.locales : null;
   const defaultLocale = model.defaultLocale ?? locales?.[0] ?? NO_LOCALE;
 
-  const history = await db.ensureCollection(
-    HISTORY,
-    {
-      collection: "string",
-      documentId: "string",
-      locale: "string",
-      transition: "string",
-      from: "string",
-      to: "string",
-      actorId: "string",
-      actorName: "string",
-      scheduledById: "string",
-      scheduledByName: "string",
-      comment: "string",
-      at: "number",
-    },
-    { indexes: [["collection", "documentId", "locale", "at"]] },
-  );
-  if (isErr(history)) throw new Error(`workflow/default: cannot prepare "${HISTORY}": ${history.error.message}`);
-  const schedules = await db.ensureCollection(
-    SCHEDULES,
-    {
-      collection: "string",
-      documentId: "string",
-      locale: "string",
-      transition: "string",
-      at: "number",
-      byId: "string",
-      byName: "string",
-      createdAt: "number",
-      state: "string",
-      blocked: "json",
-      claimedUntil: "number",
-      announced: "boolean",
-    },
-    { indexes: [["state", "at"]] },
-  );
-  if (isErr(schedules)) throw new Error(`workflow/default: cannot prepare "${SCHEDULES}": ${schedules.error.message}`);
+  await ensureTables(db);
 
   const newest = await db.findMany<HistoryRow>(HISTORY, {}, { sort: { at: "desc" }, limit: 1 });
   let last = isErr(newest) ? 0 : (newest.value.items[0]?.at ?? 0);
@@ -649,8 +549,6 @@ export async function createWorkflowDefault(
           ),
         );
       }
-      const replaced = await db.deleteMany(SCHEDULES, { ...targetFilter(located.target), transition: name });
-      if (isErr(replaced)) return err(storageError(replaced.error));
       const created = await db.createOne<ScheduleRow>(SCHEDULES, {
         id: randomUUID(),
         ...targetFilter(located.target),
@@ -665,6 +563,11 @@ export async function createWorkflowDefault(
         announced: null,
       });
       if (isErr(created)) return err(storageError(created.error));
+      const replaced = planned.value.filter((row) => row.transition === name).map((row) => row.id);
+      if (replaced.length > 0) {
+        const gone = await db.deleteMany(SCHEDULES, { id: { in: replaced } });
+        if (isErr(gone)) return err(storageError(gone.error));
+      }
       return ok(scheduleOf(created.value));
     },
 

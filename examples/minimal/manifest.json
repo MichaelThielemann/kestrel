@@ -54323,7 +54323,8 @@
               "409": "the transition does not start from the state the document will be in"
             },
             "atomicSafe": true
-          }
+          },
+          "atomic": 1
         }
       ]
     },
@@ -54506,7 +54507,8 @@
               "409": "the transition does not start from the state the document will be in"
             },
             "atomicSafe": true
-          }
+          },
+          "atomic": 1
         }
       ]
     },

@@ -6,6 +6,6 @@ export default definePipeline({
     "authn.requireUser",
     "authz.requireRole",
     "authz.require:news.publish",
-    "workflow.schedule:news?transition=publish",
+    { atomic: ["workflow.schedule:news?transition=publish"] },
   ],
 });

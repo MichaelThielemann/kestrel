@@ -1312,8 +1312,9 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `kestrel check --fail-on warning` fails on wiring 6.x did not name: a pipeline that saves or deletes a document without the
   step of `revisions-default`, `references-default` or `links-default` for it (`write-without-revision`,
-  `write-without-reference-index`, `write-without-link-index`), no trigger for `workflow.due` (`schedule-event-without-trigger`)
-  and no trigger that runs `images.resume` (`resume-without-trigger`). Wire the step or the trigger the `hint` names.
+  `write-without-reference-index`, `write-without-link-index`), no trigger for `workflow.due` (`schedule-event-without-trigger`),
+  no trigger that runs `images.resume` (`resume-without-trigger`) and a `workflow.schedule` step outside an atomic group
+  (`schedule-outside-atomic-group`). Wire the step, the trigger or the group the `hint` names.
   Upgrade rule: none, by hand
 - `core`, `migrations-default`: a `migrations/default` in mode `check` with a migration still pending on stored documents refuses to start with
   the boot error code `pending-migrations`, where it was `setup-failed`; the message names the pending ids as before. A host
@@ -2810,6 +2811,12 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `workflow-default`: planning a transition that is already planned removed the earlier plan before it stored the new one.
+  When the second write failed, no plan was left, and a document stayed online past its planned end. Two processes that
+  planned at once could leave two plans. The new plan is now stored first, and `workflow.schedule` is meant to run in an
+  atomic group, which keeps the earlier plan when anything fails and leaves one plan. The boot warns of a pipeline that
+  runs it outside one (`schedule-outside-atomic-group`); write the step as
+  `{ atomic: ["workflow.schedule:<collection>?transition=<name>"] }`.
 - `validate-jsonschema`, `contracts`: a link or a picture in a text with HTML keeps an address with white space in front of its
   first colon, such as `Prices 2024: List.pdf`. A save removed it without naming it, although it has no scheme and leads
   to a file beside the page. The first white space is now stored as a percent code, `Prices%202024: List.pdf`, which leads

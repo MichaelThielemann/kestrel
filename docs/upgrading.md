@@ -1989,8 +1989,8 @@ the key boots with the warning `unwritten-optional-read`. `pipelines/identity-re
 
 A boot warning has its fix in `hint`, no longer in `message`; a host that prints the warnings adds it. A CI that runs
 `kestrel check --fail-on warning` can fail on wiring 6.x did not name, such as `write-without-revision`,
-`write-without-reference-index`, `write-without-link-index`, `schedule-event-without-trigger` and `resume-without-trigger`.
-Wire the step or the trigger the `hint` names.
+`write-without-reference-index`, `write-without-link-index`, `schedule-event-without-trigger`, `resume-without-trigger` and
+`schedule-outside-atomic-group`. Wire the step, the trigger or the group the `hint` names.
 
 ### persistence@2 replaces persistence@1
 

@@ -192,6 +192,18 @@ describe("workflow/default conditions", () => {
 });
 
 describe("workflow/default schedules", () => {
+  it("keeps the earlier plan when the new one cannot be stored, also outside an atomic group", async () => {
+    const { db, content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, () => 1_000);
+    const doc = expectOk(await content.create("articles", { title: "Offer", status: "published" }, { locale: "de" }));
+    const target = { collection: "articles", documentId: doc.id, locale: "de" };
+    expectOk(await workflow.schedule(target, "unpublish", 2_000, ALICE));
+    const createOne = db.createOne.bind(db);
+    db.createOne = async () => err(failure("TRANSIENT", "disk I/O error"));
+    expectErr(await workflow.schedule(target, "unpublish", 3_000, ALICE), "TRANSIENT");
+    db.createOne = createOne;
+    expect(expectOk(await workflow.status(target, ALICE))?.schedules.map(({ at }) => at)).toEqual([2_000]);
+  });
+
   const MINUTE = 60_000;
   const DAY = 24 * 60 * MINUTE;
 

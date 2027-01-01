@@ -837,6 +837,32 @@ describe("workflow/default schedules in a booted instance", () => {
     vi.useRealTimers();
   });
 
+  it("warns of a pipeline that plans a transition outside an atomic group, and of none inside one", async () => {
+    const spec = "workflow.schedule:pages?transition=publish";
+    const grouped = SCHEDULING.map((pipeline) =>
+      pipeline.name === "schedulePagePublish"
+        ? definePipeline({
+            name: "schedulePagePublish",
+            steps: [...SIGNED, "authz.require:pages.publish", { atomic: [spec] }],
+          })
+        : pipeline,
+    );
+    const warned = async (pipelines: PipelineDefinition[]) => {
+      const kestrel = await boot(pipelines, { pages: "default" }, { events: true, triggers: DUE });
+      return kestrel.warnings.filter(
+        (warning) => "check" in warning && warning.check === "schedule-outside-atomic-group",
+      );
+    };
+    expect(await warned(grouped)).toEqual([]);
+    expect(await warned(SCHEDULING)).toEqual([
+      expect.objectContaining({
+        pipeline: "schedulePagePublish",
+        message: `pipeline "schedulePagePublish" runs ${spec} outside an atomic group; when removing the earlier plan fails or two processes plan at once, both plans stay and the earlier time runs`,
+        hint: `put ${spec} into an { atomic: [...] } group`,
+      }) as unknown,
+    ]);
+  });
+
   it("runs a planned publish at its time through workflow.due, with the schedule as revision author", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000_000);

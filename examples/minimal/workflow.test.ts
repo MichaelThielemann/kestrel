@@ -162,6 +162,12 @@ describe("examples/minimal: news with a publish workflow", () => {
     });
   });
 
+  it("plans a transition inside an atomic group", () => {
+    expect(
+      kestrel?.warnings.filter((warning) => "check" in warning && warning.check === "schedule-outside-atomic-group"),
+    ).toEqual([]);
+  });
+
   it("runs a planned unpublish at its time from the cron pipeline", async () => {
     const news = await saved(admin, "POST", "/admin/news", { title: "Summer break", status: "draft", locale: "de" });
     const id = String(news.id);

@@ -34,7 +34,7 @@ const PIPELINES = [
   definePipeline({ name: "deletePage", steps: [...SIGNED, "authz.require:pages.write", { atomic: ["content.remove:pages", "workflow.remove:pages"] }] }),
   definePipeline({ name: "deletePageAlone", steps: [...SIGNED, "authz.require:pages.write", "content.remove:pages"] }),
   definePipeline({ name: "publishPage", steps: [...SIGNED, "authz.require:pages.publish", { atomic: ["workflow.apply:pages?transition=publish"] }] }),
-  definePipeline({ name: "planPagePublish", steps: [...SIGNED, "authz.require:pages.publish", "workflow.schedule:pages?transition=publish"] }),
+  definePipeline({ name: "planPagePublish", steps: [...SIGNED, "authz.require:pages.publish", { atomic: ["workflow.schedule:pages?transition=publish"] }] }),
   definePipeline({ name: "unplanPagePublish", steps: [...SIGNED, "authz.require:pages.publish", "workflow.unschedule:pages?transition=publish"] }),
   definePipeline({ name: "pageWorkflow", steps: [...SIGNED, "authz.require:pages.manage", "workflow.status:pages"] }),
   definePipeline({ name: "emitDueTransitions", steps: ["workflow.emitDue", "workflow.emitMissed"] }),

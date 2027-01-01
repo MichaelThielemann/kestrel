@@ -1,34 +1,37 @@
 import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
-import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
-import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
+import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import "@michaelthielemann/kestrel-contracts/revisions";
-import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { WORKFLOW, type WorkflowActor, type WorkflowError } from "@michaelthielemann/kestrel-contracts/workflow";
+import { WORKFLOW, type WorkflowActor } from "@michaelthielemann/kestrel-contracts/workflow";
 import {
   correctedOutput,
   unmergedCorrections,
   withCorrections,
 } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts, storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
-import { isKept, keptFailure, refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import {
   ADDS_TO_TRANSLATION,
   deletePipelineSteps,
   missingTranslationAnswers,
-  translationOf,
   type DeletePipelineRuns,
 } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
+import { first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { bootProblems, reassignsExisting, runsStep, unevenComments, wiredByHalves } from "./checks.ts";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import {
+  bootProblems,
+  reassignsExisting,
+  runsStep,
+  schedulesOutsideGroup,
+  unevenComments,
+  wiredByHalves,
+} from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
 import {
   applyInput,
@@ -48,13 +51,22 @@ import {
   plainArgument,
   transitionArgument,
   translationRefusalsArgument,
-  type GuardArgument,
   type TransitionArgument,
 } from "./describe.ts";
 import { shownHistory, shownStatus } from "./shown.ts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
-import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
+import {
+  GUARD_ERRORS,
+  guardStep,
+  guardSummary,
+  localeOf,
+  located,
+  removalGuardSpec,
+  translationRefusalsStep,
+  type Can,
+} from "./guard.steps.ts";
+import { createWorkflowDefault, type WorkflowDefault } from "./impl.ts";
 import {
   createMissedSchedules,
   emitMissedStep,
@@ -70,8 +82,6 @@ export { WORKFLOW_REASONS, type WorkflowReason } from "./reasons.ts";
 
 /** The event `workflow.emitDue` raises once per due schedule it claimed. */
 export const DUE_EVENT = "workflow.due";
-
-type Can = (identity: Identity, permission: string) => Promise<Result<boolean, AuthzError>>;
 
 type Instance = WorkflowDefault & {
   events: Events | undefined;
@@ -97,162 +107,10 @@ function actorOf(ctx: Context): WorkflowActor {
   };
 }
 
-function localeOf(ctx: Context, workflow: WorkflowDefault, routed: boolean): string {
-  return (routed ? ctx.params.locale : undefined) ?? first(ctx.payload.locale) ?? workflow.defaultLocale;
-}
-
-function located(workflow: WorkflowDefault, collection: string, ctx: Context, routed = false): Located | null {
-  return workflow.locate({ collection, documentId: ctx.params.id ?? "", locale: localeOf(ctx, workflow, routed) });
-}
-
 function countOf(ctx: Context, key: string): number | undefined {
   const raw = ctx.payload[key];
   const value = typeof raw === "number" ? raw : Number(first(raw) ?? Number.NaN);
   return Number.isInteger(value) && value >= 0 ? value : undefined;
-}
-
-function textOf(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-const removalGuardSpec = (collection: string): string => `workflow.guard:${collection}?write=removeTranslation`;
-
-async function liveStateOf(workflow: WorkflowDefault, target: Located): Promise<Result<string | null, WorkflowError>> {
-  if (!target.workflow.localized) return ok(null);
-  const stored = await workflow.storedState(target);
-  if (isErr(stored)) return stored;
-  const state = stored.value.state;
-  return ok(state !== null && target.workflow.definition.states[state]?.live === true ? state : null);
-}
-
-function translationRefusalsStep(workflow: Instance, collection: string, deletedBy: string): Step {
-  const step = removalGuardSpec(collection);
-  return async (ctx) => {
-    const translation = translationOf(ctx.result);
-    const id = ctx.params.id;
-    if (translation === undefined || id === undefined) return ok(ctx);
-    const runs = workflow.deletePipelineRuns;
-    if (runs === undefined) throw new Error("workflow/default: deletedBy is read in attach, which has not run");
-    if (!runs(deletedBy, step)) return ok(ctx);
-    const target = workflow.locate({ collection, documentId: id, locale: translation.locale });
-    if (target === null) return ok(ctx);
-    const state = await liveStateOf(workflow, target);
-    if (isErr(state)) return ctx.fail(state.error);
-    if (state.value === null) return ok(ctx);
-    const refusals = [
-      ...translation.refusals,
-      { reason: "live" satisfies WorkflowReason, step, type: collection, id, locale: translation.locale },
-    ];
-    return ok({
-      ...ctx,
-      result: {
-        ...boundaryCast<Record<string, unknown>>(ctx.result, "json"),
-        translation: { ...translation, refusals },
-      },
-    });
-  };
-}
-
-function guardStep(workflow: Instance, argument: GuardArgument): Step {
-  const definition = workflow.workflows[argument.collection]?.definition;
-  if (definition === undefined)
-    throw new Error(`workflow.guard:${argument.collection}: no workflow for "${argument.collection}"`);
-  return async (ctx) => {
-    const target = located(workflow, argument.collection, ctx, true);
-    if (target === null) return ok(ctx);
-    const { field, initial, states } = definition;
-    const refusal = refusedSentFields(ctx, argument.collection, [field]);
-    if (refusal !== undefined) return ctx.fail(refusal);
-    const kept = isKept(ctx.keptFields, field);
-    const refuse = (reason: WorkflowReason, message: string, state: string | null) =>
-      ctx.fail("CONFLICT", `workflow/default: ${message}`, kept ? { reason } : { reason, state });
-    const set = (value: string) => ok({ ...ctx, payload: { ...ctx.payload, [field]: value } });
-
-    if (argument.write === "removeTranslation") {
-      const live = await liveStateOf(workflow, target);
-      if (isErr(live)) return ctx.fail(live.error);
-      if (live.value !== null)
-        return refuse(
-          "live",
-          `the ${target.target.locale} translation is live; take it offline before removing it`,
-          live.value,
-        );
-      return ok(ctx);
-    }
-
-    const given = Object.hasOwn(ctx.payload, field) ? ctx.payload[field] : undefined;
-    const imported = argument.origin === "import";
-    const restored = argument.origin === "trash";
-    const migration = imported && ctx.transferJob?.mode === "migration" ? ctx.transferJob : undefined;
-    const replace = (written: string) => {
-      migration?.report({
-        reason: "state-not-kept",
-        document: ctx.params.id ?? "",
-        locale: target.target.locale,
-        field,
-        value: textOf(given),
-        written,
-      });
-      return set(written);
-    };
-    const keepIfAllowed = async (): Promise<StepResult> => {
-      if (given === undefined || given === initial) return set(initial);
-      if (
-        typeof given === "string" &&
-        states[given] !== undefined &&
-        ctx.identity !== undefined &&
-        workflow.can !== undefined
-      ) {
-        const permissions = new Set(
-          Object.values(definition.transitions)
-            .filter((transition) => transition.to === given)
-            .map((transition) => transition.permission),
-        );
-        for (const permission of permissions) {
-          const allowed = await workflow.can(ctx.identity, permission);
-          if (isErr(allowed)) return ctx.fail(allowed.error);
-          if (allowed.value) return set(given);
-        }
-      }
-      return replace(initial);
-    };
-    const startFresh = () => {
-      if (migration !== undefined || restored) return keepIfAllowed();
-      if (imported || given === undefined) return set(initial);
-      if (given !== initial)
-        return refuse(
-          "transition-required",
-          kept
-            ? `the state of a new ${argument.collection} changes only with a transition`
-            : `a new ${argument.collection} starts in "${initial}"; change "${field}" with a transition`,
-          null,
-        );
-      return ok(ctx);
-    };
-
-    if (ctx.params.id === undefined) return startFresh();
-    const stored = await workflow.storedState(target);
-    if (isErr(stored)) return ctx.fail(stored.error);
-    if (!stored.value.exists) return imported || restored ? startFresh() : ok(ctx);
-    const state = stored.value.state;
-    if (state !== null && states[state]?.locked === true)
-      return refuse(
-        "locked",
-        `the document is in ${kept ? "a state" : `"${state}"`}, which only a transition leaves`,
-        state,
-      );
-    if (state === null) return startFresh();
-    if (given === undefined || given === state) return ok(ctx);
-    if (imported || restored) return replace(state);
-    if (ctx.revisionParent !== undefined) return set(state);
-    return refuse(
-      "transition-required",
-      kept
-        ? "the state of the document changes only with a transition"
-        : `"${field}" is "${state}"; change it with a transition`,
-      state,
-    );
-  };
 }
 
 const stateFieldOf = (workflow: WorkflowDefault, collection: string): string =>
@@ -299,14 +157,6 @@ function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Ste
   };
 }
 
-const GUARD_ERRORS = {
-  409: "the write would change the workflow state, the document is in a locked state, or the translation is live",
-};
-
-function guardSummary(arg: string): string {
-  return `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation`;
-}
-
 export default defineModule({
   name: "workflow/default",
   provides: [WORKFLOW],
@@ -341,6 +191,7 @@ export default defineModule({
     for (const warning of [
       ...wiredByHalves(manifest),
       ...reassignsExisting(manifest),
+      ...schedulesOutsideGroup(manifest),
       ...unevenComments(manifest, workflow.workflows),
       ...unmergedCorrections(manifest, "workflow/default"),
     ])

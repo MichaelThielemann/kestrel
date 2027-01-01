@@ -63,8 +63,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/upgrade/src/data.ts": 705,
   "packages/upgrade/src/edits.ts": 1172,
   "packages/validate-jsonschema/impl.ts": 709,
-  "packages/workflow-default/impl.ts": 814,
-  "packages/workflow-default/module.ts": 680,
+  "packages/workflow-default/impl.ts": 717,
 };
 
 function sourceFiles(dir: string): string[] {

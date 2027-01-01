@@ -187,7 +187,12 @@ with the stored `updatedAt` before it writes, in the same transaction as the wri
 (`reason: "stale"`) when the document changed since the caller read it.
 
 **Schedules.** A schedulable transition can be planned for a later time with `workflow.schedule`, which needs the
-same signed-in caller and permission as the transition. Planning it again replaces the earlier plan; an embargo window
+same signed-in caller and permission as the transition. Planning it again replaces the earlier plan. Put
+`workflow.schedule` into an atomic group, `{ atomic: ["workflow.schedule:pages?transition=publish"] }`: planning writes the
+new plan and removes the earlier one, and only a group keeps the earlier plan when a write fails and leaves one plan when
+two processes plan at once. Boot warns (`schedule-outside-atomic-group`) for a pipeline that runs it outside one, where a
+module offers an atomic scope; a failed removal or two plannings at once then leave both plans, and the earlier time
+runs. An embargo window
 is two plans (`publish` at X, `unpublish` at Y). The cron pipeline runs `workflow.emitDue` (every minute is the
 intended rhythm): it takes the pending schedules that are due, oldest first and at most `dueBatch`, claims each one for
 `claimSeconds` with a conditional update, and raises one `workflow.due` event per schedule it won, so several processes
