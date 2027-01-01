@@ -28,6 +28,20 @@ every request, such as one with a rejected key or a root it may not read: each m
 `retryable: false` and a reason, name no key in the message or the details, and never reject. A store must not answer
 "missing" (`Ok(null)`, or `Ok` for `remove`) for a request it refuses: a refused deletion would count as done, and the
 file of a withdrawn page would stay online without a trace.
+`testing/storeFaults` makes one call to a store fail: `createStoreFaults()` wraps a `persistence@2` and a `blobstore@1`
+(`persistence(db)`, `blobstore(blobs)`, or `{ inPlace: true }` for a store a booted application already holds), counts
+their calls from `arm({ call, kind })` on and fails the one named. The kinds are `refused` (an error, no effect), `kept` (an
+error, and the call took effect), `dead` (the process ends: from this call on nothing answers) and `late` (an error, and the
+call takes effect at `land()`). Inside an atomic group run through the store's `scope` the commit counts as a call, and a
+failed call of a group that is rolled back has no effect, whatever its kind. An injected failure is always an `Err` with
+`TRANSIENT`; what a store throws for a wiring error passes unchanged.
+`testing/failureWalk` runs an operation through all of them: `walkFailures({ setUp, operation, repair, problems })` counts
+the calls of the operation, repeats it in a world of its own for each call and kind, runs the repair and asks `problems`
+what is wrong with the stored state, at once as well when the operation reported success. A `late` call lands once before
+the repair, and once between two repairs. An operation that throws is a finding, unless `throws: "reported"` says that this
+is how it reports a failure. `findings` are answered, not thrown, `describeFindings` prints them for an assertion, and a walk
+that cannot judge throws: the operation fails or leaves a wrong state by itself, makes no call, or makes other calls in
+another world. Neither module imports a test runner.
 `testing/fakeWorkflow` is an in-memory `workflow@1` over a given `content@1` and set of definitions, without
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.
@@ -423,4 +437,4 @@ the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `errors` re-exports `@michaelthielemann/kestrel/errors` and `@michaelthielemann/kestrel/result` and
 stays at its top-level path. `testing/*` (`fakePersistence`, `fakeAuthn`, `fakeMedia`, `fakeBlobstore`, `fakeWorkflow`, `result`) are
 test doubles and assertion helpers for the contract suites, `testing/valueRuleCases` is a table of cases and
-`testing/inputFields` compares input fields — none of them frozen or a `helpers/*` runtime helper.
+`testing/inputFields` compares input fields, `testing/storeFaults` and `testing/failureWalk` make the calls of an operation fail one by one — none of them frozen or a `helpers/*` runtime helper.

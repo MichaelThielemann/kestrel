@@ -1674,6 +1674,12 @@ section and later are checked against the rule reference.
   known difference that is out of date, and `inputFieldReport` prints the result. A field can bring the answer it is
   expected to give, and an answer the value that arrived, which tells a change on the way in from one of the code under
   test. It runs in a browser environment as well.
+- `contracts`: `@michaelthielemann/kestrel-contracts/testing/failureWalk` tests what an operation leaves behind when a
+  store fails. `walkFailures` repeats the operation once for each of its calls to the database and the blob store and for
+  each of four failures: the call is refused, it takes effect and its answer is lost, the process ends, or it takes effect
+  after it was reported as failed. It then runs the repair the test names and answers what is wrong with the stored state,
+  also right after an operation that reported success. `testing/storeFaults` with `createStoreFaults` is the wrapper around
+  the two stores for a test of its own; it counts the commit of an atomic group as a call.
 - `validate-jsonschema`: the keyword `x-kestrel-decimals` on a number schema limits the decimal places. A number with more
   is refused with `must have at most 2 decimal places` and never rounded; a restore from the trash passes it.
 - `contracts`: `helpers/field-bounds` holds that check (`withinDecimals`, `isDecimals`, `MAX_DECIMALS`), its sentence
