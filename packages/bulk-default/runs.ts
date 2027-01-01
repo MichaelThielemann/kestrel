@@ -14,7 +14,6 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
 import { correctedWith, gapsWith, replacedWith, undeclaredWith } from "./corrections.ts";
 import {
-  DOCUMENT_KINDS,
   RECORD_CORRECTED,
   RECORD_WRITE,
   RESTORE_KINDS,
@@ -23,16 +22,14 @@ import {
   type PipelineFacts,
 } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
+import { createLost } from "./lost.ts";
 import {
   actionGone,
-  carriedOut,
   documentGone,
   failureOf,
-  givenUp,
   madeAlready,
   mediumFailure,
   missesOwn,
-  putBack,
   referringIds,
   stopOf,
   translationExists,
@@ -81,10 +78,6 @@ export function createRuns(
   { db, events, logger, now, content, media, lifecycle, facts, rests }: RunsDeps,
 ) {
   const routes = new Map(config.routes.map((route): [string, BulkRoute] => [route.pipeline, route]));
-  const recordsWrites = (pipeline: string): boolean => DOCUMENT_KINDS.includes(routes.get(pipeline)?.kind ?? "change");
-  const runsThrough = (job: JobRow, row: EntryRow): string => pipelineOf(job, row, routes) ?? job.pipeline;
-  const endWritten = (pipeline: string): Partial<EntryRow> =>
-    carriedOut(facts().get(pipeline)?.behindRecord ?? [], routes.get(pipeline) ?? { kind: "change" });
   const stuckMs = config.stuckAfterSeconds * 1000;
   const entries = createEntryRuns<EntryRow>(db, ENTRIES);
   const recordings = new Set<Promise<void>>();
@@ -112,25 +105,16 @@ export function createRuns(
     return ok(passed.quiet);
   };
 
-  const releaseLost = async (job: JobRow): Promise<Result<void, KestrelError>> => {
-    const cutoff = now() - stuckMs;
-    if (job.updatedAt >= cutoff) return ok(undefined);
-    const quiet = await isQuiet(cutoff);
-    if (isErr(quiet)) return quiet;
-    const filter = { jobId: job.id, ...(quiet.value ? {} : { runId: { ne: null } }) };
-    const released = await entries.release({
-      filter,
-      maxAttempts: config.maxAttempts,
-      limit: config.raiseAhead,
-      whenRetrying: "putBack",
-      putBack,
-      givenUp: (row) =>
-        afterRun(row, row.written ? endWritten(runsThrough(job, row)) : givenUp(row, recordsWrites(job.pipeline))),
-    });
-    if (isErr(released) || !quiet.value) return released;
-    const noted = await progressed(job.id, now());
-    return isErr(noted) ? noted : ok(undefined);
-  };
+  const { recordsWrites, runsThrough, isCarriedOut, endBefore, releaseLost } = createLost(config, {
+    db,
+    media,
+    now,
+    entries,
+    routes,
+    facts,
+    progressed,
+    isQuiet,
+  });
 
   const pace = createPacer();
 
@@ -236,28 +220,6 @@ export function createRuns(
       },
       (job, limit) => advancing.step(job, () => step(job, limit)),
     );
-  };
-
-  const isCarriedOut = async (
-    row: EntryRow,
-    job: JobRow,
-    kind: BulkRoute["kind"],
-  ): Promise<Result<boolean, KestrelError>> => {
-    if (media === undefined || recordsWrites(job.pipeline)) return ok(false);
-    const file = await media.file(row.targetId);
-    if (isErr(file)) return file;
-    return ok(
-      kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === job.body.folder,
-    );
-  };
-
-  const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
-    if (row.written) return ok(endWritten(runsThrough(job, row)));
-    const route = routes.get(job.pipeline);
-    if (!row.started || route === undefined) return ok(null);
-    const carried = await isCarriedOut(row, job, route.kind);
-    if (isErr(carried)) return carried;
-    return ok(carried.value ? carriedOut(facts().get(job.pipeline)?.behindAction ?? [], route) : null);
   };
 
   const versionToCompare = async (row: EntryRow, job: JobRow): Promise<Result<number | null, KestrelError>> => {

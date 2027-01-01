@@ -14,7 +14,6 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/blobstore-s3/admin.ts": 702,
   "packages/bulk-default/control.ts": 849,
   "packages/bulk-default/module.ts": 610,
-  "packages/bulk-default/runs.ts": 627,
   "packages/content-default/impl.ts": 1019,
   "packages/content-default/module.ts": 1061,
   "packages/content-default/trash.ts": 672,

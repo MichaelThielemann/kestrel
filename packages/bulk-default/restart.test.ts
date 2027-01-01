@@ -48,6 +48,35 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
       .toEqual([1]);
   });
 
+  it("does not name an entry as left over whose write was stored, when the job is cancelled after its run was lost", async () => {
+    const boot = server({ delivery });
+    const first = await boot();
+    const pages = await first.addPages(["One", "Two"]);
+    const { id } = await first.start("startPublishPages", "owner", pages);
+    const second = await endsAt(first, "after", pages[0]?.id, boot);
+    await second.answered("cancelBulkJob", "owner", { params: { id } });
+    await second.age();
+    const job = await second.until("owner", id, "cancelled");
+    expect(job.left.items).not.toContain(pages[0]?.id);
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, ["events.emit:page.updated"], SAVE_AGAIN)]);
+  });
+
+  it("does not name a medium as left over that is gone, when the job is cancelled after its run was lost", async () => {
+    const boot = server({ delivery });
+    const first = await boot();
+    const media = [await first.addMedia("one.pdf"), await first.addMedia("two.pdf")];
+    const { id } = await first.start("startDeleteMedias", "owner", await first.listed(media));
+    const second = await endsAt(first, "after", media[0], boot);
+    expect(await second.folder(media[0] ?? "")).toBeNull();
+    await second.answered("cancelBulkJob", "owner", { params: { id } });
+    await second.age();
+    const job = await second.until("owner", id, "cancelled");
+    expect(job.left.items).not.toContain(media[0]);
+    expect(job.failures.items).toEqual([
+      lostBehindTheWrite(media[0], ["events.emit:media.deleted"], "the medium itself is gone"),
+    ]);
+  });
+
   it("deletes the rest after a restart and reports the document deleted before it, whose event may be missing", async () => {
     const boot = server({ delivery });
     const first = await boot();
