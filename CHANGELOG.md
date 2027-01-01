@@ -1408,6 +1408,8 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `core`: on `stop()` a module's `teardown` gets a second argument, `{ timeoutMs }` (`TeardownOptions`): what is left of
+  the shutdown deadline, at least 1000.
 - `bulk-default`: `bulk.job` of a restore lists in `restored` the entries it brought back, each with its document, so that a
   client can offer what of those documents is still in the trash.
 - `references-default`: what is used can be deleted. `references.guard` and `guardAll` let a delete through whose request carries
@@ -2880,6 +2882,12 @@ section and later are checked against the rule reference.
   atomic group, which keeps the earlier plan when anything fails and leaves one plan. The boot warns of a pipeline that
   runs it outside one (`schedule-outside-atomic-group`); write the step as
   `{ atomic: ["workflow.schedule:<collection>?transition=<name>"] }`.
+- `events-queue`: a run of the worker that does not end no longer keeps the shutdown from finishing. The teardown waited
+  for it without limit, so the database was not closed and `replication-sqlite` did not seal: the process hung until it was
+  killed, or ended with the teardown unfinished, and on a disk that does not survive the process the changes since the last
+  sync were lost. The teardown now waits for what is left of `shutdownTimeoutMs`, at least 1 s, logs the run
+  (`run-unfinished-at-shutdown`) and goes on. A run that is only longer than that is cut off the same way and runs again
+  after the next start. Affected: up to 6.1.0.
 - `core`, `cli`: a second `stop()` waits for the shutdown the first one started and gets the same outcome. It returned at
   once with success while the modules were still being torn down, so `kestrel start` ended the process with exit code 0 when
   a second signal or an unhandled error came during the shutdown, possibly in the middle of the last upload of

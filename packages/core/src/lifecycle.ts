@@ -35,16 +35,27 @@ async function drainConnections(server: Server, closing: Promise<void>, deadline
   return closed;
 }
 
-/** Tears down every module that has an instance, in reverse boot order; a failing one is logged and the rest goes on. */
+const LEAST_TEARDOWN_MS = 1_000;
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * Tears down every module that has an instance, in reverse boot order; a failing one is logged and the rest goes on.
+ * With a `deadline` (epoch milliseconds) each teardown is told what is left of it.
+ */
 export async function teardownAll(
   ordered: readonly ModuleDefinition[],
   instances: ReadonlyMap<ModuleDefinition, unknown>,
   logger: Logger,
+  deadline?: number,
 ): Promise<void> {
   for (const mod of [...ordered].reverse()) {
     if (!mod.teardown || !instances.has(mod)) continue;
     try {
-      await mod.teardown(instances.get(mod));
+      const left = deadline === undefined ? undefined : Math.max(LEAST_TEARDOWN_MS, deadline - Date.now());
+      await mod.teardown(
+        instances.get(mod),
+        left === undefined ? undefined : { timeoutMs: Math.min(left, MAX_TIMER_MS) },
+      );
     } catch (err) {
       logger.error(`teardown failed for module "${mod.name}"`, { module: mod.name, ...errorData(err) });
     }
@@ -163,7 +174,7 @@ export function createLifecycle(parts: LifecycleParts): Lifecycle {
     }
     detachAll(stoppers, logger);
     torndown = true;
-    await teardownAll(ordered, instances, logger);
+    await teardownAll(ordered, instances, logger, deadline);
     if (httpError) throw httpError;
     return { drained };
   };

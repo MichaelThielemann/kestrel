@@ -22,6 +22,8 @@ import { ABANDONED, deadEntryOf, rowData, storedFailure, type DeadEntry, type St
 import { createClaims, isCoalesceConflict, type Claimed } from "./claims.ts";
 import { requeueDeadExceptLive, runAliveFailure, type RunAliveError } from "./requeue.ts";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
+import { pendingEntryOf, relayEntryOf } from "./relayEntries.ts";
+import { endWorker } from "./workerStop.ts";
 
 export type { DeadEntry, DeadFailure, DeadReason } from "./deadLetter.ts";
 export type { BlockedRun } from "./runTimeout.ts";
@@ -155,7 +157,11 @@ export interface EventsQueue {
    * `enqueue` keeps writing rows. `startWorker()` claims again.
    */
   quiesce(): void;
-  stopWorker(): Promise<void>;
+  /**
+   * Ends the worker's loops and waits for the passes under way. With `timeoutMs` it waits that long at most, logs what
+   * is still running and leaves it behind; without it, it waits until every pass has ended.
+   */
+  stopWorker(timeoutMs?: number): Promise<void>;
   workerRunning(): boolean;
   /** Delivers the rows this run enqueued, in place of the worker, within `relayMs`. `requestId` is for its log lines. Never throws. */
   relay(runId: string, requestId?: string): Promise<RelayReport>;
@@ -577,38 +583,6 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     }
   }
 
-  function relayEntryOf(row: QueueRow, error: string | undefined, superseded: boolean): RelayEntry {
-    if (error === undefined)
-      return {
-        event: row.name,
-        pipeline: row.pipeline ?? "",
-        status: "done",
-        attempts: row.attempts,
-        dead: false,
-        error: null,
-      };
-    const attempts = row.attempts + 1;
-    return {
-      event: row.name,
-      pipeline: row.pipeline ?? "",
-      status: "error",
-      attempts,
-      dead: !superseded && attempts >= config.maxAttempts,
-      error,
-    };
-  }
-
-  function pendingEntryOf(row: QueueRow): RelayEntry {
-    return {
-      event: row.name,
-      pipeline: row.pipeline ?? "",
-      status: "pending",
-      attempts: row.attempts,
-      dead: false,
-      error: null,
-    };
-  }
-
   async function relay(runId: string, requestId?: string): Promise<RelayReport> {
     const ids = { runId, ...(requestId === undefined ? {} : { requestId }) };
     const entry = pendingRelays.get(runId);
@@ -649,7 +623,9 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
           }
           const delivered = await deliver(claimed, null);
           pipelines.push(
-            delivered.ran ? relayEntryOf(row, delivered.error, delivered.superseded) : pendingEntryOf(row),
+            delivered.ran
+              ? relayEntryOf(row, delivered.error, delivered.superseded, config.maxAttempts)
+              : pendingEntryOf(row),
           );
         } catch (error) {
           logger.error("events/queue: relay could not deliver a row", { ...rowData(row), ...errorData(error) });
@@ -961,10 +937,11 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       quiesced = true;
       stopTimers();
     },
-    async stopWorker() {
+    async stopWorker(timeoutMs) {
       stopTimers();
-      if (ticking) await ticking;
-      await Promise.all([...laneTicking.values()]);
+      const passes = [ticking, ...laneTicking.values()];
+      const handedBack = quiesced ? claims.releaseIdle() : undefined;
+      await endWorker([...passes, handedBack], timeoutMs, runWatch.running, logger, now);
     },
     workerRunning: () => running,
     relay,

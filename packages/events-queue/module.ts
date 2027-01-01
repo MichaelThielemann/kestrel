@@ -286,9 +286,9 @@ export default defineModule({
     instance.quiesce();
   },
 
-  teardown: async (instance) => {
+  teardown: async (instance, options) => {
     for (const off of instance.offs) off();
-    await instance.stopWorker();
+    await instance.stopWorker(options?.timeoutMs);
   },
 
   steps: (queue) => ({

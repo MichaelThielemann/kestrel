@@ -22,6 +22,15 @@ export interface ContractLookup {
   bootStartedAt?: number;
 }
 
+/** What `stop()` tells a module's `teardown`; a teardown after a failed boot or a check is told nothing. */
+export interface TeardownOptions {
+  /**
+   * Milliseconds left of the shutdown deadline when this teardown begins, at least 1000. A module that waits for work
+   * of its own gives that work up after this long and says so; core bounds no teardown itself.
+   */
+  timeoutMs: number;
+}
+
 /** What a module's `setup()` receives. */
 export interface Deps extends ContractLookup {
   /**
@@ -353,7 +362,7 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
    * throws is logged and does not hold up the shutdown.
    */
   quiesce?(instance: unknown): void;
-  teardown?(instance: unknown): void | Promise<void>;
+  teardown?(instance: unknown, options?: TeardownOptions): void | Promise<void>;
   /** Wraps an atomic group of a pipeline in one all-or-nothing scope of this module's store. At most one loaded module may declare it. */
   atomicScope?(instance: unknown, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;
   /** Reads the instance's own state, synchronously and with no I/O, for {@link Kestrel.health}. A module without this hook is left out of the aggregate. */
@@ -380,7 +389,7 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   attach?(instance: P, kestrel: AttachContext): Detach | void;
   settled?(instance: P): Promise<readonly string[]>;
   quiesce?(instance: P): void;
-  teardown?(instance: P): void | Promise<void>;
+  teardown?(instance: P, options?: TeardownOptions): void | Promise<void>;
   atomicScope?(instance: P, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;
   health?(instance: P): ModuleHealth;
   usage?(instance: P): ModuleUsage;

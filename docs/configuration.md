@@ -22,9 +22,16 @@ boot. The object is closed: an unknown top-level key aborts the boot.
 | `http` | object \| `null` | `{}` | The built-in HTTP server; `null` turns it off (embedded mode) |
 | `cron.timezone` | string | time zone of the process | IANA time zone the cron expressions are read in, such as `Europe/Berlin` (see `triggers`) |
 | `pipelinesDir` | string | `"./pipelines"` | Where the `kestrel` binary looks for pipeline files |
-| `shutdownTimeoutMs` | integer | `30000` | Deadline for draining in-flight runs on `stop()` |
+| `shutdownTimeoutMs` | integer | `30000` | Deadline for draining in-flight runs on `stop()`, see below |
 | `longRunThresholdMs` | integer | `300000` | Run time from which a run is noted in `kestrel.health()` and a cron tick skipped behind it is an error |
 | `stepLog` | `"all"` \| `"errors"` \| `"off"` | `"all"` | Which steps write a `step` log line (see Logging) |
+
+`shutdownTimeoutMs` limits the drain, not the teardown. Each module's `teardown` is told what is left of it, at least
+1 s. `events/queue` waits that long for a run of its worker that is still going, then leaves it behind, so that the
+database is closed and `replication-sqlite` seals after it. The grace period of the environment, after which it kills the
+process, has to cover `shutdownTimeoutMs`, that second and the teardown itself, the upload of the seal included. With
+`shutdownTimeoutMs: 2000` and 4 s of grace, a run that does not end leaves about 1 s for everything after the queue; a
+longer grace period or a shorter `shutdownTimeoutMs` leaves more.
 
 ## `modules`
 

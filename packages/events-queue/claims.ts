@@ -36,6 +36,7 @@ interface ClaimsParts {
 /** The claims of one process on the rows of the queue: taking, marking as started, handing back and reclaiming. */
 export function createClaims(parts: ClaimsParts) {
   const { db, logger, now, instanceId, config, collection, mainLane, claiming } = parts;
+  const held = new Set<Claimed[]>();
 
   async function markStarted(claimed: Claimed): Promise<QueueRow | undefined> {
     const { row } = claimed;
@@ -68,6 +69,7 @@ export function createClaims(parts: ClaimsParts) {
   }
 
   async function claim(claimed: Claimed[]): Promise<void> {
+    held.add(claimed);
     if (!claiming()) return;
     const at = now();
     await reclaimExpiredLocks({});
@@ -83,7 +85,8 @@ export function createClaims(parts: ClaimsParts) {
     }
   }
 
-  async function release(claimed: readonly Claimed[]): Promise<void> {
+  async function release(claimed: Claimed[]): Promise<void> {
+    held.delete(claimed);
     const unanswered: unknown[] = [];
     for (const { row, heldKey, won, ran, startAt } of claimed) {
       if (ran || parts.running(row.id)) continue;
@@ -114,7 +117,16 @@ export function createClaims(parts: ClaimsParts) {
       );
   }
 
+  async function releaseIdle(): Promise<void> {
+    const idle: Claimed[] = [];
+    for (const claimed of held)
+      for (const entry of claimed.filter((one) => one.won && !one.ran && !parts.running(one.row.id)))
+        idle.push(...claimed.splice(claimed.indexOf(entry), 1));
+    await release(idle);
+  }
+
   async function claimLane(name: string, claimed: Claimed[]): Promise<void> {
+    held.add(claimed);
     if (!claiming()) return;
     const at = now();
     await reclaimExpiredLocks({ lane: name });
@@ -211,5 +223,5 @@ export function createClaims(parts: ClaimsParts) {
     return requeued;
   }
 
-  return { markStarted, claimRow, claim, claimLane, release, reclaimOrphanedRuns };
+  return { markStarted, claimRow, claim, claimLane, release, releaseIdle, reclaimOrphanedRuns };
 }

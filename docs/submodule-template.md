@@ -85,7 +85,8 @@ export default defineModule({
   // quiesce: (instance) => instance.stopPolling(),
 
   // Optional: runs in reverse boot order on kestrel.stop(), after the drain. Errors are logged but
-  // don't abort stop(). For resources the submodule itself holds (connections, watchers).
+  // don't abort stop(). For resources the submodule itself holds (connections, watchers). A submodule that
+  // waits here for work of its own gives up after `timeoutMs`, the second argument: nothing else limits the wait.
   // teardown: (authn) => authn.close(),
 
   // Optional: runs once at the end of boot with the read-only view of the booted instance —

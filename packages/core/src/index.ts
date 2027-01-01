@@ -76,6 +76,7 @@ export {
   type ModuleDefinition,
   type ModuleInput,
   type ModuleTriggers,
+  type TeardownOptions,
   type ContractLookup,
   type Deps,
   type EventEntry,

@@ -26,12 +26,22 @@ export interface WatchedRow {
 /** The error a row's attempt is counted with when its run does not end within `runTimeoutSeconds`. */
 export const RUN_TIMED_OUT = "the run did not end within runTimeoutSeconds";
 
-/** Watches the runs of one process for `runTimeoutSeconds`. */
+/** A run of this process that has not ended, in `lane` or in a request (`null`). */
+export interface RunningRun {
+  row: WatchedRow;
+  lane: string | null;
+  /** Epoch milliseconds. */
+  since: number;
+}
+
+/** Keeps the runs of one process while they go on and watches them for `runTimeoutSeconds`. */
 export interface RunWatch<R extends WatchedRow> {
   /** Starts watching the run of `row`, in `lane` or in a request (`null`); the returned function ends the watch when the run ends. */
   watch(row: R, lane: string | null): () => void;
   /** The run past `runTimeoutSeconds` that holds up `lane`, or `null`. */
   blocked(lane: string): BlockedRun | null;
+  /** The runs that have not ended. */
+  running: () => readonly RunningRun[];
 }
 
 /** Creates the watch for a `runTimeoutSeconds` of `limit`, none when unset; `countAttempt` writes the counted attempt over the row the run still holds and answers how many rows it changed. */
@@ -73,25 +83,34 @@ export function createRunWatch<R extends WatchedRow>(
     }
   }
 
+  function limited(row: R, lane: string | null, seconds: number): () => void {
+    let fired = false;
+    const timer = setTimeout(() => {
+      fired = true;
+      void timedOut(row, lane, seconds);
+    }, seconds * 1000);
+    timer.unref();
+    return () => {
+      clearTimeout(timer);
+      if (!fired) return;
+      if (lane !== null && blocked.get(lane)?.id === row.id) blocked.delete(lane);
+      logger.info("events/queue: a run that did not end within runTimeoutSeconds has ended", { ...rowData(row), lane });
+    };
+  }
+
+  const running = new Set<RunningRun>();
+
   return {
     watch(row, lane) {
-      if (limit === undefined) return () => {};
-      let fired = false;
-      const timer = setTimeout(() => {
-        fired = true;
-        void timedOut(row, lane, limit);
-      }, limit * 1000);
-      timer.unref();
+      const run = { row, lane, since: now() };
+      running.add(run);
+      const unlimit = limit === undefined ? undefined : limited(row, lane, limit);
       return () => {
-        clearTimeout(timer);
-        if (!fired) return;
-        if (lane !== null && blocked.get(lane)?.id === row.id) blocked.delete(lane);
-        logger.info("events/queue: a run that did not end within runTimeoutSeconds has ended", {
-          ...rowData(row),
-          lane,
-        });
+        running.delete(run);
+        unlimit?.();
       };
     },
     blocked: (lane) => blocked.get(lane) ?? null,
+    running: () => [...running],
   };
 }

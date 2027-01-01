@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot, type Kestrel } from "./boot.ts";
 import { boundaryCast } from "./cast.ts";
-import { defineModule } from "./defineModule.ts";
+import { defineModule, type TeardownOptions } from "./defineModule.ts";
 import { silentLogger } from "./logger.ts";
 
 const booted: Kestrel[] = [];
@@ -150,5 +150,67 @@ describe("stop() called from a module's quiesce", () => {
     const { kestrel, seen } = await quiescingThrough((own) => void own.stop());
     expect(await kestrel.stop()).toEqual({ drained: true });
     expect(seen).toEqual({ quiesced: 1, errors: [] });
+  });
+});
+
+describe("what a module's teardown is told about the deadline", () => {
+  async function recording(attach: () => void = () => {}, shutdownTimeoutMs?: number) {
+    const told: Array<TeardownOptions | undefined> = [];
+    const asking = defineModule({
+      name: "sealing/asking",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      attach,
+      teardown(_instance, options) {
+        told.push(options);
+      },
+    });
+    const booting = boot({
+      config: {
+        modules: [{ use: "./asking", config: {} }],
+        triggers: [],
+        http: null,
+        ...(shutdownTimeoutMs === undefined ? {} : { shutdownTimeoutMs }),
+      },
+      modules: { "./asking": asking },
+      pipelines: [],
+      logger: silentLogger,
+    });
+    return { booting, told };
+  }
+
+  it("is what is left of the deadline of stop()", async () => {
+    const { booting, told } = await recording(undefined, 5_000);
+    await (await booting).stop({ timeoutMs: 20_000 });
+    expect(told[0]?.timeoutMs).toBeGreaterThan(19_000);
+    expect(told[0]?.timeoutMs).toBeLessThanOrEqual(20_000);
+  });
+
+  it("is what is left of shutdownTimeoutMs when stop() names none", async () => {
+    const { booting, told } = await recording(undefined, 5_000);
+    await (await booting).stop();
+    expect(told[0]?.timeoutMs).toBeGreaterThan(4_000);
+    expect(told[0]?.timeoutMs).toBeLessThanOrEqual(5_000);
+  });
+
+  it("is one second at least, and no more than a timer can wait for", async () => {
+    const passed = await recording();
+    await (await passed.booting).stop({ timeoutMs: 0 });
+    expect(passed.told).toEqual([{ timeoutMs: 1_000 }]);
+    const endless = await recording();
+    await (await endless.booting).stop({ timeoutMs: 1e12 });
+    expect(endless.told).toEqual([{ timeoutMs: 2_147_483_647 }]);
+  });
+
+  it("is nothing when a failed boot tears the module down", async () => {
+    const { booting, told } = await recording(() => {
+      throw new Error("no");
+    });
+    await expect(booting).rejects.toThrow("no");
+    expect(told).toEqual([undefined]);
   });
 });

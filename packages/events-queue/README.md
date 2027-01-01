@@ -72,14 +72,18 @@ Requires exactly one delivery module per instance — this one or
 an event trigger. The worker starts with the event triggers in `start()`. `stop()` quiesces the
 module before anything else: from that moment the main loop, every lane and `events.relay` claim no
 further row, fan out nothing and scan for no lane, so no listener pipeline starts while the instance
-drains its in-flight runs. A row already running finishes and is marked as usual. Rows the main loop
+drains its in-flight runs. A row already running finishes and is marked as usual, if it does so in time (see below). Rows the main loop
 claimed in its batch but had not started go back to `pending`, unlocked, with their `attempts` and
 `coalesceKey` as before the claim; a row whose `coalesceKey` a newer pending row took meanwhile goes
 back without it, and both rows are delivered. A relay reports the rows it did not reach as
 `pending`. Every row left pending is delivered after the next `start()`, or by another process on
 the same store, and `events.emit` keeps writing rows during the shutdown. The quiesce also ends the
-worker's loops; the module's teardown waits for any tick still in progress and drops the bus
-subscriptions. Without any event trigger in the whole manifest, `setup()` installs an empty delivery
+worker's loops; the module's teardown drops the bus subscriptions and waits for the worker's passes still in progress,
+for what is left of the shutdown deadline and at least 1 s. A run of the worker that is longer than that is left behind:
+one line with `reason` `run-unfinished-at-shutdown` names the event, the pipeline and the row, and the teardown goes on
+under the run, so what it writes after the database is closed fails. Its row stays `running` and counts after the next
+start like one whose process ended. A worker that the database keeps waiting is logged with
+`worker-unfinished-at-shutdown`. Without any event trigger in the whole manifest, `setup()` installs an empty delivery
 table right away (`start()` never gets the chance to), so `events.emit` drops the event instead of
 writing a row nothing could ever fan out, and the worker never starts.
 Config (all optional): `pollMs` 500, `batch` 20, `maxAttempts` 5, `backoffSeconds`
