@@ -1348,3 +1348,99 @@ describe("events/queue quiesces at the start of stop()", () => {
     await second.stop();
   });
 });
+
+describe("events/queue: a row stored for a pipeline the booted instance does not have", () => {
+  it("is recorded as a failed attempt naming it, and the rows claimed with it are delivered", async () => {
+    const db = createFakePersistence();
+    const delivered: string[] = [];
+    const persistence = defineModule({
+      name: "persistence/fake",
+      provides: [PERSISTENCE],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return db;
+      },
+    });
+    const bus = defineModule({
+      name: "events/fake",
+      provides: [EVENTS],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return createEventsInmemory();
+      },
+    });
+    const probe = defineModule({
+      name: "probe/test",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({
+        record: async (ctx: Context) => {
+          delivered.push(String(ctx.payload.id));
+          return ok(ctx);
+        },
+      }),
+      describe: () => ({ record: { summary: "r", reads: [], writes: [] } }),
+    });
+    const kestrel = await boot({
+      config: {
+        modules: [
+          { use: "./persistence.ts", config: {} },
+          { use: "./events.ts", config: {} },
+          { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 2 } },
+          { use: "./probe.ts", config: {} },
+        ],
+        triggers: [{ event: "changed", pipeline: "publish" }],
+        http: null,
+      },
+      modules: {
+        "./persistence.ts": persistence,
+        "./events.ts": bus,
+        "@michaelthielemann/kestrel-events-queue": module,
+        "./probe.ts": probe,
+      },
+      pipelines: [definePipeline({ name: "publish", steps: ["probe.record"] })],
+      logger: silentLogger,
+    });
+    for (const [index, [id, pipeline]] of (
+      [
+        ["left", "removedPipeline"],
+        ["page-1", "publish"],
+        ["page-2", "publish"],
+      ] as const
+    ).entries()) {
+      expectOk(
+        await db.createOne<QueueRow>(QUEUE, {
+          id,
+          name: "changed",
+          payload: { id },
+          pipeline,
+          state: "pending",
+          attempts: 0,
+          createdAt: 1_000 + index,
+          availableAt: 1_000 + index,
+          lockedAt: null,
+          lockedBy: null,
+          startedAt: null,
+          finishedAt: null,
+          error: null,
+          runId: null,
+          coalesceKey: null,
+          originKey: null,
+          lane: "main",
+        }),
+      );
+    }
+    await kestrel.start();
+    await vi.waitFor(() => expect(delivered).toEqual(["page-1", "page-2"]));
+    await kestrel.stop();
+    const left = expectOk(await db.findOne<QueueRow>(QUEUE, { id: "left" }));
+    expect(left).toMatchObject({ state: "pending", attempts: 1, lockedAt: null, lockedBy: null });
+    expect(left?.error).toContain('no pipeline "removedPipeline" in the process that claimed the event');
+  });
+});

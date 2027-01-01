@@ -2820,6 +2820,12 @@ section and later are checked against the rule reference.
   atomic group, which keeps the earlier plan when anything fails and leaves one plan. The boot warns of a pipeline that
   runs it outside one (`schedule-outside-atomic-group`); write the step as
   `{ atomic: ["workflow.schedule:<collection>?transition=<name>"] }`.
+- `events-queue`: a stored event for a pipeline that no longer exists, after an update removed or renamed it, no longer holds
+  up other events. The worker stopped at it, and the events it had fetched with it, up to `batch`, waited for
+  `lockTtlSeconds` (300 s by default); the entry itself could end as dead with `process ended while the handler ran`. It is
+  now a failed attempt of that one event, with an error that names the pipeline and the fix, retried like any other, and the
+  same holds for any run that throws. A worker that stops early for another reason hands the events it had not run back at
+  once. Affected: up to 6.1.0.
 - `validate-jsonschema`, `contracts`: a link or a picture in a text with HTML keeps an address with white space in front of its
   first colon, such as `Prices 2024: List.pdf`. A save removed it without naming it, although it has no scheme and leads
   to a file beside the page. The first white space is now stored as a percent code, `Prices%202024: List.pdf`, which leads

@@ -3690,3 +3690,241 @@ describe("events/queue runTimeoutSeconds: a run that does not end is detected, n
     await ticked;
   });
 });
+
+describe("events/queue: a run that throws", () => {
+  function delivering(failing: string) {
+    const delivered: string[] = [];
+    const run: Runner = async (pipeline) => {
+      if (pipeline === failing) throw new TypeError("broken");
+      delivered.push(pipeline);
+      return OK;
+    };
+    return { delivered, run };
+  }
+
+  const entries = [
+    { event: "x", pipeline: "p1" },
+    { event: "x", pipeline: "p2" },
+    { event: "x", pipeline: "p3" },
+  ];
+
+  it("is a failed attempt of its own row and the rest of the batch runs at once", async () => {
+    const { queue, clock, rows } = await make({ batch: 3 });
+    const { delivered, run } = delivering("p1");
+    queue.setDelivery(entries, run);
+    await queue.enqueue("x", {});
+    expect(await queue.tick()).toBe(3);
+    expect(delivered).toEqual(["p2", "p3"]);
+    const [failed, ...others] = await rows();
+    expect(failed).toMatchObject({
+      pipeline: "p1",
+      state: "pending",
+      attempts: 1,
+      availableAt: clock.t + 10_000,
+      lockedAt: null,
+      lockedBy: null,
+    });
+    expect(failed?.error).toBe(
+      'events/queue: running pipeline "p1" threw TypeError; the server log has it under this event id; fix that fault, a dead event is requeued with events.retryDead',
+    );
+    expect(others.map((row) => row.state)).toEqual(["done", "done"]);
+  });
+
+  it("logs what was thrown with the row and a reason of its own", async () => {
+    const db = createFakePersistence();
+    const lines: Array<Record<string, unknown>> = [];
+    const logger = {
+      ...silentLogger,
+      error: (message: string, data?: Record<string, unknown>) => lines.push({ message, ...data }),
+    };
+    const queue = await createEventsQueue(CONFIG, { db, logger });
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], delivering("p1").run);
+    await queue.enqueue("x", {});
+    await queue.tick();
+    expect(lines).toMatchObject([
+      { message: "events/queue: running a pipeline threw", pipeline: "p1", reason: "run-threw", error: "broken" },
+      { message: "events/queue: handler failed, will retry", pipeline: "p1", reason: "run-threw", attempts: 1 },
+    ]);
+  });
+
+  it("does not run a row of a pipeline this process does not have and ends it as dead after maxAttempts", async () => {
+    const { queue, clock, rows } = await make({ batch: 3 });
+    const { delivered, run } = delivering("none");
+    queue.setDelivery(entries, run);
+    queue.setPipelines(["p2", "p3"]);
+    await queue.enqueue("x", {});
+    await queue.tick();
+    expect(delivered).toEqual(["p2", "p3"]);
+    expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 1 });
+    clock.t += 10_000;
+    await queue.tick();
+    clock.t += 100_000;
+    await queue.tick();
+    expect((await rows())[0]).toMatchObject({ state: "dead", attempts: 3 });
+    expect(expectOk(await queue.listDead(10)).items).toMatchObject([
+      {
+        pipeline: "p1",
+        reason: "failed",
+        error:
+          'events/queue: no pipeline "p1" in the process that claimed the event (removed or renamed, or processes of different releases share the store); add a pipeline of that name, a dead event is then requeued with events.retryDead',
+      },
+    ]);
+  });
+
+  it("leaves the retry of an unknown pipeline to a process on the same store that has it", async () => {
+    const db = createFakePersistence();
+    const clock = { t: 1_000_000 };
+    const delivered: string[] = [];
+    const on = async (instanceId: string, pipelines: string[]) => {
+      const queue = await createEventsQueue(CONFIG, { db, logger: silentLogger, now: () => clock.t, instanceId });
+      queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => {
+        delivered.push(instanceId);
+        return OK;
+      });
+      queue.setPipelines(pipelines);
+      return queue;
+    };
+    const newer = await on("newer", ["p1"]);
+    const older = await on("older", []);
+    await newer.enqueue("x", {});
+    await older.tick();
+    clock.t += 10_000;
+    await newer.tick();
+    expect(delivered).toEqual(["newer"]);
+    expect(expectOk(await db.findMany<QueueRow>(QUEUE, {})).items).toMatchObject([{ state: "done", error: null }]);
+  });
+
+  it("is a failed attempt in a lane", async () => {
+    const { queue, rows } = await make({ lanes: { pages: ["render"] } });
+    queue.setDelivery([{ event: "x", pipeline: "render" }], delivering("render").run);
+    await queue.enqueue("x", {});
+    expect(await queue.tickLane("pages")).toBe(1);
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 1, lockedBy: null }]);
+  });
+
+  it("is a failed attempt in the relay, which reports it and delivers the next row", async () => {
+    const { queue, rows } = await make();
+    const { delivered, run } = delivering("p1");
+    queue.setDelivery(entries.slice(0, 2), run);
+    await queue.enqueue("x", { runId: "run-1" });
+    const report = await queue.relay("run-1");
+    expect(report.pipelines.map((p) => [p.pipeline, p.status, p.attempts])).toEqual([
+      ["p1", "error", 1],
+      ["p2", "done", 0],
+    ]);
+    expect(delivered).toEqual(["p2"]);
+    expect((await rows()).map((row) => [row.state, row.lockedBy])).toEqual([
+      ["pending", null],
+      ["done", null],
+    ]);
+  });
+});
+
+describe("events/queue: a run of the worker that ends early", () => {
+  const entries = [
+    { event: "a", pipeline: "pa" },
+    { event: "b", pipeline: "pb" },
+  ];
+
+  function rejectingWrite(
+    db: ReturnType<typeof createFakePersistence>,
+    when: (filter: Filter, patch: Record<string, unknown>) => boolean,
+  ): void {
+    const updateMany = db.updateMany.bind(db);
+    let rejected = false;
+    vi.spyOn(db, "updateMany").mockImplementation(
+      async <T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>) => {
+        if (!rejected && when(filter, patch)) {
+          rejected = true;
+          throw new Error("connection lost");
+        }
+        return updateMany<T>(collection, filter, patch);
+      },
+    );
+  }
+
+  const markingAsStarted = (_filter: Filter, patch: Record<string, unknown>) => typeof patch.startedAt === "number";
+
+  async function two(overrides: Partial<Config> = {}) {
+    const made = await make(overrides);
+    const delivered: string[] = [];
+    made.queue.setDelivery(entries, async (pipeline) => {
+      delivered.push(pipeline);
+      return OK;
+    });
+    await made.queue.enqueue("a", {});
+    await made.queue.enqueue("b", { coalesceKey: "k" });
+    const states = async () =>
+      (await made.rows()).map((r) => [r.state, r.attempts, r.lockedAt, r.lockedBy, r.coalesceKey]);
+    return { ...made, delivered, states };
+  }
+
+  const untouched = [
+    ["pending", 0, null, null, null],
+    ["pending", 0, null, null, "pb:k"],
+  ];
+
+  it("releases the rows it claimed when a later claim rejects", async () => {
+    const { db, queue, delivered, states } = await two();
+    let claims = 0;
+    rejectingWrite(db, (_filter, patch) => patch.state === "running" && ++claims === 2);
+    expect(await queue.tick()).toBe(0);
+    expect(delivered).toEqual([]);
+    expect(await states()).toEqual(untouched);
+  });
+
+  it("releases the rows it has not run when marking one as started rejects", async () => {
+    const { db, queue, delivered, states } = await two();
+    rejectingWrite(db, markingAsStarted);
+    expect(await queue.tick()).toBe(0);
+    expect(delivered).toEqual([]);
+    expect(await states()).toEqual(untouched);
+    expect(await queue.tick()).toBe(2);
+    expect(delivered).toEqual(["pa", "pb"]);
+  });
+
+  it("releases the rows it has not run when recording an outcome rejects", async () => {
+    const { db, queue, delivered, rows } = await two();
+    rejectingWrite(db, (_filter, patch) => patch.state === "done");
+    await queue.tick();
+    expect(delivered).toEqual(["pa"]);
+    expect((await rows()).map((r) => [r.pipeline, r.state, r.lockedBy, r.coalesceKey])).toEqual([
+      ["pa", "running", "test@host", null],
+      ["pb", "pending", null, "pb:k"],
+    ]);
+  });
+
+  it("releases the other rows when releasing one rejects", async () => {
+    const { db, queue, rows } = await two();
+    let claims = 0;
+    const updateMany = db.updateMany.bind(db);
+    vi.spyOn(db, "updateMany").mockImplementation(
+      async <T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>) => {
+        const fields: Record<string, unknown> = patch;
+        if (typeof fields.startedAt === "number") throw new Error("connection lost");
+        if (fields.state === "pending" && ++claims === 1) throw new Error("connection lost");
+        return updateMany<T>(collection, filter, patch);
+      },
+    );
+    await queue.tick();
+    expect((await rows()).map((r) => r.state)).toEqual(["running", "pending"]);
+  });
+
+  it("releases the row of a lane it has not run", async () => {
+    const { db, queue, rows } = await make({ lanes: { pages: ["render"] } });
+    queue.setDelivery([{ event: "x", pipeline: "render" }], async () => OK);
+    await queue.enqueue("x", { coalesceKey: "k" });
+    rejectingWrite(db, markingAsStarted);
+    expect(await queue.tickLane("pages")).toBe(0);
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 0, lockedBy: null, coalesceKey: "render:k" }]);
+  });
+
+  it("releases the row of a relay it has not run", async () => {
+    const { db, queue, rows } = await make();
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => OK);
+    await queue.enqueue("x", { runId: "run-1", coalesceKey: "k" });
+    rejectingWrite(db, markingAsStarted);
+    expect(await queue.relay("run-1")).toMatchObject({ status: "pending" });
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 0, lockedBy: null, coalesceKey: "p1:k" }]);
+  });
+});

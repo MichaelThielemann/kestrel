@@ -15,7 +15,7 @@ import type {
   PersistenceError,
 } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
-import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, thrownName, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 import {
@@ -132,6 +132,8 @@ export interface EventsQueue {
   enqueue(name: string, data: EventData): Promise<void>;
   /** Installs the event -> subscribed pipelines table and the function that runs one. */
   setDelivery(entries: readonly EventEntry[], run: Runner): void;
+  /** Names the pipelines this process has: a row of any other one counts as a failed attempt without a run. Until this is called, every row goes to the runner. */
+  setPipelines(names: readonly string[]): void;
   /** Copies every unfanned row (`pipeline: null`) to one row per currently subscribed pipeline. Returns how many were fanned out. */
   fanOutUnfanned(): Promise<number>;
   status(): Promise<Result<QueueStatus, PersistenceError>>;
@@ -145,7 +147,7 @@ export interface EventsQueue {
   /** Moves the `pending` or `running` row `id` to `dead` with its own error; `abandoned: 0` when there is no such row. A run of it that is still going ends without changing the row. */
   abandon(id: string): Promise<Result<{ abandoned: number }, PersistenceError>>;
   purgeDone(): Promise<Result<{ removed: number }, PersistenceError>>;
-  /** Processes one batch of the main lane: fans out unfanned rows, reclaims expired locks of every lane, claims due main-lane rows, runs one pipeline per row, and periodically re-scans for a lane an earlier configuration left rows in. Returns how many main-lane rows it handled. */
+  /** Processes one batch of the main lane: fans out unfanned rows, reclaims expired locks of every lane, claims due main-lane rows, runs one pipeline per row, and periodically re-scans for a lane an earlier configuration left rows in. A row whose run throws counts a failed attempt; claimed rows that are not run, however the batch ends, go back to `pending`. Returns how many main-lane rows it handled. */
   tick(): Promise<number>;
   /** Claims and runs one due row of the named lane, first reclaiming that lane's own expired locks; single-flight per lane, the way `tick()` is single-flight for the main lane. */
   tickLane(name: string): Promise<number>;
@@ -187,6 +189,7 @@ type Failed = Partial<FailedRun> & Pick<FailedRun, "error">;
 interface Claimed {
   row: QueueRow;
   heldKey: string | null;
+  ran: boolean;
 }
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -203,6 +206,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   const now = deps.now ?? Date.now;
   const instanceId = deps.instanceId ?? `${process.pid}@${hostname()}`;
   let delivery: { table: Map<string, string[]>; run: Runner } | undefined;
+  let knownPipelines: ReadonlySet<string> | undefined;
   const ensured = await db.ensureCollection(
     QUEUE,
     {
@@ -314,12 +318,29 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   async function runRow(row: QueueRow): Promise<Failed | undefined> {
     if (!delivery) return { error: "events/queue: no delivery installed yet" };
     if (!row.pipeline) return { error: "events/queue: row names no pipeline" };
-    const res = await delivery.run(row.pipeline, {
-      trigger: { kind: "event", name: row.name, deliveryId: row.id },
-      payload: row.payload,
-      ...eventOrigin(row.payload),
-    });
-    return res.status >= 400 ? failedRunData(res) : undefined;
+    if (knownPipelines && !knownPipelines.has(row.pipeline))
+      return {
+        error: `events/queue: no pipeline "${row.pipeline}" in the process that claimed the event (removed or renamed, or processes of different releases share the store); add a pipeline of that name, a dead event is then requeued with events.retryDead`,
+        reason: "pipeline-unknown",
+      };
+    try {
+      const res = await delivery.run(row.pipeline, {
+        trigger: { kind: "event", name: row.name, deliveryId: row.id },
+        payload: row.payload,
+        ...eventOrigin(row.payload),
+      });
+      return res.status >= 400 ? failedRunData(res) : undefined;
+    } catch (error) {
+      logger.error("events/queue: running a pipeline threw", {
+        ...rowData(row),
+        ...errorData(error),
+        reason: "run-threw",
+      });
+      return {
+        error: `events/queue: running pipeline "${row.pipeline}" threw ${thrownName(error)}; the server log has it under this event id; fix that fault, a dead event is requeued with events.retryDead`,
+        reason: "run-threw",
+      };
+    }
   }
 
   async function markStarted(row: QueueRow): Promise<QueueRow | undefined> {
@@ -330,23 +351,25 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       { startedAt: at, lockedAt: at },
     );
     if (isErr(started)) {
-      logger.error(
-        "events/queue: cannot mark a claimed row as started, it is not run and goes back to pending once its lock expires",
-        { ...rowData(row), ...errorData(started.error) },
-      );
+      logger.error("events/queue: cannot mark a claimed row as started, it is not run and goes back to pending", {
+        ...rowData(row),
+        ...errorData(started.error),
+      });
       return undefined;
     }
     return started.value === 1 ? { ...row, lockedAt: at, startedAt: at } : undefined;
   }
 
   async function deliver(
-    row: QueueRow,
+    claimed: Claimed,
     lane: string | null,
   ): Promise<{ ran: false } | { ran: true; error: string | undefined; superseded: boolean }> {
+    const { row } = claimed;
     inFlight.set(row.id, (inFlight.get(row.id) ?? 0) + 1);
     try {
       const started = await markStarted(row);
       if (!started) return { ran: false };
+      claimed.ran = true;
       const unwatch = runWatch.watch(started, lane);
       try {
         const failed = await runRow(started);
@@ -604,8 +627,8 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     }
   }
 
-  async function claim(): Promise<Claimed[]> {
-    if (!delivery || quiesced) return [];
+  async function claim(claimed: Claimed[]): Promise<void> {
+    if (!delivery || quiesced) return;
     const at = now();
     await reclaimExpiredLocks({});
     const due = await db.findMany<QueueRow>(
@@ -614,7 +637,6 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch },
     );
     if (isErr(due)) throw new Error("events/queue: cannot list the due rows of the main lane", { cause: due.error });
-    const claimed: Claimed[] = [];
     for (const row of due.value.items) {
       if (quiesced) break;
       const won = await db.updateMany<QueueRow>(
@@ -626,23 +648,32 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       claimed.push({
         row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
         heldKey: row.coalesceKey,
+        ran: false,
       });
     }
-    return claimed;
   }
 
   async function release(claimed: readonly Claimed[]): Promise<void> {
-    for (const { row, heldKey } of claimed) {
+    for (const { row, heldKey, ran } of claimed) {
+      if (ran) continue;
       const scope: Filter = { id: row.id, state: "running", lockedBy: instanceId, lockedAt: row.lockedAt };
       const back = { state: "pending" as const, lockedAt: null, lockedBy: null, startedAt: null };
-      let released = await db.updateMany<QueueRow>(QUEUE, scope, { ...back, coalesceKey: heldKey });
-      if (isErr(released) && heldKey !== null && isCoalesceConflict(released.error))
-        released = await db.updateMany<QueueRow>(QUEUE, scope, back);
-      if (isErr(released))
-        logger.error("events/queue: cannot hand back a claimed row on quiesce, it runs again once its lock expires", {
-          ...rowData(row),
-          ...errorData(released.error),
-        });
+      const kept = (error: unknown) =>
+        logger.error(
+          "events/queue: cannot hand back a claimed row that was not run, it runs again once its lock expires",
+          {
+            ...rowData(row),
+            ...errorData(error),
+          },
+        );
+      try {
+        let released = await db.updateMany<QueueRow>(QUEUE, scope, { ...back, coalesceKey: heldKey });
+        if (isErr(released) && heldKey !== null && isCoalesceConflict(released.error))
+          released = await db.updateMany<QueueRow>(QUEUE, scope, back);
+        if (isErr(released)) kept(released.error);
+      } catch (error) {
+        kept(error);
+      }
     }
   }
 
@@ -674,6 +705,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     return {
       row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
       heldKey: row.coalesceKey,
+      ran: false,
     };
   }
 
@@ -699,14 +731,16 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     lastTickAt = now();
     sweepPendingRelays();
     await fanOutUnfanned();
-    const claimed = await claim();
+    const claimed: Claimed[] = [];
     let handled = 0;
-    for (const [index, { row }] of claimed.entries()) {
-      if (quiesced) {
-        await release(claimed.slice(index));
-        break;
+    try {
+      await claim(claimed);
+      for (const next of claimed) {
+        if (quiesced) break;
+        if ((await deliver(next, MAIN_LANE)).ran) handled++;
       }
-      if ((await deliver(row, MAIN_LANE)).ran) handled++;
+    } finally {
+      await release(claimed);
     }
     await runDiscoveryIfDue();
     return handled;
@@ -715,11 +749,12 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   async function tickLaneOnce(name: string): Promise<number> {
     const claimed = await claimLane(name);
     if (!claimed) return 0;
-    if (quiesced) {
+    try {
+      if (quiesced) return 0;
+      return (await deliver(claimed, name)).ran ? 1 : 0;
+    } finally {
       await release([claimed]);
-      return 0;
     }
-    return (await deliver(claimed.row, name)).ran ? 1 : 0;
   }
 
   async function claimForRelay(row: QueueRow, at: number): Promise<boolean> {
@@ -793,22 +828,26 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
           pipelines.push(pendingEntryOf(row));
           continue;
         }
+        let claimed: Claimed | undefined;
         try {
           const at = now();
           if (!(await claimForRelay(row, at))) {
             pipelines.push(pendingEntryOf(row));
             continue;
           }
-          const claimed: QueueRow = {
-            ...row,
-            state: "running",
-            lockedAt: at,
-            lockedBy: instanceId,
-            startedAt: null,
-            coalesceKey: null,
+          claimed = {
+            row: {
+              ...row,
+              state: "running",
+              lockedAt: at,
+              lockedBy: instanceId,
+              startedAt: null,
+              coalesceKey: null,
+            },
+            heldKey: row.coalesceKey,
+            ran: false,
           };
           if (quiesced) {
-            await release([{ row: claimed, heldKey: row.coalesceKey }]);
             pipelines.push(pendingEntryOf(row));
             continue;
           }
@@ -819,6 +858,8 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         } catch (error) {
           logger.error("events/queue: relay could not deliver a row", { ...rowData(row), ...errorData(error) });
           pipelines.push(pendingEntryOf(row));
+        } finally {
+          if (claimed) await release([claimed]);
         }
       }
       return { status: relaySummary(pipelines), pipelines };
@@ -964,6 +1005,9 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         table.set(entry.event, list);
       }
       delivery = { table, run };
+    },
+    setPipelines(names) {
+      knownPipelines = new Set(names);
     },
     fanOutUnfanned,
     async status() {

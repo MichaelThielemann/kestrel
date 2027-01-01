@@ -9,8 +9,14 @@ run counts an attempt for that row alone and requeues it after `backoffSeconds[a
 last entry repeats); at `maxAttempts` the row is `dead` with its own error. **There is no ordering
 between the pipelines subscribed to one event** — each is its own row, claimed and retried
 independently, so a failing pipeline never re-runs the others. The pipelines subscribed to one
-event are independent of each other; work that must happen in sequence belongs in one pipeline. A
-row stuck in `running` longer than `lockTtlSeconds` (its process ended) is picked up again. If its
+event are independent of each other; work that must happen in sequence belongs in one pipeline. A run
+that throws counts the same way, and the rest of its batch runs on; so does a row whose pipeline the
+process does not have, after an update removed or renamed it or while processes of different releases
+share the store. Such a row is not run. Its retries leave a process that has the pipeline the time to
+claim it; once it is `dead`, add a pipeline of that name and requeue it with `events.retryDead`. The
+log lines name the cause in `reason`, `run-threw` or `pipeline-unknown`, and `events.listDead` has no
+`failure` for either, since no run answered.
+A row stuck in `running` longer than `lockTtlSeconds` (its process ended) is picked up again. If its
 pipeline had started, that run counts as a failed attempt with the error `process ended while the
 handler ran`: the row is requeued after the same backoff, or is `dead` at `maxAttempts` with the
 same `events/queue: event moved to dead-letter` log line, so an event that ends the process every
@@ -18,8 +24,10 @@ time it runs stops at `dead` instead of starting again without end. This include
 deploy cuts off after the drain time: with `maxAttempts: 1` its row is `dead` instead of running
 again. A row that was claimed but not started yet, such as the rest of a main-loop batch, goes back
 to `pending` without counting, and so does a row this process is still running when its lock
-expires; that row may then run a second time. With `exclusiveStore: true` a process starting up does
-not wait for `lockTtlSeconds`: before its worker starts, it treats every `running` row as a lock that
+expires; that row may then run a second time. A batch that ends early, through a shutdown, a store
+error or anything else thrown, hands the rows it claimed and did not run back to `pending` at once;
+only a row the store also refuses to hand back waits `lockTtlSeconds`. With `exclusiveStore: true` a
+process starting up does not wait for `lockTtlSeconds`: before its worker starts, it treats every `running` row as a lock that
 expired, counting a started run as a failed attempt and handing a row that had not started back to
 `pending`. Set it only when no other process uses the store, also not for the overlap of a deploy
 that starts the new process before the old one ends: a run another process still has going would

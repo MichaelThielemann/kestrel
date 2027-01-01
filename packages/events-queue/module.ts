@@ -235,6 +235,7 @@ export default defineModule({
   attach: (instance, kestrel) => {
     const manifest = kestrel.describe();
     const known = new Set(manifest.pipelines.map((p) => p.name));
+    instance.setPipelines([...known]);
     const eventRun = new Set(manifest.triggers.events.map((entry) => entry.pipeline));
     if (instance.relayPipelines !== "all") {
       const unknown = instance.relayPipelines.filter((name) => !known.has(name));
