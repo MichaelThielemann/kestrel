@@ -1,5 +1,5 @@
 {
-  "typescript": "5.9.3",
+  "typescript": "6.0.3",
   "entries": {
     "accounts.contract.test.ts": {
       "hash": "d7c3575fd73b6e24bab6180373c5880b780512e13fac443042416ec817c73390",
