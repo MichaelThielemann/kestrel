@@ -143,7 +143,7 @@ export async function readSeal(
 ): Promise<SealReport> {
   const gens = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
   const newest = gens.at(-1);
-  if (!newest) throw noGeneration(ctx.env.app.replicaPrefix);
+  if (!newest) throw await noGeneration(ctx.app, ctx.env.app.replicaPrefix);
   await refuseUnfinishedPlacement(ctx, gens);
   const known = runtime === undefined ? runtimeVersion(await ctx.target.describe()) : runtime;
   return sealOfStop(

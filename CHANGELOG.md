@@ -3316,7 +3316,10 @@ section and later are checked against the rule reference.
   snapshot now carries `abandoned.json`, a start leaves it out, and the next sync takes a new snapshot. A segment
   uploaded again has a later time in its name than the attempt before it. In 7.0 a start beside such a snapshot of an
   older release is refused, as it has no checksum, and the error names the generation that holds the later changes and
-  how to start from it.
+  how to start from it. 6.x does not know `abandoned.json`; see `docs/upgrading.md` § replication-sqlite: an upload that arrives
+  late after going back to 6.x.
+- `ops`: backups, restores and updates read past a generation with `abandoned.json`, also when its snapshot arrives
+  later. When the replica holds nothing else, the message says so and what to do.
 - `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
   marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
 - `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, leave a backup the next

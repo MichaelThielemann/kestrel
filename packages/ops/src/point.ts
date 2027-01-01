@@ -75,7 +75,7 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
       );
   }
   const chosen = eligible[index];
-  if (chosen === undefined) throw noGeneration(prefix);
+  if (chosen === undefined) throw await noGeneration(ctx.app, prefix);
   const listed =
     "at" in target
       ? await completeUntil(ctx.app, prefix, chosen, target.at, ctx.poll)

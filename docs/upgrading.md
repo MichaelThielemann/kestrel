@@ -1614,6 +1614,18 @@ new one stays wrong, so do not restore to a point in time between the failure an
     `{ acceptMissingChecksums: true }` for a replica of 6.0. Then place it as in
     [Put the rescued database back](operations.md#put-the-rescued-database-back).
 
+### replication-sqlite: an upload that arrives late after going back to 6.x
+
+When the upload of a snapshot fails without an answer, 7.0 writes `abandoned.json` into that generation, and 7.0 and its
+`kestrel-ops` leave the snapshot out if the store finishes the upload later. 6.x does not know the file. After going back
+from 7.0 to 6.x, a start on an empty disk takes such a snapshot when it arrives late and sorts after every other
+generation, and then lacks what was saved after it. 7.0 takes a new snapshot, which sorts later, at the next sync that
+can store one, so this concerns an app that stopped before that. `kestrel update rollback` places a generation of its
+own and is not affected, unless the clock of the app ran ahead of the store's.
+
+Before you start 6.x by hand on an empty disk, list `<prefix>gen/`. When the generation that sorts last holds
+`abandoned.json`, start 7.0 once more and call `replication.snapshot`, or move that generation out of `<prefix>gen/`.
+
 ### replication-sqlite: alerts on `lastSyncAt`
 
 `lastSyncAt` of `replication.readStatus` now goes on while the disk of the database is full, because the sync still ships

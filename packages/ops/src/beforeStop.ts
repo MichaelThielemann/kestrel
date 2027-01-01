@@ -94,7 +94,7 @@ export async function liveSeal(ctx: OpsContext, runtime: string | null): Promise
   const prefix = ctx.env.app.replicaPrefix;
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
   const newest = gens.at(-1);
-  if (newest === undefined) throw noGeneration(prefix);
+  if (newest === undefined) throw await noGeneration(ctx.app, prefix);
   await refuseUnfinishedPlacement(ctx, gens);
   const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll).catch(refuseLiveReplica);
   return { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime, listed };
@@ -141,8 +141,7 @@ export async function readReplica(
   const unfinished = await unfinishedPlacements(ctx, gens);
   const newest = gens[gens.length - unfinished.length - 1];
   try {
-    if (newest === undefined)
-      throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
+    if (newest === undefined) throw await noGeneration(ctx.app, prefix, unfinished);
     const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll);
     const { file } = await rebuildOnce(ctx, listed, options);
     return {

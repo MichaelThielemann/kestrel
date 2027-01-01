@@ -21,6 +21,14 @@ import {
 import { failure, isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
+import {
+  defaultSleep,
+  listGenerations,
+  SEGMENT,
+  stableGenerations,
+  type Generation,
+  type PollOptions,
+} from "./generations.ts";
 import { LocalDiskFull, messageOf, OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
@@ -28,108 +36,7 @@ import { integrityProblem, sha256, sha256File, vacuumInto } from "./sqlite.ts";
 import { StoreError, type ObjectInfo, type ObjectStore } from "./store.ts";
 import type { Target, TargetStatus } from "./target.ts";
 
-/** One replica generation as listed: its snapshot, its WAL segments and the side files next to them. */
-export interface Generation {
-  name: string;
-  at: number;
-  snapshot: ObjectInfo | null;
-  segments: ObjectInfo[];
-  files: Record<string, ObjectInfo>;
-  /** Time of the newest segment, or of the snapshot when there is none. */
-  lastFrameAt: number;
-}
-
-const GEN = /^gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(.+)$/;
-const SEGMENT = /^wal\/\d+-(\d+)-(\d{8}T\d{6}Z)\.wal$/;
-
-/** Generations under `prefix`, oldest first by name: the order every runtime restores by. */
-export async function listGenerations(store: ObjectStore, prefix: string): Promise<Generation[]> {
-  const byName = new Map<string, Generation>();
-  for (const info of await store.list(`${prefix}gen/`)) {
-    const m = GEN.exec(info.key.slice(prefix.length));
-    if (!m) continue;
-    const name = m[1] ?? "";
-    const rest = m[2] ?? "";
-    let gen = byName.get(name);
-    if (!gen) {
-      gen = {
-        name,
-        at: unstamp(name.slice(0, 16)),
-        snapshot: null,
-        segments: [],
-        files: {},
-        lastFrameAt: unstamp(name.slice(0, 16)),
-      };
-      byName.set(name, gen);
-    }
-    const segment = SEGMENT.exec(rest);
-    if (rest === "snapshot.db") gen.snapshot = info;
-    else if (segment) {
-      gen.segments.push(info);
-      gen.lastFrameAt = Math.max(gen.lastFrameAt, unstamp(segment[2] ?? ""));
-    } else gen.files[rest] = info;
-  }
-  return [...byName.values()]
-    .filter((g) => g.snapshot !== null)
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-}
-
-const fingerprint = (gens: Generation[]): string => {
-  const head = gens.at(-1);
-  return head
-    ? `${head.name}|${head.segments.map((s) => `${s.key}:${s.etag}`).join(",")}|${Object.keys(head.files).sort().join(",")}`
-    : "";
-};
-
-/** Polling of a listing that may lag behind writes. */
-export interface PollOptions {
-  /** Consecutive identical listings needed. Default 2. */
-  agree?: number;
-  /** Listings at most. Default 30. */
-  attempts?: number;
-  /** Pause between listings in milliseconds. Default 1000. */
-  delayMs?: number;
-  sleep?: (ms: number) => Promise<void>;
-}
-
-const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Lists until `agree` consecutive listings show the same newest generation with the same files, and returns that listing. */
-export async function stableGenerations(
-  store: ObjectStore,
-  prefix: string,
-  options: PollOptions = {},
-): Promise<Generation[]> {
-  const agree = options.agree ?? 2;
-  const attempts = options.attempts ?? 30;
-  const sleep = options.sleep ?? defaultSleep;
-  let last = "";
-  let same = 0;
-  for (let i = 0; i < attempts; i++) {
-    const gens = await listGenerations(store, prefix);
-    const now = fingerprint(gens);
-    same = now === last ? same + 1 : 1;
-    last = now;
-    if (same >= agree) return gens;
-    await sleep(options.delayMs ?? 1000);
-  }
-  throw new OpsError(
-    `the replica listing under ${prefix} did not settle after ${attempts} listings: two in a row never showed the same newest generation`,
-    1,
-    prefix,
-    { hint: fixedText`run the command again; when it stays so, look for a second process that writes to this replica` },
-  );
-}
-
-/** The refusal of a replica prefix that holds no generation; `besides` names what it holds instead. */
-export function noGeneration(prefix: string, besides = ""): OpsError {
-  return new OpsError(
-    `the replica under ${prefix} has no generation${besides}, so there is no database to read`,
-    1,
-    prefix,
-    { hint: fixedText`check that the app replicates and that app.replicaPrefix names the prefix it writes to` },
-  );
-}
+export { listGenerations, noGeneration, stableGenerations, type Generation, type PollOptions } from "./generations.ts";
 
 /** Runs a call of an {@link ObjectStore} as a storage answer; a failure keeps the store's own words, or names `what` failed. */
 export async function storeResult<T>(what: string, run: () => Promise<T>): Promise<Result<T, BlobstoreError>> {

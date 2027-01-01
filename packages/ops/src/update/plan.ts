@@ -31,7 +31,7 @@ export async function replicaCopy(ctx: UpdateContext, file: string): Promise<str
   const prefix = ctx.env.app.replicaPrefix;
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
   const newest = gens.at(-1);
-  if (newest === undefined) throw noGeneration(prefix);
+  if (newest === undefined) throw await noGeneration(ctx.app, prefix);
   await refuseUnfinishedPlacement(ctx, gens);
   reportUnchecked(
     ctx,

@@ -33,6 +33,7 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
+import { emptyReplica, noGeneration, stableGenerations } from "./generations.ts";
 import {
   buildDatabase,
   buildPoint,
@@ -41,14 +42,12 @@ import {
   completeGeneration,
   markerKey,
   namedByTimeAlone,
-  noGeneration,
   promote,
   promotionName,
   readAcknowledgement,
   refuseRuntimeBefore6,
   sealOf,
   sealOfStop,
-  stableGenerations,
   type Acknowledgement,
   type Generation,
   type Promoted,
@@ -379,7 +378,7 @@ export async function readCurrent(ctx: OpsContext, stop: Stopped, accepted: bool
     if (!newest)
       return {
         kind: "unreadable",
-        reason: `the replica under ${prefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`,
+        reason: (await emptyReplica(ctx.app, prefix, unfinished)).reason,
         accepted,
         unfinished,
       };
@@ -829,8 +828,7 @@ export async function restoreToLocal(
         `generation ${name} is an unfinished placement of a restore that failed (a snapshot without origin.json); the copy holds the generation before it`,
       );
     const newest = gens[gens.length - unfinished.length - 1];
-    if (!newest)
-      throw noGeneration(ctx.env.app.replicaPrefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
+    if (!newest) throw await noGeneration(ctx.app, ctx.env.app.replicaPrefix, unfinished);
     reportUnchecked(
       ctx,
       await buildDatabase(

@@ -52,7 +52,7 @@ async function outcome(
 async function orphans(ctx: UpdateContext, cutover: string): Promise<BlobEntry[]> {
   const prefix = ctx.env.app.replicaPrefix;
   const newest = (await stableGenerations(ctx.app, prefix, ctx.poll)).at(-1);
-  if (newest === undefined) throw noGeneration(prefix);
+  if (newest === undefined) throw await noGeneration(ctx.app, prefix);
   const file = ctx.workspace.path("cleanup-current.db");
   reportUnchecked(
     ctx,
