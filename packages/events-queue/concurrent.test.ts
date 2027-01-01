@@ -5,6 +5,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { createEventsQueue, QUEUE, type Config, type QueueRow } from "./impl.ts";
+import { RUN_TIMED_OUT } from "./runTimeout.ts";
 
 const CONFIG: Config = {
   pollMs: 5,
@@ -102,5 +103,41 @@ describe("events/queue: a run that fails after its row was given up", () => {
       { payload: { n: 1 }, state: "pending" },
       { payload: { n: 2 }, state: "dead" },
     ]);
+  });
+});
+
+describe("events/queue: the process ends while a run past runTimeoutSeconds goes on", () => {
+  const NEVER = () => new Promise<RunResult>(() => {});
+  const SHORT = { ...CONFIG, runTimeoutSeconds: 0.02 };
+
+  async function nextProcess(db: ReturnType<typeof createFakePersistence>) {
+    await createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db, logger: silentLogger, instanceId: "next@host" });
+  }
+
+  it("does not count the attempt a second time", async () => {
+    const { db, queue, rows } = await make(SHORT);
+    queue.setDelivery([{ event: "x", pipeline: "p" }], NEVER);
+    await queue.enqueue("x", {});
+    void queue.tick();
+    await vi.waitFor(async () => expect(await rows()).toMatchObject([{ attempts: 1, error: RUN_TIMED_OUT }]));
+
+    await nextProcess(db);
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 1 }]);
+  });
+
+  it("counts a later run of the same row that the process ends in", async () => {
+    const { db, queue, rows } = await make();
+    let started = 0;
+    queue.setDelivery([{ event: "x", pipeline: "p" }], () => {
+      started++;
+      return NEVER();
+    });
+    await queue.enqueue("x", {});
+    expectOk(await db.updateMany<QueueRow>(QUEUE, {}, { attempts: 1, error: RUN_TIMED_OUT }));
+    void queue.tick();
+    await vi.waitFor(() => expect(started).toBe(1));
+
+    await nextProcess(db);
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 2 }]);
   });
 });

@@ -3,6 +3,7 @@ import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, type Result } from "@michaelthielemann/kestrel/result";
 import { PROCESS_ENDED, rowData } from "./deadLetter.ts";
 import type { Config, QueueRow } from "./impl.ts";
+import { RUN_TIMED_OUT } from "./runTimeout.ts";
 
 /** A row this process claimed and what it takes to hand it back. */
 export interface Claimed {
@@ -45,7 +46,7 @@ export function createClaims(parts: ClaimsParts) {
     const started = await db.updateMany<QueueRow>(
       collection,
       { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
-      { startedAt: at, lockedAt: at },
+      { startedAt: at, lockedAt: at, error: null },
     );
     if (isErr(started)) {
       logger.error("events/queue: cannot mark a claimed row as started, it is not run", {
@@ -206,7 +207,7 @@ export function createClaims(parts: ClaimsParts) {
   }
 
   async function countAbandonedRun(row: QueueRow, at: number): Promise<boolean> {
-    const attempts = row.attempts + 1;
+    const attempts = row.error === RUN_TIMED_OUT ? row.attempts : row.attempts + 1;
     const fields = { ...rowData(row), attempts, error: PROCESS_ENDED };
     if (attempts >= config.maxAttempts) {
       const moved = await reclaimRow(row, { state: "dead", attempts, finishedAt: at, error: PROCESS_ENDED });
