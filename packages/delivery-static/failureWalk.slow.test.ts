@@ -20,7 +20,6 @@ const LEAVES_ROWS: ReadonlyArray<readonly [Name, readonly FaultKind[]]> = [
   ["a deletion of a page", KINDS],
   ["a move of a page whose address another one takes", ["kept", "dead", "late"]],
 ];
-const KEEPS_A_LATE_UPLOAD: readonly Name[] = ["a move of a page", "a move of a page whose address another one takes"];
 
 const isLeftRow = ({ problem }: WalkFinding): boolean => problem.startsWith(LEFT_ROWS);
 const isLate =
@@ -53,7 +52,7 @@ describe("delivery/static: each call to a store fails once", () => {
 
       if (kind !== "late") return;
 
-      red(KEEPS_A_LATE_UPLOAD.includes(name))("replaces a file whose upload completed late", async () => {
+      it("replaces a file whose upload completed late", async () => {
         expect(await found(isLate("put"))).toEqual([]);
       });
 
@@ -78,7 +77,7 @@ describe("delivery/static: each call to a store fails once", () => {
       expect(await found(({ call }) => call.target.includes("/index.html"))).toEqual([]);
     });
 
-    it.fails("leaves the sitemap, the search index and the texts of the published pages", async () => {
+    it("leaves the sitemap, the search index and the texts of the published pages", async () => {
       expect(await found(({ call }) => !call.target.includes("/index.html"))).toEqual([]);
     });
   });

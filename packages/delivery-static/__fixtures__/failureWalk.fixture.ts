@@ -50,6 +50,8 @@ const CONFIG = configSchema.parse({
   dependencies: { render: "events" },
 });
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const RUNS: readonly number[] = [...Array<number>(8).fill(20 * MINUTE), DAY, DAY, DAY];
 const TITLES = ["Page A", "Changed", "Moved", "New", "Successor"];
 
 /** What a problem starts with when rows are left that no page needs and no visitor sees. */
@@ -130,8 +132,12 @@ async function createSite(faults: StoreFaults) {
       for (const job of batch.values()) await carryOut(delivery, job);
     }
   };
-  const create = async (slug: string, title: string, body?: string): Promise<string> =>
-    expectOk(await content.create("pages", { slug, title, status: "published", ...(body === undefined ? {} : { body }) })).id;
+  let pages = 0;
+  const create = async (slug: string, title: string, body?: string): Promise<string> => {
+    const id = `00000000-0000-4000-8000-${String((pages += 1)).padStart(12, "0")}`;
+    const fields = { slug, title, status: "published", ...(body === undefined ? {} : { body }) };
+    return expectOk(await content.imports.createWithId("pages", id, fields)).id;
+  };
   const running = await start({ db: faults.persistence(db), blobs: faults.blobstore(blobs) }, () => faults.dead);
   const id = await create("a", "Page A");
   const other = await create("other", "Other");
@@ -242,7 +248,10 @@ export type Change = (site: Site) => Promise<Listener>;
 
 /**
  * Fails each call to a store once while `change` is delivered. The repair delivers the event again when it failed or the
- * process ended, then `next`, and then runs the cron job until nothing is due.
+ * process ended, then `next`, and then runs the cron job until nothing is due and the stored files were compared.
+ *
+ * The state right after the operation succeeded is not judged: the answer covers the event alone, and a job that fails
+ * behind it is made up for by the next run of the cron job.
  */
 export function walkDelivery(change: Change, kinds: readonly FaultKind[], more: { next?: Change; only?: FailureWalk<never>["only"] } = {}): Promise<WalkReport> {
   return walkFailures({
@@ -266,8 +275,8 @@ export function walkDelivery(change: Change, kinds: readonly FaultKind[], more: 
       if (pending.listener !== null) expectOk(await pending.listener(delivery));
       if (pending.next !== null) expectOk(await (await pending.next(site))(delivery));
       Object.assign(pending, { listener: null, next: null });
-      for (let pass = 0; pass < 8; pass++) {
-        site.clock.offset += 20 * MINUTE;
+      for (const pause of RUNS) {
+        site.clock.offset += pause;
         expectOk(await delivery.resumeStale());
         await site.work(delivery);
       }
