@@ -93,6 +93,7 @@ export type PathRefusalCode = Exclude<
   | "incomplete"
   | "translationFieldsEmpty"
   | "site-paths-building"
+  | "site-routes-differ"
   | "unknown"
 >;
 

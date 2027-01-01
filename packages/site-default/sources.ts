@@ -30,9 +30,13 @@ export interface PathSources {
   writeMounts: (mounts: Mounts) => Promise<void>;
   /** The mount assignment as the settings document holds it. */
   storedMounts: () => Promise<Record<string, unknown>>;
+  /** Whether the assignment `raw` names another page for a type than the stored one, whatever configuration stored it. */
+  movesMounts: (raw: Record<string, unknown>) => Promise<boolean>;
   /** The page of every mountable type a mount assignment names. */
   contentMounts: (raw: Record<string, unknown>) => Mounts;
 }
+
+const MOUNT = "mount:";
 
 function slugValue(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
@@ -139,13 +143,13 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
     async readMounts() {
       const out: Mounts = {};
       for (const type of mountable)
-        out[type] = need(await db.findOne<MetaRow>(META, { id: `mount:${type}` }), "persistence@2")?.ref ?? null;
+        out[type] = need(await db.findOne<MetaRow>(META, { id: `${MOUNT}${type}` }), "persistence@2")?.ref ?? null;
       return out;
     },
 
     async writeMounts(mounts) {
       for (const [type, ref] of Object.entries(mounts)) {
-        const id = `mount:${type}`;
+        const id = `${MOUNT}${type}`;
         const row = need(await db.findOne<MetaRow>(META, { id }), "persistence@2");
         if (row) {
           if (row.ref !== ref) need(await db.updateOne<MetaRow>(META, id, { ref }), "persistence@2");
@@ -160,6 +164,16 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
       return typeof value === "object" && value !== null && !Array.isArray(value)
         ? Object.fromEntries(Object.entries(value))
         : {};
+    },
+
+    async movesMounts(raw) {
+      const rows = need(await db.findMany<MetaRow>(META, { id: { gte: MOUNT } }), "persistence@2").items.filter(
+        ({ id }) => id.startsWith(MOUNT),
+      );
+      const kept = new Map(rows.map(({ id, ref }) => [id.slice(MOUNT.length), ref]));
+      return [...new Set([...kept.keys(), ...Object.keys(raw)])].some(
+        (type) => slugValue(raw[type]) !== (kept.get(type) ?? null),
+      );
     },
 
     contentMounts: (raw) => Object.fromEntries(mountable.map((type) => [type, slugValue(raw[type])])),

@@ -31,6 +31,7 @@ import {
   defaultLocaleKey,
   localeKeys,
   PATHS_MOVED,
+  routesHash,
   tailOf,
   type Mounts,
   type Move,
@@ -179,6 +180,8 @@ export interface SitePaths {
   building(): Building | null;
   /** Whether a start is still comparing the stored paths with the content, and whether its last attempt failed. */
   comparing(): { failed: boolean } | null;
+  /** Whether this process runs with other routes than the one that stored the paths, as far as its last read found, so that it stores none. */
+  hasOtherRoutes(): boolean;
   /** For how many milliseconds reads of this process have found another one replacing the stored paths; `null` when the last one did not. */
   replacedFor(): number | null;
   /** Ends what runs beside the server; paths that are already being stored are stored to the end. */
@@ -207,6 +210,8 @@ function label(doc: ContentDocument | null, route: Route, fallback: string): str
 
 const REPLACED_FORGOTTEN_MS = 300_000;
 
+const UPDATED_AT_TO_COMPUTE_AGAIN = 0;
+
 export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps): Promise<SitePaths> {
   const { content, db, events, logger } = deps;
   const now = deps.now ?? Date.now;
@@ -220,7 +225,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   const sources = createPathSources({ config, content, db, locales, defaultLocale });
   const { routeOf, localeOption, readBases, readMounts, writeMounts, storedMounts, contentMounts } = sources;
   const writer = createPathWriter({ db, format, now });
-  const stock = createPathStock({ db, table, locales, readMounts, now });
+  const wanted = routesHash(config, model);
+  const stock = createPathStock({ db, table, locales, readMounts, wanted, now });
   const inFlight = new Set<string>();
   const rebuild = createPathRebuild({
     db,
@@ -229,6 +235,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     locales,
     sources,
     stock,
+    wanted,
     table,
     writer,
     lock: createBuildLock(db, deps.leaseMs),
@@ -237,15 +244,35 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   });
 
   async function view(): Promise<{ rows: PathRows; mounts: Mounts }> {
-    const rows = await stock.current();
-    return rows === null ? { rows: table, mounts: table.mounts } : { rows, mounts: await readMounts() };
+    const current = await stock.current();
+    return current === null
+      ? { rows: table, mounts: table.mounts }
+      : { rows: current.rows, mounts: await readMounts() };
   }
 
-  async function currentForSave(): Promise<PathRows> {
+  async function currentForSave(): Promise<{ rows: PathRows; isForeign: boolean }> {
     rebuild.refuseSave();
-    const rows = await stock.current();
-    if (rows === null) throw rebuild.heldElsewhere();
-    return rows;
+    const current = await stock.current();
+    if (current === null) throw rebuild.heldElsewhere();
+    return current;
+  }
+
+  async function holdsPath(type: string, docId: string): Promise<boolean> {
+    const rows = need(await db.findMany<DocRow>(DOCS, { type, docId }), "persistence@2").items;
+    return rows.some(({ own, tail }) => own !== null || tail !== null);
+  }
+
+  async function settleWithoutPath(
+    stored: PathRows,
+    key: string,
+    fresh: readonly Base[],
+    mounts: Mounts,
+    runId: string,
+  ): Promise<Move[]> {
+    const outdated = fresh.map((base) => ({ ...base, updatedAt: UPDATED_AT_TO_COMPUTE_AGAIN }));
+    const { change } = recompute(stored, new Map([[key, outdated]]), mounts, new Set([key]));
+    if (change.createdClaims.length + change.removedClaims.length > 0) throw rebuild.otherRoutes();
+    return writer.apply(change, runId, true);
   }
 
   function goneAbove(row: DocRow | undefined): DocumentRef | null {
@@ -539,11 +566,13 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     stored: PathRows,
     mounts: Mounts,
     agreed: number | undefined,
+    isForeign: boolean,
   ): Promise<{ moves: Move[] }> {
     const key = docKey(type, id);
     const loss = lossOf(type, [id], stored, mounts).get(id);
     const blocked = loss === undefined ? undefined : blockedRemoval(type, id, loss, agreed);
     if (blocked) throw new Abort(blocked);
+    if (isForeign) return { moves: await settleWithoutPath(stored, key, [], mounts, runId) };
     const { slugField } = routeOf(type);
     return {
       moves: await settleMoving(
@@ -569,12 +598,14 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   ): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
-    const stored = await currentForSave();
-    const mounts = await readMounts();
+    const { rows: stored, isForeign } = await currentForSave();
     const key = docKey(type, id);
+    if (isForeign && (fresh?.some(({ own }) => own !== null) === true || (await holdsPath(type, id))))
+      throw rebuild.otherRoutes();
+    const mounts = await readMounts();
     const before = stored.row(type, id, defaultLocale);
 
-    if (!fresh) return removed(type, id, runId, stored, mounts, breakAddresses);
+    if (!fresh) return removed(type, id, runId, stored, mounts, breakAddresses, isForeign);
 
     const parent = fresh[0]?.parent ?? null;
     const refused = treeRefusal({
@@ -603,6 +634,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (route.requireTranslatedFields)
       await refuseLiveWithoutTitle(type, id, fresh, written, stored.rowsOf(type, id), route, kept, unstated);
 
+    if (isForeign) return { moves: await settleWithoutPath(stored, key, fresh, mounts, runId) };
     const moving = descendants(format, stored, mounts, [key]);
     const slugChanged = fresh.some((b) => (stored.row(type, id, b.locale)?.own ?? null) !== b.own);
     const parentChanged = before !== undefined && before.parent !== parent;
@@ -624,7 +656,11 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const settings = config.mounts;
     if (!settings) throw new Error('site/default: site.indexMounts needs "mounts" in the site/default config');
     const raw = await storedMounts();
-    const stored = await currentForSave();
+    const { rows: stored, isForeign } = await currentForSave();
+    if (isForeign) {
+      if (await sources.movesMounts(raw)) throw rebuild.otherRoutes();
+      return { moves: [] };
+    }
     const problems: PathRefusal[] = [];
     const refuse = (
       message: string,
@@ -851,6 +887,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     applyRebuild: (plan, runId) => guarded(() => rebuild.apply(plan, runId)),
     building: () => rebuild.building(),
     comparing: () => rebuild.comparing(),
+    hasOtherRoutes: () => stock.foundForeign(),
     replacedFor: () =>
       replaced === null || now() - replaced.seen >= REPLACED_FORGOTTEN_MS ? null : now() - replaced.since,
     end: () => rebuild.end(),

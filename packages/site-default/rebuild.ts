@@ -16,10 +16,10 @@ import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { LockLost, type BuildLock } from "./buildLock.ts";
 import type { SiteReason } from "./reasons.ts";
-import { routesHash, servingHash, type Mounts, type Move } from "./routes.ts";
+import { servingHash, type Mounts, type Move } from "./routes.ts";
 import { diffParts, mergedMoves, runParts, type Diff } from "./runs.ts";
 import type { PathSources } from "./sources.ts";
-import type { PathStock } from "./stock.ts";
+import { isForeignTo, ROUTES_ID, type PathStock } from "./stock.ts";
 import { Abort, byIds, chunks, CHUNK, createQueue, guarded, need, type PathsError } from "./store.ts";
 import {
   claimOf,
@@ -50,6 +50,7 @@ const RUN_DOCUMENTS = 2_000;
 const STORED_IN_GROUP = 1_000;
 const SETTLING_ROUNDS = 3;
 const BUILDING = "site-paths-building" satisfies SiteReason;
+const OTHER_ROUTES = "site-routes-differ" satisfies SiteReason;
 const OUTDATED = "rebuild-outdated" satisfies SiteReason;
 
 const withoutTurns: Pace = () => Promise.resolve();
@@ -82,6 +83,8 @@ export interface PathRebuildDeps {
   locales: readonly string[];
   sources: PathSources;
   stock: PathStock;
+  /** The hash of the routes this process runs with. */
+  wanted: string;
   table: PathTable;
   writer: PathWriter;
   lock: BuildLock;
@@ -104,6 +107,8 @@ export interface PathRebuild {
   refuseSave(): void;
   /** The refusal of a save while another process replaces the stored paths. */
   heldElsewhere(): Abort;
+  /** The refusal to store a path while the stored ones are those of other routes. */
+  otherRoutes(): Abort;
   building(): Building | null;
   /** Whether the stored paths are being compared with the content, which refuses nothing, and whether the last attempt failed. */
   comparing(): { failed: boolean } | null;
@@ -113,7 +118,8 @@ export interface PathRebuild {
 /**
  * A rebuild plans beside the server and stores the difference in small groups under `lock`. It takes the number of its
  * run first and empties the stored configuration, stores its runs, which count only from the end on, and then the rows,
- * so a process that stops halfway leaves a state the next one recognises, with the paths that had moved.
+ * so a process that stops halfway leaves a state the next one recognises, with the paths that had moved. Only a start
+ * replaces the paths of other routes; a process whose own ones were stored before leaves them alone.
  */
 export function createPathRebuild({
   db,
@@ -122,6 +128,7 @@ export function createPathRebuild({
   locales,
   sources,
   stock,
+  wanted,
   table,
   writer,
   lock,
@@ -130,12 +137,12 @@ export function createPathRebuild({
 }: PathRebuildDeps): PathRebuild {
   const { config } = format;
   const model = content.model();
-  const wanted = routesHash(config, model);
   const serving = servingHash(config, model);
   const inTurn = createQueue();
   let building: Building | null = null;
   let comparing: { failed: boolean } | null = null;
   let isIncomplete = false;
+  let replacesOthers = false;
   let isHolder = false;
   let isEnding = false;
 
@@ -168,13 +175,13 @@ export function createPathRebuild({
   }
 
   const readRoutes = async (): Promise<MetaRow | null> =>
-    need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
+    need(await db.findOne<MetaRow>(META, { id: ROUTES_ID }), "persistence@2");
 
   async function writeRoutes(hash: string | null): Promise<void> {
     const ref = hash === null ? null : serving;
-    if (await readRoutes()) need(await db.updateOne<MetaRow>(META, "routes", { hash, ref }), "persistence@2");
+    if (await readRoutes()) need(await db.updateOne<MetaRow>(META, ROUTES_ID, { hash, ref }), "persistence@2");
     else if (hash !== null)
-      need(await db.createOne<MetaRow>(META, { id: "routes", hash, value: null, ref }), "persistence@2");
+      need(await db.createOne<MetaRow>(META, { id: ROUTES_ID, hash, value: null, ref }), "persistence@2");
   }
 
   async function derived(input: Omit<RebuildPlan, "derived" | "indexed" | "change">, pace: Pace): Promise<RebuildPlan> {
@@ -389,7 +396,9 @@ export function createPathRebuild({
       isHolder = true;
       let isUntouched = true;
       try {
-        if (isIncomplete && (await readRoutes())?.hash === wanted) {
+        const routes = await readRoutes();
+        const isStored = isIncomplete && routes?.hash === wanted;
+        if (isStored || (!replacesOthers && isForeignTo(wanted, routes))) {
           await release();
           if (await stock.load(pace)) return null;
           continue;
@@ -482,6 +491,7 @@ export function createPathRebuild({
         if (await drifted(walkPace())) rebuilt = await rebuild();
       }
       isIncomplete = false;
+      replacesOthers = false;
       building = null;
       comparing = null;
       return rebuilt;
@@ -557,6 +567,22 @@ export function createPathRebuild({
       ),
     );
 
+  const otherRoutes = (): Abort =>
+    new Abort(
+      failure(
+        "TRANSIENT",
+        "site/default: no path can be stored: this process runs with other routes than the one that stored the paths",
+        {
+          details: { reason: OTHER_ROUTES },
+          hint: "finish the update, so that only processes with the routes of the stored paths run, and save there; when this process is the one to stay, restart it",
+        },
+      ),
+    );
+
+  async function refuseForeign(): Promise<void> {
+    if (isForeignTo(wanted, await readRoutes())) throw otherRoutes();
+  }
+
   return {
     async start() {
       let isCurrent: boolean;
@@ -570,6 +596,7 @@ export function createPathRebuild({
         isLoaded = isServed && (await stock.load(createPacer()));
       } while (isServed && !isLoaded);
       isIncomplete = !isCurrent;
+      replacesOthers = !isCurrent;
       await beside.start(() => work(), {
         ...(isServed ? {} : { waitMs: Number.POSITIVE_INFINITY }),
         late: () => {
@@ -583,12 +610,13 @@ export function createPathRebuild({
         refused: (error) => new Error(`site/default: the path index could not be loaded: ${error.message}`),
       });
       if (isCurrent)
-        need(await db.updateMany<MetaRow>(META, { id: "routes", hash: wanted }, { ref: serving }), "persistence@2");
+        need(await db.updateMany<MetaRow>(META, { id: ROUTES_ID, hash: wanted }, { ref: serving }), "persistence@2");
     },
 
     async plan() {
       await beside.idle();
       refuseSave();
+      await refuseForeign();
       const pace = walkPace();
       let planned = await plan(pace);
       for (let round = 0; round < SETTLING_ROUNDS; round++) {
@@ -596,12 +624,17 @@ export function createPathRebuild({
         if (settled === planned) break;
         planned = settled;
       }
-      return planned.change.changed.length > STORED_IN_GROUP ? ((await storeBeside(planned)) ?? plan(pace)) : planned;
+      if (planned.change.changed.length <= STORED_IN_GROUP) return planned;
+      const stored = await storeBeside(planned);
+      if (stored !== null) return stored;
+      await refuseForeign();
+      return plan(pace);
     },
 
     async apply(stale, runId) {
       refuseSave();
       if (await lock.isHeld()) throw heldElsewhere();
+      await refuseForeign();
       if ((await touchedSince(stale.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
         throw new Abort(
           failure(
@@ -623,6 +656,7 @@ export function createPathRebuild({
 
     refuseSave,
     heldElsewhere,
+    otherRoutes,
     building: () => (building === null ? null : { ...building }),
     comparing: () => comparing,
 

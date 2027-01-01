@@ -920,6 +920,13 @@ and `site/default: paths rebuilt` once the new paths are in use. The next run of
 schedules every minute, announces the moves, so the pages are rendered at their new paths and the old ones redirect. `kestrel status`
 names the state as `path index` with its percentage.
 
+Several processes on one database, with `allowConcurrentProcesses: true`, must run with the same routes. During an update without a stop
+that changes them, the new release stores its paths at its start. The earlier one goes on serving and refuses with 503 and the
+`details.reason` `site-routes-differ` what would store a path by its own routes, and its health note says so. Stop it once
+the new release is up. When it restarts by itself meanwhile, its start stores its own paths again and the new release refuses;
+restart the new release after the earlier one has stopped. A rollback needs a start of the earlier release, not just a process
+of it that still runs.
+
 The start itself waits, however long it takes, when no complete paths for the configuration are stored: the first start, a new
 language, a new routed type or another slug, parent or home field, or a process that ended while it was storing paths. With
 10,000 entries that took 2 to 7 s and with 50,000 it took 11 to 19 s; let the health check of the platform allow for it. Meanwhile the

@@ -1740,6 +1740,10 @@ refused with the same reason meanwhile. The first start of this major waits for 
 the routes, since 6.x did not record which paths it can go on with. A host that calls `createSitePaths` itself calls
 `end()` of the paths before it closes the store. See `docs/operations.md` § The path index after a change of the routes.
 
+With several processes on one database, a process of 7.0 whose routes are not those of the stored paths refuses saves of entries with an address
+with `TRANSIENT` (503, `details.reason` `site-routes-differ`). A 6.x process beside it does not: it stores addresses by its own
+routes, and no start notices. If one did save beside 7.0, run a pipeline with `site.planRebuild` and `site.applyRebuild` once after it ended.
+
 ### references-default: a migration that is not applied refuses deletes
 
 Only `mode: "off"` of `migrations-default` lets a start pass with a migration that is not applied. In 6.x such a site deleted

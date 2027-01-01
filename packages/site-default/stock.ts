@@ -10,6 +10,9 @@ import { DOCS, META, PathTable, RUNS, type DocRow, type MetaRow, type PathRows, 
 /** How long an announced run stays stored. */
 export const RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** The id of the row that names the configuration of the stored paths. */
+export const ROUTES_ID = "routes";
+
 const PATCHED_AT_ONCE = 2_000;
 
 export interface PathStock {
@@ -21,8 +24,13 @@ export interface PathStock {
    * it; the holder of the lock names itself before it writes the first one.
    */
   catchUp(pace: Pace, options?: { isHolder: boolean }): Promise<boolean>;
-  /** The path rows as the caller's transaction sees them, `null` while a rebuild is replacing them. Memory stays as it is. */
-  current(): Promise<PathRows | null>;
+  /**
+   * The path rows as the caller's transaction sees them, and whether another configuration than `wanted` stored them;
+   * `null` while a rebuild is replacing them. Memory stays as it is.
+   */
+  current(): Promise<{ rows: PathRows; isForeign: boolean } | null>;
+  /** Whether the last read of the stored state found the paths of another configuration than `wanted`. */
+  foundForeign(): boolean;
   /** Puts the rows a rebuild has just stored with run `seq` in the place of the ones in memory. */
   adopt(rows: PathTable, seq: number): Promise<void>;
 }
@@ -32,7 +40,14 @@ export interface PathStockDeps {
   table: PathTable;
   locales: readonly string[];
   readMounts: () => Promise<Mounts>;
+  /** The hash of the routes this process runs with. */
+  wanted: string;
   now: () => number;
+}
+
+/** Whether `routes`, the row that names the configuration of the stored paths, names another one than `wanted`; an empty hash names none. */
+export function isForeignTo(wanted: string, routes: MetaRow | null | undefined): boolean {
+  return typeof routes?.hash === "string" && routes.hash !== wanted;
 }
 
 /**
@@ -40,19 +55,24 @@ export interface PathStockDeps {
  * with a run that names the documents it touched and carries the next number, so memory that reflects the runs up to a
  * number differs from the store only in documents a later run names.
  */
-export function createPathStock({ db, table, locales, readMounts, now }: PathStockDeps): PathStock {
+export function createPathStock({ db, table, locales, readMounts, wanted, now }: PathStockDeps): PathStock {
   let reflected = 0;
   let checkedAt = 0;
+  let isForeign = false;
   const queued = createQueue();
 
   const missesPrunedRuns = (): boolean => now() - checkedAt > RUN_RETENTION_MS / 2;
 
-  async function stored(): Promise<{ seq: number; lock: LockState }> {
+  async function stored(): Promise<{ seq: number; lock: LockState; isForeign: boolean }> {
     const rows = need(
-      await db.findMany<MetaRow>(META, { id: { in: ["seq", LOCK_ID] } }, { limit: 2 }),
+      await db.findMany<MetaRow>(META, { id: { in: ["seq", LOCK_ID, ROUTES_ID] } }, { limit: 3 }),
       "persistence@2",
     ).items;
-    return { seq: rows.find(({ id }) => id === "seq")?.value ?? 0, lock: lockStateOf(rows) };
+    isForeign = isForeignTo(
+      wanted,
+      rows.find(({ id }) => id === ROUTES_ID),
+    );
+    return { seq: rows.find(({ id }) => id === "seq")?.value ?? 0, lock: lockStateOf(rows), isForeign };
   }
 
   async function untouched({ version }: LockState): Promise<boolean> {
@@ -126,25 +146,28 @@ export function createPathStock({ db, table, locales, readMounts, now }: PathSto
 
     async current() {
       const since = reflected;
-      const { seq, lock } = await stored();
+      const { seq, lock, isForeign } = await stored();
       if (lock.held) return null;
       if (missesPrunedRuns() || seq < since) {
         const every = new PathTable();
         every.add(await all<DocRow>(db, DOCS));
-        return every;
+        return { rows: every, isForeign };
       }
       const keys = touchedBy(await runsAfter(since));
-      if (keys.size === 0) return table;
+      if (keys.size === 0) return { rows: table, isForeign };
       const newer = new PathTable();
       newer.add(await rowsOf(keys));
-      return withNewer(table, newer, keys);
+      return { rows: withNewer(table, newer, keys), isForeign };
     },
+
+    foundForeign: () => isForeign,
 
     adopt: (rows, seq) =>
       queued(async () => {
         table.adopt(rows);
         reflected = seq;
         checkedAt = now();
+        isForeign = false;
       }),
   };
 }

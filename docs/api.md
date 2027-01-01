@@ -1539,6 +1539,11 @@ delete of a routed entry and every change of the mounts answers 503 (`TRANSIENT`
 failed attempt; `done` and `total` are missing while another process computes them. Nothing of the refused call is stored. A client
 shows that the paths are being computed and how far they are, keeps the input and sends it again.
 
+A server that runs with other routes than the one that stored the paths, as the earlier release during an update without a stop,
+answers the same calls with 503 (`TRANSIENT`) and `details: { reason: "site-routes-differ" }`, without `Retry-After`. An entry without
+an address in any language is saved and deleted as usual. A client says that the address cannot be saved before the
+update is finished or this server is restarted, and keeps the input; the same call succeeds then.
+
 ### Event queue
 
 The example instance runs `events-direct` for inline delivery, so it wires no queue routes. A

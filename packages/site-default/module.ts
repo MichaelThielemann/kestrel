@@ -205,7 +205,7 @@ const PATHS_SCHEMA = {
     "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)",
 };
 const UNAVAILABLE_OR_BUILDING =
-  "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)";
+  "the store is unavailable, the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or a process with other routes stored them (`site-routes-differ`)";
 const MOVES_SUMMARY = "patches the in-memory path table from the committed rows and raises site.pathsMoved";
 const CONFLICT_SCHEMA = {
   type: "object",
@@ -585,6 +585,11 @@ export default defineModule({
   health(site) {
     const building = site.paths?.building() ?? null;
     const comparing = site.paths?.comparing() ?? null;
+    if (building === null && site.paths?.hasOtherRoutes() === true)
+      return {
+        ok: true,
+        note: "this process runs with other routes than the one that stored the paths, so it refuses every save that would store one: finish the update, so that only processes with those routes run, or restart this process when it is the one to stay",
+      };
     if (building === null && comparing !== null)
       return {
         ok: true,

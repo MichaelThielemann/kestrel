@@ -320,6 +320,12 @@ section and later are checked against the rule reference.
   waited. The group refuses with `rebuild-outdated` and stores nothing when more than 500 entries were saved since the plan. A
   pipeline that runs both steps stays as it is; one that only plans, to look at the result, may write now.
   Upgrade rule: none, by hand
+- `site-default`: of several processes on one database with different routes, as during an update without a stop, only those with the routes
+  of the stored paths store any. The others refuse a save or a delete of an entry with an address, a change of the mounts and a
+  rebuild with `TRANSIENT` (503, `details.reason` `site-routes-differ`, without `Retry-After`), where 6.x stored an address by the
+  wrong routes. Entries without an address are saved as before. A client names the cause and keeps the input. See
+  `docs/operations.md` § The path index after a change of the routes.
+  Upgrade rule: none, by hand
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
@@ -1638,6 +1644,7 @@ section and later are checked against the rule reference.
   `reference-index-migration-pending` as `INDEX_MIGRATION_PENDING`. `referrersMany(target, ids)` answers for several ids at once.
 - `site-default`: the reason `site-paths-building`, and the state of the path index in `health()` with `progress`. `SitePaths` has
   `building()`, how far it is, `comparing()`, whether a start still compares the stored paths, and `end()`, which ends the work.
+- `site-default`: the reason `site-routes-differ`, the state behind it in the `note` of `health()`, and `hasOtherRoutes()` of `SitePaths`.
 - `delivery-static`: `delivery.publishAll` waits until the module behind `site@1` has brought the addresses of the pages up to date, for
   ten minutes at most, so that a script that starts, publishes everything and stops renders at the new addresses after a change of
   the routes. Otherwise it renders nothing and answers 503 with one of `PUBLISH_ALL_REASONS`: `paths-building`, `paths-failed` or `paths-stopping`.
@@ -2977,6 +2984,11 @@ section and later are checked against the rule reference.
   outside the chain that no later run removed. Each removal now applies only to the state it was decided on, and the next run
   removes what an interrupted one left; what an earlier release left stays. Affected: 5.7.0 to 6.1.0, mostly with
   several processes on one database, as during an update without a stop.
+- `site-default`: an update without a stop that changes the routes no longer leaves addresses of the earlier release. A save there stored
+  the address by its own routes and announced the page as moved, and no start of the new release noticed, so the page stayed at the
+  wrong address until it was saved again. The earlier release could also store all of its paths again while it compared them with the
+  content. It now refuses what would store an address, and a start of it, as in a rollback, stores its own paths.
+  Affected: 6.0.0 to 6.1.0 with several processes on one database.
 - `references-default`: the index notices what a process with another configuration or release has saved. After an update
   without a stop the earlier process went on storing references by its own rules, and neither the new one nor its next
   start noticed, so a file only a new rule finds counted as unused and could be deleted. Such a process now leaves a note

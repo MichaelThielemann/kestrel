@@ -33,6 +33,8 @@ export const SITE_REASONS = {
   mount: "a collection is mounted on the page to delete",
   "site-paths-building":
     "the stored paths are being replaced, by this process or another one; `done` and `total` say how far this one is",
+  "site-routes-differ":
+    "the stored paths are those of a process with other routes, so this one stores none; the save is accepted once the update is finished, or once this process was restarted",
   "rebuild-outdated":
     "more than 500 entries were saved between site.planRebuild and site.applyRebuild; the same pipeline run again computes the paths with them",
   "value-too-deep": `more than ${JSON_DEPTH_LIMIT} lists and objects stand inside each other in a field of a stored entry, so it cannot be read`,

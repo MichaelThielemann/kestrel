@@ -15,8 +15,7 @@ import { createBuildLock } from "./buildLock.ts";
 import module from "./module.ts";
 import { modelOf, MOUNTED, stallingWithLock, TOP_LEVEL } from "./__fixtures__/mounted.ts";
 import {
-  byRow,
-  derivedRows,
+  expectComplete,
   gate,
   rowsOf,
   saveIn,
@@ -29,18 +28,7 @@ import {
 import type { ProcessReport } from "./__fixtures__/siteProcess.ts";
 import type { RebuildPlan } from "./rebuild.ts";
 import type { RoutesConfig } from "./routes.ts";
-import {
-  claimOf,
-  DOCS,
-  META,
-  META_SCHEMA,
-  PATHS,
-  RUNS,
-  type ClaimRow,
-  type DocRow,
-  type MetaRow,
-  type RunRow,
-} from "./table.ts";
+import { DOCS, META, META_SCHEMA, PATHS, RUNS, type DocRow, type MetaRow, type RunRow } from "./table.ts";
 
 const MODEL = modelOf(["de", "en"]);
 
@@ -145,16 +133,6 @@ async function seed(posts: number): Promise<{ blog: string; ids: string[] }> {
 
 const servedAt = (p: SiteProcess, ids: readonly string[]): Array<string | null | undefined> =>
   ids.map((id) => p.paths.pathsOf("posts", id, "reachable").de);
-
-async function expectComplete(p: SiteProcess): Promise<void> {
-  const stored = await rowsOf<DocRow>(p.db, DOCS);
-  expect(byRow(stored)).toEqual(byRow(await derivedRows(p)));
-  expect((await rowsOf<ClaimRow>(p.db, PATHS)).map(({ id }) => id).sort()).toEqual(
-    stored.flatMap((row) => claimOf(row)?.id ?? []).sort(),
-  );
-  const documents = [...new Map(stored.map((row) => [`${row.type}/${row.docId}`, row])).values()];
-  expect(byRow(documents.flatMap((row) => p.paths.table.rowsOf(row.type, row.docId)))).toEqual(byRow(stored));
-}
 
 describe("site/default: a restart with unchanged routes", () => {
   it("refuses no save while it compares the stored paths with the entries, and computes nothing", async () => {

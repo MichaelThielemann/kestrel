@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { expect } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { isErr, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
@@ -7,7 +8,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createPersistenceSqlite, type PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { createSitePaths, type SitePaths } from "../paths.ts";
 import type { Move, RoutesConfig } from "../routes.ts";
-import { derive, DOCS, type Base, type DocRow } from "../table.ts";
+import { claimOf, derive, DOCS, PATHS, type Base, type ClaimRow, type DocRow } from "../table.ts";
 import { recordingEvents } from "./routed.ts";
 
 export interface LogLine {
@@ -91,6 +92,17 @@ export async function derivedRows({ db, raw, paths }: SiteProcess): Promise<DocR
     }
   }
   return derive(format, bases, await rowsOf<DocRow>(db, DOCS), table.mounts).rows;
+}
+
+/** Expects the stored rows and claims, and the rows in memory, to be what a derivation over all content gives. */
+export async function expectComplete(p: SiteProcess): Promise<void> {
+  const stored = await rowsOf<DocRow>(p.db, DOCS);
+  expect(byRow(stored)).toEqual(byRow(await derivedRows(p)));
+  expect((await rowsOf<ClaimRow>(p.db, PATHS)).map(({ id }) => id).sort()).toEqual(
+    stored.flatMap((row) => claimOf(row)?.id ?? []).sort(),
+  );
+  const documents = [...new Map(stored.map((row) => [`${row.type}/${row.docId}`, row])).values()];
+  expect(byRow(documents.flatMap((row) => p.paths.table.rowsOf(row.type, row.docId)))).toEqual(byRow(stored));
 }
 
 /** A call that stands still at a point a test chooses. */
