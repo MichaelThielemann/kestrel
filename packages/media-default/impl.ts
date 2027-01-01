@@ -92,6 +92,7 @@ export async function createMediaDefault(
     file: rt.reads.file,
     files: rt.reads.files,
     viewsOf: rt.reads.viewsOf,
+    checksumsOf: rt.reads.checksumsOf,
     load: rt.reads.load,
     scan: rt.reads.scan,
     count: rt.reads.count,

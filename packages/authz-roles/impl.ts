@@ -286,7 +286,7 @@ function grantLabel(config: Config, audience: string, resource: string): string 
     : `${role} and anonymousFields.${resource} do not grant`;
 }
 
-const CUTS_ITS_EARLY_ANSWER: ReadonlySet<string> = new Set(["media.upload", "media.uploadWithId", "media.replace"]);
+const CUTS_ITS_EARLY_ANSWER: ReadonlySet<string> = new Set(["media.upload", "media.uploadWithId"]);
 
 function terminalProblems(config: Config, cut: FieldCut): string[] {
   const problems: string[] = [];

@@ -944,7 +944,8 @@
         "media@1"
       ],
       "optional": [
-        "events@1"
+        "events@1",
+        "media-view@1"
       ],
       "config": {
         "schema": {
@@ -9232,7 +9233,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.replaced – runs. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
+        "summary": "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the following steps run as for a new file, so an event a failed run did not send is sent then. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
         "reads": [
           "params.id",
           "files"
@@ -9254,331 +9255,6 @@
           "additionalProperties": false
         },
         "output": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "path": {
-              "type": "string",
-              "description": "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it"
-            },
-            "filename": {
-              "type": "string"
-            },
-            "folder": {
-              "type": "string"
-            },
-            "contentType": {
-              "type": "string"
-            },
-            "size": {
-              "type": "number"
-            },
-            "createdAt": {
-              "type": "number"
-            },
-            "updatedAt": {
-              "type": "number"
-            },
-            "provenance": {
-              "type": "object",
-              "properties": {
-                "origin": {
-                  "type": "string",
-                  "enum": [
-                    "human",
-                    "ai",
-                    "mixed",
-                    "unknown"
-                  ]
-                },
-                "tool": {
-                  "type": "string"
-                },
-                "model": {
-                  "type": "string"
-                },
-                "at": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "origin"
-              ],
-              "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
-            },
-            "width": {
-              "type": [
-                "number",
-                "null"
-              ]
-            },
-            "height": {
-              "type": [
-                "number",
-                "null"
-              ]
-            },
-            "alt": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "description": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "textOrigin": {
-              "type": "object",
-              "properties": {
-                "alt": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "enum": [
-                            "ai",
-                            "mixed"
-                          ],
-                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
-                        },
-                        "tool": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        },
-                        "model": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "tool",
-                        "model"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "title": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "enum": [
-                            "ai",
-                            "mixed"
-                          ],
-                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
-                        },
-                        "tool": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        },
-                        "model": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "tool",
-                        "model"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "description": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "enum": [
-                            "ai",
-                            "mixed"
-                          ],
-                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
-                        },
-                        "tool": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        },
-                        "model": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 200
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "tool",
-                        "model"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "alt",
-                "title",
-                "description"
-              ],
-              "additionalProperties": false,
-              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
-            },
-            "_corrected": {
-              "type": "object",
-              "description": "the values stored in another form than they were sent; absent when there are none",
-              "properties": {
-                "corrections": {
-                  "type": "array",
-                  "maxItems": 50,
-                  "description": "the first 50 of them, in the order of the body",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "path": {
-                        "type": "string",
-                        "maxLength": 1025,
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
-                      },
-                      "written": {
-                        "type": "string",
-                        "maxLength": 1024,
-                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
-                      },
-                      "changes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "enum": [
-                            "edge-white-space",
-                            "control-characters",
-                            "unicode-form",
-                            "address-form",
-                            "shortened",
-                            "disallowed-markup"
-                          ]
-                        }
-                      },
-                      "removed": {
-                        "type": "array",
-                        "maxItems": 16,
-                        "items": {
-                          "type": "string"
-                        },
-                        "description": "the control characters that were removed, such as U+0007, each once"
-                      },
-                      "markup": {
-                        "type": "object",
-                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
-                        "properties": {
-                          "removed": {
-                            "type": "array",
-                            "maxItems": 16,
-                            "description": "the first 16 names, in the order they stand",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "element": {
-                                  "type": "string",
-                                  "maxLength": 64
-                                },
-                                "attribute": {
-                                  "type": "string",
-                                  "maxLength": 64,
-                                  "description": "absent when the element itself was taken out"
-                                },
-                                "count": {
-                                  "type": "integer"
-                                }
-                              },
-                              "required": [
-                                "element",
-                                "count"
-                              ]
-                            }
-                          },
-                          "total": {
-                            "type": "integer",
-                            "description": "how many elements and attributes were taken out, also those the list leaves out"
-                          }
-                        },
-                        "required": [
-                          "removed",
-                          "total"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "path",
-                      "changes"
-                    ]
-                  }
-                },
-                "total": {
-                  "type": "integer",
-                  "description": "how many there are, also those the list leaves out"
-                }
-              },
-              "required": [
-                "corrections",
-                "total"
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "path",
-            "filename",
-            "folder",
-            "contentType",
-            "size",
-            "createdAt",
-            "updatedAt",
-            "provenance",
-            "width",
-            "height",
-            "alt",
-            "title",
-            "description",
-            "textOrigin"
-          ],
-          "additionalProperties": false
-        },
-        "terminalOutput": {
           "type": "object",
           "properties": {
             "id": {
@@ -13886,6 +13562,12 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "originalHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -14027,6 +13709,12 @@
                             "originalHeight": {
                               "type": [
                                 "number",
+                                "null"
+                              ]
+                            },
+                            "originalHash": {
+                              "type": [
+                                "string",
                                 "null"
                               ]
                             }
@@ -14213,6 +13901,12 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "originalHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -14376,6 +14070,12 @@
                             "originalHeight": {
                               "type": [
                                 "number",
+                                "null"
+                              ]
+                            },
+                            "originalHash": {
+                              "type": [
+                                "string",
                                 "null"
                               ]
                             }
@@ -36117,6 +35817,12 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "originalHash": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -36258,6 +35964,12 @@
                                 "originalHeight": {
                                   "type": [
                                     "number",
+                                    "null"
+                                  ]
+                                },
+                                "originalHash": {
+                                  "type": [
+                                    "string",
                                     "null"
                                   ]
                                 }
@@ -55473,6 +55185,12 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "originalHash": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -55614,6 +55332,12 @@
                                 "originalHeight": {
                                   "type": [
                                     "number",
+                                    "null"
+                                  ]
+                                },
+                                "originalHash": {
+                                  "type": [
+                                    "string",
                                     "null"
                                   ]
                                 }

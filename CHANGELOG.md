@@ -1504,7 +1504,7 @@ section and later are checked against the rule reference.
   answers of `revisions.read`, `revisions.readCopy`, `revisions.list`, `content.listTrash`, `workflow.status`,
   `workflow.history` and `site.previewPath` to a caller that sees the entry in part. It is the same for every entry and names no
   field. `helpers/kept-fields` of `contracts` holds its words and its schema.
-- `media-default`: behind `authz.keepFields:media`, `media.upload`, `media.uploadWithId` and `media.replace` answer an item that was
+- `media-default`: behind `authz.keepFields:media`, `media.upload` and `media.uploadWithId` answer an item that was
   there already without the members the caller does not see, since such a run ends before `authz.fields`.
 - `core`: `describe().requiredUnless` names a context key. In a run where an earlier step set it, the input check does not
   ask for the required members of the body, because the step judges them by what is stored. The boot refuses a value that
@@ -1841,7 +1841,9 @@ section and later are checked against the rule reference.
 - `contracts`: `media-view@1` (`@michaelthielemann/kestrel-contracts/media-view`), what a visitor may see of files
   in one language: `viewsOf(ids, { locale? })` answers the public path, the texts, and whether a person or an AI made
   the file and each text, without the tool and the model; it leaves out a file in the trash. `media-default` provides
-  it. The shared suite is `@michaelthielemann/kestrel-contracts/media-view.contract.test`.
+  it. `checksumsOf(ids)` answers the SHA-256 of the stored bytes, and of earlier bytes that show the same, for a module
+  that keeps something made from a file. The shared suite is
+  `@michaelthielemann/kestrel-contracts/media-view.contract.test`.
 - `contracts`: `images@1` (`@michaelthielemann/kestrel-contracts/images`), the sizes of pictures: `picturesOf(ids)`
   answers the focus, the displayed dimensions of the original, and per size its dimensions, format, path and crop; a
   picture that cannot be read has no sizes and is left out. `images-default` provides it, where it provided no
@@ -2121,7 +2123,7 @@ section and later are checked against the rule reference.
   puts the bytes of one uploaded file under the id of a ready item and keeps its blob key, public URL, name, folder and
   texts; `size`, `checksum`, `width`, `height`, `provenance` and `updatedAt` follow the new file and the public copy is
   written again. The new file must be published as the same type as the stored one, otherwise the step answers
-  `UNSUPPORTED` with `details: { reason: "type-mismatch", expected }`; the same bytes again end the pipeline with 200.
+  `UNSUPPORTED` with `details: { reason: "type-mismatch", expected }`; the same bytes again change nothing, and the steps behind it run again.
   Without the option the step answers `CONFLICT` with `details.reason: "replace-disabled"` and `media.serve` keeps
   answering originals as `immutable`. With it, `media.serve` answers `no-cache` and an `ETag` of the stored checksum
   instead, which the HTTP transports already turn into a 304 for a matching `If-None-Match`. Turn it on only where every
@@ -2865,6 +2867,16 @@ section and later are checked against the rule reference.
   same holds for any run that throws. A worker that stops early for another reason hands the events it had not run back at
   once, also one whose claim or start the database stored without the answer arriving; such a start counted as an attempt
   that ended the process. Affected: up to 6.1.0.
+- `media-default`, `images-default`: a `media.replace` that did not get to its end is completed by sending the file again. The
+  step took the file for the one already there as soon as the row named its checksum: after a stop between the two files the
+  earlier file could not be stored again, and an event that could not be sent was never sent, so the image sizes went on
+  showing the earlier picture. The step now compares the stored bytes, and the run goes on for the same file too:
+  `events.emit:media.replaced` behind it announces the file each time it is sent, and `images.refresh` renders its sizes.
+  `images.sync` and `images.resume` find the pictures whose sizes show an earlier original, and render them again.
+  Each size notes the checksum of its original from this release on. Sizes stored before have none, count as unknown and
+  are not rendered again after the update. To note it, run `images.refresh` with the `ids` of the pictures, which renders
+  them once; needed only where an original was replaced before the update and its sizes still show the earlier picture, or
+  to have later replacements noticed without their event.
 - `media-default`: a `media.replace` that fails puts the earlier file back also when the database does not answer at that
   moment. A failed read of its claim counted as a claim of somebody else: the new file stayed behind the old row, which
   no run repaired, and the answer was the `CONFLICT` of a change that had not happened. The answer is now the failure

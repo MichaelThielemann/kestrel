@@ -36,6 +36,14 @@ export interface MediaViewItem {
   textOrigin: { alt: MediaTextOrigin | null; title: MediaTextOrigin | null; description: MediaTextOrigin | null };
 }
 
+/** Which bytes a file has, for a caller that keeps something made from them. */
+export interface MediaChecksums {
+  /** The id of the file, as in `media@1`. */
+  id: string;
+  /** The sha256 of the stored bytes in lower-case hexadecimal, followed by those of other bytes that show the same, such as the ones the file had with its metadata. What was made from any of them is up to date. */
+  checksums: readonly string[];
+}
+
 /** `VALIDATION`: the provider does not know the asked language. */
 export type MediaViewError = KestrelError<"VALIDATION" | "TRANSIENT">;
 
@@ -52,6 +60,12 @@ export interface MediaView {
    * `VALIDATION`, also without ids, so a caller can check a language beforehand.
    */
   viewsOf(ids: readonly string[], options?: { locale?: string }): Promise<Result<MediaViewItem[], MediaViewError>>;
+  /**
+   * The checksums of the visible files among `ids`, each once, in the order of its first occurrence. Left out, beside
+   * what `viewsOf` leaves out: a file whose checksum the provider does not know, or cannot vouch for because its bytes
+   * are being replaced. A caller treats a file that is left out as unknown, not as changed. Takes any number of ids.
+   */
+  checksumsOf(ids: readonly string[]): Promise<Result<MediaChecksums[], MediaViewError>>;
 }
 
-export const MEDIA_VIEW = defineContract<MediaView>()("media-view@1", ["viewsOf"]);
+export const MEDIA_VIEW = defineContract<MediaView>()("media-view@1", ["viewsOf", "checksumsOf"]);

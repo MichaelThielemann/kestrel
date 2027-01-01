@@ -456,6 +456,14 @@ paths do not change: a variant's `?v=` follows its render count as for any later
 is raised once the new renders are at their paths. While another process holds the item's lease, the step leaves
 the item to it and asks it to render again, which also plans the rows again.
 
+Each row notes the SHA-256 of the original it was planned and rendered from (`originalHash`). Where the module that
+holds the originals also provides `media-view@1`, as `media-default` does, `images.sync` and each run of `images.resume`
+compare it with the checksum of the stored original and do the work of `images.refresh` for an item that lags behind, so
+a replacement whose event was lost is made up for. `images.resume` takes up to 500 rows in a run and goes on from there
+in the next. Bytes from which only metadata was removed count as the same picture. A row without the checksum, stored
+by a release before 7.0, counts as unknown and is left as it is; `images.refresh` with the `ids` of the items notes it, which
+renders their sizes once more.
+
 ## `images.variantsChanged`
 
 `images-default` raises its own event `images.variantsChanged` (`{ id: null, ids, identity: null,
@@ -868,7 +876,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-images-default` – module `images/default`: provides `images@1`; requires `blobstore@1`, `persistence@2`, `media@1`; optional `events@1`.
+`@michaelthielemann/kestrel-images-default` – module `images/default`: provides `images@1`; requires `blobstore@1`, `persistence@2`, `media@1`; optional `events@1`, `media-view@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

@@ -93,6 +93,7 @@ export function createSync(rt: Runtime) {
     job: Job,
     walk: Walk,
     mediaId: string,
+    replaced: boolean,
     changedIds: string[],
   ): Promise<Result<void, KestrelError>> {
     const placed = await keepingAlive(job.id, () => rt.planning.planOne(mediaId));
@@ -101,7 +102,9 @@ export function createSync(rt: Runtime) {
       return placed;
     }
     if (placed.value.changed) changedIds.push(mediaId);
-    const variants = await keepingAlive(job.id, () => rt.runs.generate(mediaId));
+    const variants = await keepingAlive(job.id, () =>
+      replaced ? rt.originals.refresh(mediaId) : rt.runs.generate(mediaId),
+    );
     if (isErr(variants)) return variants;
     if (state.quiesced) return ok(undefined);
     if (variants.value.some((v) => v.state === "error" || v.state === "failed")) walk.failed += 1;
@@ -121,9 +124,14 @@ export function createSync(rt: Runtime) {
       db.updateOne<Job>(JOBS, job.id, { ...place, updatedAt: now() });
     const page = await library.scan(ELIGIBLE, { after: cursor === "" ? null : cursor, limit: config.chunk });
     if (isErr(page)) return page;
+    const behind = await rt.originals.behind(page.value.items.map((media) => media.id));
+    if (isErr(behind)) return behind;
+    const replaced = new Set(behind.value);
     const changedIds: string[] = [];
     for (const media of page.value.items) {
-      const handled = await walk.loop.handle(media.id, () => syncOne(job, walk, media.id, changedIds));
+      const handled = await walk.loop.handle(media.id, () =>
+        syncOne(job, walk, media.id, replaced.has(media.id), changedIds),
+      );
       if (isErr(handled) || state.quiesced) {
         rt.store.raiseVariantsChanged(changedIds);
         const rewound = await keep(walk.resume);
@@ -348,6 +356,8 @@ export function createSync(rt: Runtime) {
       if (isErr(behind)) return behind;
       respecced.push(...behind.value.items);
     }
+    const replaced = syncing.value === 0 ? await rt.originals.nextBehind() : ok([]);
+    if (isErr(replaced)) return replaced;
     const unstarted: string[] = [];
     const recent = await rt.store.eachMediaFile(
       { ...ELIGIBLE, createdSince: at - NEW_ITEM_WINDOW_MS },
@@ -369,10 +379,12 @@ export function createSync(rt: Runtime) {
         mediaIdsOf(stalePlanned.value.items),
         mediaIdsOf(failedOnce.value.items),
         mediaIdsOf(respecced),
+        replaced.value,
         unstarted,
       ],
       REPAIR_SAMPLE,
     );
+    const showEarlier = new Set(replaced.value);
     const tried = new Set<string>();
     let refused: KestrelError | null = null;
     const loop = pictures((mediaId, error) =>
@@ -382,7 +394,7 @@ export function createSync(rt: Runtime) {
       if (rt.leases.stopping()) return rt.leases.shuttingDown();
       tried.add(id);
       const repaired = await loop.handle(id, async () => {
-        const done = await rt.runs.repair(id);
+        const done = await (showEarlier.has(id) ? rt.originals.refresh(id) : rt.runs.repair(id));
         return isErr(done) ? done : ok(undefined);
       });
       if (!isErr(repaired)) continue;

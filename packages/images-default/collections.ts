@@ -30,6 +30,7 @@ export const VARIANTS_SCHEMA: Schema = {
   renders: "number",
   originalWidth: "number",
   originalHeight: "number",
+  originalHash: "string",
 };
 
 /** The secondary indexes of {@link VARIANTS}. */

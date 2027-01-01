@@ -5,6 +5,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
@@ -13,10 +14,9 @@ import { binaryResult, first, stepFactory, type Context } from "@michaelthielema
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { attachedOf } from "./attached.ts";
-import type { FramingView, StampedFramingView } from "./framed.ts";
+import { attachTo } from "./attach.steps.ts";
 import type { FramingRefit } from "./refit.ts";
-import { DEFAULT_LIMIT_INPUT_PIXELS, eligible } from "./generate.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS } from "./generate.ts";
 import { DEFAULT_DECODE_ONCE_MAX_BYTES } from "./session.ts";
 import { DEFAULT_RENDER_CONCURRENCY } from "./slots.ts";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
@@ -29,7 +29,6 @@ import {
   type Images,
   type RunOptions,
   type Variant,
-  type VariantCounts,
 } from "./impl.ts";
 import { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
 import { IMAGES_INSTANCE_STATE } from "./instanceState.ts";
@@ -184,8 +183,6 @@ function removedFile(ctx: Context, id: string, skipped: unknown) {
     : ctx.fail("NOT_FOUND", `images: media/${id} not found`);
 }
 
-const ZERO_VARIANT_COUNTS: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
-
 function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, KestrelError> {
   const raw = ctx.query.expectedUpdatedAt;
   if (raw === undefined) return ok({});
@@ -212,40 +209,6 @@ async function refreshOne(
   });
   if (isErr(variants)) return variants;
   return ok({ variants: variants.value, ...(framingRefit === undefined ? {} : { framingRefit }) });
-}
-
-function readerView(view: StampedFramingView | undefined, signedIn: boolean): FramingView | undefined {
-  if (view === undefined || signedIn) return view;
-  return { focus: view.focus, crops: view.crops, width: view.width, height: view.height, ratios: view.ratios };
-}
-
-async function attachTo(
-  images: Images,
-  items: ReadonlyArray<Record<string, unknown>>,
-  signedIn: boolean,
-): Promise<Result<Array<Record<string, unknown>>, KestrelError>> {
-  const ids = items.map((item) => item.id).filter((id): id is string => typeof id === "string");
-  const byMedia = await images.variantsOf(ids);
-  if (isErr(byMedia)) return byMedia;
-  const views = await images.framingsOf(ids);
-  if (isErr(views)) return views;
-  const counts = await images.variantCounts(ids);
-  if (isErr(counts)) return counts;
-  const hidden = await images.hidden(ids);
-  if (isErr(hidden)) return hidden;
-  return ok(
-    items.map((item) => {
-      const id = typeof item.id === "string" ? item.id : undefined;
-      const stored = {
-        rows: id === undefined ? [] : (byMedia.value.get(id) ?? []),
-        framing: id === undefined ? undefined : readerView(views.value.get(id), signedIn),
-        hidden: id !== undefined && hidden.value.has(id),
-        eligible: typeof item.contentType !== "string" || eligible(item.contentType),
-      };
-      const variantCounts = (id === undefined ? undefined : counts.value.get(id)) ?? ZERO_VARIANT_COUNTS;
-      return { ...item, ...attachedOf(stored, (row) => images.publicPath(row.mediaId, row)), variantCounts };
-    }),
-  );
 }
 
 function framingInput(ctx: Context): Record<string, unknown> {
@@ -319,6 +282,7 @@ const VARIANT_SCHEMA = {
     renders: { type: ["number", "null"] },
     originalWidth: { type: ["number", "null"] },
     originalHeight: { type: ["number", "null"] },
+    originalHash: { type: ["string", "null"] },
   },
   required: [
     "id",
@@ -494,7 +458,7 @@ export default defineModule({
   name: "images/default",
   provides: [IMAGES],
   requires: [BLOBSTORE, PERSISTENCE, MEDIA],
-  optional: [EVENTS],
+  optional: [EVENTS, MEDIA_VIEW],
   instanceState: IMAGES_INSTANCE_STATE,
   emits: ["images.variantsChanged"],
   configSchema,
@@ -507,11 +471,13 @@ export default defineModule({
     });
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const bus = deps.find(EVENTS);
+    const views = deps.find(MEDIA_VIEW);
     const db = ownedPersistence(maskedPersistence(deps.get(PERSISTENCE)), "images/default", COLLECTIONS);
     return createImages(config, {
       blobs: deps.get(BLOBSTORE),
       db,
       media: deps.get(MEDIA),
+      ...(views ? { views } : {}),
       logger: deps.logger,
       localStart: deps.localStart === true,
       ...(bus ? { events: bus } : {}),

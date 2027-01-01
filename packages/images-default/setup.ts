@@ -206,6 +206,7 @@ export async function prepareEnv(
       db,
       logger,
       library,
+      views: deps.views,
       ...renders,
       bus,
       now,

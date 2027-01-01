@@ -2,7 +2,7 @@ import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
-import { fileOf, publicTreeOf, publicTypeOf } from "./helpers.ts";
+import { fileOf, publicTreeOf, publicTypeOf, sha256 } from "./helpers.ts";
 import type { Content, CopyOutcome, Lease, Original, Retired, Variant } from "./types.ts";
 import { RETIRED, VARIANTS } from "./collections.ts";
 import { contentTypeOf } from "./generate.ts";
@@ -63,9 +63,9 @@ export function createCopies(rt: Runtime) {
   async function loadOriginal(mediaId: string): Promise<Result<Original | null, KestrelError>> {
     const loaded = await library.load(mediaId);
     if (isErr(loaded)) return loaded;
-    return ok(
-      loaded.value === null ? null : { data: loaded.value.data, publishedType: loaded.value.file.publishedType },
-    );
+    if (loaded.value === null) return ok(null);
+    const { data, file } = loaded.value;
+    return ok({ data, publishedType: file.publishedType, hash: sha256(data) });
   }
 
   async function contentFor(item: MediaFile, row: Variant | null): Promise<Result<Content | null, KestrelError>> {

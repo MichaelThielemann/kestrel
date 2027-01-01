@@ -5,6 +5,7 @@ import { createCopies } from "./copies.ts";
 import { createRendering } from "./rendering.ts";
 import { createPlanning } from "./planning.ts";
 import { createRuns } from "./runs.ts";
+import { createOriginals } from "./originals.ts";
 import { createRemoval } from "./removal.ts";
 import { createSync } from "./sync.ts";
 import { createAdmin } from "./admin.ts";
@@ -21,6 +22,7 @@ export class Runtime {
   readonly rendering: ReturnType<typeof createRendering>;
   readonly planning: ReturnType<typeof createPlanning>;
   readonly runs: ReturnType<typeof createRuns>;
+  readonly originals: ReturnType<typeof createOriginals>;
   readonly removal: ReturnType<typeof createRemoval>;
   readonly sync: ReturnType<typeof createSync>;
   readonly admin: ReturnType<typeof createAdmin>;
@@ -36,6 +38,7 @@ export class Runtime {
     this.rendering = createRendering(this);
     this.planning = createPlanning(this);
     this.runs = createRuns(this);
+    this.originals = createOriginals(this);
     this.removal = createRemoval(this);
     this.sync = createSync(this);
     this.admin = createAdmin(this);

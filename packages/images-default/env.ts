@@ -1,6 +1,7 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -20,6 +21,8 @@ export interface Env {
   db: Persistence;
   logger: Logger;
   library: MediaFiles;
+  /** What the provider of the originals says of their bytes; without it no replaced original is noticed. */
+  views: MediaView | undefined;
   openSession: SessionOpener;
   /** The oriented dimensions of an original, or `null` when it cannot be decoded. */
   readHeader: (

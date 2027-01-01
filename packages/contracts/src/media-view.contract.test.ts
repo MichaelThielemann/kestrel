@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import type { MediaProvenance, MediaTextOrigin, MediaView, MediaViewItem } from "./media-view.ts";
 import { expectErr, expectOk } from "./testing/result.ts";
@@ -147,6 +148,40 @@ export function mediaViewContractTests(make: () => Promise<MediaViewUnderTest>):
       const leaving = await seed.add(file("b.pdf"));
       await seed.removing(leaving);
       expect(idsOf(expectOk(await view.viewsOf([leaving, kept])))).toEqual([kept]);
+    });
+
+    it("answers the checksum of the stored bytes of each visible id once, in the order of its first occurrence", async () => {
+      const { view, seed } = await make();
+      const a = await seed.add(file("a.pdf"));
+      const b = await seed.add({ ...file("b.pdf"), data: new Uint8Array([4, 5]) });
+      const unknown = Array.from({ length: 450 }, (_, i) => `unknown-${i}`);
+      const answered = expectOk(await view.checksumsOf([b, ...unknown, a, b]));
+      expect(answered.map(({ id, checksums }) => [id, checksums[0]])).toEqual([
+        [b, createHash("sha256").update(new Uint8Array([4, 5])).digest("hex")],
+        [a, createHash("sha256").update(file("a.pdf").data).digest("hex")],
+      ]);
+      expect(membersOf(answered[0])).toEqual(["checksums", "id"]);
+      expect(expectOk(await view.checksumsOf([]))).toEqual([]);
+    });
+
+    it("leaves a file that visitors do not see out of the checksums", async () => {
+      const { view, seed } = await make();
+      const kept = await seed.add(file("a.pdf"));
+      const gone = [await seed.pending?.(file("b.pdf"))];
+      if (seed.trash !== undefined) {
+        const trashed = await seed.add(file("c.pdf"));
+        await seed.trash(trashed);
+        gone.push(trashed);
+      }
+      if (seed.removing !== undefined) {
+        const leaving = await seed.add(file("d.pdf"));
+        await seed.removing(leaving);
+        gone.push(leaving);
+      }
+      const removed = await seed.add(file("e.pdf"));
+      await seed.remove(removed);
+      const ids = [...gone.filter((id) => id !== undefined), removed, kept];
+      expect(expectOk(await view.checksumsOf(ids)).map(({ id }) => id)).toEqual([kept]);
     });
 
     it("answers the same at every call while nothing changed, paths included, on this instance and another one", async () => {

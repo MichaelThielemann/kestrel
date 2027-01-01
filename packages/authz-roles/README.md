@@ -203,7 +203,7 @@ caller does not see:
 | `workflow.status` | a transition blocked by a field it does not see says so without naming it; without the state field no state, transition or plan |
 | `workflow.history` | an empty page when it does not see the state field |
 | `site.readTree`, `site.previewPath` | ids in place of labels it does not see, no address made of a slug or a parent it does not see, and no live state when it does not see the field that decides it |
-| `media.upload`, `media.uploadWithId`, `media.replace` | the item without those members where the file was there already and the run ends before `authz.fields` |
+| `media.upload`, `media.uploadWithId` | the item without those members where the file was there already and the run ends before `authz.fields` |
 | `transfer.appendExport` | no file: the export fails with the reason `withheld-fields` |
 
 The answers of `revisions.read`, `readCopy` and `list`, `content.listTrash`, `workflow.status` and `history` and

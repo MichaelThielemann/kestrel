@@ -16,6 +16,7 @@ import {
   cropOf,
   errorMessage,
   fileOf,
+  hashOfRender,
   NO_ATTEMPTS_LEFT,
   publicTypeOf,
   RENDERABLE,
@@ -194,7 +195,7 @@ export function createRendering(rt: Runtime) {
       original = dims.value.original;
       const framed = await rt.store.readFraming(mediaId);
       if (isErr(framed)) return framed;
-      const fresh = await rt.planning.newRows(item, missing, decodable, ow, oh, framed.value);
+      const fresh = await rt.planning.newRows(item, missing, decodable, ow, oh, framed.value, original.hash);
       if (isErr(fresh)) return fresh;
       const created = await db.createMany<Variant>(VARIANTS, fresh.value);
       if (isErr(created)) return created;
@@ -423,7 +424,14 @@ export function createRendering(rt: Runtime) {
   ): Promise<Result<Variant | null | "gone", KestrelError>> {
     const renders = (row.renders ?? 0) + 1;
     const left: Partial<Variant> =
-      landed === null ? {} : { bytes: landed.data.byteLength, renderedCrop: cropOf(row), renders };
+      landed === null
+        ? {}
+        : {
+            bytes: landed.data.byteLength,
+            renderedCrop: cropOf(row),
+            renders,
+            originalHash: hashOfRender(row, original),
+          };
     const recorded = causedOutsideEntry(failed)
       ? await rt.leases.updateAsRead(
           row,
@@ -536,6 +544,7 @@ export function createRendering(rt: Runtime) {
       updatedAt: now(),
       renderedCrop: cropOf(row),
       renders,
+      originalHash: hashOfRender(row, original),
     });
     if (isErr(committed)) return committed;
     if (committed.value === null) return dropStaleRender(item, row, original);

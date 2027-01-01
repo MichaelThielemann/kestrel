@@ -1,5 +1,5 @@
 import type { LoadedMediaFile, MediaFile } from "@michaelthielemann/kestrel-contracts/media";
-import type { MediaTextOrigin, MediaViewItem } from "@michaelthielemann/kestrel-contracts/media-view";
+import type { MediaChecksums, MediaTextOrigin, MediaViewItem } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
@@ -143,6 +143,21 @@ export function createReads(rt: Runtime) {
     return ok(unique.flatMap((id) => byId.get(id) ?? []));
   };
 
+  const checksumsOf: Media["checksumsOf"] = async (ids) => {
+    const unique = [...new Set(ids)];
+    const known = new Map<string, MediaChecksums>();
+    for (let i = 0; i < unique.length; i += IDS_CHUNK) {
+      const chunk = unique.slice(i, i + IDS_CHUNK);
+      const page = await db.findMany<MediaItem>(COLLECTION, { id: { in: chunk }, ...READY }, { limit: chunk.length });
+      if (isErr(page)) return err(transientOnly(page.error));
+      for (const { id, checksum, sourceChecksum, replaceClaim } of page.value.items) {
+        if (typeof checksum !== "string" || (replaceClaim ?? null) !== null) continue;
+        known.set(id, { id, checksums: typeof sourceChecksum === "string" ? [checksum, sourceChecksum] : [checksum] });
+      }
+    }
+    return ok(unique.flatMap((id) => known.get(id) ?? []));
+  };
+
   const viewsOf: Media["viewsOf"] = async (ids, options = {}) => {
     const unique = [...new Set(ids)];
     for (const id of unique) noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
@@ -255,6 +270,7 @@ export function createReads(rt: Runtime) {
     file,
     files,
     viewsOf,
+    checksumsOf,
     load,
     scan,
     count,

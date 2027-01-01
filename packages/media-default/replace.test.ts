@@ -451,7 +451,7 @@ describe("media/default replace failure paths", () => {
 });
 
 describe("media/default replace step", () => {
-  it("answers the public item and ends the pipeline for the bytes already stored", async () => {
+  it("answers the public item and lets the run go on, also for the bytes already stored", async () => {
     const { media, steps } = await make();
     const first = expectOk(await media.upload(upload("statute.pdf", "application/pdf", pdf("one")))).item;
     const changed = expectOk(
@@ -461,7 +461,8 @@ describe("media/default replace step", () => {
     expect(item).toMatchObject({ id: first.id, path: `/media/${first.id}/statute.pdf`, size: pdf("two").byteLength });
     expect(Reflect.get(changed, DONE)).toBeUndefined();
     const same = expectOk(await steps.replace(ctxOf([sent("s.pdf", "application/pdf", pdf("two"))], { id: first.id })));
-    expect(Reflect.get(same, DONE)).toBe(true);
+    expect(Reflect.get(same, DONE)).toBeUndefined();
+    expect(same.result).toEqual(changed.result);
   });
 
   it("replace: leaves another item's bytes and row untouched", async () => {

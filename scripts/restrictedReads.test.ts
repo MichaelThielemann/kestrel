@@ -190,7 +190,7 @@ describe("an upload that ends the run itself, since the file was there already",
       shippedManifest(shipped, { upload: [...SIGNED, ...specs, "authz.fields:media?shape=item"] }),
     );
 
-  it.each(["media.upload", "media.uploadWithId", "media.replace"])(
+  it.each(["media.upload", "media.uploadWithId"])(
     "may answer a caller that sees the item in part once authz.keepFields stands in front of %s",
     (step) => {
       expect(problems(step)[0]).toMatch(

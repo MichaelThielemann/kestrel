@@ -3,7 +3,7 @@ import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/media
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import type { Config, Variant, VariantState } from "./types.ts";
+import type { Config, Original, Variant, VariantState } from "./types.ts";
 import type { Framing, Rect } from "./framing.ts";
 import { type Size, sizeSchema } from "./sizes.ts";
 
@@ -121,9 +121,19 @@ export function sameRect(a: Rect | null, b: Rect | null): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
+export function sha256(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+/** The `originalHash` of a row once the bytes at its path are a render of `original`. */
+export function hashOfRender(row: Variant, original: Original): string | null {
+  const planned = row.originalHash ?? null;
+  return planned === null || planned === original.hash ? planned : "";
+}
+
 /** The hash that tells one original from another, marked for one that was not decoded, so that it never counts as the one a framing is fitted to once it can be. */
 export function originalHashOf(data: Uint8Array, decodable: boolean): string {
-  const hash = createHash("sha256").update(data).digest("hex");
+  const hash = sha256(data);
   return decodable ? hash : `undecoded:${hash}`;
 }
 

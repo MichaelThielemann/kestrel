@@ -834,7 +834,7 @@ export default defineModule({
     replace: {
       effect: "write",
       summary:
-        "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.replaced – runs. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
+        "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the following steps run as for a new file, so an event a failed run did not send is sent then. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
       reads: ["params.id", "files"],
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
@@ -850,7 +850,6 @@ export default defineModule({
         additionalProperties: false,
       },
       output: WRITTEN_ITEM_SCHEMA,
-      terminalOutput: WRITTEN_ITEM_SCHEMA,
       errors: {
         400: `not exactly one file, an invalid provenance, ${AI_TOOL_TOO_LONG}, ${KEPT_FIELD}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\`)`,
         404: "not found or not ready",

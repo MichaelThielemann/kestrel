@@ -101,7 +101,7 @@ export async function uploadWithId(media: Uploads, sent: Context): Promise<StepR
   return uploaded.value.created ? ok({ ...named, result: item }) : named.done(withoutKept(ctx.keptFields, item));
 }
 
-/** Runs `media.replace`: puts the one file of the request under the item `params.id`, and ends the run itself when the item held these bytes already. */
+/** Runs `media.replace`: puts the one file of the request under the item `params.id`. The run goes on also when the item held these bytes already, so the steps behind it make up for an earlier run that stopped after the file was stored. */
 export async function replaceItem(media: Uploads, sent: Context): Promise<StepResult> {
   const refusal = refusedIn(sent, ["provenance"]);
   if (refusal !== undefined) return sent.fail(refusal);
@@ -112,6 +112,5 @@ export async function replaceItem(media: Uploads, sent: Context): Promise<StepRe
   const replaced = await media.replace(ctx.params.id, file, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
   if (isErr(replaced)) return ctx.fail(replaced.error);
   if (replaced.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
-  const item = withCorrections(ctx, media.toPublicItem(replaced.value.item));
-  return replaced.value.replaced ? ok({ ...ctx, result: item }) : ctx.done(withoutKept(ctx.keptFields, item));
+  return ok({ ...ctx, result: withCorrections(ctx, media.toPublicItem(replaced.value.item)) });
 }

@@ -3,6 +3,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { ImageVariants } from "@michaelthielemann/kestrel-contracts/images";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -49,6 +50,8 @@ export interface Variant extends Document {
   originalWidth: number | null;
   /** The height of the original after its EXIF orientation, as the row was planned; `0` or `null` when it is not known. */
   originalHeight: number | null;
+  /** The sha256 of the original the row was planned and, once it is `done`, rendered from; `""` when the two differ, so the size has to be planned again; `null` when it is not known, as for a row stored before it was recorded, which is left alone. */
+  originalHash: string | null;
 }
 
 export interface Retired extends Document {
@@ -238,6 +241,7 @@ export type NewVariant = Pick<
   | "renders"
   | "originalWidth"
   | "originalHeight"
+  | "originalHash"
 >;
 
 export interface Lease {
@@ -268,12 +272,16 @@ export interface RenderSignals {
 export interface Original {
   data: Uint8Array;
   publishedType: string;
+  /** The sha256 of `data`. */
+  hash: string;
 }
 
 export interface ImagesDeps {
   blobs: Blobstore;
   db: Persistence;
   media: MediaFiles;
+  /** Tells which bytes an original has, so {@link Images.sync} and {@link Images.resume} find the pictures whose sizes show an earlier original. */
+  views?: MediaView;
   logger: Logger;
   render?: Renderer;
   /** Decodes an original once for a run; unused when `render` is given. */

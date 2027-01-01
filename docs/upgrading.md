@@ -1861,7 +1861,7 @@ reaches that lacks the step for what it answers:
   prints them as `note`, which `--fail-on warning` does not count. `links.report`, `insights.readStats` and `events.listDead` can
   repeat a value and stay warnings: give their permission to roles without a field grant for a content type. The README of `authz-roles` lists what each one shows.
 - `authz.keepFields:media` in front of `media.upload`, `media.uploadWithId` and `media.replace`, next to `authz.fields:media` at
-  the end. The boot otherwise refuses the answer to a file that was there already.
+  the end. The boot otherwise refuses the answer of the two uploads to a file that was there already.
 
 A client finds `notice.code` `withheld-fields` in the answers of the second group. It must not read a missing field as an
 empty one there. An empty `path` in a preview then means that the address is not shown. `bytes` is missing in the versions and

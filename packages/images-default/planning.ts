@@ -72,6 +72,7 @@ export function createPlanning(rt: Runtime) {
     ow: number,
     oh: number,
     framing: Framing | null,
+    originalHash: string,
     renders = 0,
   ): NewVariant {
     const crop = plannedCrop(size, decodable, ow, oh, framing);
@@ -98,6 +99,7 @@ export function createPlanning(rt: Runtime) {
       renders,
       originalWidth: decodable ? ow : 0,
       originalHeight: decodable ? oh : 0,
+      originalHash,
     };
   }
 
@@ -117,10 +119,11 @@ export function createPlanning(rt: Runtime) {
     ow: number,
     oh: number,
     framing: Framing | null,
+    originalHash: string,
   ): Promise<Result<NewVariant[], KestrelError>> {
     const rows: NewVariant[] = [];
     for (const size of sizes) {
-      const row = newRow(item, size, decodable, ow, oh, framing);
+      const row = newRow(item, size, decodable, ow, oh, framing, originalHash);
       const held = await heldBytes(item.id, fileOf(row));
       if (isErr(held)) return held;
       rows.push(held.value ? { ...row, renders: 1 } : row);
@@ -205,7 +208,7 @@ export function createPlanning(rt: Runtime) {
     let changed = missing.length > 0 || respec.length > 0 || reformat.length > 0 || toPlace.length > 0;
 
     if (missing.length > 0) {
-      const fresh = await newRows(item, missing, decodable, ow, oh, framing);
+      const fresh = await newRows(item, missing, decodable, ow, oh, framing, original.hash);
       if (isErr(fresh)) return fresh;
       const created = await db.createMany<Variant>(VARIANTS, fresh.value);
       if (isErr(created)) return created;
@@ -227,7 +230,7 @@ export function createPlanning(rt: Runtime) {
         retiredAt: now(),
       });
       if (isErr(retired) && retired.error.code !== "CONFLICT") return retired;
-      const fresh = newRow(item, size, decodable, ow, oh, framing);
+      const fresh = newRow(item, size, decodable, ow, oh, framing, original.hash);
       const heldBefore = await heldBytes(mediaId, fileOf(fresh));
       if (isErr(heldBefore)) return heldBefore;
       const renders = (row.renders ?? 0) + (heldBefore.value ? 1 : 0);
@@ -250,6 +253,7 @@ export function createPlanning(rt: Runtime) {
         renders,
         originalWidth: fresh.originalWidth,
         originalHeight: fresh.originalHeight,
+        originalHash: fresh.originalHash,
       });
       if (isErr(replanned)) return replanned;
       if (replanned.value === null) {
@@ -274,7 +278,7 @@ export function createPlanning(rt: Runtime) {
 
     for (const { size, row } of [...respec, ...recrop]) {
       touch();
-      const fresh = newRow(item, size, decodable, ow, oh, framing);
+      const fresh = newRow(item, size, decodable, ow, oh, framing, original.hash);
       const dimsPatch = {
         spec: fresh.spec,
         width: fresh.width,
@@ -282,6 +286,7 @@ export function createPlanning(rt: Runtime) {
         crop: fresh.crop,
         originalWidth: fresh.originalWidth,
         originalHeight: fresh.originalHeight,
+        originalHash: fresh.originalHash,
         updatedAt: now(),
       };
       const patch: Partial<Variant> =
@@ -351,7 +356,7 @@ export function createPlanning(rt: Runtime) {
     for (const size of state.effective) {
       const row = stored.value.get(size.name);
       if (row === undefined) continue;
-      const fresh = newRow(item, size, decodable, ow, oh, framed.value);
+      const fresh = newRow(item, size, decodable, ow, oh, framed.value, original.hash);
       const dimsPatch = {
         spec: fresh.spec,
         width: fresh.width,
@@ -359,6 +364,7 @@ export function createPlanning(rt: Runtime) {
         crop: fresh.crop,
         originalWidth: fresh.originalWidth,
         originalHeight: fresh.originalHeight,
+        originalHash: fresh.originalHash,
         updatedAt: now(),
       };
       const patch: Partial<Variant> =

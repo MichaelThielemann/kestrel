@@ -206,6 +206,17 @@ describe("media.stripStored on the stored originals", () => {
     expect({ width: after.width, height: after.height }).toEqual({ width: before.width, height: before.height });
   });
 
+  it("names the checksums before and after, since both show the same picture", async () => {
+    const env = await setup();
+    const source = jpeg();
+    const { id, key } = await legacyUpload(env, "photo.jpg", "image/jpeg", source);
+    expect(expectOk(await env.media.checksumsOf([id]))).toEqual([{ id, checksums: [sha(source)] }]);
+    expectOk(await env.media.stripStored());
+    expect(expectOk(await env.media.checksumsOf([id]))).toEqual([
+      { id, checksums: [sha(env.blobs.blobs.get(key)!), sha(source)] },
+    ]);
+  });
+
   it("answers the file that was uploaded originally as the item that is already there", async () => {
     const env = await setup();
     const source = jpeg();

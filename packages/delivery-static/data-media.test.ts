@@ -147,6 +147,7 @@ function mediaLibrary(languages: readonly string[] = ["de", "en"]): Library {
       count: na,
     },
     view: {
+      checksumsOf: na,
       async viewsOf(ids, { locale = languages[0] ?? "" } = {}) {
         library.asked.push({ method: "viewsOf", ids: ids.length, locale });
         if (languages.length > 0 && !languages.includes(locale))
