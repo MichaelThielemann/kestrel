@@ -109,6 +109,7 @@ const WRITES_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
       "loadExportChunk",
       "loadEntry",
       "recordWrite",
+      "recordAccount",
       "recordCheck",
     ].map((step) => `transfer.${step}`),
   ],
@@ -148,6 +149,7 @@ const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
   "authn.createUser": "answers an account, which the check of authz-roles asks to be cut as a read",
   "authn.createUserWithRoles": "answers an account, which the check of authz-roles asks to be cut as a read",
   "authn.importUser": "runs for an import, whose run answers nobody",
+  "authn.updateImportedUser": "runs for an import, whose run answers nobody",
   "authn.updateUser": "answers an account, which the check of authz-roles asks to be cut as a read",
   "images.importFraming": "runs for an import, whose run answers nobody",
   "images.setFraming": "answers a media item, which the check of authz-roles asks to be cut as a read",
@@ -169,7 +171,13 @@ const HELD_AS_ITEMS: Readonly<Record<string, readonly string[]>> = {
     "media.upload",
     "media.uploadWithId",
   ],
-  users: ["authn.createUser", "authn.createUserWithRoles", "authn.importUser", "authn.updateUser"],
+  users: [
+    "authn.createUser",
+    "authn.createUserWithRoles",
+    "authn.importUser",
+    "authn.updateImportedUser",
+    "authn.updateUser",
+  ],
 };
 
 const GRANTS: Config = {

@@ -120,6 +120,7 @@ const SHOWS_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
     "media.importTexts",
     "images.importFraming",
     "authn.importUser",
+    ...of("authn", "updateImportedUser activateImportedUser deactivateImportedUser"),
     "bulk.loadEntry",
     "transfer.loadExportChunk",
     "transfer.loadEntry",

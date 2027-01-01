@@ -119,7 +119,7 @@ describe("a user who changes the password", () => {
     await runWithGapAt(
       1,
       async () => void (answer = await at.paused.changePassword(at.id, OLD, NEXT, at.token)),
-      async () => expectOk(await at.other.setActive(at.id, false)),
+      async () => void expectOk(await at.other.setActive(at.id, false)),
     );
     expect(answer).toMatchObject({ ok: false, error: { code: "UNAUTHENTICATED" } });
     expect(expectOk(await at.db.findOne<User>(USERS, { id: at.id }))).toMatchObject({
@@ -191,7 +191,7 @@ describe("a run without a caller that sets a password, as a mailed link starts i
     await runWithGapAt(
       1,
       async () => void (answer = await reset(at)),
-      async () => expectOk(await at.other.setActive(at.id, false)),
+      async () => void expectOk(await at.other.setActive(at.id, false)),
     );
     expect(answer).toMatchObject({ status: 200 });
     expect(await opens(at, NEXT)).toBe(false);
@@ -255,5 +255,67 @@ describe("a sign-in on its way", () => {
       if (answer === undefined) throw new Error("no answer");
       expect(await live(at, answer)).toBe(true);
     }
+  });
+});
+
+describe("a change of an account that is held to a state of it", () => {
+  const stateOf = async ({ other, id }: Site): Promise<string> => {
+    const planned = expectOk(await other.planImport({ id, username: "one", roles: [] }));
+    if (planned.accountState === undefined) throw new Error("no state of the account");
+    return planned.accountState;
+  };
+  const CHANGES: Array<[string, Partial<User>]> = [
+    ["a role taken away", { roles: [] }],
+    ["a deactivation", { active: false }],
+    ["a new name", { username: "two", usernameKey: "two" }],
+  ];
+
+  it.each(CHANGES)("never undoes %s, whenever that is stored", async (_what, patch) => {
+    const answers = await inEveryPause(
+      async (at) => at.paused.updateUser(at.id, { roles: ["owner"] }, undefined, { expectedState: await stateOf(at) }),
+      async ({ db, id }) => expectOk(await db.updateOne<User>(USERS, id, patch)),
+      async ({ db, id }, answer) => {
+        const stored = expectOk(await db.findOne<User>(USERS, { id }));
+        expect(stored).toMatchObject(patch);
+        if (isErr(answer)) {
+          expect(answer.error).toMatchObject({ code: "CONFLICT", details: { reason: "account-changed" } });
+          expect(stored?.roles).toEqual(patch.roles ?? ["member"]);
+        }
+      },
+    );
+    const refused = answers.filter(isErr).length;
+    expect(refused).toBeGreaterThan(0);
+    expect(refused).toBeLessThan(answers.length);
+  });
+
+  it.each(CHANGES.filter(([, patch]) => patch.active === undefined))(
+    "does not switch the active flag over %s",
+    async (_what, patch) => {
+      await inEveryPause(
+        async (at) => {
+          expectOk(await at.db.updateOne<User>(USERS, at.id, { active: false }));
+          return at.paused.setActive(at.id, true, undefined, { expectedState: await stateOf(at) });
+        },
+        async ({ db, id }) => expectOk(await db.updateOne<User>(USERS, id, { ...patch, active: false })),
+        async ({ db, id }) => {
+          expect(expectOk(await db.findOne<User>(USERS, { id }))).toMatchObject({ ...patch, active: false });
+        },
+      );
+    },
+  );
+
+  it("does not write over an account that was deleted and created again with the same password", async () => {
+    await inEveryPause(
+      async (at) => at.paused.updateUser(at.id, { roles: ["owner"] }, undefined, { expectedState: await stateOf(at) }),
+      async ({ db, id }) => {
+        const before = expectOk(await db.findOne<User>(USERS, { id }));
+        if (before === null) throw new Error("the account is gone");
+        expectOk(await db.deleteOne(USERS, id));
+        expectOk(await db.createOne<User>(USERS, { ...before, roles: [], createdAt: 1 }));
+      },
+      async ({ db, id }) => {
+        expect(expectOk(await db.findOne<User>(USERS, { id }))).toMatchObject({ roles: [], createdAt: 1 });
+      },
+    );
   });
 });

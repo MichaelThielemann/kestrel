@@ -1,4 +1,5 @@
 import { boundaryCast } from "../../packages/core/src/cast.ts";
+import "../../packages/contracts/src/accounts.ts";
 import { createContext } from "../../packages/core/src/context.ts";
 import { isRecord } from "../../packages/core/src/guards.ts";
 import type { Kestrel, StepResult } from "../../packages/core/src/index.ts";
@@ -20,7 +21,14 @@ const FILE = {
   data: new TextEncoder().encode("%PDF-1.7"),
 };
 
-function send(kestrel: Kestrel, spec: string, body: unknown, id = "", caller?: string): Promise<StepResult> {
+function send(
+  kestrel: Kestrel,
+  spec: string,
+  body: unknown,
+  id = "",
+  caller?: string,
+  expectedAccountState?: string,
+): Promise<StepResult> {
   return kestrel.steps.resolve(spec).fn({
     ...createContext({
       trigger: { kind: caller === undefined ? "event" : "http", name: "declared lengths" },
@@ -28,6 +36,7 @@ function send(kestrel: Kestrel, spec: string, body: unknown, id = "", caller?: s
       params: { id, path: "folder" },
       files: [FILE],
     }),
+    ...(expectedAccountState === undefined ? {} : { expectedAccountState }),
     ...(caller === undefined ? {} : { identity: { id: caller, claims: {} } }),
   });
 }
@@ -38,6 +47,12 @@ async function storedBy(kestrel: Kestrel, spec: string, body: Record<string, unk
   const { result } = stored.value;
   if (!isRecord(result) || typeof result.id !== "string") throw new Error(`${spec} answers no id`);
   return result.id;
+}
+
+async function stateOf(kestrel: Kestrel, id: string, username: string): Promise<string | undefined> {
+  const planned = await send(kestrel, "authn.planImport", { username, roles: [] }, id);
+  if (!planned.ok) throw new Error(`authn.planImport: ${planned.error.message}`, { cause: planned.error });
+  return planned.value.accountState;
 }
 
 /**
@@ -54,11 +69,13 @@ export async function lengthsNotJudged(
     password: "a long password 1",
     roles: ["admin"],
   });
+  const account = await storedBy(kestrel, "authn.createUser", {
+    username: "declared-lengths",
+    password: "a long password 1",
+  });
+  const state = await stateOf(kestrel, account, "declared-lengths");
   const ids: Readonly<Record<string, string>> = {
-    "authn/multi": await storedBy(kestrel, "authn.createUser", {
-      username: "declared-lengths",
-      password: "a long password 1",
-    }),
+    "authn/multi": account,
     "media/default": await storedBy(kestrel, "media.upload", {}),
   };
   const lines: string[] = [];
@@ -71,7 +88,7 @@ export async function lengthsNotJudged(
       continue;
     }
     const [module = "", spec = ""] = input.step.split(" ");
-    const answer = await send(kestrel, spec, place.whole("x".repeat(limit + 1)), ids[module], caller);
+    const answer = await send(kestrel, spec, place.whole("x".repeat(limit + 1)), ids[module], caller, state);
     if (answer.ok) lines.push(`${field.id} takes ${limit + 1} characters`);
     else if (answer.error.details?.reason !== "too-long") lines.push(`${field.id}: ${answer.error.message}`);
   }

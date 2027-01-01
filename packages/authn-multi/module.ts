@@ -30,19 +30,28 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
 import { actsForCaller } from "@michaelthielemann/kestrel-contracts/helpers/account-rights";
-import { answerRead, answerUser, createUser, refusedChange, refusedGift, refusedRoles, str } from "./account-steps.ts";
+import {
+  answerRead,
+  createUser,
+  refusedChange,
+  refusedRoles,
+  setActiveStep,
+  str,
+  updateUserStep,
+} from "./account-steps.ts";
 import { bootstrapWarning } from "./corrections.ts";
 import { accountFindings, type AccountStanding } from "./findings.ts";
 import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti } from "./impl.ts";
+import { importUserStep, planImportStep, setImportedActiveStep, updateImportedUserStep } from "./import.steps.ts";
 import {
+  ANOTHER_STATE,
   BEYOND_ACCOUNT,
   BEYOND_ROLES,
   fixedRoles,
-  IMPORTED_FIELDS,
   IMPORTED_USER_INPUT,
-  importedUser,
   KEPT_FIELD,
   NO_ACCOUNT,
+  NO_EXPECTED_STATE,
   NO_GRANTOR,
   READ_USER_OUTPUT,
   ROLES,
@@ -380,29 +389,8 @@ export default defineModule({
       (id) => authn.actorIdentity(id),
       () => authn.authz,
     ),
-    importUser: async (ctx: Context) => {
-      const refusal = refusedSentFields(ctx, "users", IMPORTED_FIELDS);
-      if (refusal !== undefined) return ctx.fail(refusal);
-      const user = importedUser(ctx);
-      if (typeof user === "string") return ctx.fail("VALIDATION", `authn.importUser: ${user}`);
-      const check = () => refusedGift(authn, ctx, user.roles);
-      const beyond = await check();
-      if (beyond !== undefined) return ctx.fail(beyond);
-      const created = await authn.importUser(user, check);
-      if (isErr(created)) return ctx.fail(created.error);
-      return ok(answerUser(ctx, user, created.value));
-    },
-    planImport: async (ctx: Context) => {
-      const refusal = refusedSentFields(ctx, "users", IMPORTED_FIELDS);
-      if (refusal !== undefined) return ctx.fail(refusal);
-      const user = importedUser(ctx);
-      if (typeof user === "string") return ctx.fail("VALIDATION", `authn.planImport: ${user}`);
-      const beyond = await refusedGift(authn, ctx, user.roles);
-      if (beyond !== undefined) return ctx.fail(beyond);
-      const planned = await authn.planImport(user);
-      if (isErr(planned)) return ctx.fail(planned.error);
-      return ok({ ...ctx, importCheck: planned.value });
-    },
+    importUser: importUserStep(authn),
+    planImport: planImportStep(authn),
     listUsers: async (ctx: Context) => {
       const users = await authn.listUsers();
       if (isErr(users)) return ctx.fail(users.error);
@@ -419,28 +407,8 @@ export default defineModule({
       if (!user.value) return ctx.fail("NOT_FOUND", `user ${id} not found`);
       return answerRead(authn, ctx, [user.value], ([read]) => read);
     },
-    updateUser: async (ctx: Context) => {
-      const id = ctx.params.id;
-      if (id === undefined)
-        throw new Error(
-          "authn.updateUser: no params.id (boot's dataflow check already proved this route always provides it)",
-        );
-      const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
-      if (refusal !== undefined) return ctx.fail(refusal);
-      const username = str(ctx.payload.username);
-      const roles = Array.isArray(ctx.payload.roles)
-        ? ctx.payload.roles.filter((r): r is string => typeof r === "string")
-        : undefined;
-      if (username === undefined && roles === undefined) return ctx.fail("VALIDATION", "username or roles is required");
-      const patch = { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) };
-      const updated = await authn.updateUser(
-        id,
-        patch,
-        async () => (await refusedChange(authn, ctx, id)) ?? refusedRoles(authn, ctx, roles ?? [], id),
-      );
-      if (isErr(updated)) return ctx.fail(updated.error);
-      return ok(answerUser(ctx, patch, updated.value));
-    },
+    updateUser: updateUserStep(authn),
+    updateImportedUser: updateImportedUserStep(authn),
     deleteUser: async (ctx: Context) => {
       const id = ctx.params.id;
       if (id === undefined)
@@ -494,27 +462,10 @@ export default defineModule({
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true } });
     },
-    deactivateUser: async (ctx: Context) => {
-      const id = ctx.params.id;
-      if (id === undefined)
-        throw new Error(
-          "authn.deactivateUser: no params.id (boot's dataflow check already proved this route always provides it)",
-        );
-      if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot deactivate yourself");
-      const result = await authn.setActive(id, false, () => refusedChange(authn, ctx, id));
-      if (isErr(result)) return ctx.fail(result.error);
-      return ok({ ...ctx, result: { ok: true } });
-    },
-    activateUser: async (ctx: Context) => {
-      const id = ctx.params.id;
-      if (id === undefined)
-        throw new Error(
-          "authn.activateUser: no params.id (boot's dataflow check already proved this route always provides it)",
-        );
-      const result = await authn.setActive(id, true, () => refusedChange(authn, ctx, id));
-      if (isErr(result)) return ctx.fail(result.error);
-      return ok({ ...ctx, result: { ok: true } });
-    },
+    deactivateUser: setActiveStep(authn, false),
+    activateUser: setActiveStep(authn, true),
+    deactivateImportedUser: setImportedActiveStep(authn, false),
+    activateImportedUser: setImportedActiveStep(authn, true),
     cleanupSessions: async (ctx: Context) => {
       const removed = await authn.cleanupSessions();
       if (isErr(removed)) return ctx.fail(removed.error);
@@ -704,9 +655,9 @@ export default defineModule({
     planImport: {
       effect: "read",
       summary:
-        "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else",
+        "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck and the state of the stored user it compared to accountState; writes nothing else",
       reads: ["params.id", "identity?"],
-      writes: ["importCheck"],
+      writes: ["importCheck", "accountState?"],
       input: IMPORTED_USER_INPUT,
       errors: {
         400: `the id is not a lower-case UUID, the name or a role is empty, or ${KEPT_FIELD}`,
@@ -743,6 +694,23 @@ export default defineModule({
         403: `${BEYOND_ACCOUNT}, or ${BEYOND_ROLES}`,
         404: "user not found",
         409: `another user holds the username, trimmed, in NFC and ignoring letter case (\`CONFLICT\`, \`details.field\` \`username\`), the last active admin would lose the admin permission (\`LAST_ADMIN\`), or ${NO_GRANTOR}`,
+      },
+      atomicSafe: true,
+    },
+    updateImportedUser: {
+      effect: "write",
+      summary:
+        "Set the roles of the stored user an imported entry stands for, as authn.updateUser does, if the user is still in the state expectedAccountState names: the one the check compared, or the one the import itself left since. A user whose name, roles or active flag somebody changed, or who was deleted, stays as it is",
+      reads: ["params.id", "identity?", "expectedAccountState?"],
+      writes: ["result", NOTES_CORRECTIONS, "accountState"],
+      input: { type: "object", properties: { username: USERNAME, roles: ROLES }, additionalProperties: false },
+      output: WRITTEN_USER_OUTPUT,
+      errors: {
+        400: `neither username nor roles given, an empty one, ${KEPT_FIELD}, or ${TOO_LONG}`,
+        401: NO_ACCOUNT,
+        403: `${BEYOND_ACCOUNT}, or ${BEYOND_ROLES}`,
+        409: `${ANOTHER_STATE}, another user holds the username (\`details.field\` \`username\`), the last active admin would lose the admin permission (\`LAST_ADMIN\`), or ${NO_GRANTOR}`,
+        500: NO_EXPECTED_STATE,
       },
       atomicSafe: true,
     },
@@ -835,6 +803,32 @@ export default defineModule({
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found" },
+    },
+    deactivateImportedUser: {
+      effect: "write",
+      summary:
+        "Deactivate the stored user an imported entry stands for, as authn.deactivateUser does, if the user is still in the state expectedAccountState names; otherwise it stays as it is",
+      reads: ["identity?", "params.id", "expectedAccountState?"],
+      writes: ["result", "accountState"],
+      output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+      errors: {
+        400: "cannot deactivate yourself",
+        401: NO_ACCOUNT,
+        403: BEYOND_ACCOUNT,
+        409: `${ANOTHER_STATE}, the last active admin cannot be deactivated (\`LAST_ADMIN\`), or ${NO_GRANTOR}`,
+        500: NO_EXPECTED_STATE,
+      },
+      atomicSafe: true,
+    },
+    activateImportedUser: {
+      effect: "write",
+      summary:
+        "Activate the stored user an imported entry stands for, as authn.activateUser does, if the user is still in the state expectedAccountState names; otherwise it stays as it is",
+      reads: ["params.id", "identity?", "expectedAccountState?"],
+      writes: ["result", "accountState"],
+      output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+      errors: { 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 409: ANOTHER_STATE, 500: NO_EXPECTED_STATE },
+      atomicSafe: true,
     },
     cleanupSessions: {
       effect: "write",

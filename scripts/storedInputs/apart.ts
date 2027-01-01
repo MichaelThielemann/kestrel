@@ -42,6 +42,8 @@ export const NOT_TYPED: Readonly<Partial<Record<Kind, string>>> = {
 
 const COMPARED = "the value is compared with a stored one, or counted, and is not stored";
 const LIKE_CREATE = "the values are stored as `authn.createUser` stores them, by the same function";
+const LIKE_UPDATE =
+  "the step stores a name and roles through the code of authn.updateUser, in the state a step of an import in front of it names";
 const PLANNED = "the step judges what an import would store and stores nothing";
 const NOT_LOADED = "a module the example does not load";
 const FILE = "the form of a transfer file, whose values reach the store through the import steps here";
@@ -62,6 +64,7 @@ export const APART: Readonly<Record<string, string>> = {
   "site/default site.previewPath:pages": COMPARED,
   "images/default images.prune": COMPARED,
   "authn/multi authn.planImport": PLANNED,
+  "authn/multi authn.updateImportedUser": LIKE_UPDATE,
   "media/default media.planImport": PLANNED,
   "authn/single authn.login": NOT_LOADED,
   "bulk/default bulk.start:<arg>": NOT_LOADED,

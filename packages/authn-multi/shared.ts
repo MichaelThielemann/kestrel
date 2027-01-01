@@ -1,5 +1,6 @@
 import type { AuthnError } from "@michaelthielemann/kestrel-contracts/authn";
 import type { KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import type { PublicUser, User } from "./impl.ts";
 
 /** The collection that holds one row per account. */
 export const USERS = "authn_users";
@@ -29,4 +30,14 @@ function isTransient(error: KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">
 export function transientOnly(error: KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">): AuthnError {
   if (!isTransient(error)) throw new Error(`authn/multi: unexpected persistence error ${error.code}: ${error.message}`);
   return error;
+}
+
+/** The account without its password hash and the form of its name it is found by. */
+export function publicUser(user: User): PublicUser {
+  return { id: user.id, username: user.username, roles: user.roles, active: user.active, createdAt: user.createdAt };
+}
+
+/** Whether both lists name the same roles in the same order. */
+export function sameRoles(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((role, i) => role === b[i]);
 }

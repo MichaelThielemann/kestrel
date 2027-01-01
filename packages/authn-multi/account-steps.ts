@@ -7,9 +7,11 @@ import {
   roleBeyondRights,
 } from "@michaelthielemann/kestrel-contracts/helpers/account-rights";
 import { noteCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import type { WriteCheck } from "./account-write.ts";
+import { refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { ChangeOptions, WriteCheck } from "./account-write.ts";
 import { correctionsOf, correctNames } from "./corrections.ts";
 import type { AuthnMulti, PublicUser } from "./impl.ts";
+import { WRITABLE_FIELDS } from "./inputs.ts";
 import type { AuthnMultiError } from "./shared.ts";
 
 export function str(value: unknown): string | undefined {
@@ -53,6 +55,70 @@ export async function createUser(
   const created = await authn.createUser({ username, password, roles }, check);
   if (isErr(created)) return ctx.fail(created.error);
   return ok(answerUser(ctx, { username, roles }, created.value));
+}
+
+function targetOf(ctx: Context, step: string): string {
+  const id = ctx.params.id;
+  if (id === undefined)
+    throw new Error(`${step}: no params.id (boot's dataflow check already proved this route always provides it)`);
+  return id;
+}
+
+/** Renames the account `params.id` or sets its roles, as the payload says. */
+export async function updateUser(
+  authn: AuthnMulti,
+  ctx: Context,
+  step: string,
+  options?: ChangeOptions,
+): Promise<Result<{ ctx: Context; user: PublicUser }, KestrelError>> {
+  const id = targetOf(ctx, step);
+  const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
+  if (refusal !== undefined) return ctx.fail(refusal);
+  const username = str(ctx.payload.username);
+  const roles = Array.isArray(ctx.payload.roles)
+    ? ctx.payload.roles.filter((r): r is string => typeof r === "string")
+    : undefined;
+  if (username === undefined && roles === undefined) return ctx.fail("VALIDATION", "username or roles is required");
+  const patch = { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) };
+  const updated = await authn.updateUser(
+    id,
+    patch,
+    async () => (await refusedChange(authn, ctx, id)) ?? refusedRoles(authn, ctx, roles ?? [], id),
+    options,
+  );
+  if (isErr(updated)) return ctx.fail(updated.error);
+  return ok({ ctx: answerUser(ctx, patch, updated.value), user: updated.value });
+}
+
+/** Activates or deactivates the account `params.id`; nobody deactivates their own. */
+export async function setActive(
+  authn: AuthnMulti,
+  ctx: Context,
+  step: string,
+  active: boolean,
+  options?: ChangeOptions,
+): Promise<Result<{ ctx: Context; user: PublicUser }, KestrelError>> {
+  const id = targetOf(ctx, step);
+  if (!active && ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot deactivate yourself");
+  const changed = await authn.setActive(id, active, () => refusedChange(authn, ctx, id), options);
+  if (isErr(changed)) return ctx.fail(changed.error);
+  return ok({ ctx: { ...ctx, result: { ok: true } }, user: changed.value });
+}
+
+/** `authn.updateUser`. */
+export function updateUserStep(authn: AuthnMulti) {
+  return async (ctx: Context) => {
+    const updated = await updateUser(authn, ctx, "authn.updateUser");
+    return isErr(updated) ? updated : ok(updated.value.ctx);
+  };
+}
+
+/** `authn.activateUser` and `authn.deactivateUser`. */
+export function setActiveStep(authn: AuthnMulti, active: boolean) {
+  return async (ctx: Context) => {
+    const changed = await setActive(authn, ctx, active ? "authn.activateUser" : "authn.deactivateUser", active);
+    return isErr(changed) ? changed : ok(changed.value.ctx);
+  };
 }
 
 export async function answerRead(

@@ -127,6 +127,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   "authn/multi authn.login": { ...CREDENTIALS, "$.code": "one-time code" },
   "authn/multi authn.planImport": ACCOUNT,
   "authn/multi authn.setPassword": { "$.password": "password" },
+  "authn/multi authn.updateImportedUser": ACCOUNT,
   "authn/multi authn.updateUser": ACCOUNT,
   "authn/multi authn.verifyUser:reassignTo": reassignTo("$.reassignTo"),
   "authn/multi authn.verifyUser:result.reassignTo": reassignTo("$.result.reassignTo"),

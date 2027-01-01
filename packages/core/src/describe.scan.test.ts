@@ -340,6 +340,7 @@ const CORRECTING_STEPS = [
   "authn-multi/createUser",
   "authn-multi/createUserWithRoles",
   "authn-multi/importUser",
+  "authn-multi/updateImportedUser",
   "authn-multi/updateUser",
   "bulk-default/start",
   "content-default/create",

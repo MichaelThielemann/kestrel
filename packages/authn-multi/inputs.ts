@@ -34,6 +34,9 @@ export const BEYOND_ROLES =
 export const NO_GRANTOR =
   "afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)";
 
+export const ANOTHER_STATE = "the user is in another state, or deleted (`details.reason` `account-changed`)";
+export const NO_EXPECTED_STATE = "no step before it wrote expectedAccountState, so nothing was changed";
+
 export const IMPORTED_USER_INPUT: JsonSchema = {
   type: "object",
   properties: { username: USERNAME, roles: ROLES, active: { type: "boolean" } },

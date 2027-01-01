@@ -26,6 +26,11 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
     kind: "waiver",
     reason: "params.id names the only user this step acts on; there is no second object to bind to.",
   },
+  [key("authn/multi", "updateImportedUser")]: {
+    kind: "waiver",
+    reason:
+      "params.id names the only user this step acts on, and expectedAccountState holds the write to the state of that very user.",
+  },
   [key("mfa/totp", "forget")]: {
     kind: "waiver",
     reason:

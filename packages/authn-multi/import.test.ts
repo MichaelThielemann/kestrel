@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, TriggerKind } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -303,5 +304,84 @@ describe("authn.planImport", () => {
       },
     );
     expect(res.status).toBe(400);
+  });
+});
+
+describe("the steps that change the stored account of an imported entry", () => {
+  const STEPS = ["authn.updateImportedUser", "authn.deactivateImportedUser", "authn.activateImportedUser"] as const;
+
+  async function changeAs(
+    step: (typeof STEPS)[number],
+    between: (instance: AuthnMulti, anna: PublicUser) => Promise<unknown> = async () => undefined,
+    held = true,
+  ) {
+    const instance = await setUp();
+    const anna = await created(instance, "anna", ["editor"]);
+    if (step === "authn.activateImportedUser") expectOk(await instance.setActive(anna.id, false));
+    const states: Array<string | undefined> = [];
+    const answer = await runPipeline(
+      definePipeline({
+        name: "changeUser",
+        steps: ["authn.planImport", "check.load", step, "check.see", step],
+      }),
+      {
+        trigger: { kind: "event", name: "transfer.test" },
+        params: { id: anna.id },
+        body: { username: "anna", roles: ["publisher"] },
+      },
+      {
+        modules: [{ module, instance }],
+        steps: {
+          "check.load": async (ctx: Context) => {
+            await between(instance, anna);
+            states.push(ctx.accountState);
+            return ok({ ...ctx, ...(held ? { expectedAccountState: ctx.accountState } : {}) });
+          },
+          "check.see": async (ctx: Context) => {
+            states.push(ctx.accountState);
+            return ok(ctx);
+          },
+        },
+        writes: { "check.load": ["expectedAccountState?"] },
+      },
+    );
+    return { answer, states, stored: expectOk(await instance.getUser(anna.id)) };
+  }
+
+  it.each([
+    [STEPS[0], { roles: ["publisher"], active: true }],
+    [STEPS[1], { roles: ["editor"], active: false }],
+    [STEPS[2], { roles: ["editor"], active: true }],
+  ])("%s changes it in the state the check compared, and not again in that state", async (step, left) => {
+    const { answer, states, stored } = await changeAs(step);
+    expect(stored).toMatchObject(left);
+    expect(states).toEqual([expect.any(String), expect.any(String)]);
+    expect(states[1]).not.toBe(states[0]);
+    expect(answer).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "account-changed" } });
+  });
+
+  it.each(STEPS)(
+    "%s leaves it alone when a role was taken away since, also where it would change nothing",
+    async (step) => {
+      const { answer, states, stored } = await changeAs(step, (instance, { id }) =>
+        instance.updateUser(id, { roles: [] }),
+      );
+      expect(answer).toMatchObject({ status: 409, details: { reason: "account-changed" } });
+      expect(states).toHaveLength(1);
+      expect(stored).toMatchObject({ roles: [], active: step !== "authn.activateImportedUser" });
+    },
+  );
+
+  it.each(STEPS)("%s says the same of an account that is gone", async (step) => {
+    const { answer, stored } = await changeAs(step, (instance, { id }) => instance.deleteUser(id));
+    expect(answer).toMatchObject({ status: 409, details: { reason: "account-changed" } });
+    expect(stored).toBeNull();
+  });
+
+  it.each(STEPS)("%s changes nothing without an expected state", async (step) => {
+    const { answer, states, stored } = await changeAs(step, undefined, false);
+    expect(answer).toMatchObject({ status: 500, code: "INTERNAL" });
+    expect(states).toHaveLength(1);
+    expect(stored).toMatchObject({ roles: ["editor"], active: step !== "authn.activateImportedUser" });
   });
 });

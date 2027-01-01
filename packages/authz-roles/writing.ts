@@ -30,6 +30,7 @@ const ITEM_WRITES: Readonly<Record<string, string>> = {
   "authn.createUser": "users",
   "authn.createUserWithRoles": "users",
   "authn.importUser": "users",
+  "authn.updateImportedUser": "users",
   "authn.updateUser": "users",
   "images.importFraming": "media",
   "images.setFraming": "media",
