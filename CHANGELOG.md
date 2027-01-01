@@ -3320,6 +3320,9 @@ section and later are checked against the rule reference.
   late after going back to 6.x.
 - `ops`: backups, restores and updates read past a generation with `abandoned.json`, also when its snapshot arrives
   later. When the replica holds nothing else, the message says so and what to do.
+  A restore or an update names the generation it places after every one in the replica, also one
+  whose snapshot the store may still finish, and refuses, naming it, when that one is stamped more than 30 s after the
+  store's time. `promotionName` takes the listing of the new `stableNames`.
 - `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
   marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
 - `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, no longer leave a backup

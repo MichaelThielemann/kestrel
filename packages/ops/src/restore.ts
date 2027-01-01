@@ -33,7 +33,7 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { emptyReplica, noGeneration, stableGenerations } from "./generations.ts";
+import { emptyReplica, noGeneration, stableGenerations, stableNames } from "./generations.ts";
 import {
   buildDatabase,
   buildPoint,
@@ -595,7 +595,7 @@ export async function transportClock(ctx: OpsContext): Promise<ServerClock | nul
   const clock = ctx.target.transport === "promote" ? await appClock(ctx) : null;
   if (clock !== null) {
     checkPromotable(await ctx.target.status(), clock.skewMs);
-    promotionName(await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
+    promotionName(await stableNames(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
   } else if (!ctx.target.installDatabase) throw noTransport(ctx);
   return clock;
 }

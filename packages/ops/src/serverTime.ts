@@ -4,7 +4,7 @@ import { fixedText } from "./redact.ts";
 import { Interrupted } from "./interrupt.ts";
 import { keys } from "./layout.ts";
 import type { Output } from "./output.ts";
-import { MAX_SKEW_MS, promotionName, stableGenerations, type PollOptions } from "./replica.ts";
+import { MAX_SKEW_MS, promotionName, stableNames, type PollOptions } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 
 /** The store's clock relative to this machine's. */
@@ -108,7 +108,7 @@ export async function checkClockForPromotion(
         hint: fixedText`set the clock of this machine, or run the command from one whose clock is within ${MAX_SKEW_MS / 1000} s of the store's`,
       },
     );
-  promotionName(await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
+  promotionName(await stableNames(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
   return clock;
 }
 

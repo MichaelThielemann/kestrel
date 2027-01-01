@@ -90,6 +90,7 @@ export {
   promotionName,
   sealOf,
   stableGenerations,
+  stableNames,
   type Acknowledgement,
   type Applied,
   type Generation,

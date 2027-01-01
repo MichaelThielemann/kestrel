@@ -24,19 +24,30 @@ import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
 import {
   defaultSleep,
   listGenerations,
+  MAX_SKEW_MS,
+  promotionName,
   SEGMENT,
-  stableGenerations,
+  stableNames,
   type Generation,
   type PollOptions,
 } from "./generations.ts";
 import { LocalDiskFull, messageOf, OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
-import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
+import { hex, jsonBytes, parseJsonOrNull, unstamp, type SealState } from "./layout.ts";
 import { integrityProblem, sha256, sha256File, vacuumInto } from "./sqlite.ts";
 import { StoreError, type ObjectInfo, type ObjectStore } from "./store.ts";
 import type { Target, TargetStatus } from "./target.ts";
 
-export { listGenerations, noGeneration, stableGenerations, type Generation, type PollOptions } from "./generations.ts";
+export {
+  listGenerations,
+  MAX_SKEW_MS,
+  noGeneration,
+  promotionName,
+  stableGenerations,
+  stableNames,
+  type Generation,
+  type PollOptions,
+} from "./generations.ts";
 
 /** Runs a call of an {@link ObjectStore} as a storage answer; a failure keeps the store's own words, or names `what` failed. */
 export async function storeResult<T>(what: string, run: () => Promise<T>): Promise<Result<T, BlobstoreError>> {
@@ -581,9 +592,6 @@ export interface Promoted {
   bytes: number;
 }
 
-/** The largest clock difference between this machine and the store that a promotion accepts. */
-export const MAX_SKEW_MS = 30_000;
-
 /** Throws unless the target is stopped with no running instance and `skewMs` is within {@link MAX_SKEW_MS}. */
 export function checkPromotable(status: TargetStatus, skewMs: number): void {
   if (status.state !== "stopped" || status.instances > 0)
@@ -599,27 +607,6 @@ export function checkPromotable(status: TargetStatus, skewMs: number): void {
       "clock",
       { hint: fixedText`set the clock of this machine, or run the command on another one` },
     );
-}
-
-/**
- * The name a promotion gives its generation: server time rounded up to the next whole second and at least one second
- * after the newest of `existing`. Refuses when the newest generation is stamped more than {@link MAX_SKEW_MS} after
- * `serverNow`, since the app could only start once the store's time passed the new name.
- */
-export function promotionName(existing: readonly Generation[], serverNow: number): { generation: string; at: number } {
-  const newest = existing.at(-1);
-  if (newest && newest.at - serverNow > MAX_SKEW_MS)
-    throw new OpsError(
-      `refusing to promote: generation ${newest.name} is stamped ${Math.round((newest.at - serverNow) / 1000)} s after the store's time (limit ${MAX_SKEW_MS / 1000} s); a runtime whose clock ran ahead wrote it, and a start would still take it for the newest state`,
-      1,
-      `gen/${newest.name}`,
-      {
-        hint: fixedText`correct the clock of the machine the app runs on, then wait until the store's time has passed ${literal(new Date(newest.at).toISOString())}`,
-      },
-    );
-  const floor = newest ? newest.at + 1000 : 0;
-  const at = Math.ceil(Math.max(serverNow, floor) / 1000) * 1000;
-  return { generation: stamp(at), at };
 }
 
 /** What `<prefix>replica.json` of a replica holds. */
@@ -711,7 +698,7 @@ export async function checkSiteMarker(store: ObjectStore, prefix: string, siteId
 export async function promote(input: PromoteInput): Promise<Promoted> {
   checkPromotable(await input.target.status(), input.skewMs);
   if (input.siteId !== undefined) await checkSiteMarker(input.store, input.prefix, input.siteId);
-  const existing = await stableGenerations(input.store, input.prefix, input.poll);
+  const existing = await stableNames(input.store, input.prefix, input.poll);
   const { generation, at } = promotionName(existing, input.serverNow());
   if (existing.some((g) => g.name.startsWith(generation)))
     throw new OpsError(
@@ -753,7 +740,7 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
     });
     const sleep = input.poll?.sleep ?? defaultSleep;
     for (let i = 0; ; i++) {
-      const gens = await stableGenerations(input.store, input.prefix, input.poll);
+      const gens = await stableNames(input.store, input.prefix, input.poll);
       if (gens.at(-1)?.name === generation && gens.at(-1)?.files["origin.json"] !== undefined) break;
       if (i >= (input.poll?.attempts ?? 30)) {
         const newest = gens.at(-1)?.name;

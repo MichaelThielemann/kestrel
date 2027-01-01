@@ -2,6 +2,7 @@ import { snapshotTime } from "@michaelthielemann/kestrel-replication-sqlite/impl
 import type { OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
+import { gaveUp } from "./generations.ts";
 import { unfinishedPlacements } from "./placements.ts";
 import {
   completeGeneration,
@@ -43,11 +44,10 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
   const unfinished = new Set(await unfinishedPlacements(ctx, gens));
   const eligible = gens.filter((g) => !unfinished.has(g.name));
-  const range =
-    eligible.length === 0
-      ? "holds no generation"
-      : `holds ${eligible.length} generation(s), from ${eligible[0]?.name ?? ""} (snapshot ${iso(snapshotTime(eligible[0]?.name ?? ""))}) to ${eligible.at(-1)?.name ?? ""}`;
-  let index: number;
+  const oldest = eligible[0];
+  if (oldest === undefined) throw await noGeneration(ctx.app, prefix, [...unfinished]);
+  const range = `holds ${eligible.length} generation(s), from ${oldest.name} (snapshot ${iso(snapshotTime(oldest.name))}) to ${eligible.at(-1)?.name ?? ""}`;
+  let chosen: Generation | undefined;
   if ("generation" in target) {
     if (unfinished.has(target.generation))
       throw new OpsError(
@@ -56,17 +56,19 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
         "--generation",
         { hint: fixedText`choose another generation of the replica` },
       );
-    index = eligible.findIndex((g) => g.name === target.generation);
-    if (index < 0)
+    chosen = eligible.find((g) => g.name === target.generation);
+    if (chosen === undefined)
       throw new OpsError(
-        `generation ${target.generation} is not under ${prefix}gen/ or has no snapshot; the replica ${range}`,
+        (await gaveUp(ctx.app, prefix, target.generation))
+          ? `generation ${target.generation} is one the app gave up after the upload of its snapshot ended without an answer (abandoned.json); the app went on in the generation before it, so a snapshot there lacks what was saved since; the replica ${range}`
+          : `generation ${target.generation} is not under ${prefix}gen/ or has no snapshot; the replica ${range}`,
         1,
         "--generation",
         { hint: fixedText`choose a generation of that range` },
       );
   } else {
-    index = eligible.map((g) => snapshotTime(g.name) <= target.at).lastIndexOf(true);
-    if (index < 0)
+    chosen = eligible.filter((g) => snapshotTime(g.name) <= target.at).at(-1);
+    if (chosen === undefined)
       throw new OpsError(
         `no generation under ${prefix}gen/ holds a snapshot taken at or before ${iso(target.at)}; the replica ${range} and reaches back as far as replication-sqlite's retentionSeconds keeps generations`,
         1,
@@ -74,8 +76,7 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
         { hint: fixedText`choose a later time, or a backup from before it` },
       );
   }
-  const chosen = eligible[index];
-  if (chosen === undefined) throw await noGeneration(ctx.app, prefix);
+  const index = eligible.indexOf(chosen);
   const listed =
     "at" in target
       ? await completeUntil(ctx.app, prefix, chosen, target.at, ctx.poll)

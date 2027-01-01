@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHarness, PREFIXES, type Harness } from "./harness.fixture.ts";
-import { jsonBytes, stamp } from "./layout.ts";
+import { jsonBytes, stamp, unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { listGenerations, stableGenerations } from "./replica.ts";
 
@@ -31,6 +31,19 @@ async function lateSnapshot(h: Harness): Promise<{ current: string; late: string
   return { current: newest.name, late };
 }
 
+async function onlyGivenUp(h: Harness, bucket: MemoryBucket): Promise<{ late: string }> {
+  const { late } = await lateSnapshot(h);
+  for (const key of [...bucket.objects.keys()])
+    if (key.startsWith(GEN) && !key.startsWith(`${GEN}${late}/`)) bucket.objects.delete(key);
+  return { late };
+}
+
+const nothingElse = (late: string): string =>
+  `the replica under ${PREFIXES.replica} has no generation but 1 whose snapshot the app gave up after an upload without an answer (abandoned.json), the newest ${late}, so there is no database to read`;
+
+const NOTHING_ELSE_HINT =
+  "\nhint: when the app runs, take a new snapshot there with replication.snapshot, which stores its whole database; without a running app, restore a backup\n";
+
 describe("a generation the app gave up whose snapshot arrives afterwards", { timeout: 30_000 }, () => {
   it("is not listed, so the generation before it stays the newest", async () => {
     await withReplica(async (h) => {
@@ -51,16 +64,55 @@ describe("a generation the app gave up whose snapshot arrives afterwards", { tim
     });
   });
 
-  it("is named as the reason when nothing else is there, with what to do", async () => {
-    await withReplica(async (h, bucket) => {
-      const { late } = await lateSnapshot(h);
-      for (const key of [...bucket.objects.keys()])
-        if (key.startsWith(GEN) && !key.startsWith(`${GEN}${late}/`)) bucket.objects.delete(key);
-      const refused = await h.run(["backup", "create", "--yes"]);
+  it("is refused as the target of a restore by its name, with the cause", async () => {
+    await withReplica(async (h) => {
+      const { current, late } = await lateSnapshot(h);
+      const refused = await h.run(["restore", "--generation", late, "--yes"]);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain(
-        `the replica under ${PREFIXES.replica} has no generation but 1 whose snapshot the app gave up after an upload without an answer (abandoned.json), the newest ${late}, so there is no database to read\nhint: when the app runs, take a new snapshot there with replication.snapshot, which stores its whole database; without a running app, restore a backup\n`,
+        `generation ${late} is one the app gave up after the upload of its snapshot ended without an answer (abandoned.json); the app went on in the generation before it, so a snapshot there lacks what was saved since; the replica holds 1 generation(s), from ${current} `,
       );
+      expect(refused.stderr).toContain("hint: choose a generation of that range\n");
+    });
+  });
+
+  it("does not stop a restore, which places its generation after it", async () => {
+    await withReplica(async (h) => {
+      const backup = await h.run(["backup", "create", "--yes", "--json"]);
+      expect(backup.code, backup.stderr).toBe(0);
+      h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
+      await h.app.sync();
+      const { late } = await lateSnapshot(h);
+      const answers = h.answers({ "access-changes": "accept" });
+      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", answers]);
+      expect(restored.code, restored.stderr).toBe(0);
+      const placed = (await listGenerations(h.store, PREFIXES.replica)).filter((g) => /^\d{8}T\d{6}Z$/.test(g.name));
+      expect(placed).toHaveLength(1);
+      expect((placed[0]?.name ?? "") > late).toBe(true);
+    });
+  });
+
+  it.each([
+    ["by time", (late: string) => ["--at", new Date(unstamp(late.slice(0, 16)) + 60_000).toISOString()]],
+    ["by name", (late: string) => ["--generation", late]],
+  ])("is named as the reason when nothing else is there to restore %s", async (_, target) => {
+    await withReplica(async (h, bucket) => {
+      const { late } = await onlyGivenUp(h, bucket);
+      const refused = await h.run(["restore", ...target(late), "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(nothingElse(late));
+      expect(refused.stderr).toContain(NOTHING_ELSE_HINT);
+      expect(refused.stderr).not.toContain("choose a");
+    });
+  });
+
+  it("is named as the reason when nothing else is there, with what to do", async () => {
+    await withReplica(async (h, bucket) => {
+      const { late } = await onlyGivenUp(h, bucket);
+      const refused = await h.run(["backup", "create", "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(nothingElse(late));
+      expect(refused.stderr).toContain(NOTHING_ELSE_HINT);
     });
   });
 });

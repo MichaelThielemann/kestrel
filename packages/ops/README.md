@@ -485,8 +485,8 @@ this machine's clock have reached the second after its name (see below).
 ### Restore from the replica
 `restore --at <time>` rebuilds the database the replica held at that time: the newest generation whose snapshot
 was taken at or before it, with its WAL segments up to the first one stamped after it. `restore --generation <name>`
-rebuilds a generation with every segment it holds. An unfinished placement of an earlier restore is never chosen;
-naming one with `--generation` is refused. A time before the snapshot of the oldest generation, a name the replica
+rebuilds a generation with every segment it holds. An unfinished placement of an earlier restore and a generation with
+`abandoned.json` are never chosen; naming one with `--generation` is refused. A time before the snapshot of the oldest generation, a name the replica
 does not hold, a segment number that stays missing in the listing among the segments up to the time (for
 `--generation`, anywhere in the generation), and a point that holds the data of another release than the one that
 runs end with exit 1 before the app stops, as does a replication runtime before 6, which this tool does not serve. A point's release is the one the newest generation an update placed at or before it brought:
@@ -532,7 +532,8 @@ absent, as are `noop`, `originalsRestored`, `newerOriginals` and `delivery`, whi
 
 ### Promotion
 A promoted generation is a `VACUUM INTO` copy without `-wal`, named `gen/<yyyymmddThhmmssZ>/snapshot.db` by
-the store's time rounded up to the next second and at least one second after the newest generation. That
+the store's time rounded up to the next second and at least one second after the newest generation, one without a
+snapshot or with `abandoned.json` included, since the store may still finish its snapshot. That
 plain time name is listed and restored by every replication runtime, which takes the newest generation by
 name. Its checksum `snapshot.db.sha256` is written before the snapshot. Next to it, written after the snapshot as
 the last file of the placement, `origin.json` (`{ kind,
@@ -551,7 +552,7 @@ replication runtime before 6, which writes no `applied.json`. The three files fo
 output.
 
 Promotion refuses unless the target is stopped with no running instance, when this machine's clock is more
-than 30 s off the store's, and when the newest generation is stamped more than 30 s after the store's time,
+than 30 s off the store's, and when the newest of these generations is stamped more than 30 s after the store's time,
 since the app could only start once the store's time passed the new name; the restore checks all three before it writes the `pre-restore` backup, so a
 refusal leaves the store as it was and starts the app again. The store's time comes from the `LastModified` of
 a probe object found by listing (`createS3Admin().serverTime`, the probe lies under `.kestrel-clock/` and is

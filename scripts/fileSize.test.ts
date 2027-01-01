@@ -34,7 +34,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/media-default/module.ts": 1268,
   "packages/mfa-totp/impl.ts": 668,
   "packages/ops/src/backup.ts": 878,
-  "packages/ops/src/replica.ts": 830,
+  "packages/ops/src/replica.ts": 817,
   "packages/ops/src/restore.ts": 918,
   "packages/ops/src/run.ts": 834,
   "packages/ops/src/update/cloudFoundryRun.fixture.ts": 659,

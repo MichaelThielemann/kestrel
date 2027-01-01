@@ -1,6 +1,6 @@
 import { OpsError } from "./errors.ts";
-import { unstamp } from "./layout.ts";
-import { fixedText } from "./redact.ts";
+import { stamp, unstamp } from "./layout.ts";
+import { fixedText, literal } from "./redact.ts";
 import type { ObjectInfo, ObjectStore } from "./store.ts";
 
 /** One replica generation as listed: its snapshot, its WAL segments and the side files next to them. */
@@ -77,19 +77,14 @@ export interface PollOptions {
 
 export const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Lists until `agree` consecutive listings show the same newest generation with the same files, and returns that listing. */
-export async function stableGenerations(
-  store: ObjectStore,
-  prefix: string,
-  options: PollOptions = {},
-): Promise<Generation[]> {
+async function settled(list: () => Promise<Generation[]>, prefix: string, options: PollOptions): Promise<Generation[]> {
   const agree = options.agree ?? 2;
   const attempts = options.attempts ?? 30;
   const sleep = options.sleep ?? defaultSleep;
   let last = "";
   let same = 0;
   for (let i = 0; i < attempts; i++) {
-    const gens = await listGenerations(store, prefix);
+    const gens = await list();
     const now = fingerprint(gens);
     same = now === last ? same + 1 : 1;
     last = now;
@@ -102,6 +97,62 @@ export async function stableGenerations(
     prefix,
     { hint: fixedText`run the command again; when it stays so, look for a second process that writes to this replica` },
   );
+}
+
+/** Lists until `agree` consecutive listings show the same newest generation with the same files, and returns that listing. */
+export function stableGenerations(
+  store: ObjectStore,
+  prefix: string,
+  options: PollOptions = {},
+): Promise<Generation[]> {
+  return settled(() => listGenerations(store, prefix), prefix, options);
+}
+
+/**
+ * Like {@link stableGenerations}, with every generation that any file under `prefix` names, also one without a snapshot
+ * or with `abandoned.json`: the store may still finish its snapshot, so a new generation is named after it. Not for
+ * choosing what to read.
+ */
+export function stableNames(store: ObjectStore, prefix: string, options: PollOptions = {}): Promise<Generation[]> {
+  return settled(() => namedGenerations(store, prefix), prefix, options);
+}
+
+/** The largest clock difference between this machine and the store that a promotion accepts. */
+export const MAX_SKEW_MS = 30_000;
+
+const aheadOfStore = (newest: Generation, serverNow: number): OpsError => {
+  const stamped = `is stamped ${Math.round((newest.at - serverNow) / 1000)} s after the store's time (limit ${MAX_SKEW_MS / 1000} s)`;
+  const passed = fixedText`correct the clock of the machine the app runs on, then wait until the store's time has passed ${literal(new Date(newest.at).toISOString())}`;
+  const readable = newest.snapshot !== null && !isGivenUp(newest);
+  const cause = readable
+    ? ` ${stamped}; a runtime whose clock ran ahead wrote it, and a start would still take it for the newest state`
+    : isGivenUp(newest)
+      ? `, whose snapshot the app gave up after an upload without an answer (abandoned.json), ${stamped}; 6.x does not know abandoned.json, so a start on it would take that snapshot, also one that arrives late, for the newest state`
+      : `, which holds no snapshot, ${stamped}; a start would take its snapshot, should an upload the store has not finished still arrive, for the newest state`;
+  return new OpsError(`refusing to promote: generation ${newest.name}${cause}`, 1, `gen/${newest.name}`, {
+    hint: readable
+      ? passed
+      : fixedText`${passed}; to promote before that, move every file of this generation out of gen/, which does not help when its snapshot arrives after that`,
+  });
+};
+
+/**
+ * The name a promotion gives its generation: server time rounded up to the next whole second and at least one second
+ * after the newest of `existing`, which is the listing of {@link stableNames}. Refuses when the newest generation is
+ * stamped more than {@link MAX_SKEW_MS} after `serverNow`, since the app could only start once the store's time passed
+ * the new name.
+ */
+export function promotionName(existing: readonly Generation[], serverNow: number): { generation: string; at: number } {
+  const newest = existing.at(-1);
+  if (newest && newest.at - serverNow > MAX_SKEW_MS) throw aheadOfStore(newest, serverNow);
+  const floor = newest ? newest.at + 1000 : 0;
+  const at = Math.ceil(Math.max(serverNow, floor) / 1000) * 1000;
+  return { generation: stamp(at), at };
+}
+
+/** Whether the app gave up the snapshot of generation `name` and left `abandoned.json` there. */
+export async function gaveUp(store: ObjectStore, prefix: string, name: string): Promise<boolean> {
+  return (await namedGenerations(store, prefix)).some((g) => g.name === name && isGivenUp(g));
 }
 
 /** What a replica prefix without a generation holds and what to do about it; `unfinished` names the unfinished placements there. */

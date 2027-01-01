@@ -186,6 +186,59 @@ describe("promote", () => {
     expect(bucket.writes.length).toBe(writes);
   });
 
+  const AHEAD = `20261114T120030Z-00019a8b5c2e${"0".repeat(32)}`;
+
+  it.each([
+    ["with a snapshot that arrived late", ["abandoned.json", "snapshot.db"]],
+    ["with its marker alone", ["abandoned.json"]],
+    ["with a checksum alone", ["snapshot.db.sha256"]],
+  ])("sorts after a generation the store may still finish, %s", async (_, files) => {
+    const bucket = new MemoryBucket("late");
+    const store = memoryStore(bucket);
+    await store.put(`database/gen/20261114T115959Z/snapshot.db`, new Uint8Array([1]));
+    for (const file of files) await store.put(`database/gen/${AHEAD}/${file}`, new Uint8Array([1]));
+    const promoted = await promote(input(bucket));
+    expect(promoted.generation).toBe("20261114T120031Z");
+    await store.put(`database/gen/${AHEAD}/snapshot.db`, new Uint8Array([1]));
+    const snapshots = [...bucket.objects.keys()].filter((k) => k.endsWith("/snapshot.db")).sort();
+    expect(snapshots.at(-1)).toBe(`database/gen/${promoted.generation}/snapshot.db`);
+  });
+
+  it("fails when a generation the app gave up sorts after the placed one", async () => {
+    const bucket = new MemoryBucket("late-marker");
+    const store = memoryStore(bucket);
+    const beforePlace = async (): Promise<void> => {
+      await store.put(`database/gen/${AHEAD}/abandoned.json`, new Uint8Array([1]));
+    };
+    await expect(promote(input(bucket, { beforePlace, poll: { ...fast, attempts: 3 } }))).rejects.toThrow(
+      `promoted generation 20261114T120001Z is not the newest in the listing, where ${AHEAD} follows it`,
+    );
+  });
+
+  it.each([
+    [
+      "the app gave up",
+      ["abandoned.json", "snapshot.db"],
+      "whose snapshot the app gave up after an upload without an answer (abandoned.json), is stamped 600 s after the store's time (limit 30 s); 6.x does not know abandoned.json, so a start on it would take that snapshot, also one that arrives late, for the newest state",
+    ],
+    [
+      "that holds no snapshot",
+      ["snapshot.db.sha256"],
+      "which holds no snapshot, is stamped 600 s after the store's time (limit 30 s); a start would take its snapshot, should an upload the store has not finished still arrive, for the newest state",
+    ],
+  ])("refuses a generation %s far ahead of the store's time, with the cause and a way out", async (_, files, cause) => {
+    const bucket = new MemoryBucket("late-future");
+    const store = memoryStore(bucket);
+    await store.put(`database/gen/20261114T115959Z/snapshot.db`, new Uint8Array([1]));
+    for (const file of files) await store.put(`database/gen/20261114T121000Z/${file}`, new Uint8Array([1]));
+    const writes = bucket.writes.length;
+    await expect(promote(input(bucket))).rejects.toMatchObject({
+      message: `refusing to promote: generation 20261114T121000Z, ${cause}`,
+      hint: "correct the clock of the machine the app runs on, then wait until the store's time has passed 2026-11-14T12:10:00.000Z; to promote before that, move every file of this generation out of gen/, which does not help when its snapshot arrives after that",
+    });
+    expect(bucket.writes.length).toBe(writes);
+  });
+
   it("uploads a single file without -wal that reads back with the same hash and passes integrity_check", async () => {
     const bucket = new MemoryBucket("g");
     const promoted = await promote(input(bucket));
