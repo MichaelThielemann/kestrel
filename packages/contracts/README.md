@@ -40,8 +40,9 @@ the calls of the operation, repeats it in a world of its own for each call and k
 what is wrong with the stored state, at once as well when the operation reported success. A `late` call lands once before
 the repair, and once between two repairs. An operation that throws is a finding, unless `throws: "reported"` says that this
 is how it reports a failure. `findings` are answered, not thrown, `describeFindings` prints them for an assertion, and a walk
-that cannot judge throws: the operation fails or leaves a wrong state by itself, makes no call, or makes other calls in
-another world. Neither module imports a test runner.
+that cannot judge throws: the operation fails or leaves a wrong state by itself, makes no call, `only` names none of its
+calls, or the call to fail has another store or method in the next world. Calls made after the operation answered are
+neither counted nor failed. Neither module imports a test runner.
 `testing/fakeWorkflow` is an in-memory `workflow@1` over a given `content@1` and set of definitions, without
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.

@@ -182,11 +182,29 @@ describe("walkFailures", () => {
     expect([report.runs, open]).toEqual([1, 2]);
   });
 
+  it("only counts the calls when no kind is given", async () => {
+    const { calls, runs } = await walkFailures(over(fileThenRow, sweep, { kinds: [] }));
+    expect([calls.length, runs]).toEqual([3, 0]);
+  });
+
   it("judges nothing when the walk itself is at fault", async () => {
     await expect(walkFailures(over(async () => FAILED, nothing))).rejects.toThrow(/fails although no call fails/);
     await expect(walkFailures(over(nothing, nothing))).rejects.toThrow(/makes no counted call/);
     let runs = 0;
     const shrinking: Operation = async ({ blobs }) => ((runs += 1) === 1 ? blobs.list("") : ok());
     await expect(walkFailures(over(shrinking, nothing))).rejects.toThrow(/did not reach call 1/);
+    await expect(walkFailures(over(fileThenRow, sweep, { only: () => false }))).rejects.toThrow(/no call is failed/);
+  });
+
+  it("judges nothing when the call to fail is another one than was counted", async () => {
+    let runs = 0;
+    const changing: Operation = async ({ db, blobs }) => {
+      if ((runs += 1) === 1) return db.findOne<File>("files", { id: ID });
+      for (const key of ["a", "b", "c"]) await blobs.put(key, DATA);
+      return ok();
+    };
+    await expect(walkFailures(over(changing, nothing, { problems: async () => [] }))).rejects.toThrow(
+      /call 1 is persistence\.findOne when nothing fails and blobstore\.put in the run that fails it/,
+    );
   });
 });

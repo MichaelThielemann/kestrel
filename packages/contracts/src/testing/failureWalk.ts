@@ -7,13 +7,16 @@ export interface Reported {
 
 /** An operation, its repair and what must hold afterwards, for {@link walkFailures}. */
 export interface FailureWalk<W> {
-  /** The kinds to walk, in this order; all four by default. */
+  /** The kinds to walk, in this order; all four by default. An empty list only counts the calls. */
   kinds?: readonly FaultKind[];
-  /** The calls to fail; all of them by default. */
+  /** The calls to fail; all of them by default. The walk throws when this leaves none. */
   only?: (call: StoreCall, kind: FaultKind) => boolean;
   /** Builds a world of its own for each run, on stores wrapped by `faults`. Its calls are not counted, and none fails. */
   setUp: (faults: StoreFaults) => Promise<W>;
-  /** The operation under test. It makes the same calls in the same order in each world. */
+  /**
+   * The operation under test. It makes the same calls in the same order in each world. A call it leaves running and that
+   * comes after its answer is neither counted nor failed, so it waits for its background work before it answers.
+   */
   operation: (world: W) => Promise<Reported>;
   /**
    * `"reported"` takes an operation that throws for one that reports a failure, for a start, which has no other way to
@@ -106,6 +109,7 @@ async function failAt<W>(
   walk: FailureWalk<W>,
   kind: FaultKind,
   at: number,
+  counted: StoreCall,
   landing: "before the repair" | "after the repair",
 ): Promise<WalkFinding[]> {
   return inWorld(walk, async (world, faults) => {
@@ -115,6 +119,10 @@ async function failAt<W>(
     if (call === undefined)
       throw new Error(
         `failureWalk: the operation ended after ${faults.calls.length} calls and did not reach call ${at}; it must make the same calls in each world`,
+      );
+    if (call.store !== counted.store || call.method !== counted.method)
+      throw new Error(
+        `failureWalk: call ${at} is ${counted.store}.${counted.method} when nothing fails and ${call.store}.${call.method} in the run that fails it; the operation must make the same calls in each world`,
       );
     const found: WalkFinding[] = [];
     const note = (when: WalkFinding["when"], problems: readonly string[]): void => {
@@ -140,23 +148,27 @@ async function failAt<W>(
  * does is left out.
  *
  * Findings are answered, not thrown, so a test can tell known ones from others. It throws when the walk itself is at fault:
- * the operation or its repair leaves a wrong state although no call fails, no call is counted, or a run makes other calls.
+ * the operation or its repair leaves a wrong state although no call fails, no call is counted or none is failed, or the call
+ * to fail is missing in a run or is one of another store or method.
  */
 export async function walkFailures<W>(walk: FailureWalk<W>): Promise<WalkReport> {
   const calls = await callsOf(walk);
   const findings: WalkFinding[] = [];
   let runs = 0;
-  for (const kind of walk.kinds ?? (["refused", "kept", "dead", "late"] as const))
+  const kinds = walk.kinds ?? (["refused", "kept", "dead", "late"] as const);
+  for (const kind of kinds)
     for (const [index, call] of calls.entries()) {
       if (!isDistinctFault(call, kind) || walk.only?.(call, kind) === false) continue;
       runs += 1;
       const at = index + 1;
-      findings.push(...(await failAt(walk, kind, at, "before the repair")));
+      findings.push(...(await failAt(walk, kind, at, call, "before the repair")));
       if (kind !== "late") continue;
       runs += 1;
-      for (const found of await failAt(walk, kind, at, "after the repair"))
+      for (const found of await failAt(walk, kind, at, call, "after the repair"))
         if (found.when === "landed") findings.push(found);
     }
+  if (kinds.length > 0 && runs === 0)
+    throw new Error("failureWalk: no call is failed; only and kinds leave out every call the operation makes");
   return { calls, runs, findings };
 }
 
