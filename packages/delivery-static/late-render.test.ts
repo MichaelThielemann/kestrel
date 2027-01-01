@@ -888,7 +888,7 @@ describe("a page that leaves a path another status row still names", () => {
     };
     const publishing = s.delivery.publish("pages", listed);
     await uploading.reached;
-    expect(s.text(FILE)).toContain(OLD);
+    expect(s.text(FILE)).toBe("");
     for (const run of ["exportSearchIndex", "exportLlmsFull"] as const) expectOk(await s.delivery[run]());
     for (const file of EVERYWHERE.slice(2)) expect(s.text(file), file).not.toContain(OLD);
     uploading.open();

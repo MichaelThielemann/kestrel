@@ -276,6 +276,8 @@ export function createUndelivered(rt: Runtime) {
           locale: row.locale,
         })(await rt.depsets.retireSet(before.depSet, false));
     }
+    const uploads = await rt.lateuploads.settleUploadsOf({ type, docId: id });
+    if (isErr(uploads)) failed ??= uploads.error;
     return failed === null ? ok(gone.filter(({ before }) => before !== null).length) : err(failed);
   };
 

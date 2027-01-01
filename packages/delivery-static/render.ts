@@ -273,7 +273,10 @@ export function createRender(rt: Runtime) {
           return ok({ ended: { status: toPublic(created.value), failure: null } });
         continue;
       }
-      if (view.value === null) return ok({ ended: { status: null, failure: null } });
+      if (view.value === null) {
+        const left = await rt.retries.finishWithdrawal(row);
+        return isErr(left) ? left : ok({ ended: { status: left.value, failure: null } });
+      }
       const masked = await maskEarlierError(row);
       if (isErr(masked)) return masked;
       const reopened = await db.updateMany<StatusRow>(
@@ -346,7 +349,7 @@ export function createRender(rt: Runtime) {
       reads: ObservedRead[],
       cause?: KestrelError,
     ): Promise<Result<RenderOutcome, DeliveryError>> => {
-      const replaced = keptPath === null ? ok(false) : await rt.servedat.isReplaced(before);
+      const replaced = keptPath === null ? ok(false) : await rt.servedat.isReplaced(before, work.hashes ?? {});
       if (isErr(replaced)) return replaced;
       const outcome = await rt.commit.commit(
         flight,
@@ -450,7 +453,7 @@ export function createRender(rt: Runtime) {
           uploadedAssets.add(assetKey);
         }
       }
-      const noted = await rt.removal.noteUpload(renderId, upload);
+      const noted = await rt.lateuploads.noteUpload(renderId, upload);
       if (isErr(noted)) return failed(failureOf(noted.error), { renderPath: null, written: {} }, reads, noted.error);
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);

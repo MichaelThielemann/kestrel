@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
-import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { customFailure, err, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
@@ -103,22 +103,27 @@ function stoppable(db: Persistence, blobs: Blobstore) {
   };
 }
 
-async function setUp() {
+async function setUp(options: { shared?: boolean } = {}) {
+  const flags = { renderFails: false, refuses: false };
   const clock = { offset: 0 };
   const now = (): number => Date.now() + clock.offset;
   const db = createFakePersistence();
   const blobs = createFakeBlobstore();
+  const removeBlob = blobs.remove.bind(blobs);
+  blobs.remove = async (key) => (flags.refuses ? Promise.reject(new Error("store down")) : removeBlob(key));
   const content = await createContentDefault(model, db, now);
   const jobs: OutputTarget[] = [];
   const renderer: Renderer = {
     formats: () => ["html"],
     render: async ({ document }) =>
-      ok({
-        kind: "rendered",
-        data: `<main>${String(document.title)}</main>`,
-        contentType: "text/html",
-        extension: "html",
-      }),
+      flags.renderFails
+        ? err(customFailure("RENDER_FAILED", 502, "no"))
+        : ok({
+            kind: "rendered",
+            data: `<main>${String(document.title)}</main>`,
+            contentType: "text/html",
+            extension: "html",
+          }),
   };
   const start = async (types: string[] = ["pages"]) => {
     const stores = stoppable(db, blobs);
@@ -136,6 +141,7 @@ async function setUp() {
         renderer,
         blobs: stores.blobs,
         db: stores.db,
+        sharedStore: options.shared === true,
         logger: silentLogger,
         events: {
           async emit(name, data) {
@@ -184,7 +190,31 @@ async function setUp() {
     expectOk(await content.update("pages", id, { status: "draft" }));
     await publish(by, id);
   };
-  return { db, blobs, content, jobs, start, create, file, row, work, recover, remove, restore, publish, withdraw };
+  const files = async (): Promise<Record<string, string | null>> => {
+    const pages = expectOk(await blobs.list("site/")).filter(({ key }) => key.endsWith("index.html"));
+    return Object.fromEntries(await Promise.all(pages.map(async ({ key }) => [key, await file(key)] as const)));
+  };
+  const rename = async (id: string, slug: string): Promise<void> =>
+    void expectOk(await content.update("pages", id, { slug }));
+  return {
+    flags,
+    files,
+    rename,
+    db,
+    blobs,
+    content,
+    jobs,
+    start,
+    create,
+    file,
+    row,
+    work,
+    recover,
+    remove,
+    restore,
+    publish,
+    withdraw,
+  };
 }
 
 type Site = Awaited<ReturnType<typeof setUp>>;
@@ -451,5 +481,201 @@ describe("delivery/static: a page whose status other writes change every time in
     s.change("live");
     expect(expectOk(await s.delivery.publishAll("pages"))).toEqual({ documents: 2, live: 1, errors: 1, withheld: 0 });
     expect(await s.file("site/other/index.html")).toBe("<main>Other</main>");
+  });
+});
+
+describe("delivery/static: a page whose file another page's render replaced", () => {
+  const AT_B = { "site/b/index.html": "<main>Successor</main>" };
+
+  async function replaced(options: { shared?: boolean } = {}) {
+    const s = await setUp(options);
+    const first = await s.start();
+    const second = await s.start();
+    const page = await s.create("Page");
+    await s.publish(first.delivery, page);
+    const upload = first.stores.arm({ call: "put", moment: "before the call" });
+    const late = first.delivery.publish("pages", page);
+    await upload.stopped;
+    await s.remove(second.delivery, page);
+    const successor = await s.create("Successor");
+    await s.publish(second.delivery, successor);
+    const land = async (): Promise<void> => {
+      upload.resume();
+      expectOk(await late);
+    };
+    return { ...s, by: second.delivery, successor, land, late, upload, stores: first.stores };
+  }
+
+  it.each([false, true])(
+    "takes that content with it when it moves before it is rendered again (shared store: %s)",
+    async (shared) => {
+      const s = await replaced({ shared });
+      await s.land();
+      expect(await s.file()).toBe(PAGE);
+      await s.rename(s.successor, "b");
+      await s.publish(s.by, s.successor);
+      expect(await s.files()).toEqual(AT_B);
+    },
+  );
+
+  it.each([false, true])("leaves nothing when its own move was under way (shared store: %s)", async (shared) => {
+    const run = async (at: Stop | null) => {
+      const s = await replaced({ shared });
+      await s.rename(s.successor, "b");
+      const third = await s.start();
+      const moving = third.stores.arm(at);
+      const move = third.delivery.publish("pages", s.successor);
+      await Promise.race([move, moving.stopped]);
+      const calls = third.stores.calls();
+      await s.land();
+      moving.resume();
+      expectOk(await move);
+      await s.work(s.by);
+      const stored = JSON.stringify(await s.files());
+      return { calls, wrong: stored === JSON.stringify(AT_B) ? [] : [stored] };
+    };
+    expect(await everyStop(run)).toEqual([]);
+  });
+
+  it("takes that content with it when it moves at any moment before the late render ends", async () => {
+    const run = async (at: Stop | null) => {
+      const s = await replaced();
+      const gate = s.stores.arm(at);
+      s.upload.resume();
+      await Promise.race([s.late, gate.stopped]);
+      const calls = s.stores.calls();
+      await s.rename(s.successor, "b");
+      await s.publish(s.by, s.successor);
+      gate.resume();
+      expectOk(await s.late);
+      await s.work(s.by);
+      const stored = JSON.stringify(await s.files());
+      return { calls, wrong: stored === JSON.stringify(AT_B) ? [] : [stored] };
+    };
+    expect(await everyStop(run)).toEqual([]);
+  });
+
+  it("goes offline when its next render fails, and comes back with the one after", async () => {
+    const s = await replaced();
+    await s.land();
+    s.flags.renderFails = true;
+    expect(expectOk(await s.by.publish("pages", s.successor))).toMatchObject([{ state: "error", path: null }]);
+    expect(await s.files()).toEqual({});
+    s.flags.renderFails = false;
+    await s.publish(s.by, s.successor);
+    expect(await s.file()).toBe("<main>Successor</main>");
+  });
+
+  it.each(["knows", "does not know"])(
+    "takes that content with it when it moves after the other page was deleted, whose row %s what its files held",
+    async (knows) => {
+      const s = await setUp();
+      const first = await s.start();
+      const second = await s.start();
+      const page = await s.create("Page");
+      await s.publish(first.delivery, page);
+      const upload = first.stores.arm({ call: "put", moment: "before the call" });
+      const late = first.delivery.publish("pages", page);
+      await upload.stopped;
+      await s.rename(page, "c");
+      const successor = await s.create("Successor");
+      await s.publish(second.delivery, successor);
+      upload.resume();
+      expectOk(await late);
+      expect(await s.file()).toBe(PAGE);
+      if (knows !== "knows")
+        expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: page }, { writtenHashes: null }));
+      await s.remove(second.delivery, page);
+      await s.rename(successor, "b");
+      await s.publish(second.delivery, successor);
+      await s.work(second.delivery);
+      await s.recover(second.delivery, 4);
+      expect(await s.files()).toEqual(AT_B);
+    },
+  );
+
+  it("leaves nothing at its old address when an older render of its own ended after a newer one", async () => {
+    const s = await setUp();
+    const first = await s.start();
+    const second = await s.start();
+    const page = await s.create("Page");
+    await s.publish(first.delivery, page);
+    const upload = first.stores.arm({ call: "put", moment: "before the call" });
+    const late = first.delivery.publish("pages", page);
+    await upload.stopped;
+    expectOk(await s.content.update("pages", page, { title: "Edited" }));
+    await s.publish(second.delivery, page);
+    upload.resume();
+    expectOk(await late);
+    await s.rename(page, "b");
+    await s.publish(second.delivery, page);
+    await s.work(second.delivery);
+    await s.recover(second.delivery, 4);
+    expect(await s.files()).toEqual({ "site/b/index.html": "<main>Edited</main>" });
+    await s.remove(second.delivery, page);
+    expect(await s.files()).toEqual({});
+  });
+
+  it("does not keep that content for a moved page whose row does not know what its files held", async () => {
+    const s = await replaced();
+    await s.rename(s.successor, "b");
+    await s.publish(s.by, s.successor);
+    const moved = await s.row(s.successor);
+    const waiting = (moved?.pendingRemoval ?? []).map(({ path, keys, own, notBefore }) => ({
+      path,
+      keys,
+      own,
+      notBefore,
+    }));
+    expect(waiting).toHaveLength(1);
+    expectOk(await s.db.updateMany(STATUS, { docId: s.successor }, { pendingRemoval: waiting }));
+    await s.land();
+    expect(await s.files()).toEqual(AT_B);
+  });
+});
+
+describe.each(Object.keys(WITHDRAWALS))("delivery/static: %s while a render hangs after its upload", (withdrawal) => {
+  it.each([...Object.keys(RENDERS), "a render at a new address"])(
+    "has the page offline once it succeeds, with %s",
+    async (render) => {
+      const run = async (at: Stop | null) => {
+        const s = await setUp();
+        const first = await s.start();
+        const second = await s.start();
+        const id = await s.create("Page");
+        if (render in RENDERS) await RENDERS[render]!(s, first.delivery, id);
+        else {
+          await s.publish(first.delivery, id);
+          await s.rename(id, "b");
+        }
+        const gate = first.stores.arm(at);
+        const late = first.delivery.publish("pages", id);
+        await Promise.race([late, gate.stopped]);
+        const calls = first.stores.calls();
+        await WITHDRAWALS[withdrawal]!(s, second.delivery, id);
+        const stored = Object.keys(await s.files());
+        gate.resume();
+        expectOk(await late);
+        return { calls, wrong: [...stored, ...Object.keys(await s.files())] };
+      };
+      expect(await everyStop(run)).toEqual([]);
+    },
+  );
+});
+
+describe("delivery/static: a deleted page whose file the store refused to delete", () => {
+  it("is taken offline when it is restored as a draft and published", async () => {
+    const s = await setUp();
+    const { delivery } = await s.start();
+    const id = await s.create("Page");
+    await s.publish(delivery, id);
+    s.flags.refuses = true;
+    await s.remove(delivery, id);
+    await s.restore(id);
+    expectOk(await s.content.update("pages", id, { status: "draft" }));
+    expect(expectOk(await delivery.publish("pages", id))).toMatchObject([{ state: "error", path: "/a" }]);
+    s.flags.refuses = false;
+    expect(expectOk(await delivery.publish("pages", id))).toEqual([]);
+    expect(await s.files()).toEqual({});
   });
 });

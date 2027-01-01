@@ -20,6 +20,7 @@ import { createDependents } from "./dependents.ts";
 import { createDepsets } from "./depsets.ts";
 import { createExportfiles } from "./exportfiles.ts";
 import { createFoundFiles } from "./foundfiles.ts";
+import { createLateUploads } from "./lateuploads.ts";
 import { createMarking } from "./marking.ts";
 import { createMediaChanges } from "./mediachanges.ts";
 import { createOrphans } from "./orphans.ts";
@@ -139,6 +140,7 @@ export class Runtime {
   readonly base: ReturnType<typeof createBase>;
   readonly servedat: ReturnType<typeof createServedAt>;
   readonly removal: ReturnType<typeof createRemoval>;
+  readonly lateuploads: ReturnType<typeof createLateUploads>;
   readonly retries: ReturnType<typeof createRetries>;
   readonly failures: ReturnType<typeof createFailures>;
   readonly depsets: ReturnType<typeof createDepsets>;
@@ -164,6 +166,7 @@ export class Runtime {
     this.base = createBase(this);
     this.servedat = createServedAt(this);
     this.removal = createRemoval(this);
+    this.lateuploads = createLateUploads(this);
     this.retries = createRetries(this);
     this.failures = createFailures(this);
     this.depsets = createDepsets(this);

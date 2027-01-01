@@ -3428,6 +3428,16 @@ section and later are checked against the rule reference.
   fails five times it answers 503 with `details.reason` `output-contended`, which `PUBLISH_REASONS` lists. Affected:
   up to 6.1.0. Pages that came back this way go offline once `delivery.checkBuild` sees a new build, or with
   `delivery.markAll`. See "Concurrent renders, unpublish, crashes" in the README.
+- `delivery-static`: the content of a deleted page no longer stays at its old address when a render of it ended late and replaced
+  the file of the page that had taken the address, and that page then moved before it was rendered again. The file stayed
+  for good, and no status row named it. The same happened to a page that moved after an older render of its own had ended
+  after a newer one. When the page that took the address fails to render instead, it goes offline until a render succeeds,
+  where it showed the content of the deleted page. Affected: up to 6.1.0. `delivery-static` warns of files that were left this
+  way with the code `orphaned-files`; delete them.
+- `delivery-static`: deleting a page or setting it to draft also removes the files of a render that is still under way and has
+  stored them already, such as the first one. They stayed online until that render ended.
+- `delivery-static`: `delivery.publish` of an unpublished page whose files the store had refused to delete tries the deletion
+  again and answers what is still online. It answered success and left the files to the recovery pass.
 - `blobstore-s3`: `remove` answers `Ok` when the store says the key does not exist, as the contract asks; it threw for a
   store that answers `NoSuchKey`.
 - `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.

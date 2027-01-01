@@ -48,6 +48,7 @@ export function createCommit(rt: Runtime) {
 
   const keptFor = (entry: PendingRemoval, before: StatusRow, notBefore: number): PendingRemoval => {
     const hashes = hashesOf(before);
+    if (entry.keys.some((key) => hashes?.[key]?.length === 0)) return entry;
     const known = entry.keys.flatMap((key) =>
       hashes?.[key]?.length === 1 ? [[key, hashes[key][0] ?? ""] as const] : [],
     );
@@ -70,7 +71,7 @@ export function createCommit(rt: Runtime) {
   ): Promise<Result<RenderOutcome, DeliveryError>> => {
     const note: RenderNote = { id: renderId, stored: work.upload !== undefined, settled: true };
     const outcome = await write(flight, output, before, renderId, target, work, note);
-    if (note.stored && note.settled && !isErr(outcome)) await rt.removal.dropUpload(renderId);
+    if (note.stored && note.settled && !isErr(outcome)) await rt.lateuploads.dropUpload(renderId);
     return outcome;
   };
 
@@ -345,6 +346,8 @@ export function createCommit(rt: Runtime) {
         rt.datafiles.servedAt(target),
       );
       if (removeAt !== null) state.loop?.wake();
+      const uploads = target.state === "draft" ? await rt.lateuploads.settleUploadsOf(output) : ok();
+      if (isErr(uploads)) return uploads;
       const after = await db.findOne<StatusRow>(STATUS, { id: ownId });
       if (isErr(after)) return err(dbFailure(after.error));
       await rt.servedat.settle(output, before, after.value, note);
@@ -355,15 +358,14 @@ export function createCommit(rt: Runtime) {
     if (isErr(after)) return after;
     const current = after.value;
     const stillServed = current !== null && (current.state === "live" || current.state === "error");
-    if (
-      Object.keys(work.written).length > 0 &&
-      work.renderPath !== null &&
-      !(stillServed && current.path === work.renderPath)
-    ) {
+    if (Object.keys(work.written).length > 0 && work.renderPath !== null) {
       const settled: Result<unknown, DeliveryError> =
         work.upload === undefined
           ? ok()
-          : await rt.removal.settleUpload({ ...work.upload, keys: Object.values(work.written) });
+          : await rt.lateuploads.settleUpload(
+              { ...work.upload, keys: Object.values(work.written) },
+              { marksOwn: false },
+            );
       if (isErr(settled)) {
         note.settled = false;
         logger.error(

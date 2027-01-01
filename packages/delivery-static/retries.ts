@@ -8,6 +8,7 @@ import {
   dueOf,
   filesPathOf,
   isRemovalMark,
+  isStoreFailure,
   isWithdrawn,
   pendingOf,
   refusedText,
@@ -17,7 +18,7 @@ import {
 import { storageCauseOf, type DeliveryReason } from "./reasons.ts";
 import type { RefusedRemoval } from "./removal.ts";
 import type { Runtime } from "./runtime.ts";
-import type { DeliveryError, PendingRemoval, RenderUpload, StatusRow } from "./types.ts";
+import type { DeliveryError, PendingRemoval, PublishStatus, RenderUpload, StatusRow } from "./types.ts";
 
 /** A row stored for an output that has none any more, so that a render still under way loses against it. */
 export function tombstoneOf(output: OutputRef, at: number): Omit<StatusRow, "createdAt"> {
@@ -58,7 +59,7 @@ export type Settled = { error: DeliveryError; left: PendingRemoval[] } | null;
 /** Removes the files outputs left, records what the store refused as a failure of the output, and tries it again. */
 export function createRetries(rt: Runtime) {
   const { config, db, logger, now, claimTtlMs, startedAt, dependencies, deliveredTypes, state } = rt.env;
-  const { dbFailure, attemptsOf, backoffMs, pagedRows, readRow } = rt.base;
+  const { dbFailure, attemptsOf, backoffMs, pagedRows, readRow, toPublic } = rt.base;
 
   const abandonedBefore = (at: number): number => Math.max(at - claimTtlMs, startedAt - 1);
 
@@ -204,6 +205,19 @@ export function createRetries(rt: Runtime) {
     return settled;
   };
 
+  const finishWithdrawal = async (row: StatusRow): Promise<Result<PublishStatus | null, DeliveryError>> => {
+    if (row.path !== null || pendingOf(row) !== null) {
+      const settled = await retry(row);
+      if (isErr(settled)) return settled;
+      if (settled.value !== null && !isStoreFailure(settled.value.error)) return err(settled.value.error);
+    }
+    const uploads = await rt.lateuploads.settleUploadsOf(row);
+    if (isErr(uploads)) return uploads;
+    const after = await readRow(row.type, row.docId, row.locale);
+    if (isErr(after)) return after;
+    return ok(after.value === null || pendingOf(after.value) === null ? null : toPublic(after.value));
+  };
+
   const resumeRowRemovals = async (at: number): Promise<Result<void, DeliveryError>> => {
     const givenUp: Array<OutputRef & { path: string }> = [];
     let untried = 0;
@@ -271,7 +285,7 @@ export function createRetries(rt: Runtime) {
     const waited = await resumeWaited(at);
     if (isErr(waited)) return waited;
     const rows = await resumeRowRemovals(at);
-    return isErr(rows) ? rows : rt.removal.resumeLostRenders(at);
+    return isErr(rows) ? rows : rt.lateuploads.resumeLostRenders(at);
   };
 
   const sweepTombstones = async (at: number): Promise<Result<number, DeliveryError>> => {
@@ -385,6 +399,7 @@ export function createRetries(rt: Runtime) {
     logRefused,
     settle,
     retry,
+    finishWithdrawal,
     resumePending,
     sweepTombstones,
     rearm,

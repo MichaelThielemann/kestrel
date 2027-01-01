@@ -1019,7 +1019,7 @@ render abandoned at the timeout is never written, but keeps its memory until it 
 older render never overwrites a newer write. A render that loses marks its output again whenever that output is still
 `live` or `error`, so the newer write is always followed by a render of the current content.
 
-A page that was withdrawn stays offline, however long a render that read it before takes to end. A render stores a status
+A render that read a page before it was withdrawn never stores it as `live` afterwards, however long it takes. A render stores a status
 row before it reads the document: an output without a row gets one, and a `deleted` row becomes a `draft`. So a document
 is removed or set to draft either before the render reads it, and the render finds nothing to deliver, or after the row
 was stored, and the withdrawal raises the `version` the render compares. A render only ever updates the row it began
@@ -1028,6 +1028,12 @@ row. The `version` of a new row starts at a random number, so a row stored for t
 restore, never has the one an old render compares. Until its first render ends, `delivery.readStatus` leaves such a row
 out. A page that is restored gets a row that is no longer `deleted`, which the removal of old `deleted` rows leaves
 alone, so its render is stored.
+
+The withdrawal also removes the files such a render has already stored, which it finds in the note the render wrote before
+its first upload (`lost-render:<id>`, see below). One case is left: an upload the store completes only after the withdrawal
+succeeded. Its file is online until the render ends, which removes it right after the upload. When the render hangs or its
+process stops in between, the first `delivery.resumeStale` after `claimTtlSeconds` since the note removes the file. An
+upload that takes even longer is removed by its render alone, so its file stays if the process stops at that moment.
 
 When the process dies during the first render of a page, no recovery pass renders that page, unless the pass finds files
 of it online. The next `delivery.publish` of the page does, and so do `delivery.markAll` and a `delivery.checkBuild` that
@@ -1045,7 +1051,9 @@ When the page leaves during the upload itself, what happens to the files depends
 
 - nobody: files that still hold what the late render wrote are removed, never one another page stored since;
 - another page that is delivered there and whose file the late render replaced: that page is rendered again, also when it
-  is rendering at that moment, and a warning names the path and both pages;
+  is rendering at that moment, and a warning names the path and both pages. Its status row records that the file is not its
+  own: when the page moves, is withdrawn or fails to render before it was rendered again, the file goes at once, without
+  `movedFilesSeconds`. After a failed render the page then has no `path` and answers `404` until a render succeeds;
 - a redirected page that kept its files there: files that hold what the late render wrote are removed, because they are
   no longer the redirected page's, and its status then says `filesKept: false`; files of its own stay. The same warning
   is logged.

@@ -2,7 +2,7 @@ import type { DeliveredPath } from "@michaelthielemann/kestrel-contracts/deliver
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { MARK_CHUNK, MARKABLE, ROW_PAGE, STATUS } from "./constants.ts";
-import { chunks, filesKept } from "./helpers.ts";
+import { chunks, filesKept, hashesOf } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { adoption, filesPathOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
@@ -73,8 +73,17 @@ export function createServedAt(rt: Runtime) {
     return isErr(rows) ? err(dbFailure(rows.error)) : ok(rows.value.items);
   };
 
-  const isReplaced = async (row: StatusRow): Promise<Result<boolean, DeliveryError>> => {
+  const isReplaced = async (
+    row: StatusRow,
+    stored: Record<string, string[]>,
+  ): Promise<Result<boolean, DeliveryError>> => {
     if (row.path === null || !MARKABLE.includes(row.state)) return ok(false);
+    const disowned = Object.entries(hashesOf(row) ?? {}).filter(([, known]) => known.length === 0);
+    for (const [key] of disowned) {
+      const holds = await rt.removal.storedHash(key);
+      if (isErr(holds)) return holds;
+      if (holds.value !== null && stored[key]?.includes(holds.value) !== true) return ok(true);
+    }
     const others = await othersAt(row.path, row.id);
     if (isErr(others)) return others;
     if (others.value.length === 0) return ok(false);
@@ -115,7 +124,7 @@ export function createServedAt(rt: Runtime) {
   ): Promise<Result<void, DeliveryError>> => {
     if (answersAt(before) === path) return ok();
     if (path !== null && !note.stored) {
-      const noted = await rt.removal.noteUpload(note.id, { path, keys: [], hashes: {}, output });
+      const noted = await rt.lateuploads.noteUpload(note.id, { path, keys: [], hashes: {}, output });
       if (isErr(noted)) return noted;
       note.stored = true;
     }
