@@ -1,7 +1,7 @@
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { COPY_SUFFIX, FAILURES_LISTED, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
-import { chunks, hashesKnown } from "./helpers.ts";
+import { chunks, firstVersion, hashesKnown } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import {
   atOnce,
@@ -31,7 +31,7 @@ export function tombstoneOf(output: OutputRef, at: number): Omit<StatusRow, "cre
     ...FILELESS,
     publishedAt: null,
     updatedAt: at,
-    version: 1,
+    version: firstVersion(),
     depSet: null,
     depCount: null,
     ...UNMARKED,
@@ -82,7 +82,7 @@ export function createRetries(rt: Runtime) {
     };
   };
 
-  const withdrawn = (row: StatusRow) => {
+  const leftOf = (row: StatusRow): PendingRemoval[] | null => {
     const keys = Object.values(rt.removal.recordedKeys(row));
     const path = filesPathOf(config.prefix, row);
     const own =
@@ -90,18 +90,35 @@ export function createRetries(rt: Runtime) {
         ? []
         : rt.removal.leftBehind(path, keys, { own: false, ...(hashesKnown(row, keys) ? { hashed: true } : {}) });
     const left = [...atOnce(pendingOf(row) ?? []), ...own];
+    return left.length === 0 ? null : left;
+  };
+
+  const withdrawn = (row: StatusRow) => ({
+    state: "deleted" as const,
+    ...FILELESS,
+    version: (row.version ?? 0) + 1,
+    updatedAt: now(),
+    depSet: null,
+    depCount: null,
+    ...UNMARKED,
+    claimedBy: null,
+    claimedAt: null,
+    pendingRemoval: leftOf(row),
+    removeAt: null,
+  });
+
+  const reopened = (row: StatusRow): Partial<StatusRow> => {
+    const version = (row.version ?? 0) + 1;
     return {
-      state: "deleted" as const,
+      state: "draft",
       ...FILELESS,
-      version: (row.version ?? 0) + 1,
+      writtenKeys: null,
+      version,
+      sourceRowVersion: version,
       updatedAt: now(),
       depSet: null,
       depCount: null,
-      ...UNMARKED,
-      claimedBy: null,
-      claimedAt: null,
-      pendingRemoval: left.length === 0 ? null : left,
-      removeAt: null,
+      pendingRemoval: leftOf(row),
     };
   };
 
@@ -362,6 +379,7 @@ export function createRetries(rt: Runtime) {
     abandonedBefore,
     noted,
     withdrawn,
+    reopened,
     shownError,
     firstFailure,
     logRefused,

@@ -4,7 +4,7 @@ import type { PersistenceError } from "@michaelthielemann/kestrel-contracts/pers
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { FOUND_FILES, STATE, STATUS } from "./constants.ts";
 import type { IndexCandidate } from "./entries.ts";
-import { filesKept, transientOnly } from "./helpers.ts";
+import { filesKept, isOpened, transientOnly, unrendered } from "./helpers.ts";
 import { pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 import type { DeliveryError, StateRow, StatusRow } from "./types.ts";
@@ -100,39 +100,18 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
       if (isErr(dropped)) return dropped;
       const writtenKeys = isTaken ? {} : found.filesAt(path);
       const at = now();
+      const mark = { staleAt: at, staleToken: randomUUID(), staleRetryAt: at };
       const recorded: Result<unknown, PersistenceError> =
         row === undefined
           ? await db.createOne<StatusRow>(STATUS, {
-              id: rowId,
-              type,
-              docId,
-              locale,
-              state: "draft",
-              path: null,
+              ...unrendered({ type, docId, locale }, at),
               writtenKeys,
-              error: null,
-              errorReason: null,
-              withheld: null,
-              publishedAt: null,
-              updatedAt: at,
-              version: 0,
-              sourceRowVersion: 0,
-              depSet: null,
-              depCount: null,
-              staleAt: at,
-              staleToken: randomUUID(),
-              staleRetryAt: at,
-              staleAttempts: 0,
-              staleError: null,
-              staleReason: null,
-              claimedBy: null,
-              claimedAt: null,
-              pendingRemoval: null,
+              ...mark,
             })
           : await db.updateMany<StatusRow>(
               STATUS,
               { id: rowId, version: row.version, path: null, state: { in: ["draft", "error"] } },
-              { writtenKeys },
+              { writtenKeys, ...(isOpened(row) ? mark : {}) },
             );
       if (!isErr(recorded)) search.count += 1;
       else if (recorded.error.code !== "CONFLICT") return err(dbFailure(recorded.error));

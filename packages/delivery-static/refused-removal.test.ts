@@ -593,6 +593,7 @@ describe("a page that is published again while its file still waits to be delete
           s.hooks.put = async (key) => {
             if (key !== FILE) return;
             delete s.hooks.put;
+            s.clock.at += 10 * MINUTE;
             retry = s.now().resumeStale();
             await deleting.opened;
           };

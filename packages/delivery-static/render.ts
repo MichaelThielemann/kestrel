@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { unreadSentence, VALUE_TOO_LARGE } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
@@ -13,8 +14,8 @@ import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/read
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { sha256 } from "./encoding.ts";
 import { PUBLISH_AGAIN, unreadOf } from "./declared.ts";
-import { statusIdOf, type OutputRef } from "./keys.ts";
-import { KEPT_HASHES, STATUS } from "./constants.ts";
+import type { OutputRef } from "./keys.ts";
+import { KEPT_HASHES, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import type {
   Delivery,
   DeliveryError,
@@ -34,7 +35,9 @@ import {
   hashesOf,
   keyFor,
   reservedMatch,
+  transient,
   transientOnly,
+  unrendered,
   waitsForPaths,
 } from "./helpers.ts";
 import { failureOf, NO_PUBLIC_PATH, pendingOf, storeFailure } from "./leftfiles.ts";
@@ -59,8 +62,9 @@ function rendererFailure(error: RendererError): Failure {
 }
 
 export function createRender(rt: Runtime) {
-  const { config, content, site, renderer, blobs, db, logger, dependencies, locales, uploadedAssets, state } = rt.env;
-  const { typeConfig, siteRules, readRow } = rt.base;
+  const { config, content, site, renderer, blobs, db, logger, now, dependencies, locales, uploadedAssets, state } =
+    rt.env;
+  const { typeConfig, siteRules, dbFailure, toPublic, maskEarlierError, readRow } = rt.base;
 
   const renderWithTimeout = async (
     input: RenderInput,
@@ -148,6 +152,9 @@ export function createRender(rt: Runtime) {
     return { withheld: first };
   };
 
+  const keptChanging = ({ type, docId, locale }: OutputRef, what: string): Result<never, DeliveryError> =>
+    err(transient(`delivery/static: ${type}/${docId}/${locale} kept changing while ${what} – try again`));
+
   const publishLocale = async (
     type: string,
     id: string,
@@ -156,9 +163,13 @@ export function createRender(rt: Runtime) {
     state.renderStarts += 1;
     state.rendersInFlight += 1;
     try {
-      const flight = await rt.changes.startFlight();
-      if (isErr(flight)) return flight;
-      return await renderLocale(flight.value, type, id, locale);
+      for (let tries = 0; tries < UNPUBLISH_TRIES; tries++) {
+        const flight = await rt.changes.startFlight();
+        if (isErr(flight)) return flight;
+        const outcome = await renderLocale(flight.value, type, id, locale);
+        if (isErr(outcome) || outcome.value.stillServed !== true) return outcome;
+      }
+      return keptChanging({ type, docId: id, locale: locale ?? "" }, "it was being unpublished");
     } finally {
       state.rendersInFlight -= 1;
     }
@@ -242,6 +253,41 @@ export function createRender(rt: Runtime) {
     return ok("stored");
   };
 
+  const begin = async (
+    output: OutputRef,
+    readView: () => Promise<Result<ContentDocument | null, DeliveryError>>,
+  ): Promise<Result<{ before: StatusRow; view: ContentDocument | null } | { ended: RenderOutcome }, DeliveryError>> => {
+    for (let tries = 0; tries < UNPUBLISH_TRIES; tries++) {
+      const found = await readRow(output.type, output.docId, output.locale);
+      if (isErr(found)) return found;
+      const row = found.value;
+      const view = await readView();
+      if (isErr(view)) return view;
+      if (row !== null && row.state !== "deleted") return ok({ before: row, view: view.value });
+      if (row === null) {
+        const opened = unrendered(output, now());
+        const created = await db.createOne<StatusRow>(
+          STATUS,
+          view.value === null ? { ...opened, writtenKeys: {} } : opened,
+        );
+        if (isErr(created) && created.error.code !== "CONFLICT") return err(dbFailure(created.error));
+        if (!isErr(created) && view.value === null)
+          return ok({ ended: { status: toPublic(created.value), failure: null } });
+        continue;
+      }
+      if (view.value === null) return ok({ ended: { status: null, failure: null } });
+      const masked = await maskEarlierError(row);
+      if (isErr(masked)) return masked;
+      const reopened = await db.updateMany<StatusRow>(
+        STATUS,
+        { id: row.id, version: row.version },
+        rt.retries.reopened(row),
+      );
+      if (isErr(reopened)) return err(dbFailure(reopened.error));
+    }
+    return keptChanging(output, "its render began");
+  };
+
   const renderLocale = async (
     flight: Flight,
     type: string,
@@ -249,16 +295,16 @@ export function createRender(rt: Runtime) {
     locale: string | undefined,
   ): Promise<Result<RenderOutcome, DeliveryError>> => {
     const output: OutputRef = { type, docId: id, locale: locale ?? "" };
-    const found = await readRow(type, id, output.locale);
-    if (isErr(found)) return found;
-    const before = found.value;
     const renderId = randomUUID();
     const rules = siteRules(type);
-    const viewResult = await publishedLocale(content, type, id, locale, rules.filter, { fallback: config.fallback });
-    if (isErr(viewResult)) return err(transientOnly(viewResult.error, "content@1"));
-    const view = viewResult.value;
-    if (!view) {
-      if (before?.state === "deleted") return ok({ status: null, failure: null });
+    const begun = await begin(output, async () => {
+      const read = await publishedLocale(content, type, id, locale, rules.filter, { fallback: config.fallback });
+      return isErr(read) ? err(transientOnly(read.error, "content@1")) : read;
+    });
+    if (isErr(begun)) return begun;
+    if ("ended" in begun.value) return ok(begun.value.ended);
+    const { before, view } = begun.value;
+    if (view === null) {
       return rt.commit.commit(
         flight,
         output,
@@ -293,8 +339,7 @@ export function createRender(rt: Runtime) {
     const doc = linked.value;
     const path = site.pathOf(type, doc, options);
     const keptPath =
-      before !== null &&
-      (before.state === "live" || before.state === "error" || (before.state === "withheld" && filesKept(before)))
+      before.state === "live" || before.state === "error" || (before.state === "withheld" && filesKept(before))
         ? before.path
         : null;
     const failed = async (
@@ -303,7 +348,7 @@ export function createRender(rt: Runtime) {
       reads: ObservedRead[],
       cause?: KestrelError,
     ): Promise<Result<RenderOutcome, DeliveryError>> => {
-      const replaced = before === null || keptPath === null ? ok(false) : await rt.servedat.isReplaced(before);
+      const replaced = keptPath === null ? ok(false) : await rt.servedat.isReplaced(before);
       if (isErr(replaced)) return replaced;
       const outcome = await rt.commit.commit(
         flight,
@@ -354,20 +399,20 @@ export function createRender(rt: Runtime) {
 
     const written: Record<string, string> = {};
     const recorded = new Set([
-      ...Object.values(before?.writtenKeys ?? {}),
-      ...(before === null ? [] : (pendingOf(before) ?? []).flatMap(({ keys }) => keys)),
+      ...Object.values(before.writtenKeys ?? {}),
+      ...(pendingOf(before) ?? []).flatMap(({ keys }) => keys),
     ]);
     const copiesLeft = config.precompress ? ok(false) : await rt.copies.copiesLeft();
     if (isErr(copiesLeft)) return copiesLeft;
     const mayHaveCopy = (key: string): boolean => copiesLeft.value || recorded.has(copyKeyOf(key));
-    const rowId = before?.id ?? statusIdOf(type, id, output.locale);
+    const rowId = before.id;
     const leftPath = async (): Promise<Result<boolean, KestrelError>> => {
       const current = await db.findOne<StatusRow>(STATUS, { id: rowId });
       if (isErr(current)) return current;
       const row = current.value;
-      if (row === null) return ok(before !== null && before.state !== "deleted");
+      if (row === null) return ok(true);
       return ok(
-        row.version !== before?.version && !((row.state === "live" || row.state === "error") && row.path === path),
+        row.version !== before.version && !((row.state === "live" || row.state === "error") && row.path === path),
       );
     };
     const upload: RenderUpload = { path, keys: [], hashes: {}, output };
@@ -376,7 +421,7 @@ export function createRender(rt: Runtime) {
       for (const written of [key, copyKeyOf(key)]) {
         const hash = upload.hashes[written];
         if (hash === undefined) continue;
-        const known = before === null ? undefined : hashesOf(before)?.[written];
+        const known = hashesOf(before)?.[written];
         if (stored) hashes[written] = [hash];
         else if (known !== undefined) hashes[written] = [...new Set([hash, ...known])].slice(0, KEPT_HASHES);
       }

@@ -24,7 +24,10 @@ export function createOrphans(rt: Runtime) {
   } = rt.env;
   const { dbFailure, pagedRows, eachEntries, writeState } = rt.base;
 
-  const publishedWithoutRow = async (state: Filter[string]): Promise<Result<boolean, DeliveryError>> => {
+  const publishedWithoutRow = async (
+    state: Filter[string],
+    except?: Filter,
+  ): Promise<Result<boolean, DeliveryError>> => {
     for (const type of deliveredTypes) {
       for (const locale of deliveredLocales) {
         let missing = false;
@@ -33,9 +36,12 @@ export function createOrphans(rt: Runtime) {
           { filter: rt.exportfiles.filterFor(type), ...(locale === "" ? {} : { locale }) },
           async (entries) => {
             if (entries.length === 0) return ok();
-            const live = await db.count(STATUS, { type, locale, docId: { in: entries.map((d) => d.id) }, state });
+            const those = { type, locale, docId: { in: entries.map((d) => d.id) } };
+            const live = await db.count(STATUS, { ...those, state });
             if (isErr(live)) return err(dbFailure(live.error));
-            missing = live.value < entries.length;
+            const left = except === undefined ? ok(0) : await db.count(STATUS, { ...those, ...except });
+            if (isErr(left)) return err(dbFailure(left.error));
+            missing = live.value - left.value < entries.length;
             return ok(missing ? "stop" : undefined);
           },
         );

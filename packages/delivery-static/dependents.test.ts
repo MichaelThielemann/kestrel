@@ -1186,7 +1186,8 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     const held = h.reading.hold(fresh);
     const rendering = h.delivery.publish("pages", fresh);
     await held.reached;
-    expect(await h.row(fresh)).toBeNull();
+    expect(await h.row(fresh)).toMatchObject({ state: "draft", path: null });
+    expect(expectOk(await h.delivery.status("pages", fresh))).toEqual([]);
     expectOk(await h.delivery.unpublish("pages", fresh));
     held.release();
     expectOk(await rendering);
@@ -1949,7 +1950,7 @@ describe("delivery/static dependencies: a newer write that loses to an older ren
     expect(await h.row(ids.programm)).toMatchObject({ state: "live", path: "/programm-neu" });
   });
 
-  it("the page's own switch to draft loses to an older re-render: the output is marked and the withdrawn file removed", async () => {
+  it("the page's own switch to draft is stored after an older re-render: the withdrawn file is gone once it succeeds", async () => {
     const fake = createFakePersistence();
     const db = pausingSwaps(fake);
     const h = await harness({ db, content: await createContentDefault(model, fake) });
@@ -1964,10 +1965,13 @@ describe("delivery/static dependencies: a newer write that loses to an older ren
     await swap.reached;
     older.release();
     expectOk(await rerender);
+    expect(h.html("/programm")).not.toBeNull();
     swap.release();
-    expectOk(await own);
-    expect(await h.marked()).toContain(`${ids.programm}/de`);
-    expectOk(await h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" }));
+    expect(expectOk(await own).find((status) => status.locale === "de")).toMatchObject({
+      state: "draft",
+      stale: false,
+    });
+    expect(await h.marked()).not.toContain(`${ids.programm}/de`);
     expect(h.html("/programm")).toBeNull();
     expect((await h.row(ids.programm))?.state).toBe("draft");
   });

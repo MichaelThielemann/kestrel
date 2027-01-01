@@ -5,7 +5,7 @@ import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
 import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
-import { transient } from "./helpers.ts";
+import { OPENED, transient } from "./helpers.ts";
 import { isStoreFailure, pendingOf } from "./leftfiles.ts";
 import { tombstoneOf } from "./retries.ts";
 import type { Runtime } from "./runtime.ts";
@@ -64,7 +64,7 @@ export function createUndelivered(rt: Runtime) {
       if (isErr(busy)) return err(dbFailure(busy.error));
       if (busy.value > 0) return ok(true);
     }
-    return rt.orphans.publishedWithoutRow({ ne: "deleted" });
+    return rt.orphans.publishedWithoutRow({ ne: "deleted" }, OPENED);
   };
 
   const sameList = (a: readonly string[], b: readonly string[]): boolean =>

@@ -438,11 +438,11 @@ describe("delivery/static: re-rendering moved outputs", () => {
     expectOk(await h.delivery.publish("pages", linker));
     await h.update(a, { status: "published" });
     rendered.length = 0;
-    const createOne = h.db.createOne.bind(h.db);
+    const updateMany = h.db.updateMany.bind(h.db);
     Object.assign(h.db, {
-      createOne: async (...args: Parameters<typeof createOne>) => {
-        if (args[0] === STATUS && args[1].path === "/a") await begun;
-        return createOne(...args);
+      updateMany: async (...args: Parameters<typeof updateMany>) => {
+        if (args[0] === STATUS && Reflect.get(args[2], "path") === "/a") await begun;
+        return updateMany(...args);
       },
     });
 
@@ -481,15 +481,15 @@ describe("delivery/static: re-rendering moved outputs", () => {
       const linking = h.delivery.publish("pages", linker);
       await rendering;
       await h.update(a, { status: "published" });
-      const createOne = h.db.createOne.bind(h.db);
+      const updateMany = h.db.updateMany.bind(h.db);
       Object.assign(h.db, {
-        createOne: async (...args: Parameters<typeof createOne>) => {
-          if (args[0] === STATUS && args[1].path === "/a") {
+        updateMany: async (...args: Parameters<typeof updateMany>) => {
+          if (args[0] === STATUS && Reflect.get(args[2], "path") === "/a") {
             finish();
             expectOk(await linking);
             expectOk(await h.delivery.markDependents("pages", [a]));
           }
-          return createOne(...args);
+          return updateMany(...args);
         },
       });
 
@@ -529,15 +529,15 @@ describe("delivery/static: re-rendering moved outputs", () => {
         expectOk(await linking);
         expectOk(await h.delivery.markDependents("pages", [a]));
       })());
-    const createOne = h.db.createOne.bind(h.db);
+    const updateMany = h.db.updateMany.bind(h.db);
     const stored = { before: linked, after: async () => {} };
     Object.assign(h.db, {
-      createOne: async (...args: Parameters<typeof createOne>) => {
-        const isRow = args[0] === STATUS && args[1].path === "/a";
+      updateMany: async (...args: Parameters<typeof updateMany>) => {
+        const isRow = args[0] === STATUS && Reflect.get(args[2], "path") === "/a";
         if (isRow) await stored.before();
-        const created = await createOne(...args);
+        const updated = await updateMany(...args);
         if (isRow) await stored.after();
-        return created;
+        return updated;
       },
     });
     return { ...h, a, linker, linked, stored };
@@ -780,18 +780,18 @@ describe("delivery/static: re-rendering moved outputs", () => {
     },
   );
 
-  it("a subpage published for the first time is delivered below its parent when the parent's move is marked before its row is there", async () => {
+  it("a subpage published for the first time is delivered below its parent when the parent's move is marked before its render is stored", async () => {
     const h = await routedDelivery(new Set(), { sharedStore: true });
     const parent = await h.create({ slug: "eltern", title: "Eltern", status: "published" });
     expectOk(await h.delivery.publish("pages", parent));
     const child = await h.create({ slug: "kind", title: "Kind", status: "published", parent });
     const move = moveMeanwhile(h, parent);
-    const createOne = h.db.createOne.bind(h.db);
+    const updateMany = h.db.updateMany.bind(h.db);
     const findMany = h.db.findMany.bind(h.db);
     Object.assign(h.db, {
-      createOne: async (...args: Parameters<typeof createOne>) => {
-        if (args[0] === STATUS && args[1].path === "/eltern/kind") await move.starts();
-        return createOne(...args);
+      updateMany: async (...args: Parameters<typeof updateMany>) => {
+        if (args[0] === STATUS && Reflect.get(args[2], "path") === "/eltern/kind") await move.starts();
+        return updateMany(...args);
       },
       findMany: async (...args: Parameters<typeof findMany>) => {
         const found = await findMany(...args);

@@ -3420,6 +3420,13 @@ section and later are checked against the rule reference.
   It showed the message of the store, which can name a bucket and a key; that message is in the log.
 - `delivery-static`: a page published again while a render of its withdrawn state was still running is delivered. When
   that render ended first, the page stayed offline until the next save.
+- `delivery-static`: a page that was deleted or set to draft no longer comes back online when a render that read it before ends
+  afterwards. That happened to a page that was deleted, brought back with the same id, and withdrawn again while it was being
+  rendered, and to one whose render took longer than `claimTtlSeconds`. The deletion had succeeded, the publish status said `live`,
+  and no recovery pass took the page offline. `delivery.publish` of a page set to draft also takes it offline itself when
+  an older render stored it in between, where it answered with the status `live` and left that to a later render. Affected:
+  up to 6.1.0. Pages that came back this way go offline once `delivery.checkBuild` sees a new build, or with
+  `delivery.markAll`. See "Concurrent renders, unpublish, crashes" in the README.
 - `blobstore-s3`: `remove` answers `Ok` when the store says the key does not exist, as the contract asks; it threw for a
   store that answers `NoSuchKey`.
 - `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.

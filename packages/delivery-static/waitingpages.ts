@@ -4,7 +4,7 @@ import { copyKeyOf } from "./compress.ts";
 import { COPY_SUFFIX, MARKABLE, PAGE, STATUS } from "./constants.ts";
 import { nextTurn } from "./encoding.ts";
 import type { IndexCandidate } from "./entries.ts";
-import { chunks, pageFileOf, reservedMatch, transientOnly } from "./helpers.ts";
+import { chunks, isOpened, pageFileOf, reservedMatch, transientOnly } from "./helpers.ts";
 import { statusIdOf } from "./keys.ts";
 import { isRemovalMark } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
@@ -14,10 +14,11 @@ type Visit = (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>;
 
 /**
  * Visits each published page of `type` that still waits for its first render while a file of a configured format is
- * stored at the address the render would have. It waits while it has no status row or has attempts left, and as long as
- * no page has a rendered output at all. Pages that are withheld or were unpublished are not among them, nor is one at
- * the address of another output, or at or below the directory of another site. Visits nothing once an index export has
- * listed rendered pages only. With `only`, it visits the pages of one locale, or those of them in `ids`.
+ * stored at the address the render would have. It waits while it has no status row, while its first render is under way
+ * or it has attempts left, and as long as no page has a rendered output at all. Pages that are withheld or were
+ * unpublished are not among them, nor is one at the address of another output, or at or below the directory of another
+ * site. Visits nothing once an index export has listed rendered pages only. With `only`, it visits the pages of one
+ * locale, or those of them in `ids`.
  */
 export type VisitWaiting = (
   type: string,
@@ -115,6 +116,7 @@ export function createWaitingPages(rt: Runtime): WaitingPages {
       if (!isErr(files) && ![...files.value.paths].some(isUnserved)) return ok();
       const waits = (row: StatusRow | undefined): boolean =>
         row === undefined ||
+        isOpened(row) ||
         (row.path === null &&
           row.state !== "withheld" &&
           row.state !== "deleted" &&

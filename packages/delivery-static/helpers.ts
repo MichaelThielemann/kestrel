@@ -1,5 +1,7 @@
+import { randomInt } from "node:crypto";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { IndexEntry } from "./entries.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
@@ -199,8 +201,14 @@ export function sourceOf(row: StatusRow): number | null {
   return row.sourceRowVersion === row.version ? (row.sourceUpdatedAt ?? null) : null;
 }
 
+/** The `version` a new status row starts with: random, so that a render that read an earlier row of the same output never takes the new row for that one. */
+export function firstVersion(): number {
+  return randomInt(1, 2 ** 45);
+}
+
 /** The status row of an output nothing has been rendered for. */
 export function unrendered(output: OutputRef, at: number): StatusRow {
+  const version = firstVersion();
   return {
     id: statusIdOf(output.type, output.docId, output.locale),
     type: output.type,
@@ -218,8 +226,8 @@ export function unrendered(output: OutputRef, at: number): StatusRow {
     publishedAt: null,
     updatedAt: at,
     sourceUpdatedAt: null,
-    sourceRowVersion: 1,
-    version: 1,
+    sourceRowVersion: version,
+    version,
     depSet: null,
     depCount: null,
     staleAt: null,
@@ -232,4 +240,12 @@ export function unrendered(output: OutputRef, at: number): StatusRow {
     claimedAt: null,
     pendingRemoval: null,
   };
+}
+
+/** Finds the rows of {@link isOpened}. */
+export const OPENED = { state: "draft", writtenKeys: null, staleToken: null } as const satisfies Filter;
+
+/** Whether a render stored the row before it read the document and has written nothing to it since. */
+export function isOpened(row: Pick<StatusRow, "state" | "writtenKeys" | "staleToken">): boolean {
+  return row.state === OPENED.state && row.writtenKeys === null && row.staleToken === null;
 }

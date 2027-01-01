@@ -4,7 +4,6 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, NewDocument } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
@@ -440,16 +439,16 @@ describe("a page that is redirected after another page's output reached its path
     expectOk(await s.content.update("pages", redirected, { slug: "frei" }));
     const guest = await s.create("a", OLD);
     const written = gate();
-    const createOne = s.db.createOne.bind(s.db);
-    s.db.createOne = async <T extends Document>(collection: string, data: NewDocument<T>) => {
-      const created = await createOne<T>(collection, data);
-      if (collection !== STATUS || Reflect.get(data, "docId") !== guest) return created;
+    const updateMany = s.db.updateMany.bind(s.db);
+    s.db.updateMany = async (...args: Parameters<typeof updateMany>) => {
+      const updated = await updateMany(...args);
+      if (args[0] !== STATUS || Reflect.get(args[2], "path") !== "/a") return updated;
       written.arrive();
       return new Promise(() => {});
     };
     void s.delivery.publish("pages", guest);
     await written.reached;
-    s.db.createOne = createOne;
+    s.db.updateMany = updateMany;
     const next = await s.start();
     expectOk(await next.resumeStale());
     expectOk(await s.content.remove("pages", guest));

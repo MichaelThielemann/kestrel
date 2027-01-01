@@ -1019,6 +1019,19 @@ render abandoned at the timeout is never written, but keeps its memory until it 
 older render never overwrites a newer write. A render that loses marks its output again whenever that output is still
 `live` or `error`, so the newer write is always followed by a render of the current content.
 
+A page that was withdrawn stays offline, however long a render that read it before takes to end. A render stores a status
+row before it reads the document: an output without a row gets one, and a `deleted` row becomes a `draft`. So a document
+is removed or set to draft either before the render reads it, and the render finds nothing to deliver, or after the row
+was stored, and the withdrawal raises the `version` the render compares. A render only ever updates the row it began
+with and never creates one for a finished page, so it also loses after `delivery.resumeStale` has removed the `deleted`
+row. The `version` of a new row starts at a random number, so a row stored for the same output later, such as after a
+restore, never has the one an old render compares. Until its first render ends, `delivery.readStatus` leaves such a row
+out. A page that is restored gets a row that is no longer `deleted`, which the removal of old `deleted` rows leaves
+alone, so its render is stored.
+
+`delivery.publish` of a page that is no longer published repeats itself when an older render stored the page in
+between, and succeeds only once the page is offline. After five attempts it answers `TRANSIENT`.
+
 A render can also end after its page left the path: it was deleted, moved, or set to draft and renamed meanwhile. Right
 before each upload it reads its status row again and stores nothing once the row changed and no longer serves the path.
 When the page leaves during the upload itself, what happens to the files depends on who has the path by then:
@@ -1067,7 +1080,7 @@ stored as noted stays until `claimTtlSeconds` have passed, so an upload that lan
 found; then it is dropped, without a log line or a render when it never matched a file. Files the store refuses to delete
 also show on the status of the output. A render whose note cannot be written stores nothing and
 counts as a failed attempt. `delivery.unpublish` leaves a `deleted` row for every locale
-(also one that was never rendered), which blocks a render still in flight, and which `delivery.resumeStale` removes
+(also one that was never rendered), which `delivery.resumeStale` removes
 after `claimTtlSeconds`; reads return it only while a file it left is still stored.
 
 **Removes exactly what it wrote.** Each status row keeps the blob key its own `live` or `error` output wrote per

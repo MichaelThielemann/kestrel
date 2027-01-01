@@ -17,7 +17,7 @@ import {
   MARKABLE,
   SEARCH_OUTCOME,
 } from "./constants.ts";
-import { transient, transientOnly } from "./helpers.ts";
+import { isOpened, transient, transientOnly } from "./helpers.ts";
 import { isRemovalMark, pendingOf } from "./leftfiles.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
@@ -173,7 +173,9 @@ export async function createDeliveryStatic(
       typeConfig(type);
       const page = await db.findMany<StatusRow>(STATUS, { type, docId: id }, { sort: { locale: "asc" } });
       if (isErr(page)) return err(dbFailure(page.error));
-      return ok(page.value.items.filter((row) => row.state !== "deleted" || pendingOf(row) !== null).map(toPublic));
+      const isShown = (row: StatusRow): boolean =>
+        (row.state !== "deleted" && !isOpened(row)) || pendingOf(row) !== null;
+      return ok(page.value.items.filter(isShown).map(toPublic));
     },
     async publishAll(type) {
       typeConfig(type);

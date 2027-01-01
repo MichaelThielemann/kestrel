@@ -3,7 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { MEDIA_TYPE } from "./datamedia.ts";
 import { canonicalJson } from "./dependencies.ts";
-import { dependencyPrefix, scan, statusIdOf, typePrefix, type OutputRef } from "./keys.ts";
+import { dependencyPrefix, scan, typePrefix, type OutputRef } from "./keys.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
 import {
@@ -17,7 +17,7 @@ import {
   STATUS,
   WITHHELD_CHANGE,
 } from "./constants.ts";
-import { chunks, idExcludes } from "./helpers.ts";
+import { chunks, idExcludes, unrendered } from "./helpers.ts";
 import { WITHOUT_RENDER } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -246,26 +246,9 @@ export function createDependents(rt: Runtime) {
           for (const locale of targets) {
             if (have.has(`${docId}\u0000${locale}`)) continue;
             const created = await db.createOne<StatusRow>(STATUS, {
-              id: statusIdOf(type, docId, locale),
-              type,
-              docId,
-              locale,
-              state: "draft",
-              path: null,
+              ...unrendered({ type, docId, locale }, at),
               writtenKeys: {},
-              error: null,
-              errorReason: null,
-              withheld: null,
-              publishedAt: null,
-              updatedAt: at,
-              version: 0,
-              sourceRowVersion: 0,
-              depSet: null,
-              depCount: null,
               ...mark,
-              claimedBy: null,
-              claimedAt: null,
-              pendingRemoval: null,
             });
             if (isErr(created) && created.error.code !== "CONFLICT") return err(dbFailure(created.error));
           }

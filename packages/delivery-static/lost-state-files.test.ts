@@ -83,11 +83,13 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
       );
     },
   };
+  const hooks: { render?: (path: string) => Promise<void> } = {};
   const redirected = new Set<string>();
   const gone = new Set<string>();
   const renderer: Renderer = {
     formats: () => ["html", "pdf"],
     async render({ path, format }) {
+      await hooks.render?.(path);
       if (state.down) throw new Error("renderer unavailable");
       if (gone.has(path)) return ok({ kind: "withheld", reason: "gone" });
       if (redirected.has(path)) return ok({ kind: "withheld", reason: "redirected", target: "/ziel" });
@@ -152,6 +154,20 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
     gone,
     asked,
     now: () => delivery,
+    another: () => start(),
+    text: (key: string): string => Buffer.from(files.get(key) ?? "").toString(),
+    holdRender(at: string) {
+      let reach = (): void => {};
+      let release = (): void => {};
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const released = new Promise<void>((resolve) => (release = resolve));
+      hooks.render = async (path) => {
+        if (path !== at) return;
+        reach();
+        await released;
+      };
+      return { reached, release: () => release() };
+    },
     publish,
     pages: (): string[] => [...files.keys()].filter((key) => /index\.(html|pdf)(\.gz)?$/.test(key)).sort(),
     row: async (docId: string, locale = "de"): Promise<StatusRow | null> =>
@@ -469,6 +485,29 @@ describe("a file that is not the withdrawn page's", () => {
       state: "live",
     });
     expect(online(s, "/b")).toEqual(at("/b"));
+  });
+
+  it("is listed while its first render runs, and is recorded by a process that starts meanwhile", async () => {
+    const { s, a, b } = await twoPages();
+    await s.loseAll();
+    s.state.down = false;
+    await s.publish(a);
+    expectOk(await s.db.deleteMany(STATUS, { docId: b }));
+    const held = s.holdRender("/b");
+    const late = s.now().publish("pages", b);
+    await held.reached;
+    expect(await s.row(b)).toMatchObject({ state: "draft", writtenKeys: null, staleToken: null });
+    expectOk(await s.now().exportIndexes());
+    expect(s.text("site/sitemap.xml")).toContain("<loc>https://example.org/b</loc>");
+    await s.another();
+    expect(await s.row(b)).toMatchObject({
+      state: "draft",
+      writtenKeys: { html: "site/b/index.html" },
+      staleToken: expect.any(String) as unknown,
+    });
+    held.release();
+    expectOk(await late);
+    expect(await s.row(b)).toMatchObject({ state: "live", path: "/b" });
   });
 
   it("stays when the page is published again before the store deleted it", async () => {

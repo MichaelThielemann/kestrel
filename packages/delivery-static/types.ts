@@ -456,4 +456,6 @@ export interface RenderOutcome {
   failure: Failure | null;
   /** The failure of the store or the database behind `failure`; absent when the render itself failed. */
   cause?: KestrelError;
+  /** The document is not published, but another write won against the draft and the output is still served. */
+  stillServed?: true;
 }
