@@ -29,7 +29,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/core/src/zodSchema.ts": 898,
   "packages/delivery-static/datafiles.ts": 637,
   "packages/delivery-static/indexes.ts": 719,
-  "packages/delivery-static/module.ts": 867,
+  "packages/delivery-static/module.ts": 840,
   "packages/events-queue/impl.ts": 981,
   "packages/images-default/module.ts": 1128,
   "packages/media-default/module.ts": 1273,

@@ -30,12 +30,13 @@ import type {
 } from "./types.ts";
 import {
   bytes,
+  contended,
   errorText,
   filesKept,
   hashesOf,
+  isContended,
   keyFor,
   reservedMatch,
-  transient,
   transientOnly,
   unrendered,
   waitsForPaths,
@@ -152,9 +153,6 @@ export function createRender(rt: Runtime) {
     return { withheld: first };
   };
 
-  const keptChanging = ({ type, docId, locale }: OutputRef, what: string): Result<never, DeliveryError> =>
-    err(transient(`delivery/static: ${type}/${docId}/${locale} kept changing while ${what} – try again`));
-
   const publishLocale = async (
     type: string,
     id: string,
@@ -169,7 +167,7 @@ export function createRender(rt: Runtime) {
         const outcome = await renderLocale(flight.value, type, id, locale);
         if (isErr(outcome) || outcome.value.stillServed !== true) return outcome;
       }
-      return keptChanging({ type, docId: id, locale: locale ?? "" }, "it was being unpublished");
+      return err(contended({ type, docId: id, locale: locale ?? "" }, "it was being unpublished"));
     } finally {
       state.rendersInFlight -= 1;
     }
@@ -285,7 +283,7 @@ export function createRender(rt: Runtime) {
       );
       if (isErr(reopened)) return err(dbFailure(reopened.error));
     }
-    return keptChanging(output, "its render began");
+    return err(contended(output, "its render began"));
   };
 
   const renderLocale = async (
@@ -507,9 +505,13 @@ export function createRender(rt: Runtime) {
     );
   };
 
-  const publish: Delivery["publish"] = async (type, id) => {
+  const publishLocales = async (
+    type: string,
+    id: string,
+  ): Promise<Result<{ statuses: PublishStatus[]; contended: DeliveryError[] }, DeliveryError>> => {
     typeConfig(type);
-    const out: PublishStatus[] = [];
+    const statuses: PublishStatus[] = [];
+    const lost: DeliveryError[] = [];
     const wanted = locales.length > 0 ? locales : [undefined];
     for (const [at, locale] of wanted.entries()) {
       const outcome = await publishLocale(type, id, locale);
@@ -518,6 +520,10 @@ export function createRender(rt: Runtime) {
           const owed = await rt.marking.owe({ type, docId: id, locale: unsent ?? "" });
           if (isErr(owed)) return owed;
         }
+      }
+      if (isErr(outcome) && isContended(outcome.error)) {
+        lost.push(outcome.error);
+        continue;
       }
       if (isErr(outcome)) return outcome;
       const { cause } = outcome.value;
@@ -528,10 +534,17 @@ export function createRender(rt: Runtime) {
           locale: locale ?? "",
           ...errorData(cause),
         });
-      if (outcome.value.status) out.push(outcome.value.status);
+      if (outcome.value.status) statuses.push(outcome.value.status);
     }
-    return ok(out);
+    return ok({ statuses, contended: lost });
   };
 
-  return { renderWithTimeout, renderFormats, publishLocale, putFile, renderLocale, publish };
+  const publish: Delivery["publish"] = async (type, id) => {
+    const published = await publishLocales(type, id);
+    if (isErr(published)) return published;
+    const [first] = published.value.contended;
+    return first === undefined ? ok(published.value.statuses) : err(first);
+  };
+
+  return { renderWithTimeout, renderFormats, publishLocale, putFile, renderLocale, publishLocales, publish };
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { VALUE_TOO_LARGE } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { STORAGE_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
-import { DELIVERY_REASONS } from "./module.ts";
+import { DELIVERY_REASONS, PUBLISH_REASONS } from "./module.ts";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const sources = readdirSync(dir)
@@ -59,7 +59,7 @@ describe("delivery/static: the reasons of failed outputs", () => {
   it("is in the README, reason by reason", () => {
     const readme = readFileSync(join(dir, "README.md"), "utf8");
     expect(
-      Object.entries(DELIVERY_REASONS).filter(
+      Object.entries({ ...DELIVERY_REASONS, ...PUBLISH_REASONS }).filter(
         ([reason, situation]) => !readme.includes(`| \`${reason}\` | ${situation} |`),
       ),
     ).toEqual([]);

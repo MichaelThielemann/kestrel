@@ -802,6 +802,7 @@ describe("delivery/static: dependencies config and the events wiring", () => {
       "DELIVERY_INSTANCE_STATE",
       "DELIVERY_REASONS",
       "PUBLISH_ALL_REASONS",
+      "PUBLISH_REASONS",
       "blobAreas",
       "configSchema",
       "default",

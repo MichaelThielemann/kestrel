@@ -6,7 +6,7 @@ import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/sto
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
@@ -507,7 +507,107 @@ describe("a file that is not the withdrawn page's", () => {
     });
     held.release();
     expectOk(await late);
-    expect(await s.row(b)).toMatchObject({ state: "live", path: "/b" });
+    expectOk(await s.now().republishOutput({ type: "pages", docId: b, locale: "de" }));
+    expect(await s.row(b)).toMatchObject({ state: "live", path: "/b", staleToken: null });
+    expect(online(s, "/b")).toEqual(at("/b"));
+  });
+
+  it.each(["has no status row", "has a status row that names no file"])(
+    "goes when the page is withdrawn after a process recorded it during a render that fails, and the page %s",
+    async (which) => {
+      const { s, b } = await twoPages();
+      await s.loseAll();
+      if (which === "has no status row") expectOk(await s.db.deleteMany(STATUS, { docId: b }));
+      else {
+        await s.publish(b);
+        expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: b, locale: "de" }, { writtenKeys: {} }));
+      }
+      const held = s.holdRender("/b");
+      const late = s.now().publish("pages", b);
+      await held.reached;
+      await s.another();
+      held.release();
+      expectOk(await late);
+      await s.save(b, { status: "draft" });
+      expect(online(s, "/b")).toEqual([]);
+      expect(await s.row(b)).toMatchObject({ state: "draft", writtenKeys: {}, pendingRemoval: null });
+    },
+  );
+
+  it("goes when a process records it while the page is withdrawn after its first render was cut off", async () => {
+    const { s, b } = await twoPages();
+    await s.loseAll();
+    expectOk(await s.db.deleteMany(STATUS, { docId: b }));
+    s.holdRender("/b");
+    void s.now().publish("pages", b);
+    await expect.poll(() => s.row(b)).toMatchObject({ state: "draft", writtenKeys: null });
+    const updateMany = s.db.updateMany.bind(s.db);
+    s.db.updateMany = async (...args: Parameters<typeof updateMany>) => {
+      if (args[0] === STATUS && Reflect.get(args[2], "state") === "draft") {
+        s.db.updateMany = updateMany;
+        expectOk(await s.content.update("pages", b, { status: "published" }, { locale: "de" }));
+        await s.another();
+        expectOk(await s.content.update("pages", b, { status: "draft" }, { locale: "de" }));
+      }
+      return updateMany(...args);
+    };
+    await s.save(b, { status: "draft" });
+    expect(online(s, "/b")).toEqual([]);
+  });
+
+  it("goes when a process records it while the page is unpublished after its first render was cut off", async () => {
+    const { s, b } = await twoPages();
+    await s.loseAll();
+    expectOk(await s.db.deleteMany(STATUS, { docId: b }));
+    s.holdRender("/b");
+    void s.now().publish("pages", b);
+    await expect.poll(() => s.row(b)).toMatchObject({ state: "draft", writtenKeys: null });
+    const updateMany = s.db.updateMany.bind(s.db);
+    s.db.updateMany = async (...args: Parameters<typeof updateMany>) => {
+      if (args[0] === STATUS && Reflect.get(args[2], "state") === "deleted") {
+        s.db.updateMany = updateMany;
+        await s.another();
+      }
+      return updateMany(...args);
+    };
+    expectOk(await s.now().unpublish("pages", b));
+    expect(online(s, "/b")).toEqual([]);
+  });
+
+  it("is recorded on the row of a failed render, whose status still names the reason", async () => {
+    const { s, b } = await twoPages();
+    await s.loseAll();
+    await s.publish(b);
+    expectOk(await s.db.updateMany<StatusRow>(STATUS, { docId: b, locale: "de" }, { writtenKeys: {} }));
+    await s.another();
+    expect(await s.row(b)).toMatchObject({ state: "error", writtenKeys: { html: "site/b/index.html" } });
+    expect(await s.status(b)).toMatchObject({ state: "error", reason: "render-threw" });
+  });
+
+  it("goes in the other languages when the status of one keeps changing while the page is withdrawn", async () => {
+    const { s, b } = await twoPages();
+    for (const locale of ["de", "en"]) expectOk(await s.content.update("pages", b, { status: "draft" }, { locale }));
+    const updateMany = s.db.updateMany.bind(s.db);
+    s.db.updateMany = async (...args: Parameters<typeof updateMany>) => {
+      const row = await s.row(b, "de");
+      if (args[0] === STATUS && args[1].id === row?.id && Reflect.get(args[2], "state") === "draft")
+        expectOk(await updateMany<StatusRow>(STATUS, { docId: b, locale: "de" }, { version: (row?.version ?? 0) + 1 }));
+      return updateMany(...args);
+    };
+    expect(expectErr(await s.now().publish("pages", b), "TRANSIENT").details).toEqual({ reason: "output-contended" });
+    expect([...online(s, "/b"), ...online(s, "/en/b")]).toEqual(at("/b"));
+  });
+
+  it("is answered as a draft when an earlier release stored the row without the keys of its files", async () => {
+    const { s, a } = await twoPages();
+    expectOk(
+      await s.db.updateMany<StatusRow>(
+        STATUS,
+        { docId: a, locale: "de" },
+        { state: "draft", path: null, writtenKeys: null, sourceRowVersion: null },
+      ),
+    );
+    expect(await s.status(a)).toMatchObject({ state: "draft", stale: false });
   });
 
   it("stays when the page is published again before the store deleted it", async () => {

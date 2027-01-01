@@ -189,9 +189,21 @@ export async function createDeliveryStatic(
         for (const doc of entries) {
           await pace();
           documents += 1;
-          const statuses = await rt.render.publish(type, doc.id);
-          if (isErr(statuses)) return statuses;
-          for (const s of statuses.value) {
+          const published = await rt.render.publishLocales(type, doc.id);
+          if (isErr(published)) return published;
+          for (const error of published.value.contended) {
+            errors += 1;
+            logger.error(
+              "delivery/static: an output was left out of a publish of every page, which goes on without it",
+              {
+                type,
+                docId: doc.id,
+                ...errorData(error),
+                hint: "publish the page again once nothing else writes it",
+              },
+            );
+          }
+          for (const s of published.value.statuses) {
             if (s.state === "live") live += 1;
             if (s.state === "error") errors += 1;
             if (s.state === "withheld") withheld += 1;

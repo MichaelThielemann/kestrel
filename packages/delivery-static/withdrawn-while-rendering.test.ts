@@ -7,7 +7,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import {
@@ -392,5 +392,64 @@ describe("delivery/static: a first render in a process on another configuration"
     held.resume();
     expectOk(await late);
     expect(expectOk(await other.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "", count: 1 }]);
+  });
+});
+
+describe("delivery/static: a page whose status other writes change every time in between", () => {
+  const patchOf = (args: unknown[]): unknown =>
+    args[0] === STATUS ? Reflect.get(Object(args[2]), "state") : undefined;
+
+  async function contended() {
+    const s = await setUp();
+    const { delivery } = await s.start();
+    const id = await s.create("Page");
+    const other = await s.create("Other", "pages", "other");
+    await s.publish(delivery, id);
+    const state = { writes: 0 };
+    const change = (from: StatusRow["state"]): void => {
+      const updateMany = s.db.updateMany.bind(s.db);
+      s.db.updateMany = async (...args: Parameters<typeof updateMany>) => {
+        const row = await s.row(id);
+        if (patchOf(args) === "draft" && args[1].id === row?.id && row?.state === from) {
+          state.writes += 1;
+          expectOk(await updateMany<StatusRow>(STATUS, { docId: id }, { version: (row.version ?? 0) + 1 }));
+        }
+        return updateMany(...args);
+      };
+    };
+    return { ...s, delivery, id, other, state, change };
+  }
+
+  it("answers TRANSIENT with its reason when a page set to draft is still served after five attempts", async () => {
+    const s = await contended();
+    expectOk(await s.content.update("pages", s.id, { status: "draft" }));
+    s.change("live");
+    expect(expectErr(await s.delivery.publish("pages", s.id), "TRANSIENT")).toMatchObject({
+      details: { reason: "output-contended" },
+      message: expect.stringContaining("while it was being unpublished") as unknown,
+    });
+    expect(s.state.writes).toBe(5);
+    expect((await s.row(s.id))?.staleToken).not.toBeNull();
+  });
+
+  it("answers TRANSIENT with its reason when the render of a restored page cannot begin in five attempts", async () => {
+    const s = await contended();
+    await s.remove(s.delivery, s.id);
+    await s.restore(s.id);
+    s.change("deleted");
+    expect(expectErr(await s.delivery.publish("pages", s.id), "TRANSIENT")).toMatchObject({
+      details: { reason: "output-contended" },
+      message: expect.stringContaining("while its render began") as unknown,
+    });
+    expect(s.state.writes).toBe(5);
+    expect(await s.file()).toBeNull();
+  });
+
+  it("counts as an error of publishAll, which goes on with the other pages", async () => {
+    const s = await contended();
+    expectOk(await s.content.update("pages", s.id, { status: "draft" }));
+    s.change("live");
+    expect(expectOk(await s.delivery.publishAll("pages"))).toEqual({ documents: 2, live: 1, errors: 1, withheld: 0 });
+    expect(await s.file("site/other/index.html")).toBe("<main>Other</main>");
   });
 });

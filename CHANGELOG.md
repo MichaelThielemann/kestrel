@@ -3424,7 +3424,8 @@ section and later are checked against the rule reference.
   afterwards. That happened to a page that was deleted, brought back with the same id, and withdrawn again while it was being
   rendered, and to one whose render took longer than `claimTtlSeconds`. The deletion had succeeded, the publish status said `live`,
   and no recovery pass took the page offline. `delivery.publish` of a page set to draft also takes it offline itself when
-  an older render stored it in between, where it answered with the status `live` and left that to a later render. Affected:
+  an older render stored it in between, where it answered with the status `live` and left that to a later render; when that
+  fails five times it answers 503 with `details.reason` `output-contended`, which `PUBLISH_REASONS` lists. Affected:
   up to 6.1.0. Pages that came back this way go offline once `delivery.checkBuild` sees a new build, or with
   `delivery.markAll`. See "Concurrent renders, unpublish, crashes" in the README.
 - `blobstore-s3`: `remove` answers `Ok` when the store says the key does not exist, as the contract asks; it threw for a

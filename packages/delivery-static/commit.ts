@@ -389,10 +389,14 @@ export function createCommit(rt: Runtime) {
     }
     const reread = await readRow(output.type, output.docId, output.locale);
     if (isErr(reread)) return reread;
+    const isStillServed =
+      target.state === "draft" &&
+      current !== null &&
+      (!isWithdrawn(current) || (current.state === "draft" && filesKept(current)));
     return ok({
       status: reread.value === null || reread.value.state === "deleted" ? null : toPublic(reread.value),
       failure: work.failure,
-      ...(target.state === "draft" && current !== null && !isWithdrawn(current) ? { stillServed: true } : {}),
+      ...(isStillServed ? { stillServed: true } : {}),
     });
   };
 

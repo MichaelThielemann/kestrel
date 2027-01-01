@@ -6,7 +6,7 @@ import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { IndexEntry } from "./entries.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { storageCauseOf } from "./reasons.ts";
+import { CONTENDED, storageCauseOf } from "./reasons.ts";
 import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
 import { MARKDOWN_GROWTH_LIMIT } from "./markdownwriter.ts";
 import { INDEX_FILE, MOVED_CHANGE, PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
@@ -57,6 +57,20 @@ export function unread(error: KestrelError, source: string, what: string): Deliv
 
 export function transient(message: string, cause?: unknown): DeliveryError {
   return failure("TRANSIENT", message, cause === undefined ? {} : { cause });
+}
+
+/** The failure of an output whose status row other writes changed before each of the `UNPUBLISH_TRIES` attempts. */
+export function contended({ type, docId, locale }: OutputRef, what: string): DeliveryError {
+  return failure(
+    "TRANSIENT",
+    `delivery/static: ${type}/${docId}${locale === "" ? "" : `/${locale}`} kept changing while ${what} – try again`,
+    { details: { reason: CONTENDED } },
+  );
+}
+
+/** Whether the failure is one of {@link contended}, which concerns a single output. */
+export function isContended(error: KestrelError): boolean {
+  return error.details?.reason === CONTENDED;
 }
 
 export function failedOutcome(at: number, error: KestrelError): ExportOutcome {
@@ -243,9 +257,19 @@ export function unrendered(output: OutputRef, at: number): StatusRow {
 }
 
 /** Finds the rows of {@link isOpened}. */
-export const OPENED = { state: "draft", writtenKeys: null, staleToken: null } as const satisfies Filter;
+export const OPENED = {
+  state: "draft",
+  writtenKeys: null,
+  staleToken: null,
+  sourceRowVersion: { ne: null },
+} as const satisfies Filter;
 
-/** Whether a render stored the row before it read the document and has written nothing to it since. */
-export function isOpened(row: Pick<StatusRow, "state" | "writtenKeys" | "staleToken">): boolean {
-  return row.state === OPENED.state && row.writtenKeys === null && row.staleToken === null;
+/** Whether a render stored the row before it read the document and has written nothing to it since. A draft without `writtenKeys` that a release without `sourceRowVersion` stored is none. */
+export function isOpened(row: Pick<StatusRow, "state" | "writtenKeys" | "staleToken" | "sourceRowVersion">): boolean {
+  return (
+    row.state === OPENED.state &&
+    row.writtenKeys === null &&
+    row.staleToken === null &&
+    typeof row.sourceRowVersion === "number"
+  );
 }

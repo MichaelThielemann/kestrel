@@ -1029,8 +1029,15 @@ restore, never has the one an old render compares. Until its first render ends, 
 out. A page that is restored gets a row that is no longer `deleted`, which the removal of old `deleted` rows leaves
 alone, so its render is stored.
 
+When the process dies during the first render of a page, no recovery pass renders that page, unless the pass finds files
+of it online. The next `delivery.publish` of the page does, and so do `delivery.markAll` and a `delivery.checkBuild` that
+sees a new build or a restored database.
+
 `delivery.publish` of a page that is no longer published repeats itself when an older render stored the page in
-between, and succeeds only once the page is offline. After five attempts it answers `TRANSIENT`.
+between, and succeeds only once the page is offline. When other writes change the status of an output before each of five
+attempts, it renders the remaining locales and then answers `TRANSIENT` with the
+[reason](#reasons) `output-contended`; publish the page again then. `delivery.publishAll` logs such an output as an
+error, counts it among `errors` and goes on with the other pages.
 
 A render can also end after its page left the path: it was deleted, moved, or set to draft and renamed meanwhile. Right
 before each upload it reads its status row again and stores nothing once the row changed and no longer serves the path.
@@ -1421,6 +1428,12 @@ the addresses of the pages were not up to date. A failure of the storage carries
 | `paths-building` | the addresses were still being computed after ten minutes |
 | `paths-failed` | the addresses could not be computed, and another attempt follows |
 | `paths-stopping` | the process stopped while the addresses were being computed |
+
+`PUBLISH_REASONS` lists the values of `details.reason` when `delivery.publish` answers 503 because of one output alone.
+
+| Reason | Situation |
+|---|---|
+| `output-contended` | other writes changed the status of the output before each of five attempts |
 
 ## Instance state
 The module keeps nothing but instance state in its tables: every row comes from other stored data, the configuration

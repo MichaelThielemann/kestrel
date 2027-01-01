@@ -11,8 +11,7 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE } from "@michaelthielemann/kestrel-contracts/site";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { binaryResult, stepFactory, type BinaryResult, type Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -33,9 +32,6 @@ import {
   PATHS_CHANGED,
   SEARCH_STALE,
   type Delivery,
-  type MovedPath,
-  type SearchIndexFile,
-  type WithheldReason,
 } from "./impl.ts";
 import { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -48,10 +44,26 @@ import {
   UNDELIVERED_COUNTS,
 } from "./schemas.ts";
 import { searchCollectionsSchema } from "./searchplan.ts";
+import {
+  changedIds,
+  documentId,
+  exportedFile,
+  isMovedPath,
+  isWithheldReason,
+  previousResult,
+  WITHHELD_REASONS,
+} from "./stepcontext.ts";
 import { checkDataWiring, checkEventsWiring, checkPathsWiring, type Wired } from "./wiring.ts";
 export { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 
-export { DELIVERY_REASONS, PUBLISH_ALL_REASONS, type DeliveryReason, type PublishAllReason } from "./reasons.ts";
+export {
+  DELIVERY_REASONS,
+  PUBLISH_ALL_REASONS,
+  PUBLISH_REASONS,
+  type DeliveryReason,
+  type PublishAllReason,
+  type PublishReason,
+} from "./reasons.ts";
 
 const dependenciesSchema = z
   .object({
@@ -266,45 +278,6 @@ export interface BlobArea {
 export function blobAreas(input: unknown): BlobArea[] {
   const { prefix } = z.object({ prefix: configSchema.shape.prefix }).parse(input);
   return [{ prefix, ...(prefix === "" || prefix.endsWith("/") ? {} : { rest: ".*" }), role: "delivery" }];
-}
-
-function documentId(ctx: Context): string | null {
-  const result = boundaryCast<{ id?: unknown } | undefined>(ctx.result, "host");
-  if (typeof result?.id === "string") return result.id;
-  return typeof ctx.payload.id === "string" ? ctx.payload.id : null;
-}
-
-const WITHHELD_REASONS: readonly WithheldReason[] = ["redirected", "gone"];
-
-function isWithheldReason(value: string): value is WithheldReason {
-  return WITHHELD_REASONS.some((reason) => reason === value);
-}
-
-function changedIds(payload: Record<string, unknown>): string[] {
-  const ids = Array.isArray(payload.ids) ? payload.ids.filter((v): v is string => typeof v === "string") : [];
-  if (typeof payload.id === "string") ids.push(payload.id);
-  return [...new Set(ids)];
-}
-
-function isMovedPath(value: unknown): value is MovedPath {
-  return (
-    isRecord(value) &&
-    typeof value.type === "string" &&
-    typeof value.id === "string" &&
-    typeof value.locale === "string" &&
-    (value.from === null || typeof value.from === "string") &&
-    (value.to === null || typeof value.to === "string")
-  );
-}
-
-function previousResult(ctx: Context): Record<string, unknown> {
-  return isRecord(ctx.result) ? ctx.result : {};
-}
-
-function exportedFile(file: SearchIndexFile): BinaryResult {
-  const result = binaryResult(file.data, file.contentType, file.name);
-  result.headers = { etag: `"${file.sha256}"`, "cache-control": "no-cache" };
-  return result;
 }
 
 type Instance = Delivery & Wired & { render: "events" | "background"; logger: Logger; addresses?: AddressWait };

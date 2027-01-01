@@ -100,6 +100,7 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
       if (isErr(dropped)) return dropped;
       const writtenKeys = isTaken ? {} : found.filesAt(path);
       const at = now();
+      const version = (row?.version ?? 0) + 1;
       const mark = { staleAt: at, staleToken: randomUUID(), staleRetryAt: at };
       const recorded: Result<unknown, PersistenceError> =
         row === undefined
@@ -111,7 +112,12 @@ export function createFoundFiles(rt: Runtime): FoundFiles {
           : await db.updateMany<StatusRow>(
               STATUS,
               { id: rowId, version: row.version, path: null, state: { in: ["draft", "error"] } },
-              { writtenKeys, ...(isOpened(row) ? mark : {}) },
+              {
+                writtenKeys,
+                version,
+                ...(row.sourceRowVersion === row.version ? { sourceRowVersion: version } : {}),
+                ...(isOpened(row) ? mark : {}),
+              },
             );
       if (!isErr(recorded)) search.count += 1;
       else if (recorded.error.code !== "CONFLICT") return err(dbFailure(recorded.error));

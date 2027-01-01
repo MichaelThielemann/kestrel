@@ -49,6 +49,15 @@ export const PUBLISH_ALL_REASONS = {
 
 export type PublishAllReason = keyof typeof PUBLISH_ALL_REASONS;
 
+/** The value `details.reason` takes when `delivery.publish` answers 503 for one output alone, with the situation it stands for. */
+export const PUBLISH_REASONS = {
+  "output-contended": "other writes changed the status of the output before each of five attempts",
+} as const;
+
+export type PublishReason = keyof typeof PUBLISH_REASONS;
+
+export const CONTENDED: PublishReason = "output-contended";
+
 function isDeliveryReason(value: string): value is DeliveryReason {
   return Object.hasOwn(DELIVERY_REASONS, value);
 }
