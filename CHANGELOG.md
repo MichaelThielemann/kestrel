@@ -3318,6 +3318,12 @@ section and later are checked against the rule reference.
   and the error names the generation that holds the later changes and how to start from it.
 - `replication-sqlite`: the retention keeps the newest generation that can be restored. When a newer one held only
   marker files, as after a first snapshot that failed, the one before it was removed once it was old enough.
+- `backup-blobstore`: two `backup.run` at the same time, such as one by schedule and one by hand, leave a backup the next
+  start on an empty disk restores. In 6.1.0 the file of one run could end beside the checksum of the other, both runs
+  reported success, and the start was refused. Runs in one process now go one after the other, and for two processes any
+  kept version can vouch for the latest backup, not only the newest one. When the latest backup holds an older state than
+  the newest version, the restore takes that version and logs a warning. Names of versions rise also when the clock goes
+  back.
 - `workflow-default`: `approve` of the template `review` no longer puts a document online whose required field was emptied
   during the review. Only `submit` asked for the fields.
 - `transfer-default`: `transfer.check` and `transfer.confirm` end a prepared import as `failed` with reason `file-missing`

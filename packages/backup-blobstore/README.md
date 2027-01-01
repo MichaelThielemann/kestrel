@@ -46,10 +46,15 @@ writes the blobstore: a missing file refuses the start with `local-start-without
 carries a note, and `backup.run`, `backup.restore` and `backup.listVersions` answer `TRANSIENT`, not retryable, with
 `details.reason: "local-start"`.
 
+Runs of `backup.run` in one process go one after the other, in the order they were started, also when a schedule and a
+request overlap; each uploads `source` as it is when its turn comes.
+
 `versions` (default 24) keeps timestamped copies `<key>.<iso-time>` next to the latest one and
 prunes older ones; `backup.restore` takes an optional `key` from the payload to restore a specific
 version, `backup.listVersions` lists them. Only names of this form count as versions: another file whose name
-begins with `<key>.` is neither listed nor removed.
+begins with `<key>.` is neither listed nor removed. The time in the name is when the backup was written, raised where
+needed to one millisecond past the newest version in the store, so the newest version sorts last also after the clock
+went back.
 
 **Checksums.** Every backup and every version gets a checksum next to it, `<key>-sha256` for `<key>` and
 `<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside
@@ -57,8 +62,11 @@ the `<key>.` prefix the versions are listed by, and the rotation removes a versi
 writes, in this order, the checksum of the new version, the version, `<key>` and the checksum of `<key>`. A restore,
 `backup.restore` as well as the restore of a missing file under `restoreOnStart`, compares the downloaded backup with
 its checksum before anything is written next to `file`. `<key>` passes when it matches its own checksum or, when that
-checksum is missing or differs, the checksum of the newest version: a `backup.run` that stopped after its upload of
+checksum is missing or differs, the checksum of any kept version: a `backup.run` that stopped after its upload of
 `<key>` leaves the checksum of the backup before next to it, and the version it wrote first vouches for the new bytes.
+Two processes that back up at the same time, or an upload of `<key>` that failed and that the store finished later,
+can leave an older state in `<key>` than the newest version holds. The restore then takes the newest version that
+matches its own checksum instead, names it as `key` in the answer and logs a warning.
 A backup that passes neither, or a checksum that cannot be read, is read again with its checksum: when they still
 differ, the restore is refused with `Err(CONFLICT)` (not retryable) naming both keys; when the second reads pass, a
 backup ran at the same time and the restore is refused with `Err(TRANSIENT)`. A backup without a checksum, as

@@ -134,8 +134,10 @@ async function start(
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
   if (cfg.restoreOnStart && !applied) {
     if (await exists(cfg.file)) await checkSkippedRestore(cfg, blobs, deps.logger, bootStartedAt);
-    else if ((await backup.restoreWhenMissing(() => markRestoredThisBoot(cfg.file, bootStartedAt, true))).restored)
-      restoredFrom = () => backupTime(blobs, cfg.key);
+    else {
+      const restored = await backup.restoreWhenMissing(() => markRestoredThisBoot(cfg.file, bootStartedAt, true));
+      if (restored.restored) restoredFrom = () => backupTime(blobs, cfg.key, restored.key);
+    }
   }
   const forgetStart = recordBackupStart(cfg.file, deps.bootStartedAt, {
     restoreOnStart: cfg.restoreOnStart,
