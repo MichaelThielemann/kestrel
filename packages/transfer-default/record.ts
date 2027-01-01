@@ -84,7 +84,8 @@ export function createRecorder({
      * ids of all that match. Any other verdict is noted with the version of the stored document, {@link NOTHING_STORED} when
      * there is none or it changed while the run went on, and a `changed` one is `new` where the document holds nothing in
      * the entry's language and no field all languages share would change. Where the file holds parts the site does not
-     * declare, the verdict is that of the entry without them, and they are noted unless the site holds the same ones.
+     * declare, the verdict is that of the entry without them, and they are noted unless the site holds the same ones. The
+     * entry of a user is noted with the state of the stored account it was compared with.
      */
     async recordCheck(
       runId: string,
@@ -93,6 +94,7 @@ export function createRecorder({
         refs?: FoundRef[] | undefined;
         loss?: UndeclaredLoss | undefined;
         gaps?: ImportGaps | undefined;
+        account?: string | undefined;
       },
     ): Promise<Result<void, KestrelError>> {
       const given: ImportCheck = found.check ?? { status: "new" };
@@ -115,7 +117,7 @@ export function createRecorder({
       const updated = await db.updateMany<EntryRow>(
         ENTRIES,
         { runId, state: "running", pass: "check" },
-        { check: verdict, storedAt, updatedAt: now() },
+        { check: verdict, storedAt, accountState: found.account ?? null, updatedAt: now() },
       );
       if (isErr(updated)) return updated;
       return updated.value === 1
@@ -154,6 +156,40 @@ export function createRecorder({
         { storedAt: written.updatedAt },
       );
       return isErr(moved) ? moved : ok(written.updatedAt);
+    },
+
+    /**
+     * Notes that the run `runId` has left the account of its entry in the state `left`, which the entry of the user and that
+     * of its active flag are held to from then on. Refused for a run that no longer holds its entry, whose write has to be
+     * rolled back with it.
+     */
+    async recordAccount(runId: string, left: unknown): Promise<Result<string, KestrelError>> {
+      if (typeof left !== "string")
+        return err(
+          failure(
+            "INTERNAL",
+            `transfer/default: cannot note the state run ${runId} has left the account in: the step before transfer.recordAccount wrote no accountState`,
+            {
+              hint: "put transfer.recordAccount directly behind the step that writes the account, as deriveTransferPipelines does",
+            },
+          ),
+        );
+      const found = await db.findOne<EntryRow>(ENTRIES, { runId, state: "running" });
+      if (isErr(found)) return found;
+      if (found.value === null)
+        return err(
+          failure(
+            "CONFLICT",
+            `transfer/default: cannot note the state run ${runId} has left the account in: another run took its entry over`,
+          ),
+        );
+      const { jobId, sourceId } = found.value;
+      const moved = await db.updateMany<EntryRow>(
+        ENTRIES,
+        { jobId, area: "users", collection: null, sourceId },
+        { accountState: left },
+      );
+      return isErr(moved) ? moved : ok(left);
     },
   };
 }

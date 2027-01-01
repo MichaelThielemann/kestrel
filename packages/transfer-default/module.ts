@@ -10,7 +10,6 @@ import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { binaryResult, first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/keptFields";
@@ -37,6 +36,7 @@ import {
   REPORT,
   RUNNING,
 } from "./schemas.ts";
+import { recordAccountStep, recordCheckStep, recordWriteStep } from "./record.steps.ts";
 import type { JobKind } from "./store.ts";
 import type { Manifest } from "@michaelthielemann/kestrel";
 
@@ -79,10 +79,9 @@ export function blobAreas(input: unknown): BlobArea[] {
 
 const COUNT = /^(0|[1-9][0-9]{0,6})$/;
 
-const RECORDED: readonly string[] = ["importCheck", "foundRefs", "importLoss", "importGaps"];
 const NO_CHECKED_ENTRY = { 409: "the run holds no entry of a check pass" };
 const recordSummary = (found: string): string =>
-  `Record on the entry this check run holds what the check steps before it wrote, ${found}: importCheck (the verdict), foundRefs after references.remap, importLoss after content.planImport, importGaps after content.planComplete, separated by commas; deriveTransferPipelines fills them in`;
+  `Record on the entry this check run holds what the check steps before it wrote, ${found}: importCheck (the verdict), foundRefs after references.remap, importLoss after content.planImport, importGaps after content.planComplete, accountState after authn.planImport, separated by commas; deriveTransferPipelines fills them in`;
 const PART = /^(0|[1-9][0-9]{0,8})$/;
 
 function kindOf(step: string, kind: string): JobKind {
@@ -218,6 +217,7 @@ const ROUTE_WRITES = [
   "importedDocument?",
   "removeUndeclared?",
   "acceptsBroken?",
+  "expectedAccountState?",
   "result?",
 ];
 
@@ -522,36 +522,9 @@ export default defineModule({
       };
     }),
 
-    recordWrite: async (ctx: Context) => {
-      const recorded = await transfer.scheduler.recordWrite(ctx.runId, ctx.result);
-      if (isErr(recorded)) return ctx.fail(recorded.error);
-      return ok(
-        ctx.query.expectedUpdatedAt === undefined
-          ? ctx
-          : { ...ctx, query: { ...ctx.query, expectedUpdatedAt: recorded.value } },
-      );
-    },
-
-    recordCheck: stepFactory((arg: string) => {
-      const keys = arg.split(",");
-      const unknown = keys.some((key) => !RECORDED.includes(key)) || !keys.includes("importCheck");
-      if (unknown)
-        throw new KestrelBootError(
-          "transfer/default",
-          `transfer.recordCheck:${arg}: the argument lists what the check steps before it write, importCheck and any of foundRefs, importLoss and importGaps, separated by commas; deriveTransferPipelines writes it`,
-          "step-argument",
-        );
-      return async (ctx: Context) => {
-        const recorded = await transfer.scheduler.recordCheck(ctx.runId, {
-          check: ctx.importCheck,
-          loss: keys.includes("importLoss") ? ctx.importLoss : undefined,
-          refs: keys.includes("foundRefs") ? ctx.foundRefs : undefined,
-          gaps: keys.includes("importGaps") ? ctx.importGaps : undefined,
-        });
-        if (isErr(recorded)) return ctx.fail(recorded.error);
-        return ok(ctx);
-      };
-    }),
+    recordWrite: recordWriteStep(transfer),
+    recordAccount: recordAccountStep(transfer),
+    recordCheck: recordCheckStep(transfer),
   }),
 
   describe: () => ({
@@ -778,7 +751,7 @@ export default defineModule({
     },
     loadEntry: (route: string) => ({
       effect: "write" as const,
-      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a job that is gone or cancelled, a settled entry, an event of the job for an earlier run of the entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why`,
+      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. For a route that changes a stored account it writes the state the account must still be in to expectedAccountState, and leaves the account alone when the check noted none. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a job that is gone or cancelled, a settled entry, an event of the job for an earlier run of the entry, a claim another run holds, an entry left alone because of what is stored by now and a change to the importing account itself; the job's entries and report tell why`,
       reads: ["payload"],
       writes: ROUTE_WRITES,
       input: {
@@ -872,6 +845,16 @@ export default defineModule({
       storesDocument: false,
       errors: { 409: "the run no longer holds its entry" },
     },
+    recordAccount: {
+      effect: "write",
+      summary:
+        "Note in which state this import run has just left the account of its entry (accountState), so that the import does not take its own writes for somebody else's change; a further write of the same run is held to that state. deriveTransferPipelines puts it after every step that changes a stored account, in the same atomic group, so that the write of a run that lost its entry is rolled back",
+      reads: ["accountState"],
+      writes: ["expectedAccountState"],
+      atomicSafe: true,
+      storesDocument: false,
+      errors: { 409: "the run no longer holds its entry" },
+    },
     recordCheck: (arg: string) => ({
       effect: "write" as const,
       summary: recordSummary(arg),
@@ -880,6 +863,7 @@ export default defineModule({
         ...(arg.includes("foundRefs") ? ["foundRefs?"] : []),
         ...(arg.includes("importLoss") ? ["importLoss?"] : []),
         ...(arg.includes("importGaps") ? ["importGaps?"] : []),
+        ...(arg.includes("accountState") ? ["accountState?"] : []),
       ],
       writes: [],
       errors: NO_CHECKED_ENTRY,

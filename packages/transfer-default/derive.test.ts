@@ -125,9 +125,42 @@ describe("deriveTransferPipelines", () => {
     }).pipelines.map(({ steps: run }) => run);
     expect(derived).toEqual([
       ["transfer.loadEntry:importUser", "authn.importUser"],
-      ["transfer.loadEntry:importUser", "authn.planImport", "transfer.recordCheck:importCheck"],
+      ["transfer.loadEntry:importUser", "authn.planImport", "transfer.recordCheck:importCheck,accountState"],
     ]);
   });
+
+  it.each([
+    ["updateUser", "authn.updateUser", "authn.updateImportedUser"],
+    ["activateUser", "authn.activateUser", "authn.activateImportedUser"],
+    ["deactivateUser", "authn.deactivateUser", "authn.deactivateImportedUser"],
+  ] as const)(
+    "%s: writes a stored account only in the state its check compared, and notes the one it leaves in the same atomic group",
+    (kind, own, held) => {
+      const derive = (...steps: Parameters<typeof definePipeline>[0]["steps"]) =>
+        deriveTransferPipelines([definePipeline({ name: "save", steps })], [{ pipeline: "load", save: "save", kind }], {
+          moduleOf,
+        });
+      const group = { atomic: [held, "transfer.recordAccount"] };
+      expect(derive(own, "project.audit").pipelines[0]?.steps).toEqual([
+        "transfer.loadEntry:load",
+        group,
+        "project.audit",
+      ]);
+      expect(derive({ atomic: ["project.lock", own, "project.audit"] }).pipelines[0]?.steps).toEqual([
+        "transfer.loadEntry:load",
+        { atomic: ["project.lock", ...group.atomic, "project.audit"] },
+      ]);
+      const unheld = derive("project.changeUser");
+      expect(unheld.pipelines).toEqual([]);
+      expect(unheld.refused).toEqual([
+        {
+          pipeline: "load",
+          message:
+            'the save pipeline "save" runs none of authn.updateUser, authn.activateUser, authn.deactivateUser, so an import could write over an account that somebody changed after the check',
+        },
+      ]);
+    },
+  );
 
   it("checks with the steps known to write nothing, the owning module's plan steps and transfer.recordCheck, and names the steps it leaves out", () => {
     const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf });
@@ -156,7 +189,7 @@ describe("deriveTransferPipelines", () => {
       "authz.require:users.manage",
       "authz.validateRoles:roles",
       "authn.planImport",
-      "transfer.recordCheck:importCheck",
+      "transfer.recordCheck:importCheck,accountState",
     ]);
     expect(derived.notChecked).toContainEqual({ pipeline: "checkCreatePage", step: "project.audit" });
     expect(derived.triggers).toContainEqual({

@@ -99,6 +99,7 @@ export const ENTRIES_SCHEMA: Schema = {
   targetId: "string",
   overwrite: "json",
   storedAt: "number",
+  accountState: "string",
   updatedAt: "number",
 };
 
@@ -369,6 +370,8 @@ export interface EntryRow extends Document {
   overwrite?: OverwritePlan | null;
   /** The `updatedAt` of the stored document the entry was judged against, {@link NOTHING_STORED} when there was none; every write of the job itself to that document moves it on, so another value in the store is somebody else's change. `null` when no version was noted. */
   storedAt?: number | null;
+  /** On the entry of a user: the state of the stored account the entry was judged against, as `authn.planImport` marks it; every write of the job itself to that account, also by the entry of its active flag, moves it on. `null` when no state was noted. */
+  accountState?: string | null;
   updatedAt: number;
 }
 
@@ -389,6 +392,7 @@ export const UNJUDGED = {
   relink: false,
   claims: 0,
   storedAt: null,
+  accountState: null,
   parent: null,
   targetId: null,
   overwrite: null,

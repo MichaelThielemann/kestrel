@@ -129,6 +129,14 @@ const RECORDED_WRITES = new Set(["content.createWithId", "content.update", "cont
 const RECORD_WRITE = "transfer.recordWrite";
 const GUARDED_WRITES = new Set(["content.update", "content.set", "content.removeTranslation"]);
 
+const RECORD_ACCOUNT = "transfer.recordAccount";
+const ACCOUNT_KINDS: ReadonlySet<RouteKind> = new Set(["updateUser", "activateUser", "deactivateUser"]);
+const ACCOUNT_WRITES: ReadonlyMap<string, string> = new Map([
+  ["authn.updateUser", "authn.updateImportedUser"],
+  ["authn.activateUser", "authn.activateImportedUser"],
+  ["authn.deactivateUser", "authn.deactivateImportedUser"],
+]);
+
 const CREATES_USER: ReadonlySet<string> = new Set(["authn.createUser", "authn.createUserWithRoles"]);
 
 function withoutPrecondition(spec: string): string {
@@ -170,6 +178,17 @@ function mapEntries(entries: readonly PipelineEntry[], map: (spec: string) => st
   return mapSteps(entries, (spec) => {
     const own = map(spec);
     return own === null ? [] : RECORDED_WRITES.has(stepNameOf(own)) ? [own, RECORD_WRITE] : [own];
+  });
+}
+
+function heldToAccount(entries: readonly PipelineEntry[]): PipelineEntry[] {
+  const held = (spec: string): string[] => {
+    const own = ACCOUNT_WRITES.get(stepNameOf(spec));
+    return own === undefined ? [spec] : [own, RECORD_ACCOUNT];
+  };
+  return entries.map((entry): PipelineEntry => {
+    if (isAtomicGroup(entry)) return { atomic: entry.atomic.flatMap(held) };
+    return ACCOUNT_WRITES.has(stepNameOf(entry)) ? { atomic: held(entry) } : entry;
   });
 }
 
@@ -222,7 +241,14 @@ function correctingStep(name: string, moduleOf: DeriveLookup["moduleOf"]): strin
 
 function recordStep(judged: readonly string[]): string {
   const runs = (name: string) => judged.some((spec) => stepNameOf(spec) === name);
-  return `transfer.recordCheck:${["importCheck", ...(runs("references.remap") ? ["foundRefs"] : []), ...(runs("content.planImport") ? ["importLoss"] : []), ...(runs("content.planComplete") ? ["importGaps"] : [])].join(",")}`;
+  const keys = [
+    "importCheck",
+    ...(runs("references.remap") ? ["foundRefs"] : []),
+    ...(runs("content.planImport") ? ["importLoss"] : []),
+    ...(runs("content.planComplete") ? ["importGaps"] : []),
+    ...(runs("authn.planImport") ? ["accountState"] : []),
+  ];
+  return `transfer.recordCheck:${keys.join(",")}`;
 }
 
 function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineEntry[] {
@@ -258,7 +284,11 @@ function refuseRequestBound(
  * which leaves a framing alone that is stored otherwise, and drops the `images.expectFraming` before it, runs `content.set`, `content.update`, `workflow.guard`, `revisions.keepLive`, `references.check`, `site.indexPath` and `content.complete` with `origin=import`, so that a single keeps what its entry leaves out and a write deletes undeclared parts only when the creator of the job agreed, drops the argument
  * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since `transfer.loadEntry`
  * names the version the entry was checked against, notes with `transfer.recordWrite` after each write of a document the
- * version it left, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
+ * version it left, runs `authn.updateImportedUser`, `authn.activateImportedUser` and `authn.deactivateImportedUser` in
+ * place of `authn.updateUser`, `authn.activateUser` and `authn.deactivateUser` in a route that changes a stored user, each
+ * with `transfer.recordAccount` behind it in one atomic group, so that the import writes a stored user only in the state its
+ * check compared, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A route that changes a
+ * stored user is refused when its save pipeline runs none of these steps. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`) without `authz.fields`, since a check answers no entry, `redirects.correct` in the place of `redirects.validate`, so that the corrected addresses are compared and the import alone refuses one, the owning module's `planImport` steps, `content.planComplete` for a save pipeline
  * with `content.complete`, and `transfer.recordCheck` with the names of what these steps write. `content.planImport` runs with `completeWhen=true` where neither
@@ -285,9 +315,18 @@ export function deriveTransferPipelines(
       derived.refused.push({ pipeline: route.pipeline, message: `the save pipeline "${route.save}" is not booted` });
       continue;
     }
+    const changesAccount = ACCOUNT_KINDS.has(route.kind);
+    if (changesAccount && !pipelineSteps(save.steps).some((spec) => ACCOUNT_WRITES.has(stepNameOf(spec)))) {
+      derived.refused.push({
+        pipeline: route.pipeline,
+        message: `the save pipeline "${route.save}" runs none of ${[...ACCOUNT_WRITES.keys()].join(", ")}, so an import could write over an account that somebody changed after the check`,
+      });
+      continue;
+    }
     const load = `transfer.loadEntry:${route.pipeline}`;
+    const written = mapEntries(save.steps, (spec) => substitute(spec));
     const mirrored = afterIdentify(
-      [load, ...mapEntries(save.steps, (spec) => substitute(spec))],
+      [load, ...(changesAccount ? heldToAccount(written) : written)],
       remapStep(route, save.steps),
     );
     refuseRequestBound(derived, route.save, mirrored, describe, "an import run");

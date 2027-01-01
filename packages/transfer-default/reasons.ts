@@ -75,9 +75,10 @@ export const TRANSFER_ENTRY_REASONS = {
   invalid: "the check found the entry invalid and named no reason",
   conflict: "the entry collides with a stored one, and the check named no reason",
   changed: "the site holds the entry with other content, and the import does not write over it",
-  "changed-since-check": "somebody changed the stored document after the check, so the import leaves it alone",
+  "changed-since-check":
+    "somebody changed or deleted the stored document or account after the check, so the import leaves it alone",
   "version-not-noted":
-    "the check noted no version of the stored document, so nobody can tell whether it was changed since, and the import leaves it alone",
+    "the check noted no version of the stored document or no state of the stored account, so nobody can tell whether it was changed since, and the import leaves it alone",
   "not-checked": "the check pass has no result for the entry",
   "broken-reference":
     "a ref field, link or media id in the entry points at something neither the file nor the site holds, and includeBroken is off",

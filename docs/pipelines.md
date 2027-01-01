@@ -1362,7 +1362,11 @@ the place of the sign-in steps and identifies the user who created the job, with
 `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since
 `transfer.loadEntry` itself puts the version the entry was checked against into `query.expectedUpdatedAt` where a document is
 stored. `transfer.recordWrite` follows every `content.createWithId`, `content.update` and `content.set` and notes the version
-the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete`, `content.createWithId`, `content.update` and `content.set` run with
+the write left, so that the import does not take its own writes for somebody else's. In a route that changes a stored
+account, `authn.updateImportedUser`, `authn.activateImportedUser` and `authn.deactivateImportedUser` take the place of
+`authn.updateUser`, `authn.activateUser` and `authn.deactivateUser`, each with `transfer.recordAccount` behind it in the same
+atomic group (one of its own where the save has none): they write only while the account is in the state the check compared
+or the import itself left. `workflow.guard`, `revisions.keepLive`, `content.complete`, `content.createWithId`, `content.update` and `content.set` run with
 `origin=import`, the last so that a single keeps what its entry leaves out, and the last two so that they delete undeclared
 parts only when the creator of the job agreed. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, `redirects.correct` in the place of

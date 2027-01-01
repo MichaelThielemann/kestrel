@@ -28,6 +28,13 @@ export function isStored(row: EntryRow): boolean {
   );
 }
 
+/** Why an entry is left out that waits for `parent`, the entry its medium or account comes from; `null` when that is stored. An account the import left alone gives its reason on. */
+export function missingParent(parent: EntryRow | null): string | null {
+  if (parent !== null && isStored(parent)) return null;
+  const reason = parent?.area === "users" ? parent.reason : null;
+  return reason === "own-account" || (reason !== null && LEFT_ALONE.includes(reason)) ? reason : "parent-not-imported";
+}
+
 /** What an event of the transfer module says about the entry it raises; `null` when it is none. */
 export function eventData(
   value: Record<string, unknown>,

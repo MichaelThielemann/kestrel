@@ -1621,11 +1621,14 @@
         "authn.listUsers",
         "authn.getUser",
         "authn.updateUser",
+        "authn.updateImportedUser",
         "authn.deleteUser",
         "authn.setPassword",
         "authn.changePassword",
         "authn.deactivateUser",
         "authn.activateUser",
+        "authn.deactivateImportedUser",
+        "authn.activateImportedUser",
         "authn.cleanupSessions",
         "authn.endSessions",
         "authn.listSessions",
@@ -16918,13 +16921,14 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else",
+        "summary": "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck and the state of the stored user it compared to accountState; writes nothing else",
         "reads": [
           "params.id",
           "identity?"
         ],
         "writes": [
-          "importCheck"
+          "importCheck",
+          "accountState?"
         ],
         "input": {
           "type": "object",
@@ -17234,6 +17238,180 @@
       }
     },
     {
+      "name": "authn.updateImportedUser",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Set the roles of the stored user an imported entry stands for, as authn.updateUser does, if the user is still in the state expectedAccountState names: the one the check compared, or the one the import itself left since. A user whose name, roles or active flag somebody changed, or who was deleted, stays as it is",
+        "reads": [
+          "params.id",
+          "identity?",
+          "expectedAccountState?"
+        ],
+        "writes": [
+          "result",
+          "corrections?",
+          "accountState"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string",
+              "x-kestrel-max-length": 200
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "x-kestrel-max-length": 200
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "_corrected": {
+              "type": "object",
+              "description": "the values stored in another form than they were sent; absent when there are none",
+              "properties": {
+                "corrections": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "description": "the first 50 of them, in the order of the body",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
+                      },
+                      "written": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
+                      },
+                      "changes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "edge-white-space",
+                            "control-characters",
+                            "unicode-form",
+                            "address-form",
+                            "shortened",
+                            "disallowed-markup"
+                          ]
+                        }
+                      },
+                      "removed": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "the control characters that were removed, such as U+0007, each once"
+                      },
+                      "markup": {
+                        "type": "object",
+                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                        "properties": {
+                          "removed": {
+                            "type": "array",
+                            "maxItems": 16,
+                            "description": "the first 16 names, in the order they stand",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "element": {
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "attribute": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "description": "absent when the element itself was taken out"
+                                },
+                                "count": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "element",
+                                "count"
+                              ]
+                            }
+                          },
+                          "total": {
+                            "type": "integer",
+                            "description": "how many elements and attributes were taken out, also those the list leaves out"
+                          }
+                        },
+                        "required": [
+                          "removed",
+                          "total"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "changes"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "integer",
+                  "description": "how many there are, also those the list leaves out"
+                }
+              },
+              "required": [
+                "corrections",
+                "total"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "username",
+            "roles",
+            "active",
+            "createdAt"
+          ]
+        },
+        "errors": {
+          "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "401": "the caller has no active account any more",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
+          "409": "the user is in another state, or deleted (`details.reason` `account-changed`), another user holds the username (`details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)",
+          "500": "no step before it wrote expectedAccountState, so nothing was changed"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "authn.deleteUser",
       "module": "authn/multi",
       "factory": false,
@@ -17462,6 +17640,79 @@
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found"
         }
+      }
+    },
+    {
+      "name": "authn.deactivateImportedUser",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Deactivate the stored user an imported entry stands for, as authn.deactivateUser does, if the user is still in the state expectedAccountState names; otherwise it stays as it is",
+        "reads": [
+          "identity?",
+          "params.id",
+          "expectedAccountState?"
+        ],
+        "writes": [
+          "result",
+          "accountState"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
+          ]
+        },
+        "errors": {
+          "400": "cannot deactivate yourself",
+          "401": "the caller has no active account any more",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
+          "409": "the user is in another state, or deleted (`details.reason` `account-changed`), the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)",
+          "500": "no step before it wrote expectedAccountState, so nothing was changed"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "authn.activateImportedUser",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Activate the stored user an imported entry stands for, as authn.activateUser does, if the user is still in the state expectedAccountState names; otherwise it stays as it is",
+        "reads": [
+          "params.id",
+          "identity?",
+          "expectedAccountState?"
+        ],
+        "writes": [
+          "result",
+          "accountState"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
+          ]
+        },
+        "errors": {
+          "401": "the caller has no active account any more",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
+          "409": "the user is in another state, or deleted (`details.reason` `account-changed`)",
+          "500": "no step before it wrote expectedAccountState, so nothing was changed"
+        },
+        "atomicSafe": true
       }
     },
     {

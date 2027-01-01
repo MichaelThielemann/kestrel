@@ -8,8 +8,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 600;
 
 const OVER_LIMIT: Readonly<Record<string, number>> = {
-  "packages/authn-multi/impl.ts": 736,
-  "packages/authn-multi/module.ts": 911,
+  "packages/authn-multi/impl.ts": 674,
+  "packages/authn-multi/module.ts": 905,
   "packages/authz-roles/impl.ts": 706,
   "packages/blobstore-s3/admin.ts": 702,
   "packages/bulk-default/control.ts": 849,
@@ -57,7 +57,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/transfer-default/exports.ts": 894,
   "packages/transfer-default/impl.ts": 697,
   "packages/transfer-default/jobs.ts": 886,
-  "packages/transfer-default/module.ts": 888,
+  "packages/transfer-default/module.ts": 872,
   "packages/transfer-default/plan.ts": 772,
   "packages/upgrade/src/cli-run.ts": 1385,
   "packages/upgrade/src/data.ts": 705,

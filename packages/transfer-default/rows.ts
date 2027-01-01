@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { UploadedFile } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -27,6 +28,25 @@ export function chunks<T>(values: readonly T[]): T[][] {
   return out;
 }
 
+/** The id an import gives the entry under `key`: the same for every run of one job, a lower-case UUID like any generated id. */
+export function derivedId(nonce: string, key: string): string {
+  const hex = createHash("sha256").update(`${nonce}\u0000${key}`).digest("hex");
+  const variant = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** The rows in the order of the file, sorted in place. */
+export function byNumber(rows: EntryRow[]): EntryRow[] {
+  return rows.sort((a, b) => a.n - b.n);
+}
+
+/** The area of the entry that writes the document, medium or account the entry belongs to. */
+export function primaryArea(row: Pick<EntryRow, "area">): "content" | "media" | "users" {
+  if (row.area === "content") return "content";
+  if (row.area === "users" || row.area === "flag") return "users";
+  return "media";
+}
+
 /** What `transfer.loadEntry` puts on the context of a run: the entry as a request would carry it, and who acts. */
 export interface LoadedEntry {
   actor: Actor;
@@ -41,6 +61,8 @@ export interface LoadedEntry {
   removeUndeclared?: true;
   /** The creator of the job agreed that its writes store references to something that does not exist. */
   acceptsBroken?: true;
+  /** For an entry that changes a stored account: the state the account must still be in. */
+  expectedAccountState?: string;
   /** For an entry of a content collection: what the file holds of its document. */
   importedDocument?: ImportedDocument;
 }

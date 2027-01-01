@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Trigger } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -30,9 +29,9 @@ import {
   dropSettledNotes,
   eventData,
   givenUp,
-  isStored,
   isSuperseded,
   LANDED,
+  missingParent,
   putBack,
   textsKept,
   withLines,
@@ -55,7 +54,18 @@ import {
 import { declaredEntry } from "./declaredData.ts";
 import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
-import { chunks, compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
+import {
+  byNumber,
+  chunks,
+  compactRows,
+  derivedId,
+  incomingData,
+  primaryArea,
+  requestOf,
+  storedIdOf,
+  storedKeys,
+  type LoadedEntry,
+} from "./rows.ts";
 import { sinceCheck, staleEnd } from "./sinceCheck.ts";
 import { advanceInSteps, moveJob, RESTS, stepOf, WAITS, type Step } from "./steps.ts";
 import {
@@ -88,23 +98,6 @@ export interface SchedulerDeps {
 const ACTIVE: EntryState[] = ["pending", "scheduled", "running", "retrying"];
 const CREATES: RouteKind[] = ["create", "upload", "user"];
 const DAY_MS = 86_400_000;
-
-/** The id an import gives the entry under `key`: the same for every run of one job, a lower-case UUID like any generated id. */
-export function derivedId(nonce: string, key: string): string {
-  const hex = createHash("sha256").update(`${nonce}\u0000${key}`).digest("hex");
-  const variant = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(16);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
-
-function byNumber(rows: EntryRow[]): EntryRow[] {
-  return rows.sort((a, b) => a.n - b.n);
-}
-
-function primaryArea(row: Pick<EntryRow, "area">): "content" | "media" | "users" {
-  if (row.area === "content") return "content";
-  if (row.area === "users" || row.area === "flag") return "users";
-  return "media";
-}
 
 /** Runs the check pass, the import and the relink pass of the jobs, entry by entry, through the derived pipelines. */
 export function createScheduler(
@@ -499,9 +492,7 @@ export function createScheduler(
   const parentMissing = async (job: JobRow, row: EntryRow): Promise<Result<string | null, KestrelError>> => {
     if (row.parent === null) return ok(null);
     const parent = await db.findOne<EntryRow>(ENTRIES, { jobId: job.id, n: row.parent });
-    if (isErr(parent)) return parent;
-    if (parent.value !== null && isStored(parent.value)) return ok(null);
-    return ok(parent.value?.reason === "own-account" ? "own-account" : "parent-not-imported");
+    return isErr(parent) ? parent : ok(missingParent(parent.value));
   };
 
   const raisePass = async (
@@ -839,7 +830,15 @@ export function createScheduler(
           ? await remapOf(job.value, row.check?.refs ?? [])
           : ok({});
       if (isErr(ids)) return ids;
-      const since = await sinceCheck(deps, row, route.kind, declared.value, { ...incoming, ...held }, ids.value);
+      const since = await sinceCheck(
+        deps,
+        row,
+        route.kind,
+        declared.value,
+        { ...incoming, ...held },
+        ids.value,
+        entries.value[0] ?? null,
+      );
       if (isErr(since)) return since;
       const claimed = await runs.claim(row, event, runId, {
         claimedAt: now(),
@@ -874,6 +873,7 @@ export function createScheduler(
           ? { removeUndeclared: true }
           : {}),
         ...(job.value.includeBroken ? { acceptsBroken: true } : {}),
+        ...(since.value.account === undefined ? {} : { expectedAccountState: since.value.account }),
         ...request.value,
         remap: { ids: ids.value, ...defer },
         ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}),

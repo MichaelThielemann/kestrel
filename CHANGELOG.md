@@ -119,6 +119,15 @@ section and later are checked against the rule reference.
   same effect and nothing said so. Projects that give the permission of a user pipeline to a role without all rights are concerned.
   These steps now refuse an account or a role with a right the caller lacks. With one of these releases, give the permissions of
   the user pipelines only to roles with `*`. See `docs/upgrading.md` § Accounts with more rights.
+- `transfer-default`, `authn-multi`: an import gave an account back what somebody took away after its check. With
+  `conflictMode` `overwrite` the import of 6.1.0 wrote the roles and the active flag of the file over an account that
+  was deactivated, had lost a role or was created again under its name between the check and the run, also between the
+  entry of the account and that of its active flag, and when `transfer.retry` ran days later. Whoever may start
+  imports could check a file, wait and confirm. An import now changes an account only in the state its check compared, or in
+  the one it left itself; the write compares it, also against another process on the same database. Any other account keeps
+  what is stored, and both entries are skipped as `changed-since-check`. A job checked before the update has no such state:
+  its entries that would change an account are skipped as `version-not-noted`, so check the file again. With 6.1.0, confirm an
+  import that overwrites accounts right after its check, and compare the accounts afterwards.
 - `authn-multi`: a user who changed the password at the moment an administrator set another one could keep the account.
   `authn.changePassword` wrote its password without looking whether the one it had checked was still stored, so it replaced the
   one of the administrator. A login with the old password that was on its way opened a session that stayed, also through a
@@ -280,7 +289,10 @@ section and later are checked against the rule reference.
   `completeWhen=true` where the save pipeline runs neither `workflow.guard` nor `content.complete`, and an import creates
   with `content.createWithId:<type>?origin=import`, and writes a single with `content.set:<type>?origin=import`. `transfer.recordWrite` follows every `content.createWithId`,
   `content.update` and `content.set` of an import pipeline. `media.importTexts` takes the place of `media.update` and
-  `images.importFraming` that of `images.setFraming`, and `media.expectTexts` and `images.expectFraming` are left out. A project that calls `deriveTransferPipelines` changes nothing;
+  `images.importFraming` that of `images.setFraming`, and `media.expectTexts` and `images.expectFraming` are left out.
+  `authn.updateImportedUser`, `authn.activateImportedUser` and `authn.deactivateImportedUser` take the place of `authn.updateUser`,
+  `authn.activateUser` and `authn.deactivateUser`, each in an atomic group with `transfer.recordAccount` behind it. A route of
+  `kind` `updateUser`, `activateUser` or `deactivateUser` whose save pipeline runs none of these steps is refused. A project that calls `deriveTransferPipelines` changes nothing;
   one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import
   pipelines written by hand.
   Upgrade rule: none, by hand
@@ -2564,6 +2576,10 @@ section and later are checked against the rule reference.
 - `media-default`: the `CONFLICT` for a name the folder already holds carries `details.reason: "name-taken"` beside
   `details.field: "location"`, for an upload, a rename and a move, also when another file takes the name between the check and
   the write.
+- `authn-multi`: the new steps `authn.updateImportedUser`, `authn.activateImportedUser` and `authn.deactivateImportedUser`
+  change an account only while it is in the state `expectedAccountState` names, and refuse with `409` and the new
+  `details.reason` `account-changed` otherwise. `authn.planImport` writes the state of the account it compared to
+  `accountState`. `updateUser` and `setActive` of the module take it as `expectedState`, and `setActive` answers the account.
 - `media-default`: the new step `media.importTexts` writes the texts of a transfer file only where the item has none and
   reports every other one as `text-kept`.
 

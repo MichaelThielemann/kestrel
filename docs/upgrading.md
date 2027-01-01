@@ -850,7 +850,10 @@ Only for a project that lists the pipelines of `transfer-default` itself: their 
 lists match. Best call `deriveTransferPipelines` with the save pipelines and the routes and boot what it returns. To keep a
 list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stood and start once: the boot error names each
 pipeline that differs and its derived steps, which you copy. Among them is `transfer.recordWrite` behind every write of a
-document, without which an import would take its own writes for changes somebody made after the check, and
+document, without which an import would take its own writes for changes somebody made after the check,
+`authn.updateImportedUser`, `authn.activateImportedUser` and `authn.deactivateImportedUser` with `transfer.recordAccount` in
+place of `authn.updateUser`, `authn.activateUser` and `authn.deactivateUser`, without which an import would give an account
+back a role somebody took away after the check, and
 `media.importTexts` in place of `media.update` and `images.importFraming` in place of `images.setFraming`, without which an
 import would replace a text or a crop somebody set meanwhile.
 
@@ -877,7 +880,8 @@ still stand for the causes 6.x gave them.
 
 An import now writes only over the version of a document that its check has seen. A job that was checked before the update and
 is confirmed or still running after it has no such version, so with `conflictMode` `overwrite` its entries that would replace
-stored content are skipped as `version-not-noted`. Check the file again after the update and confirm that check.
+stored content are skipped as `version-not-noted`. The same holds for an account: an import changes its roles and its active
+flag only in the state the check has seen. Check the file again after the update and confirm that check.
 
 ### Page tree rules
 

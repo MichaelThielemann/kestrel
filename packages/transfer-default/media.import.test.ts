@@ -137,6 +137,7 @@ const DERIVED = deriveTransferPipelines(SAVE, ROUTES, {
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
   definePipeline({ name: "readMedia", steps: ["media.get"] }),
+  definePipeline({ name: "storeMedia", steps: ["media.uploadWithId"] }),
   definePipeline({ name: "readFramed", steps: ["media.get", "images.attach"] }),
   definePipeline({ name: "typeTexts", steps: ["media.update"] }),
   definePipeline({ name: "typeFraming", steps: ["images.setFraming"] }),
@@ -274,6 +275,12 @@ const IMAGE = "0e0e0e0e-0000-4000-8000-00000000000e";
 const PNG = Uint8Array.from(
   Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
+const OTHER_PNG = Uint8Array.from(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAI0lEQVR4nGNgiDrxXyTq+H+NqGP/GRijTvwXjTr+XzPq2H8AoVANPKNqzvkAAAAASUVORK5CYII=",
     "base64",
   ),
 );
@@ -434,6 +441,34 @@ describe("transfer/default media import", () => {
           (await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result,
         ),
       ).toMatchObject({ filename });
+    },
+  );
+
+  it.each([IMAGE, "0f0f0f0f-0000-4000-8000-00000000000f"])(
+    "replaces no medium that somebody stored after the check in its place, with the id %s",
+    async (stored) => {
+      const kestrel = await boot();
+      const { as, id } = await prepareFile(kestrel);
+      const theirs = { field: "file", filename: "garden.png", contentType: "image/png", data: OTHER_PNG };
+      expect(
+        (
+          await kestrel.run("storeMedia", {
+            trigger: { kind: "event", name: "seed" },
+            params: { id: stored },
+            payload: { folder: "photos" },
+            files: [theirs],
+          })
+        ).status,
+      ).toBe(200);
+      const body = { conflictMode: "overwrite" };
+      expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body })).status).toBe(
+        200,
+      );
+      await until(kestrel, as, id, "finished");
+      const report = await reportOf(kestrel, as, id);
+      expect(report.filter(({ outcome }) => outcome === "created" || outcome === "updated")).toEqual([]);
+      const read = (await kestrel.run("readMedia", { trigger: http, params: { id: stored } })).result;
+      expect(record(read)).toMatchObject({ id: stored, size: OTHER_PNG.length, alt: null });
     },
   );
 

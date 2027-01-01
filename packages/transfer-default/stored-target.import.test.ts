@@ -723,6 +723,19 @@ describe("transfer/default writing over what somebody changed after the check", 
     expect(outcomes(written)).toEqual([SINCE, SINCE]);
   });
 
+  it("leaves a stored single alone that somebody changed after the check", async () => {
+    const kestrel = await boot();
+    const save = async (title: string) =>
+      expectOk(await content(kestrel).set("settings", { title, owner: "Ada" }, { locale: "de" }));
+    await save("Alt");
+    const job = await checkFile(kestrel, { settings: [{ locales: { de: { title: "Neu", owner: "Ada" } } }] });
+    await save("Von Hand");
+    expect(outcomes(await job.confirm("overwrite"))).toEqual([SINCE]);
+    expect(expectOk(await content(kestrel).get("settings", undefined, { locale: "de" }))).toMatchObject({
+      title: "Von Hand",
+    });
+  });
+
   it("does not take its own writes for a change, with three languages side by side", async () => {
     const kestrel = await boot({ sideBySide: true });
     const id = await store(kestrel, { de: GERMAN, en: ENGLISH });

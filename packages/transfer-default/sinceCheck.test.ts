@@ -10,6 +10,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { declaredEntry } from "./declaredData.ts";
 import { createRecorder } from "./record.ts";
 import { sinceCheck, staleEnd } from "./sinceCheck.ts";
+import type { RouteKind } from "./derive.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
 
 const ROW: Omit<EntryRow, "id"> = {
@@ -335,5 +336,72 @@ describe("the end of a run whose write found another version", () => {
     for (const end of [{ status: 200 }, { status: 409, details: { reason: "exists" } }])
       expect(expectOk(await staleEnd(db, row, end, 5))).toBeNull();
     expect(expectOk(await staleEnd(db, { ...row, pass: "check" }, stale(8), 5))).toBeNull();
+  });
+});
+
+describe("the state of the stored account an entry is held to", () => {
+  const USER = { area: "users", collection: null, locale: null } as const;
+  const LEFT = { state: "settled", outcome: "skipped", failure: null };
+  const look = async (row: Partial<EntryRow>, kind: RouteKind, accountState?: string | null) => {
+    const { db, row: held } = await stored({ pass: "import", ...USER, ...row });
+    const user = accountState === undefined ? null : { accountState };
+    return expectOk(await sinceCheck({ db }, held, kind, {}, {}, {}, user));
+  };
+
+  it.each([
+    ["users", "updateUser"],
+    ["flag", "activateUser"],
+    ["flag", "deactivateUser"],
+  ] as const)("is the one noted at the user, for an entry of %s by %s", async (area, kind) => {
+    expect(await look({ area }, kind, "state")).toEqual({ account: "state" });
+    for (const none of [null, undefined])
+      expect(await look({ area }, kind, none)).toEqual({ ends: { ...LEFT, reason: "version-not-noted" } });
+  });
+
+  it("is none for an entry that creates its account, a check run, and every area whose import writes over nothing", async () => {
+    expect(await look({}, "user", null)).toEqual({});
+    expect(await look({ pass: "check" }, "updateUser", null)).toEqual({});
+    for (const [area, kind] of [
+      ["media", "upload"],
+      ["details", "details"],
+      ["framing", "framing"],
+    ] as const)
+      expect(await look({ area }, kind)).toEqual({});
+  });
+
+  it.each(["users", "flag"] as const)(
+    "leaves the account alone when the write of an entry of %s finds another one",
+    async (area) => {
+      const { db, row } = await stored({ pass: "import", attempts: 1, ...USER, area });
+      const end = (reason: string, status = 409) => staleEnd(db, row, { status, details: { reason } }, 5);
+      expect(expectOk(await end("account-changed"))).toEqual({ ...LEFT, reason: "changed-since-check" });
+      for (const reason of ["stale", "username"]) expect(expectOk(await end(reason))).toBeNull();
+    },
+  );
+
+  it("is noted by the check, and by a write for both entries of the account", async () => {
+    const { db, row } = await stored({ runId: "run", pass: "check", claimedAt: 5, ...USER });
+    const recorder = createRecorder({ db, now: () => 9 });
+    expectOk(await recorder.recordCheck("run", { check: { status: "changed", existingId: "a" }, account: "checked" }));
+    expect((await readRow(db, row.id))?.accountState).toBe("checked");
+    expectOk(await db.updateOne<EntryRow>(ENTRIES, row.id, { state: "settled", runId: null }));
+    const others = [{ sourceId: "b" }, { jobId: "other" }];
+    const ids = [];
+    for (const other of others)
+      ids.push(
+        expectOk(await db.createOne<EntryRow>(ENTRIES, { ...ROW, ...USER, accountState: "theirs", ...other })).id,
+      );
+    expectOk(await db.createOne<EntryRow>(ENTRIES, { ...ROW, ...USER, area: "flag", runId: "flag" }));
+    expect(expectOk(await recorder.recordAccount("flag", "written"))).toBe("written");
+    expect((await readRow(db, row.id))?.accountState).toBe("written");
+    for (const id of ids) expect((await readRow(db, id))?.accountState).toBe("theirs");
+  });
+
+  it("refuses the write of a run another run took over, and a place behind a step that wrote no account", async () => {
+    const { db, row } = await stored({ runId: "run", pass: "import", accountState: "checked", ...USER });
+    const recorder = createRecorder({ db, now: () => 9 });
+    expectErr(await recorder.recordAccount("earlier", "written"), "CONFLICT");
+    expectErr(await recorder.recordAccount("run", undefined), "INTERNAL");
+    expect((await readRow(db, row.id))?.accountState).toBe("checked");
   });
 });
