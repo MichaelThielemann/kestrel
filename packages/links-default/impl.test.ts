@@ -266,6 +266,30 @@ describe("links/default", () => {
     expect(expectOk(await links.check()).urls).toBe(6);
   });
 
+  it("counts the links a check run ended before reaching until a later run gets to them", async () => {
+    let t = 1_000_000;
+    const answers: Fetcher = async () => {
+      t += 10_000;
+      return { status: 200 };
+    };
+    const db = createFakePersistence();
+    const content = fakeContent();
+    const short = { ...config, concurrency: 1, checkBudgetSeconds: 5 };
+    const links = await createLinksDefault(short, content, db, answers, () => t, publicResolver);
+    const doc = await createDoc(content, "pages", { title: "https://a.example https://b.example" });
+    expectOk(await links.extract("pages", doc.id));
+    expect(expectOk(await links.checkState())).toEqual({ unchecked: 2, lastCheckedAt: null });
+
+    expectOk(await links.check());
+    expect(expectOk(await links.checkState())).toEqual({ unchecked: 1, lastCheckedAt: 1_010_000 });
+
+    expectOk(await links.check());
+    expect(expectOk(await links.checkState())).toEqual({ unchecked: 0, lastCheckedAt: 1_020_000 });
+
+    expectOk(await links.extract("pages", doc.id));
+    expect(expectOk(await links.checkState())).toEqual({ unchecked: 2, lastCheckedAt: null });
+  });
+
   it("rebuild reindexes all documents of types with text fields", async () => {
     const db = createFakePersistence();
     const content = fakeContent();
@@ -309,6 +333,7 @@ describe("links/default", () => {
       () => steps.unextract("pages")(ctx({ id: doc.id }, {})),
       () => steps.check(ctx({}, {})),
       () => steps.report(ctx({}, {})),
+      () => steps.reportScope(ctx({}, {})),
       () => steps.rebuild(ctx({}, {})),
     ];
     for (const call of calls) {

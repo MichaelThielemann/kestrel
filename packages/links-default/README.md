@@ -72,10 +72,25 @@ only the rows whose collection the caller may `<fromType>.<reportVerb>`: it asks
 the error `can` answers. With `reportVerb` set and no module providing `authz@1`, setup fails. The pipeline's own
 `authz.require` step still decides who may call the report at all; `links.rebuild` stays one global operation.
 
-`links.reportScope` answers `{ filtered }` for `ctx.identity`, by the rule `links.report` filters with:
-`filtered` is `true` when there is no identity or when the caller may not `<type>.<reportVerb>` one of the
-collections of the content model, whether or not that collection has a row to report at the moment. It is
-`false` without `reportVerb`. An error of `can` fails the step.
+`links.reportScope` answers `{ filtered, unchecked, lastCheckedAt }` for `ctx.identity`, by the rule `links.report`
+filters with. `filtered` is `true` when there is no identity or when the caller may not `<type>.<reportVerb>` one of the
+collections of the content model, whether or not that collection has a row to report at the moment. It is `false`
+without `reportVerb`. An error of `can` fails the step.
+
+`links.report` lists broken links only, so an empty report does not say that every link was checked. The other two
+fields say how far `links.check` has got, over the collections the report covers for the caller:
+
+- `unchecked`: the number of rows of the index that no check has reached yet. A row is one link as `links.report` lists
+  it, one per document, field, locale and URL. A link is unchecked from the save that indexes it (every
+  `links.extract` of a document starts its links anew) until a run reaches it; a run that ends at `checkBudgetSeconds`
+  leaves the rest unchecked. A client can tell that every indexed link was checked only when this is 0.
+- `lastCheckedAt`: the newest `checkedAt` of those rows, in milliseconds since the epoch, or `null` when none has one:
+  the index is empty, no run has reached a link, or every checked document was saved since. It is not the time of the
+  last run: a run that finds nothing due records nothing. Nor does it say how old the other results are.
+
+A link whose request failed, by a timeout or an error status such as 503, counts as checked: `links.report` lists it.
+So does a link refused as `private address`. The row of a document over `maxLinksPerDocument` is not counted in
+`unchecked`; `links.report` lists it. Without a schedule for `links.check` every indexed link stays unchecked.
 
 Not included: link rewriting, retries before reporting, robots.txt.
 
@@ -100,7 +115,7 @@ Not included: link rewriting, retries before reporting, robots.txt.
 | `links.unextract:<arg>` | Drop indexed links of <arg> | `params.id` | – | – | – | 400 missing id | – | yes |
 | `links.check` | Check due links | – | `result` | – | { urls: number, checked: number, broken: number, skipped: number, … } | – | – | no |
 | `links.report` | Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?type: string | object[] | 400 unknown type | – | yes |
-| `links.reportScope` | Whether links.report leaves rows out for the caller, as result.filtered | – | `result` | – | { filtered: boolean, … } | – | – | yes |
+| `links.reportScope` | Whether links.report leaves rows out for the caller (filtered), how many of the caller's links no check has reached (unchecked) and when one was last checked (lastCheckedAt) | – | `result` | – | { filtered: boolean, unchecked: number, lastCheckedAt: number \| null, … } | – | – | yes |
 | `links.rebuild` | Rebuild the link index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:

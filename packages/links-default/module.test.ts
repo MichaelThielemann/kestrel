@@ -18,7 +18,7 @@ import { err, ok } from "@michaelthielemann/kestrel/result";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { INDEX, type LinkEntry } from "./impl.ts";
+import { INDEX, LINK_LIMIT_ERROR, type LinkEntry } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
 const model: ContentModel = {
@@ -258,7 +258,7 @@ describe("links/default: reportVerb", () => {
       "pages",
       "pages",
     ]);
-    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
+    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false, unchecked: 0, lastCheckedAt: 1 });
   });
 
   it("keeps no row without an identity", async () => {
@@ -326,32 +326,83 @@ describe("links/default: reportScope", () => {
     const { instance } = await boot({ config: verb, authz: grantingAuthz({}, asked) });
     const res = await scopeAs(editor, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ filtered: true });
+    expect(res.result).toEqual({ filtered: true, unchecked: 0, lastCheckedAt: null });
     expect([...asked].sort()).toEqual(["blog.manage", "pages.manage"]);
   });
 
   it("answers filtered for a right on some collections, whichever the model declares first", async () => {
     for (const granted of ["pages.manage", "blog.manage"]) {
       const { instance } = await boot({ config: verb, authz: grantingAuthz({ editor: [granted] }) });
-      expect((await scopeAs(editor, instance)).result, granted).toEqual({ filtered: true });
+      expect((await scopeAs(editor, instance)).result, granted).toEqual({
+        filtered: true,
+        unchecked: 0,
+        lastCheckedAt: null,
+      });
     }
   });
 
   it("answers unfiltered when the caller may <reportVerb> every collection", async () => {
     const { instance } = await boot({ config: verb, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }) });
-    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false });
+    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false, unchecked: 0, lastCheckedAt: null });
   });
 
   it("answers filtered without an identity", async () => {
     const { instance } = await boot({ config: verb, authz: grantingAuthz({}) });
-    expect((await scopeAs(undefined, instance)).result).toEqual({ filtered: true });
+    expect((await scopeAs(undefined, instance)).result).toEqual({ filtered: true, unchecked: 0, lastCheckedAt: null });
   });
 
   it("answers unfiltered without reportVerb and asks nothing", async () => {
     const asked: string[] = [];
     const { instance } = await boot({ authz: grantingAuthz({}, asked) });
-    expect((await scopeAs(editor, instance)).result).toEqual({ filtered: false });
+    expect((await scopeAs(editor, instance)).result).toEqual({ filtered: false, unchecked: 0, lastCheckedAt: null });
     expect(asked).toEqual([]);
+  });
+
+  const row = (fromType: string, checkedAt: number | null, extra: Partial<LinkEntry> = {}): Omit<LinkEntry, "id"> => ({
+    ...brokenRow(fromType, "d1"),
+    ok: checkedAt === null ? null : true,
+    status: checkedAt === null ? null : 200,
+    checkedAt,
+    ...extra,
+  });
+
+  const seedStates = async (db: ReturnType<typeof createFakePersistence>) => {
+    expectOk(
+      await db.createMany<LinkEntry>(INDEX, [
+        row("pages", null),
+        row("pages", null),
+        row("pages", 5),
+        row("pages", 7, { ok: false, status: null, error: "timeout after 10000ms" }),
+        row("pages", null, { ok: false, error: LINK_LIMIT_ERROR }),
+        row("blog", null),
+        row("blog", 9),
+        row("gone", null),
+        row("gone", 20),
+      ]),
+    );
+  };
+
+  it("counts the links no check has seen yet and answers when a link was last checked", async () => {
+    const { instance, db } = await boot();
+    await seedStates(db);
+    expect((await scopeAs(editor, instance)).result).toEqual({ filtered: false, unchecked: 3, lastCheckedAt: 9 });
+  });
+
+  it("counts only the collections the caller may <reportVerb>", async () => {
+    const authz = grantingAuthz({ editor: ["pages.manage"], admin: ["pages.manage", "blog.manage"] });
+    const { instance, db } = await boot({ config: verb, authz });
+    await seedStates(db);
+    expect((await scopeAs(editor, instance)).result).toEqual({ filtered: true, unchecked: 2, lastCheckedAt: 7 });
+    expect((await scopeAs(admin, instance)).result).toEqual({ filtered: false, unchecked: 3, lastCheckedAt: 9 });
+    expect((await scopeAs(undefined, instance)).result).toEqual({ filtered: true, unchecked: 0, lastCheckedAt: null });
+  });
+
+  it.each(["count", "findMany"] as const)("fails the step when the index cannot be read by %s", async (method) => {
+    const { instance, db } = await boot();
+    db[method] = async () => err(failure("TRANSIENT", "index busy"));
+    const res = await scopeAs(editor, instance);
+    expect(res.code).toBe("TRANSIENT");
+    expect(res.error).toContain("index busy");
   });
 
   it("fails the step with the error of authz.can", async () => {

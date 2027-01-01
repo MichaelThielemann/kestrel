@@ -161,7 +161,9 @@ export default defineModule({
       const hidden = await hiddenTypes(links, ctx.identity, links.reportTypes?.() ?? []);
       if (isErr(hidden)) return ctx.fail(hidden.error);
       const filtered = links.reportAccess !== undefined && (ctx.identity === undefined || hidden.value.size > 0);
-      return ok({ ...ctx, result: { filtered } });
+      const state = await links.checkState(hidden.value);
+      if (isErr(state)) return ctx.fail(state.error);
+      return ok({ ...ctx, result: { filtered, ...state.value } });
     },
     rebuild: async (ctx: Context) => {
       const result = await links.rebuild();
@@ -214,10 +216,19 @@ export default defineModule({
     },
     reportScope: {
       effect: "read",
-      summary: "Whether links.report leaves rows out for the caller, as result.filtered",
+      summary:
+        "Whether links.report leaves rows out for the caller (filtered), how many of the caller's links no check has reached (unchecked) and when one was last checked (lastCheckedAt)",
       reads: links.reportAccess === undefined ? [] : ["identity?"],
       writes: ["result"],
-      output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] },
+      output: {
+        type: "object",
+        properties: {
+          filtered: { type: "boolean" },
+          unchecked: { type: "number" },
+          lastCheckedAt: { type: ["number", "null"] },
+        },
+        required: ["filtered", "unchecked", "lastCheckedAt"],
+      },
       atomicSafe: true,
     },
     rebuild: {

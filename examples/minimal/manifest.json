@@ -23558,7 +23558,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Whether links.report leaves rows out for the caller, as result.filtered",
+        "summary": "Whether links.report leaves rows out for the caller (filtered), how many of the caller's links no check has reached (unchecked) and when one was last checked (lastCheckedAt)",
         "reads": [],
         "writes": [
           "result"
@@ -23568,10 +23568,21 @@
           "properties": {
             "filtered": {
               "type": "boolean"
+            },
+            "unchecked": {
+              "type": "number"
+            },
+            "lastCheckedAt": {
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
-            "filtered"
+            "filtered",
+            "unchecked",
+            "lastCheckedAt"
           ]
         },
         "atomicSafe": true

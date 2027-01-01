@@ -52,6 +52,13 @@ export interface CheckResult {
   error: string | null;
 }
 
+export interface CheckState {
+  /** Rows of the index, one per document, field, locale and URL, that no check has reached. */
+  unchecked: number;
+  /** The newest `checkedAt` of the index, `null` when no row has one. */
+  lastCheckedAt: number | null;
+}
+
 export type LinksError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT">;
 
 export interface Links {
@@ -59,6 +66,8 @@ export interface Links {
   unextract(type: string, id: string): Promise<Result<number, LinksError>>;
   check(): Promise<Result<{ urls: number; checked: number; broken: number; skipped: number }, LinksError>>;
   report(type?: string): Promise<Result<LinkEntry[], LinksError>>;
+  /** How far `check` has got with the rows of the content model's types, those in `hidden` left out. */
+  checkState(hidden?: ReadonlySet<string>): Promise<Result<CheckState, LinksError>>;
   /**
    * Compares the index with every document beside the server. Until a document is compared its earlier rows stay, a link
    * that is still in it keeps the result of its last check, and what a save writes meanwhile wins.
@@ -367,6 +376,18 @@ export async function createLinksDefault(
       );
       if (isErr(page)) return page;
       return ok(page.value.items.filter((row) => Object.hasOwn(model.types, row.fromType)));
+    },
+    async checkState(hidden = new Set()) {
+      const fromType = { in: Object.keys(model.types).filter((type) => !hidden.has(type)) };
+      const unchecked = await db.count(INDEX, { ok: null, fromType });
+      if (isErr(unchecked)) return unchecked;
+      const newest = await db.findMany<LinkEntry>(
+        INDEX,
+        { checkedAt: { ne: null }, fromType },
+        { sort: { checkedAt: "desc" }, limit: 1 },
+      );
+      if (isErr(newest)) return newest;
+      return ok({ unchecked: unchecked.value, lastCheckedAt: newest.value.items[0]?.checkedAt ?? null });
     },
     rebuild() {
       const run = lastRebuild.then(rebuildIndex, rebuildIndex);
