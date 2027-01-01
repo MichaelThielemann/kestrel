@@ -160,6 +160,45 @@ describe("events/queue: a run that ends after another process requeued its row",
   });
 });
 
+describe("events/queue: a run that ends after its row was counted twice", () => {
+  it("leaves the count of the later run as it is", async () => {
+    const { db, clock, queue, rows } = await make();
+    const boot = async (instanceId: string) =>
+      createEventsQueue(CONFIG, { db, logger: silentLogger, now: () => clock.t, instanceId });
+    const first = gate();
+    let started = 0;
+    queue.setDelivery([{ event: "x", pipeline: "p" }], async () => {
+      started++;
+      await first.opened;
+      return FAILED;
+    });
+    const dying = await boot("dying@host");
+    dying.setDelivery([{ event: "x", pipeline: "p" }], () => {
+      started++;
+      return new Promise<RunResult>(() => {});
+    });
+    const other = await boot("other@host");
+    other.setDelivery([{ event: "x", pipeline: "p" }], async () => OK);
+
+    await queue.enqueue("x", {});
+    const ticking = queue.tick();
+    await vi.waitFor(() => expect(started).toBe(1));
+    clock.t += 60_000;
+    await other.tick();
+    clock.t += 10_000;
+    void dying.tick();
+    await vi.waitFor(() => expect(started).toBe(2));
+    clock.t += 60_000;
+    await other.tick();
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 2 }]);
+
+    first.open();
+    await ticking;
+
+    expect(await rows()).toMatchObject([{ state: "pending", attempts: 2 }]);
+  });
+});
+
 describe("events/queue: the process ends while a run past runTimeoutSeconds goes on", () => {
   const NEVER = () => new Promise<RunResult>(() => {});
   const SHORT = { ...CONFIG, runTimeoutSeconds: 0.02 };

@@ -24,7 +24,7 @@ export function isCoalesceConflict(error: PersistenceError): boolean {
 /**
  * Writes the outcome of the run of `row`, which holds the row as the run started it, and answers how many rows took it.
  * After its lock expired the row takes it while it is pending as the run left it or as {@link createClaims} counted the
- * run. A row that another process holds, ended or requeued takes none.
+ * run. A row that another process holds, ended or requeued, or whose later run it counted, takes none.
  */
 export async function writeOutcome(
   db: Persistence,
@@ -35,7 +35,7 @@ export async function writeOutcome(
   const asHeld: Filter[] = [
     { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
     { id: row.id, state: "pending", availableAt: row.availableAt },
-    { id: row.id, state: "pending", error: PROCESS_ENDED },
+    { id: row.id, state: "pending", error: PROCESS_ENDED, attempts: row.attempts + 1 },
   ];
   for (const filter of asHeld) {
     const updated = await db.updateMany<QueueRow>(collection, filter, patch);

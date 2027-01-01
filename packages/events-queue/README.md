@@ -75,11 +75,12 @@ further row, fan out nothing and scan for no lane, so no listener pipeline start
 drains its in-flight runs. A row already running finishes and is marked as usual, if it does so in time (see below). Rows the main loop
 claimed in its batch but had not started go back to `pending`, unlocked, with their `attempts` and
 `coalesceKey` as before the claim; a row whose `coalesceKey` a newer pending row took meanwhile goes
-back without it, and both rows are delivered. A relay reports the rows it did not reach as
-`pending`. Every row left pending is delivered after the next `start()`, or by another process on
-the same store, and `events.emit` keeps writing rows during the shutdown. The quiesce also ends the
-worker's loops; the module's teardown drops the bus subscriptions and waits for the worker's passes still in progress,
-for what is left of the shutdown deadline and at least 1 s. A run of the worker that is longer than that is left behind:
+back without it, and both rows are delivered, unless the newer one fails first and so takes the
+older one's place. A relay reports the rows it did not reach as `pending`. Every row left pending is
+delivered after the next `start()`, or by another process on the same store, and `events.emit` keeps
+writing rows during the shutdown. The quiesce also ends the worker's loops; the module's teardown
+drops the bus subscriptions and waits for the worker's passes still in progress, for what is left of
+the shutdown deadline and at least 1 s. A run of the worker that is longer than that is left behind:
 one line with `reason` `run-unfinished-at-shutdown` names the event, the pipeline and the row, and the teardown goes on
 under the run, so what it writes after the database is closed fails. Its row stays `running` until a process takes it
 back, after `lockTtlSeconds` or at the next start with `exclusiveStore`, and counts as a failed attempt like one whose
@@ -150,21 +151,22 @@ worker, a lane's own loop or the relay, clears the row's `coalesceKey` the momen
 running, so a fresh event with the same key can be enqueued again once that row is merely running,
 before it has finished. A claimed row that `stop()` hands back unstarted gets its key back, unless
 such a fresh row holds the key by then; the handed-back row then returns to `pending` without a
-`coalesceKey`, and both rows are delivered. If the key's holder is found to be some other,
-non-pending state (for example a row a pre-6.0 process claimed without knowing the column),
-`enqueue` clears it and writes the row instead of silently doing nothing, as it does when it fans
-out a stored event; where the store refuses that, `emit` fails, and a fan-out keeps the stored event
-for the next tick. An event with no `coalesceKey` is never coalesced, and a `CONFLICT` on any other
-column still fails `emit` as before. `coalesceKey` is a plain string on the event's data; this
-module attaches no meaning to it beyond the key. **Coalescing keeps the first event's payload**: a
-later event that joins a pending row is dropped with its data, so a listener pipeline must read the
-current state rather than rely on the payload of the event it was started with. Each row also keeps
-its key in `originKey`, which is never cleared, so rows of the same key stay related after a claim.
+`coalesceKey`, and both rows are delivered, unless the newer one fails first and so takes the older
+one's place (see below). If the key's holder is found to be some other, non-pending state (for
+example a row a pre-6.0 process claimed without knowing the column), `enqueue` clears it and writes
+the row instead of silently doing nothing, as it does when it fans out a stored event; where the
+store refuses that, `emit` fails, and a fan-out keeps the stored event for the next tick. An event
+with no `coalesceKey` is never coalesced, and a `CONFLICT` on any other column still fails `emit` as
+before. `coalesceKey` is a plain string on the event's data; this module attaches no meaning to it
+beyond the key. **Coalescing keeps the first event's payload**: a later event that joins a pending
+row is dropped with its data, so a listener pipeline must read the current state rather than rely on
+the payload of the event it was started with. Each row also keeps its key in `originKey`, which is
+never cleared, so rows of the same key stay related after a claim.
 When a row fails, only the newest `pending` row of its key is kept: a failed row is superseded when
 a `pending` row holds the key or a newer `pending` row shares its `originKey`, and otherwise it
-supersedes every older `pending` row of its `originKey` (one waiting for its retry) once its own
-outcome is stored; a run whose row was moved to `dead` meanwhile stores none and changes no other
-row. A superseded row is marked `done` with its error kept, instead of being retried or moved to
+supersedes every older `pending` row of its `originKey` (waiting for a retry or handed back
+unstarted) once its own outcome is stored; a run whose row was moved to `dead` meanwhile stores none
+and changes no other row. A superseded row is marked `done` with its error kept, instead of being retried or moved to
 dead-letter, because the row that is kept does the same work, so a job requested again and again
 during an outage keeps at most one retrying row and dead-letters nothing. Each supersede is logged,
 and a relay reports a superseded row as `error`, never as `dead`. A failed row with no other pending
