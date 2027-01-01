@@ -19,6 +19,7 @@ import { errorData, thrownName, type Logger } from "@michaelthielemann/kestrel/l
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 import { ABANDONED, deadEntryOf, rowData, storedFailure, type DeadEntry, type StoredFailure } from "./deadLetter.ts";
+import { supersedeOlder, supersessionOf } from "./coalesce.ts";
 import { createClaims, isCoalesceConflict, type Claimed } from "./claims.ts";
 import { requeueDeadExceptLive, runAliveFailure, type RunAliveError } from "./requeue.ts";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
@@ -370,48 +371,17 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     }
   }
 
-  function originalKeyOf(row: QueueRow): string | null {
-    if (row.pipeline === null || typeof row.payload.coalesceKey !== "string") return null;
-    return `${row.pipeline}:${row.payload.coalesceKey}`;
-  }
-
-  function isNewer(a: QueueRow, b: QueueRow): boolean {
-    return a.createdAt !== b.createdAt ? a.createdAt > b.createdAt : a.id > b.id;
-  }
-
-  async function supersedes(row: QueueRow, at: number): Promise<boolean> {
-    const key = originalKeyOf(row);
-    if (key === null) return false;
-    const holder = await db.findOne<QueueRow>(QUEUE, { coalesceKey: key, state: "pending" });
-    if (!isErr(holder) && holder.value !== null && holder.value.id !== row.id) return true;
-    const others = await db.findMany<QueueRow>(QUEUE, { originKey: key, state: "pending", id: { ne: row.id } });
-    if (isErr(others)) return false;
-    if (others.value.items.some((other) => isNewer(other, row))) return true;
-    for (const older of others.value.items) {
-      const done = await db.updateMany<QueueRow>(
-        QUEUE,
-        { id: older.id, state: "pending", coalesceKey: null },
-        { state: "done", finishedAt: at, lockedAt: null, lockedBy: null },
-      );
-      if (!isErr(done) && done.value === 1)
-        logger.info("events/queue: a newer failed row of the same coalesceKey supersedes this retrying one", {
-          ...rowData(older),
-          attempts: older.attempts,
-        });
-    }
-    return false;
-  }
-
   async function settle(row: QueueRow, failed: Failed | undefined): Promise<boolean> {
     const at = now();
     const patch: Partial<Omit<QueueRow, "id">> = { lockedAt: null, lockedBy: null, startedAt: null };
     let superseded = false;
+    let older: readonly QueueRow[] = [];
     if (failed === undefined) Object.assign(patch, { state: "done", finishedAt: at, error: null });
     else {
       const { error } = failed;
       const attempts = row.attempts + 1;
       const known = { ...rowData(row), ...failedRunLine(failed), attempts };
-      superseded = await supersedes(row, at);
+      ({ superseded, older } = await supersessionOf(db, QUEUE, row));
       if (superseded) {
         Object.assign(patch, { state: "done", attempts, finishedAt: at, error });
         logger.info("events/queue: handler failed, a pending row of the same coalesceKey supersedes this one", known);
@@ -436,6 +406,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         ...rowData(row),
         ...errorData(updated.error),
       });
+    else if (updated.value > 0) await supersedeOlder(db, QUEUE, logger, older, at);
     return superseded;
   }
 

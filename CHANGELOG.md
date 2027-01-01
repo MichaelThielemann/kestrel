@@ -3729,6 +3729,9 @@ section and later are checked against the rule reference.
 - `events-queue`: `events.retryDead:one` no longer puts back a row that another call had requeued meanwhile, such as one
   of a second administrator, whose run then went on while the event was claimed and run a second time. The later call
   answers 404. Affected: up to 6.1.0.
+- `events-queue`: a run that failed after its row had been moved to `dead` meanwhile, such as with `events.abandon`, set
+  the older retrying rows of the same `coalesceKey` to `done` although the newer one was not delivered, so neither was.
+  Older rows now give way only once the outcome of the newer run is stored. Affected: up to 6.1.0.
 
 ## 6.1.0 – 2026-12-12
 

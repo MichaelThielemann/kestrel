@@ -77,3 +77,30 @@ describe("events/queue: retryDead crossing another requeue of the same row", () 
     await ticking;
   });
 });
+
+describe("events/queue: a run that fails after its row was given up", () => {
+  it("leaves the older retrying row of the same coalesceKey to be delivered", async () => {
+    const { clock, queue, rows } = await make();
+    const second = gate();
+    let runs = 0;
+    queue.setDelivery([{ event: "x", pipeline: "p" }], async () => {
+      if (++runs === 2) await second.opened;
+      return FAILED;
+    });
+    await queue.enqueue("x", { n: 1, coalesceKey: "k" });
+    await queue.tick();
+    clock.t += 1;
+    await queue.enqueue("x", { n: 2, coalesceKey: "k" });
+    const ticking = queue.tick();
+    await vi.waitFor(() => expect(runs).toBe(2));
+    const [, newer] = await rows();
+    expect(expectOk(await queue.abandon(newer!.id))).toEqual({ abandoned: 1 });
+    second.open();
+    await ticking;
+
+    expect(await rows()).toMatchObject([
+      { payload: { n: 1 }, state: "pending" },
+      { payload: { n: 2 }, state: "dead" },
+    ]);
+  });
+});

@@ -29,7 +29,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/delivery-static/datafiles.ts": 637,
   "packages/delivery-static/indexes.ts": 719,
   "packages/delivery-static/module.ts": 843,
-  "packages/events-queue/impl.ts": 958,
+  "packages/events-queue/impl.ts": 929,
   "packages/images-default/module.ts": 1094,
   "packages/media-default/module.ts": 1268,
   "packages/mfa-totp/impl.ts": 668,
