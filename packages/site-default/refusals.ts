@@ -10,6 +10,7 @@ import { Abort } from "./store.ts";
 const BUILDING = "site-paths-building" satisfies SiteReason;
 const OTHER_ROUTES = "site-routes-differ" satisfies SiteReason;
 const OUTDATED = "rebuild-outdated" satisfies SiteReason;
+const UPDATE_SECONDS = 60;
 
 /** The refusal of a save while this process replaces the stored paths. */
 export function beingBuilt({ failed, ...progress }: Building): Abort {
@@ -53,7 +54,7 @@ export function otherRoutes(): Abort {
       "TRANSIENT",
       "site/default: no path can be stored: this process runs with other routes than the one that stored the paths",
       {
-        details: { reason: OTHER_ROUTES },
+        details: { reason: OTHER_ROUTES, retryAfterSeconds: UPDATE_SECONDS },
         hint: "finish the update, so that only processes with the routes of the stored paths run, and save there; when this process is the one to stay, restart it",
       },
     ),

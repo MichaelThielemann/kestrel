@@ -322,7 +322,7 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `site-default`: of several processes on one database with different routes, as during an update without a stop, only those with the routes
   of the stored paths store any. The others refuse a save or a delete of an entry with an address, a change of the mounts and a
-  rebuild with `TRANSIENT` (503, `details.reason` `site-routes-differ`, without `Retry-After`), where 6.x stored an address by the
+  rebuild with `TRANSIENT` (503, `details.reason` `site-routes-differ`, `Retry-After: 60`), where 6.x stored an address by the
   wrong routes. Entries without an address are saved as before. A client names the cause and keeps the input. See
   `docs/operations.md` § The path index after a change of the routes.
   Upgrade rule: none, by hand
@@ -2986,8 +2986,8 @@ section and later are checked against the rule reference.
   several processes on one database, as during an update without a stop.
 - `site-default`: an update without a stop that changes the routes no longer leaves addresses of the earlier release. A save there stored
   the address by its own routes and announced the page as moved, and no start of the new release noticed, so the page stayed at the
-  wrong address until it was saved again. The earlier release could also store all of its paths again while it compared them with the
-  content. It now refuses what would store an address, and a start of it, as in a rollback, stores its own paths.
+  wrong address until it was saved again. The earlier release now refuses what would store an address, and a start of it, as in
+  a rollback, stores its own paths.
   Affected: 6.0.0 to 6.1.0 with several processes on one database.
 - `references-default`: the index notices what a process with another configuration or release has saved. After an update
   without a stop the earlier process went on storing references by its own rules, and neither the new one nor its next

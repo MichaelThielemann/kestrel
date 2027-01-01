@@ -348,9 +348,16 @@ until the paths are complete. When the process that stores them stops halfway, a
 completes them, with every move of the first attempt. A process that stood still meanwhile, such as a suspended one, notices that it
 lost the row, stores nothing more and reads the paths the other one stored.
 
-Run processes with the same routes only. Every start stores the paths of its own routes, so of two processes with different
+Run processes with the same routes only. Their routes are the same when all of this is:
+
+- `routes`: the types, the order they are listed in, and every option of a route but `requireTranslatedFields`;
+- `prefixPrimary`, `reservedPaths`, `mountTarget` and `maxDepth`;
+- `locales` and `defaultLocale` of the content model;
+- the whole definition of each slug field and parent field in the content model, so `required: true` on a slug field counts.
+
+`mounts`, `maxCascade` and every other field do not count. Every start stores the paths of its own routes, so of two processes with different
 ones the last start wins. The other one, such as the earlier release during an update without a stop, still serves the stored paths
-but stores none: it refuses with `TRANSIENT` (503) and `details: { reason: "site-routes-differ" }`, without `Retry-After`,
+but stores none: it refuses with `TRANSIENT` (503, `Retry-After: 60`) and `details: { reason: "site-routes-differ", retryAfterSeconds: 60 }`
 
 - a save or a delete of an entry that has an address in any language, or gets one, also when the save leaves the address alone;
 - a settings save that assigns a collection to another page;

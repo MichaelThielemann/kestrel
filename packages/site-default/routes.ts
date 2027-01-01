@@ -127,7 +127,10 @@ export function reservedMatch(path: string, reservedPaths: readonly string[]): s
   return reservedPaths.find((reserved) => path === reserved || path.startsWith(`${reserved}/`));
 }
 
-/** The hash of everything a stored path depends on besides the documents themselves. */
+/**
+ * The hash of the configuration the stored paths are computed for, besides the documents themselves. It also covers the
+ * order of `routes`, each `labelField` and the whole definitions of the slug and parent fields, which change no path.
+ */
 export function routesHash(config: RoutesConfig, model: ContentModel): string {
   const types = Object.fromEntries(
     Object.keys(config.routes)

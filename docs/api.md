@@ -1540,7 +1540,7 @@ failed attempt; `done` and `total` are missing while another process computes th
 shows that the paths are being computed and how far they are, keeps the input and sends it again.
 
 A server that runs with other routes than the one that stored the paths, as the earlier release during an update without a stop,
-answers the same calls with 503 (`TRANSIENT`) and `details: { reason: "site-routes-differ" }`, without `Retry-After`. An entry without
+answers the same calls with 503 (`TRANSIENT`), `Retry-After: 60` and `details: { reason: "site-routes-differ", retryAfterSeconds: 60 }`. An entry without
 an address in any language is saved and deleted as usual. A client says that the address cannot be saved before the
 update is finished or this server is restarted, and keeps the input; the same call succeeds then.
 

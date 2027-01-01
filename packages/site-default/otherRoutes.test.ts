@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { isErr, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
@@ -16,11 +17,14 @@ import {
   type ProcessOptions,
   type SiteProcess,
 } from "./__fixtures__/processes.ts";
-import { routesHash, type RoutesConfig } from "./routes.ts";
+import { routesConfig, routesHash, type RoutesConfig } from "./routes.ts";
 import { DOCS, META, type DocRow, type MetaRow } from "./table.ts";
 
 const MODEL = modelOf(["de", "en"]);
-const REFUSED = { code: "TRANSIENT", status: 503, details: { reason: "site-routes-differ" } };
+const PAGES = { parentField: "parent" };
+const POSTS = {};
+const POST_FIELDS = MODEL.types.posts?.fields ?? {};
+const REFUSED = { code: "TRANSIENT", status: 503, details: { reason: "site-routes-differ", retryAfterSeconds: 60 } };
 
 let dir = "";
 let opened: PersistenceSqlite[] = [];
@@ -217,5 +221,38 @@ describe("site/default: the earlier routes after the next ones", () => {
     expect(await change(earlier, "posts", post, { title: "Other" })).toMatchObject(REFUSED);
     expectOk(await next.paths.resume());
     expect(addressOf(next, post)).toBe("/blog/p");
+  });
+});
+
+describe("site/default: what makes the routes of two processes differ", () => {
+  const ROUTES = { pages: PAGES, posts: POSTS };
+  const withSlug = (slug: Record<string, unknown>): ContentModel => ({
+    ...MODEL,
+    types: { ...MODEL.types, posts: { kind: "multi", fields: { ...POST_FIELDS, slug: { type: "slug", ...slug } } } },
+  });
+  const hash = (config: Partial<Parameters<typeof routesConfig>[0]> = {}, model: ContentModel = MODEL): string =>
+    routesHash(routesConfig({ routes: ROUTES, ...config }), model);
+
+  it.each<[string, string]>([
+    ["the order of the routes", hash({ routes: { posts: POSTS, pages: PAGES } })],
+    ["the field a conflict message names an entry by", hash({ routes: { ...ROUTES, posts: { labelField: "slug" } } })],
+    ["a reserved path", hash({ reservedPaths: ["/api"] })],
+    ["the depth of a parent chain", hash({ maxDepth: 3 })],
+    ["a language", hash({}, modelOf(["de", "en", "fr"]))],
+    ["a slug field that becomes required", hash({}, withSlug({ localized: true, required: true }))],
+  ])("counts %s", (_name, other) => {
+    expect(other).not.toBe(hash());
+  });
+
+  it.each<[string, string]>([
+    ["the limit of a cascade", hash({ maxCascade: 5 })],
+    ["the field that assigns the mounts", hash({ mounts: { type: "settings", field: "mounts" } })],
+    [
+      "whether a translation must be complete",
+      hash({ routes: { ...ROUTES, posts: { requireTranslatedFields: false } } }),
+    ],
+    ["the same slug field again", hash({}, withSlug({ localized: true }))],
+  ])("does not count %s", (_name, other) => {
+    expect(other).toBe(hash());
   });
 });
