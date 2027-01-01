@@ -16,19 +16,25 @@ import {
   type SiteProcess,
   type Starting,
 } from "./__fixtures__/processes.ts";
+import { LATE_ROWS_MS } from "./rebuildRuns.ts";
 import { routesHash, type RoutesConfig } from "./routes.ts";
 import { DOCS, META, PATHS, RUNS, type DocRow, type MetaRow } from "./table.ts";
 
 const MODEL = modelOf(["de", "en"]);
 const LEASE_MS = 200;
+const COMPARED = /^info: .*every stored path.*took over.*7 days/;
+const CORRECTED = /^info: .*corrected.*took over/;
+const said = (p: SiteProcess): string[] => p.log.map(({ level, message }) => `${level}: ${message}`);
 const POSTS = 1_100;
 
 let dir = "";
 let opened: PersistenceSqlite[] = [];
 let running: SiteProcess[] = [];
+let ahead = 0;
 
 beforeEach(() => {
   dir = tempDir("kestrel-site-takeover-");
+  ahead = 0;
 });
 afterEach(async () => {
   for (const { paths } of running) await paths.end();
@@ -49,6 +55,7 @@ const starting = (
       config,
       shared: true,
       leaseMs: LEASE_MS,
+      now: () => Date.now() + ahead,
       ...(wrap === undefined ? {} : { wrap }),
     },
     opened,
@@ -347,6 +354,25 @@ describe("site/default: a process that computed the paths before another one beg
     30_000,
   );
 
+  it("says at the next starts why they compare every path, and that they only compare", async () => {
+    await seeded();
+    const dead = gate();
+    await starting(MOUNTED, standingBefore(COUNTED, dead));
+    await dead.reached;
+    await up(await starting(MOUNTED));
+    const held = gate();
+    const next = await (await starting(MOUNTED, standingBefore(LOCK, held))).started;
+    await held.reached;
+    expect({ building: next.paths.building(), comparing: next.paths.comparing() }).toEqual({
+      building: null,
+      comparing: { failed: false },
+    });
+    held.open();
+    await expect.poll(() => next.paths.comparing()).toBeNull();
+    running.push(next);
+    expect(said(next)).toEqual([expect.stringMatching(COMPARED)]);
+  }, 20_000);
+
   it("names its configuration when the other emptied the name and nothing is left to change", async () => {
     const post = await seeded();
     const own = await up(await starting(MOUNTED));
@@ -429,6 +455,72 @@ describe("site/default: a process that stood still right before it replaces a pa
     },
     20_000,
   );
+
+  it("is repaired without a start by site.resumePaths once LATE_ROWS_MS have passed, and only once", async () => {
+    await seeded();
+    const held = gate();
+    const dead = gate();
+    let isWritten = false;
+    const OLD_ROWS: Write = (collection, target) =>
+      collection === DOCS && !Array.isArray(target) && isRecord(target) && !isWritten;
+    const AFTER: Write = (collection, target) => {
+      const isNext = isWritten;
+      isWritten ||= OLD_ROWS(collection, target, undefined);
+      return isNext;
+    };
+    await starting(MOUNTED, (db) => standingBefore(OLD_ROWS, held)(standingBefore(AFTER, dead)(db)));
+    await held.reached;
+    const taker = await up(await starting(MOUNTED));
+    const other = await up(await starting(MOUNTED));
+    held.open();
+    await dead.reached;
+    const count = async (): Promise<number> => expectOk(await taker.db.count(DOCS, {}));
+    const late = await count();
+    const resumed = async (p: SiteProcess): Promise<void> => {
+      expectOk(await p.paths.resume());
+      await expect.poll(() => p.paths.building() ?? p.paths.comparing(), { timeout: 5_000 }).toBeNull();
+    };
+    await resumed(taker);
+    expect(await count()).toBe(late);
+    ahead = LATE_ROWS_MS + 1_000;
+    await resumed(taker);
+    expect(await count()).toBeGreaterThan(late);
+    await expectComplete(taker);
+    expect(said(taker).slice(-3)).toEqual([
+      expect.stringMatching(COMPARED),
+      expect.stringMatching(CORRECTED),
+      expect.stringContaining("paths rebuilt"),
+    ]);
+    expect(taker.log.at(-2)?.data).toMatchObject({ total: 1, paths: [{ type: "posts", locale: "de", to: "blog/p" }] });
+    const before = [taker.log.length, other.log.length];
+    await resumed(taker);
+    await resumed(other);
+    expect([taker.log.length, other.log.length]).toEqual(before);
+    await expectComplete(other);
+  }, 20_000);
+
+  it("is left by site.resumePaths of a process with other routes to one with the stored ones", async () => {
+    await seeded();
+    const earlier = await up(await starting(MOUNTED));
+    expectOk(await earlier.raw.set("settings", { mounts: {} }));
+    const held = gate();
+    const late = await starting(
+      MOUNTED,
+      standingBefore((collection) => collection === DOCS, held),
+    );
+    await held.reached;
+    const taker = await up(await starting({ ...MOUNTED, reservedPaths: ["/api"] }));
+    held.open();
+    await up(late);
+    ahead = LATE_ROWS_MS + 1_000;
+    for (const p of [earlier, taker]) {
+      const lines = p.log.length;
+      expectOk(await p.paths.resume());
+      await expect.poll(() => p.paths.building() ?? p.paths.comparing(), { timeout: 5_000 }).toBeNull();
+      expect(p.log.slice(lines).some(({ message }) => message.includes("every stored path"))).toBe(p === taker);
+    }
+    await expectComplete(taker);
+  }, 20_000);
 
   it("is repaired by the next start when it had been running and the other has different routes", async () => {
     await seeded();

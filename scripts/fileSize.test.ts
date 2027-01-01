@@ -50,7 +50,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/revisions-default/copies.steps.ts": 609,
   "packages/revisions-default/module.ts": 857,
   "packages/site-default/module.ts": 880,
-  "packages/site-default/paths.ts": 915,
+  "packages/site-default/paths.ts": 916,
   "packages/site-default/table.ts": 649,
   "packages/transfer-default/exports.ts": 894,
   "packages/transfer-default/impl.ts": 697,

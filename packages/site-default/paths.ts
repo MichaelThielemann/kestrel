@@ -868,6 +868,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
           await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }),
           "persistence@2",
         );
+        await rebuild.compareAgain();
         return { announced, pruned };
       }),
 

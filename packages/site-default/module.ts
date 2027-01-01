@@ -321,7 +321,7 @@ function describeSite(site: Instance) {
     },
     resumePaths: {
       effect: "write" as const,
-      summary: `Announce path changes a run left unannounced (${MOVES_SUMMARY}) and prune announced ones older than 7 days`,
+      summary: `Announce path changes a run left unannounced (${MOVES_SUMMARY}) and prune announced ones older than 7 days; some minutes after one process took over the storing of the paths from another, also compare all paths once more beside the requests`,
       reads: [],
       writes: ["result"],
       output: {

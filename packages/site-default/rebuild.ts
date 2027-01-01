@@ -3,7 +3,6 @@ import { failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/e
 import {
   createBesideWork,
   createPacer,
-  eachEntryPage,
   runPaced,
   type Building,
   type Pace,
@@ -12,14 +11,15 @@ import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { LockLost, type BuildLock } from "./buildLock.ts";
+import { createDriftCheck } from "./drift.ts";
 import { servingHash, type Mounts } from "./routes.ts";
 import { beingBuilt, heldElsewhere, otherRoutes, outdated } from "./refusals.ts";
-import { createRebuildRuns } from "./rebuildRuns.ts";
+import { createRebuildRuns, LATE_ROWS_MS, logCorrected, TAKEN_OVER } from "./rebuildRuns.ts";
 import { createRoutesRow, isForeignTo, ROUTES_ID } from "./routesRow.ts";
 import { diffParts, type Diff } from "./runs.ts";
 import type { PathSources } from "./sources.ts";
 import type { PathStock } from "./stock.ts";
-import { Abort, byIds, chunks, CHUNK, createQueue, guarded, need, type PathsError } from "./store.ts";
+import { Abort, chunks, CHUNK, createQueue, guarded, need, type PathsError } from "./store.ts";
 import {
   claimOf,
   deriveParts,
@@ -29,7 +29,6 @@ import {
   META,
   PATHS,
   PathTable,
-  rowId,
   splitKey,
   type Base,
   type ClaimRow,
@@ -101,6 +100,11 @@ export interface PathRebuild {
   plan(): Promise<RebuildPlan>;
   /** Stores `plan` inside the caller's atomic group without a pause, computed again for the documents a later run names. */
   apply(plan: RebuildPlan, runId: string | null): Promise<RebuildReport>;
+  /**
+   * Compares all paths once more beside the server when a takeover is {@link LATE_ROWS_MS} old and this process runs with the
+   * stored routes, so that single paths the earlier process wrote after it are corrected without a start.
+   */
+  compareAgain(): Promise<void>;
   /** Throws the refusal of a save while the paths are replaced or belong to another configuration. */
   refuseSave(): void;
   building(): Building | null;
@@ -136,6 +140,7 @@ export function createPathRebuild({
   const serving = servingHash(config, model);
   const routesRow = createRoutesRow(db, wanted, serving);
   const runs = createRebuildRuns({ db, format, shared, now });
+  const hasDrifted = createDriftCheck({ db, content, config, locales, sources, table });
   const inTurn = createQueue();
   let building: Building | null = null;
   let comparing: { failed: boolean } | null = null;
@@ -316,14 +321,14 @@ export function createPathRebuild({
     isHolder = false;
   }
 
-  async function rebuild(planned?: RebuildPlan): Promise<RebuildPlan | null> {
+  async function rebuild(planned?: RebuildPlan, late?: (change: Diff) => void): Promise<RebuildPlan | null> {
     const pace = walkPace();
     const progress: Building = {
       done: 0,
       total: planned === undefined ? await sources.countDocuments() : 0,
       failed: false,
     };
-    building = progress;
+    if (late === undefined) building = progress;
     let current =
       planned ??
       (await plan(pace, (documents) => {
@@ -362,6 +367,8 @@ export function createPathRebuild({
         current = await withLaterRuns(current, await writer.readSeq(), heldPace);
         if (isIncomplete || !(await changesNothing(current))) {
           isUntouched = false;
+          building ??= progress;
+          late?.(current.change);
           return await replace(current, routes, heldPace);
         }
         await release();
@@ -401,50 +408,7 @@ export function createPathRebuild({
     }
   }
 
-  async function hasDrifted(type: string, id: string): Promise<boolean> {
-    const stamps = async (): Promise<string> => {
-      const rows = await byIds<DocRow>(
-        db,
-        DOCS,
-        locales.map((locale) => rowId(type, id, locale)),
-      );
-      return JSON.stringify([...new Set(rows.map((row) => row.updatedAt))]);
-    };
-    for (;;) {
-      const before = await stamps();
-      const doc = config.routes[type] ? need(await content.get(type, id), "content@1") : null;
-      if ((await stamps()) === before) return before !== JSON.stringify(doc === null ? [] : [doc.updatedAt]);
-    }
-  }
-
-  async function drifted(pace: Pace): Promise<boolean> {
-    const seen = new Set<string>();
-    let found = false;
-    for (const type of Object.keys(config.routes)) {
-      const walked = await eachEntryPage(content, type, { pace }, async (page) => {
-        for (const { id, updatedAt } of page) {
-          seen.add(docKey(type, id));
-          if (table.rowsOf(type, id)[0]?.updatedAt !== updatedAt) found ||= await hasDrifted(type, id);
-        }
-        return ok(found ? "stop" : undefined);
-      });
-      need(walked, "content@1");
-      if (found) return true;
-    }
-    const unseen: string[] = [];
-    await runPaced(
-      eachInParts(table.documentTimes(), ([key]) => void (seen.has(key) || unseen.push(key))),
-      pace,
-    );
-    for (const key of new Set(unseen)) {
-      await pace();
-      const { type, id } = splitKey(key);
-      if (await hasDrifted(type, id)) return true;
-    }
-    const mounts = sources.contentMounts(await sources.storedMounts());
-    const kept = await sources.readMounts();
-    return Object.keys(mounts).some((type) => mounts[type] !== kept[type]);
-  }
+  const isBuilding = (): boolean => building !== null;
 
   async function bringUpToDate(planned?: RebuildPlan): Promise<RebuildPlan | null> {
     try {
@@ -454,7 +418,11 @@ export function createPathRebuild({
       building = null;
       if (rebuilt === null) {
         comparing = { failed: false };
-        if ((await runs.mayHaveLateRows()) || (await drifted(walkPace()))) rebuilt = await rebuild();
+        if (await runs.mayHaveLateRows()) {
+          logger.info(`site/default: every stored path is compared with the entries, because ${TAKEN_OVER}`);
+          const compared = await rebuild(undefined, (change) => logCorrected(logger, change));
+          if (isBuilding()) rebuilt = compared;
+        } else if (await hasDrifted(walkPace())) rebuilt = await rebuild();
       }
       isIncomplete = false;
       replacesOthers = false;
@@ -567,6 +535,21 @@ export function createPathRebuild({
       await writer.apply(current.change, runId, current.previous);
       await routesRow.store();
       return reportOf(current);
+    },
+
+    async compareAgain() {
+      const until = now() - LATE_ROWS_MS;
+      const isStored = async (): Promise<boolean> => (await routesRow.read())?.hash === wanted;
+      if (isIncomplete || building !== null || comparing !== null) return;
+      if (!(await runs.isComparisonDue(until)) || !(await isStored())) return;
+      beside.follow(async () => {
+        const compared = await work();
+        if (!compared.ok) return compared;
+        const recorded = await guarded(async () => {
+          if (await isStored()) await runs.recordComparison(until);
+        });
+        return recorded.ok ? compared : recorded;
+      });
     },
 
     refuseSave,

@@ -4,7 +4,8 @@ import { need } from "./store.ts";
 import { META, type MetaRow } from "./table.ts";
 
 const LOCK = "build";
-const LEASE_MS = 5_000;
+/** How long the holder of the lock may stand still before another process takes it over. */
+export const LEASE_MS = 5_000;
 
 /** Whether a rebuild is replacing the stored paths, and a number that every change of that state raises. */
 export interface LockState {

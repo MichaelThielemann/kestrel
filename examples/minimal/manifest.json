@@ -20510,7 +20510,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days",
+        "summary": "Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days; some minutes after one process took over the storing of the paths from another, also compare all paths once more beside the requests",
         "reads": [],
         "writes": [
           "result"
@@ -52943,7 +52943,7 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days",
+            "summary": "Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days; some minutes after one process took over the storing of the paths from another, also compare all paths once more beside the requests",
             "reads": [],
             "writes": [
               "result"

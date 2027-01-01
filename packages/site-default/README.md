@@ -352,9 +352,17 @@ the earlier paths and refuse saves. So start the stopped one again, restart one 
 A process that stood still meanwhile, such as a suspended one, notices that it lost the row and stops there, but the part it was
 about to write, up to 500 rows, is written all the same. It then computes the paths again and stores what differs. It does not when
 it had been running before and the other one has different routes, or when it ends right after that part: then single stored addresses can be
-those of the stopped attempt. With `allowConcurrentProcesses: true` every start in the 7 days after such a takeover therefore computes all paths
-beside the requests and stores what differs; a pipeline with `site.planRebuild` and `site.applyRebuild` in a process with the
-stored routes does so without a start.
+those of the stopped attempt. With `allowConcurrentProcesses: true` a takeover is therefore noted in `site_runs`, and all paths are compared with the entries again
+beside the requests:
+
+- once, 100 s after the takeover or later, by the next `site.resumePaths` of a process with the stored routes. This needs the cron
+  of that step; run every minute, it corrects such an address within about three minutes of the takeover;
+- at every start in the 7 days after it. `site.resumePaths` removes the note after them, so without its cron every start compares all
+  paths for good.
+
+The log says why all paths are compared, and names the paths that were corrected. One case remains: a process that stands still for longer than
+those 100 s, writes its part after that comparison and then ends, or had been running before with other routes. Its addresses stay until the next
+start; a pipeline with `site.planRebuild` and `site.applyRebuild` in a process with the stored routes corrects them at once.
 
 Run processes with the same routes only. Their routes are the same when all of this is:
 
@@ -448,7 +456,7 @@ again without a pause: 0.1 s with 10,000 entries and 0.7 s with 50,000.
 | `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page, a mounted collection or more paths than maxCascade, to result.refusals of the <arg> referrers, and how many documents lose their address with the delete as result.losingAddress; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?`, `result.losingAddress?` | – | { losingAddress?: integer \| object, … } | 503 the store is unavailable | – | yes |
 | `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
-| `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
+| `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days; some minutes after one process took over the storing of the paths from another, also compare all paths once more beside the requests | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
 | `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable, the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or a process with other routes stored them (`site-routes-differ`) | – | no |
 | `site.applyRebuild` | Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there | `result.rebuild` | `result` | – | { indexed: integer, conflicts: object[], … } | 503 the store is unavailable, the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or a process with other routes stored them (`site-routes-differ`), or more than 500 entries were saved since the plan (`rebuild-outdated`) | – | yes |
 | `site.indexMounts` | Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group | – | – | – | – | 400 an invalid assignment, or a change moving more than maxCascade paths; 409 a moved document's path is taken; 503 the store is unavailable, the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or a process with other routes stored them (`site-routes-differ`) | – | yes |
