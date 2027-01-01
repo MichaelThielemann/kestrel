@@ -2868,6 +2868,9 @@ section and later are checked against the rule reference.
 - `media-default`: a file that is deleted while `media.stripStored` cleans it stays deleted. The run could write the original
   and the public file again after the delete had removed them. A `media.purge` no longer deletes an item that is restored at
   that moment. Affected: 6.1.0, `media.purge` from 6.0.0.
+- `revisions-default`, `workflow-default`: where the newest stored version or history entry could not be read at the
+  start, the server ran on and could date new ones before stored ones after its clock was set back: a history listed them
+  out of order, and retention could remove the newer version. The start now fails and says so. Affected: up to 6.1.0.
 - `links-default`: `links.check` began every run with the same links. Where `checkBudgetSeconds` was too short for all
   that were due, the others stayed unchecked for good. A run now takes the links never checked first and then those
   checked longest ago. Affected: up to 6.1.0.

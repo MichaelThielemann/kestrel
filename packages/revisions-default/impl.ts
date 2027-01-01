@@ -166,7 +166,12 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     throw new Error(`revisions/default: cannot prepare "${HEADS}": ${preparedHeads.error.message}`);
 
   const newest = await db.findMany<EntryRow>(ENTRIES, {}, { sort: { createdAt: "desc" }, limit: 1 });
-  let last = isErr(newest) ? 0 : (newest.value.items[0]?.createdAt ?? 0);
+  if (isErr(newest))
+    throw new Error(
+      `revisions/default: cannot read the newest revision of "${ENTRIES}": ${newest.error.message}; ${newest.error.hint ?? "start again once the store answers"}`,
+      { cause: newest.error },
+    );
+  let last = newest.value.items[0]?.createdAt ?? 0;
   const now = (): number => {
     last = Math.max(clock(), last + 1);
     return last;

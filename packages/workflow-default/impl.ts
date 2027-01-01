@@ -28,6 +28,7 @@ import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/l
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
 import {
   ensureTables,
+  newestHistoryTime,
   entryOf,
   HISTORY,
   SCHEDULES,
@@ -182,8 +183,7 @@ export async function createWorkflowDefault(
 
   await ensureTables(db);
 
-  const newest = await db.findMany<HistoryRow>(HISTORY, {}, { sort: { at: "desc" }, limit: 1 });
-  let last = isErr(newest) ? 0 : (newest.value.items[0]?.at ?? 0);
+  let last = await newestHistoryTime(db);
   const recordedAt = (): number => {
     last = Math.max(clock(), last + 1);
     return last;

@@ -4,6 +4,9 @@ import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/sto
 import { revisionsContractTests } from "@michaelthielemann/kestrel-contracts/revisions.contract.test";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { failure } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err } from "@michaelthielemann/kestrel/result";
 import {
@@ -313,4 +316,26 @@ describe("restore analysis", () => {
     expect(withoutDropped(snapshot, [])).toEqual(snapshot);
     expect(snapshot.teaser).toBe("T");
   });
+});
+
+describe("revisions/default: the order of new revisions", () => {
+  it.each([
+    ["the store names none", undefined, "start again once the store answers"],
+    ["the store names one", "check the disk", "check the disk"],
+  ])(
+    "does not start where the newest revision cannot be read, and says what helps when %s",
+    async (_case, hint, fix) => {
+      const db = createFakePersistence();
+      const unreadable: Persistence = {
+        ...db,
+        findMany: boundaryCast<Persistence["findMany"]>(
+          async () => err({ ...failure("TRANSIENT", "the store is busy"), ...(hint === undefined ? {} : { hint }) }),
+          "host",
+        ),
+      };
+      await expect(createRevisionsDefault(config(), { db: unreadable, logger: silentLogger })).rejects.toThrow(
+        `revisions/default: cannot read the newest revision of "revisions_entries": the store is busy; ${fix}`,
+      );
+    },
+  );
 });

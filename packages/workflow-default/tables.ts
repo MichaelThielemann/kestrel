@@ -122,3 +122,14 @@ export async function ensureTables(db: Persistence): Promise<void> {
   );
   if (isErr(schedules)) throw new Error(`workflow/default: cannot prepare "${SCHEDULES}": ${schedules.error.message}`);
 }
+
+/** The time of the newest history entry, 0 without one. Throws where it cannot be read. */
+export async function newestHistoryTime(db: Persistence): Promise<number> {
+  const newest = await db.findMany<HistoryRow>(HISTORY, {}, { sort: { at: "desc" }, limit: 1 });
+  if (isErr(newest))
+    throw new Error(
+      `workflow/default: cannot read the newest entry of "${HISTORY}": ${newest.error.message}; ${newest.error.hint ?? "start again once the store answers"}`,
+      { cause: newest.error },
+    );
+  return newest.value.items[0]?.at ?? 0;
+}

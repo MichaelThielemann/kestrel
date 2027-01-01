@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import {
   WORKFLOW_TEST_MODEL,
@@ -375,5 +377,32 @@ describe("workflow/default refusals", () => {
     expect(error.message).toBe("workflow/default: could not read or write the workflow state");
     expect(error.details).toEqual({ reason: "storage-damaged" });
     expect(error.cause).toMatchObject({ message: "SQLITE_IOERR: /srv/data/site.db" });
+  });
+});
+
+describe("workflow/default: the order of new history entries", () => {
+  it.each([
+    ["the store names none", undefined, "start again once the store answers"],
+    ["the store names one", "check the disk", "check the disk"],
+  ])("does not start where the newest entry cannot be read, and says what helps when %s", async (_case, hint, fix) => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(WORKFLOW_TEST_MODEL, db, Date.now);
+    const parsed = configSchema.parse(SUITE_CONFIG);
+    const unreadable: Persistence = {
+      ...db,
+      findMany: boundaryCast<Persistence["findMany"]>(
+        async () => err({ ...failure("TRANSIENT", "the store is busy"), ...(hint === undefined ? {} : { hint }) }),
+        "host",
+      ),
+    };
+    await expect(
+      createWorkflowDefault(parsed, expandWorkflows(parsed, WORKFLOW_TEST_MODEL), {
+        db: unreadable,
+        content,
+        now: Date.now,
+      }),
+    ).rejects.toThrow(
+      `workflow/default: cannot read the newest entry of "workflow_history": the store is busy; ${fix}`,
+    );
   });
 });
