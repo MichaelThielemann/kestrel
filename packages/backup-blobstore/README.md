@@ -55,7 +55,10 @@ version, `backup.listVersions` lists them. Only names of this form count as vers
 begins with `<key>.` is neither listed nor removed. The time in the name is when the backup was written, raised where
 needed to one millisecond past the newest version in the store, so the newest version sorts last also after the clock
 went back. When that puts a name more than a minute ahead of the clock, `backup.run` logs a warning with the version
-that caused it: the times `backup.listVersions` shows are then wrong until that version is gone from the store.
+that caused it, and `backup.listVersions` shows a wrong time for the new one. Each further version is named after the one
+before it, so this does not end when the first of them is pruned. Check the clock of every server that backs up here;
+when they are right, move all versions named after a time to come and their checksums out of the store and restart the
+server.
 
 **Checksums.** Every backup and every version gets a checksum next to it, `<key>-sha256` for `<key>` and
 `<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside

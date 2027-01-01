@@ -1620,11 +1620,17 @@ When the upload of a snapshot fails without an answer, 7.0 writes `abandoned.jso
 `kestrel-ops` leave the snapshot out if the store finishes the upload later. 6.x does not know the file. After going back
 from 7.0 to 6.x, a start on an empty disk takes such a snapshot when it arrives late and sorts after every other
 generation, and then lacks what was saved after it. 7.0 takes a new snapshot, which sorts later, at the next sync that
-can store one, so this concerns an app that stopped before that. `kestrel update rollback` places a generation of its
-own and is not affected, unless the clock of the app ran ahead of the store's.
+can store one, so this concerns an app that stopped before that. `kestrel update rollback` and `kestrel restore` place a
+generation that sorts after all of these, and are not affected.
 
-Before you start 6.x by hand on an empty disk, list `<prefix>gen/`. When the generation that sorts last holds
-`abandoned.json`, start 7.0 once more and call `replication.snapshot`, or move that generation out of `<prefix>gen/`.
+Before you start 6.x by hand on an empty disk, start 7.0, call `replication.snapshot`, and go back once it reports
+success. The new snapshot holds the whole database and sorts after every generation 7.0 gave up, so it does not matter
+whether one of their uploads still arrives.
+
+When 7.0 cannot be started any more, list `<prefix>gen/` and move every generation that holds `abandoned.json` and sorts
+after the newest good one, which has a `snapshot.db` and no `abandoned.json`, out of `<prefix>gen/`, with all its files.
+This does not cover an upload that arrives after the move: the snapshot is then back under its old name, and 6.x takes
+it.
 
 ### replication-sqlite: alerts on `lastSyncAt`
 
