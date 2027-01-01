@@ -221,4 +221,58 @@ describe("link index limits", () => {
     expect(new Set(first).size).toBe(20);
     expect((await run()).sort()).toEqual(first.slice(0, 5).sort());
   });
+
+  it("reads every page of links to check as the head of the checkedAt index, with nothing left to sort", async () => {
+    const id = randomUUID();
+    const db = createFakePersistence();
+    const reads: Array<{ filter: string[]; sort: string[] }> = [];
+    const recording: Persistence = {
+      ...db,
+      findMany: boundaryCast<Persistence["findMany"]>((...args: Parameters<Persistence["findMany"]>) => {
+        reads.push({ filter: Object.keys(args[1]), sort: Object.keys(args[2]?.sort ?? {}) });
+        return db.findMany(...args);
+      }, "host"),
+    };
+    let t = 1_000_000;
+    const links = await createLinksDefault(
+      base,
+      contentOf({ [id]: { body: [manyUrls(150)] } }),
+      recording,
+      answering,
+      () => t,
+      publicResolver,
+    );
+    expectOk(await links.extract("pages", id));
+    reads.length = 0;
+    expectOk(await links.check());
+    t += 86_400_000;
+    expectOk(await links.check());
+    expect(reads.length).toBeGreaterThanOrEqual(5);
+    expect(reads.filter((read) => read.filter.includes("id") || read.sort.join() !== "checkedAt")).toEqual([]);
+  });
+
+  it("ends a check when more rows than a page only mark an entry as over the limit", async () => {
+    const ids = Array.from({ length: 101 }, () => randomUUID());
+    const db = createFakePersistence();
+    let reads = Number.NEGATIVE_INFINITY;
+    const counting: Persistence = {
+      ...db,
+      findMany: boundaryCast<Persistence["findMany"]>((...args: Parameters<Persistence["findMany"]>) => {
+        reads += 1;
+        if (reads > 20) throw new Error("the check keeps reading rows it never changes");
+        return db.findMany(...args);
+      }, "host"),
+    };
+    const links = await createLinksDefault(
+      { ...base, maxLinksPerDocument: 1 },
+      contentOf(Object.fromEntries(ids.map((id) => [id, { body: [manyUrls(2)] }]))),
+      counting,
+      answering,
+      () => 1_000_000,
+      publicResolver,
+    );
+    for (const id of ids) expectOk(await links.extract("pages", id));
+    reads = 0;
+    expect(expectOk(await links.check())).toMatchObject({ urls: 1, checked: 1 });
+  });
 });
