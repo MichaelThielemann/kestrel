@@ -36,6 +36,7 @@ export interface ClaimRow extends Document {
 /** The outbox row of one run that changed path state. */
 export interface RunRow extends Document {
   runId: string | null;
+  /** The number of the run, 0 while a rebuild stores its rows, and -1 once another one took that rebuild over. */
   seq: number;
   touched: string[];
   moves: Move[];

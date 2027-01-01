@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import {
@@ -13,10 +12,11 @@ import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { LockLost, type BuildLock } from "./buildLock.ts";
-import { servingHash, type Mounts, type Move } from "./routes.ts";
+import { servingHash, type Mounts } from "./routes.ts";
 import { beingBuilt, heldElsewhere, otherRoutes, outdated } from "./refusals.ts";
+import { createRebuildRuns } from "./rebuildRuns.ts";
 import { createRoutesRow, isForeignTo, ROUTES_ID } from "./routesRow.ts";
-import { diffParts, mergedMoves, runParts, type Diff } from "./runs.ts";
+import { diffParts, type Diff } from "./runs.ts";
 import type { PathSources } from "./sources.ts";
 import type { PathStock } from "./stock.ts";
 import { Abort, byIds, chunks, CHUNK, createQueue, guarded, need, type PathsError } from "./store.ts";
@@ -29,9 +29,7 @@ import {
   META,
   PATHS,
   PathTable,
-  reachablePath,
   rowId,
-  RUNS,
   splitKey,
   type Base,
   type ClaimRow,
@@ -40,12 +38,10 @@ import {
   type Formatter,
   type MetaRow,
   type RebuildConflict,
-  type RunRow,
 } from "./table.ts";
 import type { PathWriter } from "./writer.ts";
 
 const REPLANNED_ONE_BY_ONE = 500;
-const RUN_DOCUMENTS = 2_000;
 const STORED_IN_GROUP = 1_000;
 const SETTLING_ROUNDS = 3;
 
@@ -88,6 +84,8 @@ export interface PathRebuildDeps {
   table: PathTable;
   writer: PathWriter;
   lock: BuildLock;
+  /** Whether another process may write to the same database. */
+  shared: boolean;
   logger: Logger;
   now: () => number;
 }
@@ -129,6 +127,7 @@ export function createPathRebuild({
   table,
   writer,
   lock,
+  shared,
   logger,
   now,
 }: PathRebuildDeps): PathRebuild {
@@ -136,6 +135,7 @@ export function createPathRebuild({
   const model = content.model();
   const serving = servingHash(config, model);
   const routesRow = createRoutesRow(db, wanted, serving);
+  const runs = createRebuildRuns({ db, format, shared, now });
   const inTurn = createQueue();
   let building: Building | null = null;
   let comparing: { failed: boolean } | null = null;
@@ -196,7 +196,7 @@ export function createPathRebuild({
   }
 
   async function plan(pace: Pace, read: (documents: number) => void = () => {}): Promise<RebuildPlan> {
-    const interrupted = (await interruptedRuns()).map(({ id }) => id);
+    const interrupted = (await runs.interrupted()).map(({ id }) => id);
     const state = await settledState();
     const docs = await every<DocRow>(DOCS, pace);
     const claims = await every<ClaimRow>(PATHS, pace);
@@ -206,14 +206,8 @@ export function createPathRebuild({
     return derived({ ...state, interrupted, previous, bases, docs, claims, mounts }, pace);
   }
 
-  async function touchedSince(seq: number): Promise<Set<string>> {
-    return new Set(
-      need(await db.findMany<RunRow>(RUNS, { seq: { gt: seq } }), "persistence@2").items.flatMap((run) => run.touched),
-    );
-  }
-
   async function missesInterruption({ interrupted }: RebuildPlan): Promise<boolean> {
-    return (await interruptedRuns()).some(({ id }) => !interrupted.includes(id));
+    return (await runs.interrupted()).some(({ id }) => !interrupted.includes(id));
   }
 
   async function replan(
@@ -267,7 +261,7 @@ export function createPathRebuild({
 
   async function withLaterRuns(stale: RebuildPlan, seq: number, pace: Pace): Promise<RebuildPlan> {
     if (seq === stale.baseSeq) return stale;
-    const keys = await touchedSince(stale.baseSeq);
+    const keys = await runs.touchedSince(stale.baseSeq);
     return keys.size > REPLANNED_ONE_BY_ONE ? plan(pace) : replan(stale, seq, keys, pace);
   }
 
@@ -279,61 +273,11 @@ export function createPathRebuild({
     return Object.keys(mounts).every((type) => mounts[type] === kept[type]);
   }
 
-  async function interruptedRuns(): Promise<RunRow[]> {
-    return need(await db.findMany<RunRow>(RUNS, { seq: 0 }, { sort: { at: "asc" } }), "persistence@2").items;
-  }
-
-  async function storeRuns(current: RebuildPlan, seq: number, pace: Pace): Promise<string[]> {
-    const interrupted = await interruptedRuns();
-    const run = await runPaced(runParts(format, current.change, seq), pace);
-    if (interrupted.length > 0) {
-      const byId = new Map(current.derived.rows.map((row) => [row.id, row]));
-      const earlier = interrupted
-        .flatMap(({ moves }) => moves)
-        .map((move) => ({ ...move, to: reachablePath(format, byId.get(rowId(move.type, move.id, move.locale))) }));
-      run.moves = mergedMoves(earlier, run.moves, seq);
-      for (const { touched } of interrupted) for (const key of touched) run.touched.add(key);
-    }
-    const moves = new Map<string, Move[]>();
-    await runPaced(
-      eachInParts(current.previous ? run.moves : [], (move) => {
-        const key = docKey(move.type, move.id);
-        const known = moves.get(key);
-        if (known === undefined) moves.set(key, [move]);
-        else known.push(move);
-      }),
-      pace,
-    );
-    const ids: string[] = [];
-    const keys = [...run.touched];
-    for (let from = 0; from === 0 || from < keys.length; from += RUN_DOCUMENTS) {
-      await pace();
-      const touched = keys.slice(from, from + RUN_DOCUMENTS);
-      const id = randomUUID();
-      need(
-        await db.createOne<RunRow>(RUNS, {
-          id,
-          runId: null,
-          seq: 0,
-          touched,
-          moves: touched.flatMap((key) => moves.get(key) ?? []),
-          announced: true,
-          at: now(),
-        }),
-        "persistence@2",
-      );
-      ids.push(id);
-    }
-    if (interrupted.length > 0)
-      need(await db.deleteMany(RUNS, { id: { in: interrupted.map(({ id }) => id) } }), "persistence@2");
-    return ids;
-  }
-
   async function replace(current: RebuildPlan, seen: MetaRow | null, pace: Pace): Promise<RebuildPlan> {
     isIncomplete = true;
     const seq = await writer.takeSeq();
     const mark = await routesRow.empty(seen);
-    const runs = await storeRuns(current, seq, pace);
+    const stored = await runs.store(current, seq, pace);
     await writer.replace(current.change, pace);
     await lock.beat();
     await sources.writeMounts(current.mounts);
@@ -344,8 +288,7 @@ export function createPathRebuild({
     }
     rows.mounts = current.mounts;
     await lock.beat();
-    const counted = await db.updateMany<RunRow>(RUNS, { id: { in: runs } }, { seq, announced: false });
-    if (need(counted, "persistence@2") !== runs.length) throw new LockLost();
+    await runs.count(stored, seq);
     await routesRow.complete(mark);
     await release();
     await stock.adopt(rows, seq);
@@ -392,6 +335,7 @@ export function createPathRebuild({
       await lock.beat();
     };
     let hasLostWrites = false;
+    let conflicts = 0;
     for (;;) {
       current = await upToDate(current, pace);
       const takenAt = await lock.acquire(pause);
@@ -408,7 +352,7 @@ export function createPathRebuild({
         isIncomplete ||= routes?.hash === null;
         const isOutdated =
           (current.stoppedAt !== null && current.stoppedAt !== takenAt) ||
-          (await touchedSince(current.baseSeq)).size > REPLANNED_ONE_BY_ONE;
+          (await runs.touchedSince(current.baseSeq)).size > REPLANNED_ONE_BY_ONE;
         if (isOutdated || (await missesInterruption(current))) {
           await release();
           continue;
@@ -427,7 +371,12 @@ export function createPathRebuild({
           hasLostWrites ||= !isUntouched;
           continue;
         }
-        if (isUntouched) await giveBack();
+        const isLateRow = !isUntouched && error instanceof Abort && error.error.code === "CONFLICT";
+        if (isUntouched || isLateRow) await giveBack();
+        if (isLateRow && conflicts++ < SETTLING_ROUNDS) {
+          hasLostWrites = true;
+          continue;
+        }
         throw error;
       }
     }
@@ -504,7 +453,7 @@ export function createPathRebuild({
       building = null;
       if (rebuilt === null) {
         comparing = { failed: false };
-        if (await drifted(walkPace())) rebuilt = await rebuild();
+        if ((await runs.mayHaveLateRows()) || (await drifted(walkPace()))) rebuilt = await rebuild();
       }
       isIncomplete = false;
       replacesOthers = false;
@@ -609,7 +558,7 @@ export function createPathRebuild({
       refuseSave();
       if (stale.stoppedAt !== null || (await lock.isHeld()) || (await missesInterruption(stale))) throw heldElsewhere();
       await refuseForeign();
-      if ((await touchedSince(stale.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
+      if ((await runs.touchedSince(stale.baseSeq)).size > REPLANNED_ONE_BY_ONE) {
         throw outdated(REPLANNED_ONE_BY_ONE);
       }
       const current = await withLaterRuns(stale, await writer.readSeq(), withoutTurns);

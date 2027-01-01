@@ -82,6 +82,12 @@ const standingBefore =
     });
   };
 
+const ROWS: Write = (collection) => collection === DOCS || collection === PATHS;
+const creating =
+  (collection: string, id?: string): Write =>
+  (into, target, patch) =>
+    into === collection && patch === undefined && (id === undefined ? Array.isArray(target) : idOf(target) === id);
+
 const HASH: Write = (collection, target, patch) =>
   collection === META && idOf(target) === "routes" && isRecord(patch) && typeof patch.hash === "string";
 const MOMENTS: Array<[string, Write]> = [
@@ -192,7 +198,6 @@ describe("site/default: a process that computed the paths before another one beg
     collection === META && idOf(target) === "build" && isRecord(patch) && patch.ref !== null;
   const COUNTED: Write = (collection, _target, patch) =>
     collection === RUNS && isRecord(patch) && patch.announced === false;
-  const ROWS: Write = (collection) => collection === DOCS || collection === PATHS;
   const RESERVING = { ...MOUNTED, reservedPaths: ["/api"] };
 
   const titled = async (p: SiteProcess, id: string): Promise<void> =>
@@ -260,15 +265,18 @@ describe("site/default: a process that computed the paths before another one beg
     await expectComplete(await up(planned));
   }, 20_000);
 
-  it.each(["finishes", "dies as well"])(
-    "leaves no path of the other when that one only stood still, goes on and %s",
-    async (end) => {
+  it.each<[string, string, Write]>([
+    ["finishes", "a claim", (collection) => collection === PATHS],
+    ["dies as well", "a claim", (collection) => collection === PATHS],
+    ["finishes", "its run", (collection) => collection === RUNS],
+    ["dies as well", "its run", (collection) => collection === RUNS],
+  ])(
+    "leaves no path of the other when that one only stood still, goes on and %s, having stood before it stored %s",
+    async (end, _before, write) => {
       const post = await seeded();
       const stalled = gate();
       const dead = gate();
-      const other = await starting(MOUNTED, (db) =>
-        standingBefore((collection) => collection === PATHS, stalled)(standingBefore(COUNTED, dead)(db)),
-      );
+      const other = await starting(MOUNTED, (db) => standingBefore(write, stalled)(standingBefore(COUNTED, dead)(db)));
       await stalled.reached;
       const held = gate();
       const config = { ...TOP_LEVEL, reservedPaths: ["/api"] };
@@ -361,7 +369,7 @@ describe("site/default: a process that stood still right before it replaces a pa
       let seen = 0;
       const late = await starting(
         MOUNTED,
-        standingBefore((collection) => (collection === DOCS || collection === PATHS) && seen++ === at, held),
+        standingBefore((...write) => ROWS(...write) && seen++ === at, held),
       );
       await held.reached;
       const taker = await up(await starting(config));
@@ -371,6 +379,74 @@ describe("site/default: a process that stood still right before it replaces a pa
       expectOk(await taker.paths.resume());
       const routes = expectOk(await p.db.findOne<MetaRow>(META, { id: "routes" }));
       expect(routes?.hash).toBe(routesHash(MOUNTED, MODEL));
+      await expectComplete(await up(await starting(MOUNTED)));
+    },
+    20_000,
+  );
+
+  it.each(PARTS.map((part, at) => ({ part, at })))(
+    "is repaired by the next start when it ends right after $part",
+    async ({ at }) => {
+      await seeded();
+      const held = gate();
+      const dead = gate();
+      let seen = 0;
+      let isWritten = false;
+      const AFTER: Write = () => {
+        const isNext = isWritten;
+        isWritten = seen > at;
+        return isNext;
+      };
+      await starting(MOUNTED, (db) =>
+        standingBefore((...write) => ROWS(...write) && seen++ === at, held)(standingBefore(AFTER, dead)(db)),
+      );
+      await held.reached;
+      await up(await starting(MOUNTED));
+      held.open();
+      await dead.reached;
+      await expectComplete(await up(await starting(MOUNTED)));
+    },
+    20_000,
+  );
+
+  it("is repaired by the next start when it had been running and the other has different routes", async () => {
+    await seeded();
+    const before = await up(await starting(MOUNTED));
+    expectOk(await before.raw.set("settings", { mounts: {} }));
+    const held = gate();
+    const late = await starting(
+      MOUNTED,
+      standingBefore((collection) => collection === DOCS, held),
+    );
+    await held.reached;
+    const other = { ...MOUNTED, reservedPaths: ["/api"] };
+    await up(await starting(other));
+    held.open();
+    await up(late);
+    await expectComplete(await up(await starting(other)));
+  }, 20_000);
+
+  it.each<[string, Write, (p: Persistence) => Promise<number>]>([
+    ["claims", creating(PATHS), async (db) => expectOk(await db.count(PATHS, {}))],
+    ["rows", creating(DOCS), async (db) => expectOk(await db.count(DOCS, {}))],
+    ["mounts", creating(META, "mount:posts"), async (db) => expectOk(await db.count(META, { id: "mount:posts" }))],
+  ])(
+    "fails no start of the one that took over when its late %s are the ones that one is about to store",
+    async (_what, write, count) => {
+      await seeded();
+      const held = gate();
+      const late = await starting(MOUNTED, standingBefore(write, held));
+      await held.reached;
+      const busy = gate();
+      const taker = await starting(MOUNTED, standingBefore(write, busy));
+      await busy.reached;
+      const db = running[0]!.db;
+      const stored = await count(db);
+      held.open();
+      await expect.poll(() => count(db), { interval: 5 }).toBeGreaterThan(stored);
+      busy.open();
+      await expectComplete(await up(taker));
+      await expectComplete(await up(late));
       await expectComplete(await up(await starting(MOUNTED)));
     },
     20_000,

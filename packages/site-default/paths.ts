@@ -226,6 +226,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     table,
     writer,
     lock: createBuildLock(db, deps.leaseMs),
+    shared: deps.shared === true,
     logger,
     now,
   });

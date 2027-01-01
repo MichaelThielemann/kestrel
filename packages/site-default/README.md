@@ -351,8 +351,10 @@ that finds more than 1,000 changed paths takes over too, since it stores them it
 
 A process that stood still meanwhile, such as a suspended one, notices that it lost the row and stops there, but the part it was
 about to write, up to 500 rows, is written all the same. It then computes the paths again and stores what differs. It does not when
-it had been running before and the other one has different routes, or when it ends right after that part: then single addresses can be
-those of the stopped attempt. Run a pipeline with `site.planRebuild` and `site.applyRebuild` in a process with the stored routes.
+it had been running before and the other one has different routes, or when it ends right after that part: then single stored addresses can be
+those of the stopped attempt. With `allowConcurrentProcesses: true` every start in the 7 days after such a takeover therefore computes all paths
+beside the requests and stores what differs; a pipeline with `site.planRebuild` and `site.applyRebuild` in a process with the
+stored routes does so without a start.
 
 Run processes with the same routes only. Their routes are the same when all of this is:
 

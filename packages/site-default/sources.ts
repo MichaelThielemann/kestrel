@@ -151,9 +151,15 @@ export function createPathSources({ config, content, db, locales, defaultLocale 
       for (const [type, ref] of Object.entries(mounts)) {
         const id = `${MOUNT}${type}`;
         const row = need(await db.findOne<MetaRow>(META, { id }), "persistence@2");
-        if (row) {
-          if (row.ref !== ref) need(await db.updateOne<MetaRow>(META, id, { ref }), "persistence@2");
-        } else need(await db.createOne<MetaRow>(META, { id, hash: null, value: null, ref }), "persistence@2");
+        if (row?.ref === ref) continue;
+        if (row === null) {
+          const created = await db.createOne<MetaRow>(META, { id, hash: null, value: null, ref });
+          if (created.ok || created.error.code !== "CONFLICT") {
+            need(created, "persistence@2");
+            continue;
+          }
+        }
+        need(await db.updateOne<MetaRow>(META, id, { ref }), "persistence@2");
       }
     },
 
