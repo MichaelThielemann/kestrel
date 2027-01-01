@@ -78,12 +78,15 @@ collections of the content model, whether or not that collection has a row to re
 without `reportVerb`. An error of `can` fails the step.
 
 `links.report` lists broken links only, so an empty report does not say that every link was checked. The other two
-fields say how far `links.check` has got, over the collections the report covers for the caller:
+fields say how far `links.check` has got, over the collections the report covers for the caller. Without `reportVerb`
+that is the whole index, so a pipeline that answers them needs the `authz.require` step of the one that answers the report:
 
 - `unchecked`: the number of rows of the index that no check has reached yet. A row is one link as `links.report` lists
   it, one per document, field, locale and URL. A link is unchecked from the save that indexes it (every
   `links.extract` of a document starts its links anew) until a run reaches it; a run that ends at `checkBudgetSeconds`
-  leaves the rest unchecked. A client can tell that every indexed link was checked only when this is 0.
+  leaves the rest unchecked. A client can tell that every indexed link was checked only when this is 0 and
+  `lastCheckedAt` is set: 0 with `lastCheckedAt: null` means that no link is indexed, because there is none or because
+  the index of existing content was never built (`links.rebuild`).
 - `lastCheckedAt`: the newest `checkedAt` of those rows, in milliseconds since the epoch, or `null` when none has one:
   the index is empty, no run has reached a link, or every checked document was saved since. It is not the time of the
   last run: a run that finds nothing due records nothing. Nor does it say how old the other results are.

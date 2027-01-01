@@ -1945,7 +1945,8 @@ section and later are checked against the rule reference.
 - `links-default`: `links.report` lists broken links only, so an empty report does not say that every link was checked.
   `links.reportScope` therefore also answers `unchecked`, how many indexed links no check has reached yet, and
   `lastCheckedAt`, when one was last checked. Both leave out the collections the report leaves out for the caller. A
-  client can tell that every link was checked only when `unchecked` is 0.
+  client can tell that every link was checked only when `unchecked` is 0 and `lastCheckedAt` is set; 0 with
+  `lastCheckedAt: null` means that no link is indexed.
 - `delivery-static`: a publish status carries `sourceUpdatedAt`, the `updatedAt` of the document the render read, so a
   client can tell the render of its own save from a late render of an earlier version; `null` when unknown.
 - `references-default`: `references.referrers` and `referrersMany` take `?deletedBy=<pipeline>` and then answer
