@@ -63,7 +63,7 @@ async function expectSettled({ blobs, db }: World, at: string): Promise<MediaIte
   const original = sha(expectOk(await blobs.get(`media/${ID}/${name}`)));
   const copy = sha(expectOk(await blobs.get(`site/media/${ID}/${name}`)));
   if (row === null) expect(expectOk(await blobs.list("")), at).toEqual([]);
-  const kept = row?.checksum ?? null;
+  const kept = row?.status === "failed" ? null : (row?.checksum ?? null);
   expect({ original, copy, claim: row?.replaceClaim ?? null }, `${at}, ${row?.status ?? "deleted"}`).toEqual({
     original: kept,
     copy: row?.status === "ready" ? kept : null,
@@ -197,4 +197,45 @@ describe("media/default stripStored at every point of a replacement and the othe
   ];
   for (const [name, target, between] of PAIRS)
     it(`leaves the files the row names with ${name}`, () => atEveryGap(withMetadata, target, between));
+});
+
+describe("media/default syncPublic and an import that repeats an upload which did not finish", () => {
+  const importAgain: Act = ({ media }) => media.uploadWithId(ID, pdf("old"), "docs");
+  const failed: Act = async ({ media, blobs }) => {
+    expectOk(await media.remove(ID));
+    const put = blobs.put.bind(blobs);
+    blobs.put = async () => err(failure("TRANSIENT", "the store is down"));
+    await media.uploadWithId(ID, pdf("old"), "docs");
+    blobs.put = put;
+  };
+  const stopped: Act = async (w) => {
+    await failed(w);
+    const at = { status: "uploading", updatedAt: 1, location: "docs/statute.pdf" };
+    expect(expectOk(await w.db.updateMany("media_items", { status: "failed" }, at))).toBe(1);
+  };
+  const ready = (row: MediaItem | null, at: string) => expect(row?.status, at).toBe("ready");
+
+  for (const [name, prepare] of Object.entries({ "that failed": failed, "whose process stopped": stopped })) {
+    it(`keeps the file of the import at every point of the sync, after an upload ${name}`, async () => {
+      const calls = { seen: 0 };
+      await atEveryGap(
+        () => world(prepare),
+        ({ media }) => media.syncPublic(),
+        async (w) => {
+          calls.seen += 1;
+          await importAgain(w);
+        },
+        ready,
+      );
+      expect(calls.seen).toBeGreaterThan(3);
+    });
+
+    it(`keeps the file of the import with the sync at every point of it, after an upload ${name}`, () =>
+      atEveryGap(
+        () => world(prepare),
+        importAgain,
+        ({ media }) => media.syncPublic(),
+        ready,
+      ));
+  }
 });

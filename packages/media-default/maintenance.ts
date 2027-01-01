@@ -16,6 +16,7 @@ import {
   STRIP_STORED_PAGE,
   STRIPPABLE_TYPES,
   UNSTRIPPABLE_TYPES,
+  UPDATE_ATTEMPTS,
 } from "./constants.ts";
 import { exportTargetPath, isReady, sha256 } from "./helpers.ts";
 import { canonicalIdOf, publicTreeOf } from "./publicNames.ts";
@@ -232,36 +233,25 @@ export function createMaintenance(rt: Runtime) {
       return ok(copy.value !== null && (item.replaceClaim ?? null) === null && sha256(copy.value) === item.checksum);
     };
     const current = async (visited: MediaItem): Promise<Result<MediaItem | null, MediaError>> => {
-      let item = visited;
-      if (item.status === "uploading") {
-        if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok(item);
-        const marked = await db.updateMany<MediaItem>(
-          COLLECTION,
-          { id: item.id, status: "uploading" },
-          { status: "failed", updatedAt: now() },
-        );
-        if (isErr(marked)) return marked;
-        if (marked.value === 1) item = { ...item, status: "failed" };
-        else {
-          const again = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-          if (isErr(again) || again.value === null) return again;
-          item = again.value;
+      let item: MediaItem | null = visited;
+      for (let attempt = 0; attempt < UPDATE_ATTEMPTS && item !== null; attempt += 1) {
+        if (item.status !== "uploading" && item.status !== "failed" && item.status !== REMOVING) return ok(item);
+        if (item.status === "uploading" && now() - item.updatedAt < config.uploadStaleAfterMs) return ok(item);
+        if (item.status === REMOVING && rt.rows.claimed(item)) return ok(item);
+        const ended: Result<boolean, MediaError> =
+          item.status === REMOVING ? await rt.holds.deleteAsRead(item) : await rt.holds.failAsRead(item);
+        if (isErr(ended)) return ended;
+        if (ended.value) {
+          if (depth1.delete(rt.copies.keyOf(item))) removed += 1;
+          return ok(null);
         }
+        const again: Result<MediaItem | null, MediaError> = await db.findOne<MediaItem>(COLLECTION, {
+          id: visited.id,
+        });
+        if (isErr(again)) return again;
+        item = again.value;
       }
-      if (item.status !== "failed" && item.status !== REMOVING) return ok(item);
-      const key = rt.copies.keyOf(item);
-      if (item.status === REMOVING) {
-        if (rt.rows.claimed(item)) return ok(item);
-        const finished = await rt.holds.deleteAsRead(item);
-        if (isErr(finished)) return finished;
-      } else {
-        const droppedCopy = await blobs.remove(key);
-        if (isErr(droppedCopy)) return droppedCopy;
-        const droppedBlob = await blobs.remove(item.key);
-        if (isErr(droppedBlob)) return droppedBlob;
-      }
-      if (depth1.delete(key)) removed += 1;
-      return ok(null);
+      return ok(item);
     };
     const processed = await rt.rows.eachItem({}, (visited) =>
       files.handle(visited.id, async () => {

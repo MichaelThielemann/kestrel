@@ -2867,6 +2867,10 @@ section and later are checked against the rule reference.
   same holds for any run that throws. A worker that stops early for another reason hands the events it had not run back at
   once, also one whose claim or start the database stored without the answer arriving; such a start counted as an attempt
   that ended the process. Affected: up to 6.1.0.
+- `media-default`: `media.syncPublic` leaves the file of an import alone that repeats an unfinished upload under the same id
+  while the sync runs. It decided on the row it had read before, and deleted the original and the public copy of the
+  repeated import, whose row stayed `ready`. Such an import no longer answers `409` (`exists`) either when the sync marks
+  the unfinished upload as failed at that moment.
 - `media-default`, `images-default`: a `media.replace` that did not get to its end is completed by sending the file again. The
   step took the file for the one already there as soon as the row named its checksum: after a stop between the two files the
   earlier file could not be stored again, and an event that could not be sent was never sent, so the image sizes went on

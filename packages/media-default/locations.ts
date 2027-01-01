@@ -4,7 +4,7 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem, PreparedUpload } from "./types.ts";
-import { COLLECTION, FOLDERS, REMOVING, SVG } from "./constants.ts";
+import { COLLECTION, FOLDERS, REMOVING, SVG, UPDATE_ATTEMPTS } from "./constants.ts";
 import { isReady } from "./helpers.ts";
 import { copyKeyOf, publishedFileOf, urlNameOf } from "./publicNames.ts";
 import type { MediaReason } from "./reasons.ts";
@@ -82,7 +82,11 @@ export function createLocations(rt: Runtime) {
       : err(locationConflict(location, shortened));
   };
 
-  const releaseFailed = async (location: string, givenId?: string): Promise<Result<void, MediaError>> => {
+  const releaseFailed = async (
+    location: string,
+    givenId?: string,
+    attempts = UPDATE_ATTEMPTS,
+  ): Promise<Result<void, MediaError>> => {
     const row = await db.findOne<MediaItem>(COLLECTION, { location });
     if (isErr(row)) return row;
     if (row.value === null) return ok();
@@ -103,7 +107,8 @@ export function createLocations(rt: Runtime) {
     if (!abandoned && item.status !== "failed") return ok();
     if (item.id === givenId && rt.rows.claimed(item)) return ok();
     const deleted = await rt.holds.deleteAsRead(item);
-    return isErr(deleted) ? deleted : ok();
+    if (isErr(deleted)) return deleted;
+    return deleted.value || attempts <= 1 ? ok() : releaseFailed(location, givenId, attempts - 1);
   };
 
   const ensureFolder = async (path: string): Promise<Result<void, MediaError>> => {
