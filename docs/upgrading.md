@@ -1743,6 +1743,8 @@ the routes, since 6.x did not record which paths it can go on with. A host that 
 With several processes on one database, a process of 7.0 whose routes are not those of the stored paths refuses saves of entries with an address
 with `TRANSIENT` (503, `details.reason` `site-routes-differ`). A 6.x process beside it does not: it stores addresses by its own
 routes, and no start notices. If one did save beside 7.0, run a pipeline with `site.planRebuild` and `site.applyRebuild` once after it ended.
+When the 6.x process also started beside 7.0 with other routes, its routes are the stored ones and 7.0 refuses these two steps as well:
+restart 7.0 first in that case.
 
 ### revisions-default: no 6.x process prunes beside 7.0
 

@@ -934,6 +934,10 @@ A scheduled transition of `workflow-default` that such a process claims is refus
 When every attempt within `latenessSeconds` (86,400 by default) was refused, a transition into the live state is marked missed with `late`
 and does not run any more: plan it again. End the update well before that.
 
+Work inside such a process does not wait for `Retry-After`. `events-queue` repeats a failed subscriber after its own backoff and
+leaves the event `dead` after `maxAttempts` (5 by default); `bulk-default` and `transfer-default` list an entry as failed with `retryable: true`
+after theirs (3 by default). Once only the new release runs, repeat them with `events.retryDead`, `bulk.retry` and `transfer.retry`.
+
 The start itself waits, however long it takes, when no complete paths for the configuration are stored: the first start, a new
 language, a new routed type or another slug, parent or home field, or a process that ended while it was storing paths. With
 10,000 entries that took 2 to 7 s and with 50,000 it took 11 to 19 s; let the health check of the platform allow for it. Meanwhile the
