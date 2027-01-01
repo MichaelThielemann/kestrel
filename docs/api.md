@@ -1354,7 +1354,8 @@ At boot: `mode: "apply"` applies whatever is pending (dev), `"check"` refuses to
 what's pending (production; a deploy deliberately sets `apply`), `"off"` applies nothing, warns, and
 leaves every delete a reference can forbid refused until the migration is applied; the routes
 work in every mode. No `<type>.updated` event fires per document, but `migrations.applied` fires
-once after a run (`{ migrations: [id], documents }`). There is no `down` — the way back is a restore:
+once after a run (`{ migrations: [id], documents }`), and again by the next run or start when a process ended before it
+was raised. There is no `down` — the way back is a restore:
 `kestrel restore --backup <id>`, or on a persistent disk a point-in-time restore from the replica.
 
 | Method | Path | Body | Response |

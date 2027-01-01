@@ -136,6 +136,7 @@ export default defineModule({
       db: deps.get(PERSISTENCE),
       events: deps.get(EVENTS),
       logger: deps.logger,
+      localStart: deps.localStart === true,
       ...(completeness === undefined ? {} : { completeness }),
       ...(validate === undefined ? {} : { validate }),
     });

@@ -22,7 +22,7 @@ import type {
 import type { Validate } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import {
   causeOf,
   documentMigrator,
@@ -83,7 +83,17 @@ interface LedgerRow extends Document {
   appliedAt: number;
   documents: number;
   durationMs: number;
+  announced: boolean | null;
 }
+
+const byAppliedAt = (a: LedgerEntry, b: LedgerEntry): number => a.appliedAt - b.appliedAt || a.id.localeCompare(b.id);
+
+const entryOf = ({ id, appliedAt, documents, durationMs }: LedgerRow): LedgerEntry => ({
+  id,
+  appliedAt,
+  documents,
+  durationMs,
+});
 
 function fromPersistence(error: PersistenceError | KestrelError<"VALIDATION">): MigrationsError {
   if (error.code === "NOT_FOUND" || error.code === "VALIDATION")
@@ -119,6 +129,8 @@ export async function createMigrations(
     validate?: Validate;
     logger: Logger;
     now?: () => number;
+    /** Whether the process runs on a copy of the data: it raises no event an earlier process owes, which the next start on the data itself does. */
+    localStart?: boolean;
   },
 ): Promise<MigrationsDefault> {
   const { content, db, events, logger } = deps;
@@ -143,21 +155,49 @@ export async function createMigrations(
 
   const applyTo = documentMigrator({ ...deps, liveRules });
 
-  const ledger = await db.ensureCollection(LEDGER, { appliedAt: "number", documents: "number", durationMs: "number" });
+  const ledger = await db.ensureCollection(LEDGER, {
+    appliedAt: "number",
+    documents: "number",
+    durationMs: "number",
+    announced: "boolean",
+  });
   if (isErr(ledger))
     throw new Error(`migrations: the ledger collection could not be prepared: ${ledger.error.message}`);
 
   let busy = false;
   let unfinished: { migration: string; rewritten: Map<string, Rewritten> } | undefined;
 
-  async function ledgerRows(): Promise<Result<LedgerEntry[], MigrationsError>> {
-    const rows: LedgerEntry[] = [];
+  async function ledgerRows(): Promise<Result<LedgerRow[], MigrationsError>> {
+    const rows: LedgerRow[] = [];
     const walked = await eachPage<LedgerRow>(db, LEDGER, { pageSize: 500 }, (page) => {
-      for (const row of page)
-        rows.push({ id: row.id, appliedAt: row.appliedAt, documents: row.documents, durationMs: row.durationMs });
+      rows.push(...page);
       return ok();
     });
     return isErr(walked) ? err(fromPersistence(walked.error)) : ok(rows);
+  }
+
+  async function announce(entries: readonly LedgerEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    const ids = entries.map((entry) => entry.id);
+    const again = 'it is raised again by the next migrations.apply and, unless mode is "off", by the next start';
+    try {
+      await events.emit("migrations.applied", {
+        migrations: ids,
+        documents: entries.reduce((sum, entry) => sum + entry.documents, 0),
+      });
+    } catch (error) {
+      logger.error(`migrations: migrations.applied could not be raised, or a listener of it failed; ${again}`, {
+        migrations: ids,
+        ...errorData(error),
+      });
+      return;
+    }
+    const noted = await db.updateMany<LedgerRow>(LEDGER, { id: { in: ids }, announced: false }, { announced: true });
+    if (isErr(noted))
+      logger.error(`migrations: migrations.applied was raised and could not be noted as raised; ${again}`, {
+        migrations: ids,
+        ...errorData(noted.error),
+      });
   }
 
   async function applyOne(
@@ -214,7 +254,7 @@ export async function createMigrations(
   async function list(): Promise<Result<{ applied: LedgerEntry[]; pending: PendingMigration[] }, MigrationsError>> {
     const rows = await ledgerRows();
     if (isErr(rows)) return rows;
-    const applied = [...rows.value].sort((a, b) => a.appliedAt - b.appliedAt || a.id.localeCompare(b.id));
+    const applied = rows.value.map(entryOf).sort(byAppliedAt);
     const appliedIds = new Set(rows.value.map((row) => row.id));
     const pending = config.migrations
       .filter((migration) => !appliedIds.has(migration.id))
@@ -259,20 +299,11 @@ export async function createMigrations(
       }
 
       const appliedEntries: LedgerEntry[] = [];
-      const emitApplied = async (): Promise<void> => {
-        if (appliedEntries.length === 0) return;
-        try {
-          await events.emit("migrations.applied", {
-            migrations: appliedEntries.map((entry) => entry.id),
-            documents: appliedEntries.reduce((sum, entry) => sum + entry.documents, 0),
-          });
-        } catch (error) {
-          logger.error("migrations: a migrations.applied listener failed", { error: causeOf(error) });
-        }
-      };
+      const owed =
+        deps.localStart === true ? [] : rows.value.filter((row) => row.announced === false).sort(byAppliedAt);
       const stopApplying = async (): Promise<void> => {
         for (const { message, hint } of uncleaned) logger.warn?.(`migrations: ${message}; ${hint}`);
-        await emitApplied();
+        await announce([...owed, ...appliedEntries]);
       };
 
       for (const migration of pendingMigrations) {
@@ -292,6 +323,7 @@ export async function createMigrations(
           appliedAt: entry.appliedAt,
           documents: entry.documents,
           durationMs: entry.durationMs,
+          announced: false,
         });
         if (isErr(stored)) {
           await stopApplying();
@@ -305,7 +337,7 @@ export async function createMigrations(
           durationMs: result.value.durationMs,
         });
       }
-      await emitApplied();
+      await announce([...owed, ...appliedEntries]);
       return ok(withUncleaned({ applied: appliedEntries }));
     } finally {
       busy = false;
@@ -317,13 +349,13 @@ export async function createMigrations(
     if (mode === "check") {
       const pending = await check();
       if (isErr(pending)) throw new Error(pending.error.message);
-      if (pending.value.length === 0) return [];
       const names = pending.value.map((p) => `${p.id} (${p.collection})`).join(", ");
-      throw new KestrelBootError(
-        "migrations/default",
-        `migrations: ${pending.value.length} pending migration(s): ${names} — set mode "apply" to run them`,
-        "pending-migrations",
-      );
+      if (pending.value.length > 0)
+        throw new KestrelBootError(
+          "migrations/default",
+          `migrations: ${pending.value.length} pending migration(s): ${names} — set mode "apply" to run them`,
+          "pending-migrations",
+        );
     }
     const applied = await apply();
     if (isErr(applied)) {

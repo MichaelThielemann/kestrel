@@ -2964,6 +2964,12 @@ section and later are checked against the rule reference.
   it is migrated fails the migration with `details.reason: "document-changing"`. A document deleted during the run no longer
   fails it, and one created before the run has been through the collection is migrated. A run repeated in the same process after a failure leaves the documents
   alone that it had rewritten, and a start that fails on a migration names the fix where there is one. Affected: up to 6.1.0.
+- `migrations-default`: `migrations.applied` is made up for when the process ended after a migration was applied and before the event
+  was raised, or when `emit` threw. It never came then, and what listens to it, such as `links.rebuild`, did not run until somebody
+  started it. The ledger `content_migrations` has the new nullable column `announced`; the next start in mode `apply` or `check`
+  and every `migrations.apply` raise the event for the rows that say `false`, so a listener may get the same migrations twice.
+  Migrations applied before the update are not announced again, and after going back to 6.x the column is ignored. The result of `migrations.apply` does not depend
+  on the event. Affected: up to 6.1.0. When a start ended during a migration, call `links.rebuild` once.
 - `transfer-default`: an export no longer lacks entries without a word when others are created, moved or deleted while it
   reads them, or a language of an entry created or deleted between the reads of two languages. The export reads a collection,
   the media or the users again until it has read every entry that was there from the start. After five rounds in which it could not it

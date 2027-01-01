@@ -13,7 +13,7 @@ After a restart it applies that migration again to every document, and a field t
 locale, so `up` must be idempotent: on a document it already rewrote it returns `null` or the same document
 (`renameBlock` and `renameProp` are). `up` is not asynchronous: one that returns a promise fails with `MIGRATION_FAILED`. No per-document events; a successful non-dry `apply()` that ran at least
 one migration emits exactly one `migrations.applied` with the applied ids and total changed
-document count.
+document count, together with those still owed (see "The event").
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 unique, `collection` naming a type in `content.model().types` — otherwise boot fails), `mode`
 (`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending; on a database that holds no document it enters them as applied and starts; the trash does not count, and like `"apply"` it leaves what lies there as it is, `"off"` runs nothing at boot and warns with `migration-not-applied`
@@ -103,9 +103,20 @@ the start that applies it, in the result of `migrations.apply`, dry or not, as `
 message, hint }` each), and in the log when the run fails later on. HTML inside a `json` field, such as a block, is not
 named, since the content model does not say where it stands. After a migration that writes HTML, wherever it stands, list
 what cleaning would change with `kestrel upgrade data --db <copy of the database>`, and save the entries it names.
-The boot-time `migrations.applied` (mode `"apply"`) fires inside `setup()`, before event triggers
+
+**The event.** The ledger notes for each migration whether `migrations.applied` was raised for it: when `emit` of the event module returns
+without throwing. After a process that ended in between, and after an `emit` that threw, since the event could not be stored or a
+listener threw, the event is raised again: at the next start in mode `"apply"` or `"check"`, and by every `migrations.apply`
+that is not a dry run, also with nothing pending; in mode `"off"` only by the latter. What is owed and what the run applies go
+into one event. Nothing else repeats it, so a listener that fails every time gets it once per start and per `migrations.apply`, each time with an error in
+the log. What `migrations.apply` answers does not depend on the event. A listener may therefore get
+the same migrations twice, also when two processes start at the same moment or one starts while another is still applying,
+so what it does must bear that, as a rebuild does. A pipeline that answers a failure status has got its event; `events-queue`
+tries it again, `events-direct` does not. A migration a release before 7.0 applied is not announced afterwards, and neither is anything by a local start
+(`KESTREL_LOCAL_START`), which raises the event only for what it applies itself and leaves the rest to the next start on the data.
+The boot-time `migrations.applied` fires inside `setup()`, before event triggers
 run in `start()`. With `events-direct` it is held in memory and runs its pipelines once `start()`
-does; a process that ends before that loses it, and the rebuilds an event trigger would run (paths,
+does; a process that ends before that, as when the boot fails behind the migrations, loses it although it counts as raised, and the rebuilds an event trigger would run (paths,
 `links.rebuild`) are then started through their own routes. `references-default` builds its index anew at each
 start that finds a newly applied migration, without the event, and refuses to answer from the index while a migration is
 pending. With `events-queue` it is stored and delivered to every pipeline subscribed to it

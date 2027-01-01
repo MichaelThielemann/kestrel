@@ -217,7 +217,7 @@ describe("migrations/default events", () => {
     };
     const migrations = await createMigrations({ migrations: [migration], chunk: 50 }, { content, db, events, logger });
     expect(applied(expectOk(await migrations.apply()))).toHaveLength(1);
-    expect(errors).toEqual(["migrations: a migrations.applied listener failed"]);
+    expect(errors).toEqual([expect.stringContaining("a listener of it failed")]);
     expect(expectOk(await migrations.list()).pending).toEqual([]);
   });
 
