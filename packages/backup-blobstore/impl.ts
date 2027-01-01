@@ -13,6 +13,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { bootError, inconsistentCopy, unreadable, unwritable } from "./failures.ts";
+import { newestDiffers, repairByHand, statesDiffer, unknownLatest } from "./stateWarnings.ts";
 
 export interface Config {
   file: string;
@@ -41,8 +42,10 @@ export interface Backup {
       KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">
     >
   >;
-  /** Downloads the latest backup when the file is missing, or the version {@link Backup.prepareRestore} describes, which `key` of the answer then names; `beforeCommit` runs after the download, before the download takes the place of the file. Throws, leaving no file, when the backup is refused; the error names how to repair the store without a running app. */
-  restoreWhenMissing(beforeCommit?: () => void): Promise<{ restored: boolean; key: string; size: number }>;
+  /** Downloads the latest backup when the file is missing, or the version {@link Backup.prepareRestore} describes, which `key` of the answer then names; `warning` says that the latest backup and the newest version hold different states, which one was restored and how to use the other one; `beforeCommit` runs after the download, before the download takes the place of the file. Throws, leaving no file, when the backup is refused; the error names how to repair the store without a running app. */
+  restoreWhenMissing(
+    beforeCommit?: () => void,
+  ): Promise<{ restored: boolean; key: string; size: number; warning?: string }>;
   versions(): Promise<Result<string[], BlobstoreError>>;
   key: string;
 }
@@ -97,6 +100,12 @@ type Comparison =
   | { unsigned: "missing" | "mismatch" }
   | { expected: { sha256: string; size: number }; actual: string };
 
+interface Verified {
+  key: string;
+  data: Uint8Array;
+  warning?: string;
+}
+
 type Vouched = { passed: string; newer: string[] };
 
 const isVouched = (found: Comparison | Vouched): found is Vouched => typeof found === "object" && "passed" in found;
@@ -106,7 +115,7 @@ const startRemedy = (key: string, versions: number): string => {
     "A backup that a release before 6.1 wrote has no checksum at all: start that project on 6.1 once and call backup.run there, or start with the file in place";
   if (versions > 0)
     return `To start, copy the newest version ${key}.<time> that matches its checksum over ${key}, and its checksum ${key}-sha256.<time> over ${key}-sha256. Keep a copy of ${key} before that and compare the content of both, since it can hold another state. ${legacy}`;
-  return `With versions: 0 no version of ${key} exists to copy. ${key} can be an older backup whose upload arrived late, which no check in the store shows: download it and look at its newest entries. If it is the backup you want, check it with SQLite's integrity_check, then write {"sha256": <hex of the file>, "size": <bytes>} over ${key}-sha256; or put the file in place yourself. Do not start with restoreOnStart off and an empty database to run backup.run: that replaces the only backup. ${legacy}`;
+  return `With versions: 0 no version of ${key} exists to copy. ${key} can be an older backup whose upload arrived late, which no check in the store shows: download it and look at its newest entries. If it is the backup you want, ${repairByHand(key)}. Or put the file in place yourself. Do not start with restoreOnStart off and an empty database to run backup.run: that replaces the only backup. ${legacy}`;
 };
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
@@ -159,15 +168,6 @@ function signedBy(signingKey: string, key: string, objectKey: string, stored: St
 
 const UNSIGNED_RESTORE =
   "backup/blobstore: restored a backup whose checksum carries no signature of signingKey, as requireSignatures: false allows while a key is introduced or replaced; set requireSignatures back to true once backup.run wrote a backup signed with the key";
-
-const STATES_DIFFER =
-  "backup/blobstore: the latest backup and the newest kept version hold different states, as after an upload that failed and arrived later or two processes that back up at the same time, so the version was restored; names and clocks do not prove which state is the right one, so compare the content of both; the kept version named in `holds` has the state of the latest backup: to use it, call backup.restore with its key and restart on the same disk, or copy it and its checksum over the latest backup and its checksum and start again on an empty disk; the next backup.run replaces the latest backup";
-
-const UNKNOWN_LATEST =
-  "backup/blobstore: the latest backup matches neither its checksum nor a kept version, as after damage, an upload that failed and arrived later or two processes that back up at the same time, so the newest kept version was restored, whose state is the one the checksum of the latest backup names; the next backup.run replaces the latest backup: keep a copy of the latest backup and compare the content of both when something is missing";
-
-const NEWEST_DIFFERS =
-  "backup/blobstore: restored the latest backup, but the newest kept version holds another state, as after two processes that backed up at the same time, uploads that failed and arrived later, a backup.run that stopped after it wrote the version, or another version copied over the latest backup; names and clocks do not prove which state is the right one, so compare the content of both; if that version is the one you want, call backup.restore with its key and restart on the same disk, or copy it and its checksum over the latest backup and its checksum and start again on an empty disk";
 
 const VERSION_AHEAD =
   "backup/blobstore: a version in the store is named after a time ahead of the clock of this server, so this one is named right after it and carries a wrong time in backup.listVersions; check the clock of every server that backs up here; when they are right, move the versions named after a time to come and their checksums out of the store and restart the server";
@@ -244,7 +244,7 @@ export function createBackupBlobstore(
   const newerCopy = async (
     passed: string,
     newer: readonly string[],
-  ): Promise<Result<{ key: string; data: Uint8Array } | null, BlobstoreError>> => {
+  ): Promise<Result<Verified | null, BlobstoreError>> => {
     for (const version of newer) {
       const copy = await blobs.get(version);
       if (isErr(copy)) return copy;
@@ -252,15 +252,14 @@ export function createBackupBlobstore(
       const compared = await compare(version, copy.value);
       if (isErr(compared)) return compared;
       if (compared.value !== "match") continue;
-      logWarn(logger, STATES_DIFFER, { key: config.key, holds: passed, restored: version });
-      return ok({ key: version, data: copy.value });
+      const warning = statesDiffer(config.key, passed, version);
+      logWarn(logger, warning, { key: config.key, holds: passed, restored: version });
+      return ok({ key: version, data: copy.value, warning });
     }
     return ok(null);
   };
 
-  const copyNamedByChecksum = async (
-    digest: string,
-  ): Promise<Result<{ key: string; data: Uint8Array } | null, BlobstoreError>> => {
+  const copyNamedByChecksum = async (digest: string): Promise<Result<Verified | null, BlobstoreError>> => {
     if (config.versions === 0) return ok(null);
     const listed = await versions();
     if (isErr(listed)) return listed;
@@ -272,33 +271,34 @@ export function createBackupBlobstore(
     const compared = await compare(newest, copy.value);
     if (isErr(compared)) return compared;
     if (compared.value !== "match") return ok(null);
-    logWarn(logger, UNKNOWN_LATEST, { key: config.key, restored: newest });
-    return ok({ key: newest, data: copy.value });
+    const warning = unknownLatest(config.key, newest);
+    logWarn(logger, warning, { key: config.key, restored: newest });
+    return ok({ key: newest, data: copy.value, warning });
   };
 
-  const warnWhenNewestDiffers = async (data: Uint8Array): Promise<void> => {
-    if (config.versions === 0) return;
+  const latestCopy = async (data: Uint8Array): Promise<Verified> => {
+    const latest = { key: config.key, data };
+    if (config.versions === 0) return latest;
     const listed = await versions();
     const newest = isErr(listed) ? undefined : listed.value[0];
-    if (newest === undefined) return;
+    if (newest === undefined) return latest;
     const compared = await compare(newest, data);
-    if (isErr(compared) || typeof compared.value !== "object" || !("expected" in compared.value)) return;
-    logWarn(logger, NEWEST_DIFFERS, { key: config.key, newest, checksumKey: checksumKey(config.key, newest) });
+    if (isErr(compared) || typeof compared.value !== "object" || !("expected" in compared.value)) return latest;
+    const warning = newestDiffers(config.key, newest);
+    logWarn(logger, warning, { key: config.key, newest, checksumKey: checksumKey(config.key, newest) });
+    return { ...latest, warning };
   };
 
   const verify = async (
     key: string,
     data: Uint8Array,
     remedy: string,
-  ): Promise<Result<{ key: string; data: Uint8Array }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
+  ): Promise<Result<Verified, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
     const sumKey = checksumKey(config.key, key);
     const details = { key, checksumKey: sumKey };
     const first = await check(key, data);
     if (isErr(first)) return first;
-    if (first.value === "match") {
-      if (key === config.key) await warnWhenNewestDiffers(data);
-      return ok({ key, data });
-    }
+    if (first.value === "match") return ok(key === config.key ? await latestCopy(data) : { key, data });
     if (isVouched(first.value)) {
       const newer = await newerCopy(first.value.passed, first.value.newer);
       return isErr(newer) ? newer : ok(newer.value ?? { key, data });
@@ -370,7 +370,7 @@ export function createBackupBlobstore(
     beforeCommit: () => void = () => {},
   ): Promise<
     Result<
-      { key: string; size: number; database: boolean } | null,
+      { key: string; size: number; database: boolean; warning?: string } | null,
       KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">
     >
   > => {
@@ -379,7 +379,7 @@ export function createBackupBlobstore(
     if (blob.value === null) return ok(null);
     const verified = await verify(key, blob.value, remedy);
     if (isErr(verified)) return verified;
-    const { key: taken, data } = verified.value;
+    const { data, ...taken } = verified.value;
     const part = `${destination}.part`;
     try {
       await createDirectory(dirname(destination));
@@ -393,7 +393,7 @@ export function createBackupBlobstore(
       if (refused === null) throw cause;
       return err(refused);
     }
-    return ok({ key: taken, size: data.byteLength, database: isDatabaseContent(data) });
+    return ok({ ...taken, size: data.byteLength, database: isDatabaseContent(data) });
   };
 
   const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> =>
@@ -499,7 +499,8 @@ export function createBackupBlobstore(
       );
       if (isErr(downloaded)) throw bootError(downloaded.error, config.file);
       if (downloaded.value === null) return { restored: false, key: config.key, size: 0 };
-      return { restored: true, key: downloaded.value.key, size: downloaded.value.size };
+      const { key, size, warning } = downloaded.value;
+      return { restored: true, key, size, ...(warning === undefined ? {} : { warning }) };
     },
     versions,
   };

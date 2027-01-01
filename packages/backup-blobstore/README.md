@@ -61,8 +61,8 @@ when they are right, move all versions named after a time to come and their chec
 server.
 
 **Checksums.** Every backup and every version gets a checksum next to it, `<key>-sha256` for `<key>` and
-`<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside
-the `<key>.` prefix the versions are listed by, and the rotation removes a version's checksum with it. `backup.run`
+`<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside the
+`<key>.` prefix the versions are listed by, and the rotation removes a version's checksum with it. `backup.run`
 writes, in this order, the checksum of the new version, the version, `<key>` and the checksum of `<key>`. A restore,
 `backup.restore` as well as the restore of a missing file under `restoreOnStart`, compares the downloaded backup with
 its checksum before anything is written next to `file`. `<key>` passes when it matches its own checksum or, when that
@@ -72,17 +72,20 @@ Two processes that back up at the same time, or an upload of `<key>` that failed
 can leave another state in `<key>` than the newest version holds. The restore then takes the newest version that
 matches its own checksum instead, names it as `key` in the answer and logs a warning. When `<key>` matches its own
 checksum, it is restored also when the newest version holds another state, since someone may have copied an older
-version there on purpose; a warning then names that version. When no kept version vouches for `<key>`, as after a failed
-upload of `<key>` that arrives once its version is pruned, or with `versions: 1` and two processes, the restore takes the
-newest version if it matches its own checksum and holds the state that `<key>-sha256` names, with a warning; keep a copy
-of `<key>` before the next `backup.run` replaces it.
-A backup that passes neither, or a checksum that cannot be read, is read again with its checksum: when they still
-differ, the restore is refused with `Err(CONFLICT)` (not retryable) naming both keys; when the second reads pass, a
-backup ran at the same time and the restore is refused with `Err(TRANSIENT)`. A backup without a checksum, as
-releases before 6.1 wrote them, is refused with `Err(CONFLICT)` carrying `details.missing: true`; a checksum missing
-at the first read is read once more first. At the start each is a boot error, and no file is created; the error
-names a way that needs no running app: copy the newest version that matches its checksum over `<key>`, and its
-checksum over `<key>-sha256`, after keeping a copy of `<key>` to compare with. On a running app the next `backup.run` writes the backup with its checksum again.
+version there on purpose; a warning then names that version. When no kept version vouches for `<key>`, as after a
+failed upload of `<key>` that arrives once its version is pruned, or with `versions: 1` and two processes, the restore
+takes the newest version if it matches its own checksum and holds the state that `<key>-sha256` names, with a warning;
+keep a copy of `<key>` before the next `backup.run` replaces it. When a start on an empty disk logs one of these
+warnings, its `health()` also carries it as a note, with `ok: true`, until the next start: it names the restored
+version, the object that holds the other state and how to use that one. A backup that passes neither, unless the
+newest version takes its place as described above, or a checksum that cannot be read, is read again with its checksum:
+when they still differ, the restore is refused with `Err(CONFLICT)` (not retryable) naming both keys; when the second
+reads pass, a backup ran at the same time and the restore is refused with `Err(TRANSIENT)`. A backup without a
+checksum, as releases before 6.1 wrote them, is refused with `Err(CONFLICT)` carrying `details.missing: true`; a
+checksum missing at the first read is read once more first. At the start each is a boot error, and no file is created;
+the error names a way that needs no running app: copy the newest version that matches its checksum over `<key>`, and
+its checksum over `<key>-sha256`, after keeping a copy of `<key>` to compare with. On a running app the next
+`backup.run` writes the backup with its checksum again.
 
 **What the checksums cannot tell.** A blobstore only overwrites, and an upload that was reported as failed can still
 arrive at any later time, so no name, clock or checksum proves which of two states is the newer one. The warnings above
@@ -96,29 +99,32 @@ say that two states differ; to find out which one you want, download both and co
 - Let only one process back up to one `<key>`: of two at the same time, the one that read the database first can write
   last, and its state is restored with a warning; two that name a version in the same millisecond write over each other,
   and the restore can be refused although both reported success.
-- When late uploads of two failed runs leave `<key>` and `<key>-sha256` with different states, neither of them the one of
-  the newest version, the restore is refused; the copy described above repairs it.
+- When `<key>` holds a state no version vouches for and `<key>-sha256` does not name the newest version, the restore is
+  refused, as after a late upload of `<key>` and one of its checksum from two failed runs, or after one late upload of
+  `<key>` and a later run that stopped once it had written its version; the copy described above repairs it.
 
 Each of these ends with the next `backup.run` that succeeds after the last late upload.
 
 With `versions: 0` there is no version to vouch for `<key>`: a `backup.run` that stops between its upload of `<key>`
 and of its checksum leaves a backup that the start refuses, and a restore that reads between the two uploads is
 refused the same way. The boot error then names a repair in the store: download `<key>`, look at its newest entries,
-since it can be an older backup whose upload arrived late, check it with SQLite's `integrity_check`, and write `{"sha256": <hex of the file>, "size": <bytes>}` over `<key>-sha256`, or put the file in
-place yourself. Do not start with `restoreOnStart` off and an empty database to run `backup.run`: it replaces the
-only backup. Setup warns when `restoreOnStart` is on with `versions: 0`. The
-checksum guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can
-replace the checksum along with the backup.
+since it can be an older backup whose upload arrived late, check it with SQLite's `integrity_check`, and write
+`{"sha256": <hex of the file>, "size": <bytes>}` over `<key>-sha256`, or put the file in place yourself. With
+`signingKey` set `requireSignatures: false` for that start, since a checksum made by hand has no signature. Do not
+start with `restoreOnStart` off and an empty database to run `backup.run`: it replaces the only backup. Setup warns
+when `restoreOnStart` is on with `versions: 0`. The checksum guards against a damaged or cut-off upload, not against
+someone who can write to the blobstore: they can replace the checksum along with the backup.
 
 **Signatures.** With `signingKey`, a secret of at least 32 characters, every checksum written also holds `hmac`, an
-HMAC-SHA-256 under the key of the object's key without `<key>` in front, its SHA-256 and its size. A restore then
-also requires that signature, compared in constant time: a checksum without it, or with one that does not match,
-is refused with `Err(CONFLICT)` carrying `details.signature` (`missing` or `mismatch`), and at the start it is a boot
-error, so a writer to the blobstore without the key cannot replace a backup together with its checksum. A version
-signed for another version does not pass either. `requireSignatures: false` restores such a backup once its SHA-256
-matches and logs a warning, while a key is introduced or replaced; it has no effect without `signingKey`. A signature
-does not tell the newest backup from an older one. Introducing and replacing the key is described in "Signed
-backups and replicas" of the operations guide.
+HMAC-SHA-256 under the key of the object's key without `<key>` in front, its SHA-256 and its size. A restore then also
+requires that signature, compared in constant time: a checksum without it, or with one that does not match, is refused
+with `Err(CONFLICT)` carrying `details.signature` (`missing` or `mismatch`), and at the start it is a boot error, so a
+writer to the blobstore without the key cannot replace a backup together with its checksum. A version that is restored
+in place of `<key>` always carries a valid signature, whatever `requireSignatures` says. A version signed for another
+version does not pass either. `requireSignatures: false` restores such a backup once its SHA-256 matches and logs a
+warning, while a key is introduced or replaced; it has no effect without `signingKey`. A signature does not tell the
+newest backup from an older one. Introducing and replacing the key is described in "Signed backups and replicas" of
+the operations guide.
 
 `backup.restore` never writes over the running database. It downloads the blob to `<file>.restore-pending` and then
 writes the marker `<file>.restore-marker` containing the key; the next start on the same disk applies them, keeps

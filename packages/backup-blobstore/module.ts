@@ -128,7 +128,7 @@ async function start(
   const restores = await applyPreparedRestores(cfg.file, "backup", bootStartedAt, {
     log: (message, details) => logWarn(deps.logger, `backup/blobstore: ${message}`, details),
   });
-  const restoreNote = restoreReport(cfg.file, restores, deps.logger);
+  const notes = [restoreReport(cfg.file, restores, deps.logger)];
   const applied = restores.backup.outcome === "applied" || restores.replication.outcome === "applied";
   let restoredFrom: (() => Promise<string | null>) | undefined;
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
@@ -137,13 +137,20 @@ async function start(
     else {
       const restored = await backup.restoreWhenMissing(() => markRestoredThisBoot(cfg.file, bootStartedAt, true));
       if (restored.restored) restoredFrom = () => backupTime(blobs, cfg.key, restored.key);
+      if (restored.warning !== undefined) notes.push(`${restored.warning}. This note goes away with the next start`);
     }
   }
   const forgetStart = recordBackupStart(cfg.file, deps.bootStartedAt, {
     restoreOnStart: cfg.restoreOnStart,
     ...(restoredFrom === undefined ? {} : { restoredFrom }),
   });
-  return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file), restoreNote, forgetStart };
+  const said = notes.filter((note) => note !== undefined);
+  return {
+    ...backup,
+    reportedRestoreAt: () => reportedRestoreAt(cfg.file),
+    restoreNote: said.length === 0 ? undefined : said.join("; "),
+    forgetStart,
+  };
 }
 
 export default defineModule({

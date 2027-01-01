@@ -217,7 +217,7 @@ describe("backup/blobstore runs of two processes where the slower one also write
     await slowerLast(s);
     const started = await s.start();
     expect(started).toMatchObject({ key: KEY, found: "state one" });
-    expect(started.warnings).toEqual([expect.stringContaining("the newest kept version holds another state")]);
+    expect(started.warnings).toEqual([expect.stringContaining("the newest kept version, holds another state")]);
   });
 
   it("do not stop a restore whose versions cannot be listed", async () => {
@@ -307,7 +307,7 @@ describe("backup/blobstore uploads that failed without an answer", () => {
       const newest = versionKey(KEY, runs.clock.at);
       const started = await s.start();
       expect(started).toMatchObject({ key: newest, found: "state four" });
-      expect(started.warnings).toEqual([expect.stringContaining("keep a copy of the latest backup")]);
+      expect(started.warnings).toEqual([expect.stringContaining(`keep a copy of ${KEY} now`)]);
       const staged = expectOk(await createBackupBlobstore(s.config, s.store).prepareRestore());
       expect(staged.key).toBe(newest);
     },
@@ -324,6 +324,16 @@ describe("backup/blobstore uploads that failed without an answer", () => {
     expect(refused).toContain("or an upload that had failed arrived later");
     expect(refused).toContain(`copy the newest version ${KEY}.<time> that matches its checksum`);
     expect(refused).toContain(`Keep a copy of ${KEY}`);
+  });
+
+  it("refuses the start after one that arrived late and a later run that stopped once it had written its version", async () => {
+    const s = setUp({ versions: 1 });
+    const runs = withLate(s);
+    await runs.run("state one", KEY);
+    await runs.run("state two");
+    await runs.arrive();
+    await runs.run("state three", KEY);
+    expect((await s.start()).refused).toContain(`copy the newest version ${KEY}.<time> that matches its checksum`);
   });
 
   it.each(["damaged", "without a checksum"])("refuses the start while the newest version is %s", async (state) => {
