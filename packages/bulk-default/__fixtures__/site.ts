@@ -33,6 +33,7 @@ import bulkModule from "../module.ts";
 import { ENTRIES, JOBS, type EntryRow, type JobRow } from "../store.ts";
 
 const PASSWORD = "a-long-enough-password";
+const PASSWORD_HASH = hashPassword(PASSWORD);
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
 
 const RESTORABLE = "content.requireRestorable:notes?liveField=status&live=published";
@@ -107,6 +108,8 @@ export interface SiteOptions {
   /** The database file two sites after each other share, as a server does before and after a restart. */
   file?: string;
   blobs?: Blobstore;
+  /** The store in place of a database file. */
+  store?: Persistence;
   /** The workflow of the pages, `default` without it. */
   workflow?: string | Record<string, unknown>;
   localStart?: boolean;
@@ -180,11 +183,11 @@ export async function stopSites(): Promise<void> {
 
 const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
 
-function mortal(state: { dead: boolean }): ModuleDefinition {
+function mortal(state: { dead: boolean }, store?: Persistence): ModuleDefinition {
   return {
     ...persistenceModule,
     async setup(config, deps) {
-      const db = boundaryCast<Record<string, unknown>>(await persistenceModule.setup(config, deps), "host");
+      const db = boundaryCast<Record<string, unknown>>(store === undefined ? await persistenceModule.setup(config, deps) : { ...store }, "host");
       for (const method of ["createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany"]) {
         const call = db[method];
         if (typeof call !== "function") throw new Error(`the store has no method ${method}`);
@@ -197,7 +200,7 @@ function mortal(state: { dead: boolean }): ModuleDefinition {
 
 /** Boots the site. */
 export async function bootSite(options: SiteOptions = {}): Promise<Site> {
-  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), workflow = "default", localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], starts = {}, derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
+  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), workflow = "default", localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], starts = {}, derived = (pipelines) => pipelines, media = true, logger = silentLogger, store } = options;
   const hooks: Hooks = {};
   const delivered: Site["delivered"] = [];
   const life = { dead: false };
@@ -246,7 +249,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         { use: "references", config: { targets: { pages: { content: "pages" }, notes: { content: "notes" } } } },
         { use: "workflow", config: { collections: { pages: workflow } } },
         { use: "authz", config: { roles: { admin: ["*"], editor: ["pages.*", "notes.*", "media.*"], reader: ["pages.read"] } } },
-        { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
+        { use: "authn", config: { bootstrap: { username: "owner", passwordHash: PASSWORD_HASH, roles: ["admin"] } } },
         { use: "audit", config: { retentionDays: 90 } },
         { use: "events", config: {} },
         delivery === "queue" ? { use: "delivery", config: { pollMs: 5, relayMs, backoffSeconds: [0], lanes: { bulk: routes.map(({ pipeline }) => pipeline) } } } : { use: "delivery", config: {} },
@@ -257,7 +260,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       triggers: [...composed.triggers, ...["page.updated", "page.deleted", "note.updated", "note.deleted", "note.restored", "media.updated", "media.deleted"].map((event) => ({ event, pipeline: "auditChange" })), { event: "bulk.finished", pipeline: "noteFinished" }, ...[{ event: "user.deleted", pipeline: "removeUserBulkJobs" }, { cron: "0 0 1 1 *", pipeline: "advanceBulkJobs" }].filter(({ pipeline }) => !untriggered.includes(pipeline))],
       http: null,
     },
-    modules: { persistence: mortal(life), blobstore, content: contentModule, references: referencesModule, workflow: workflowModule, authz: authzModule, authn: authnModule, audit: auditModule, events: eventsInmemory, delivery: delivery === "queue" ? eventsQueue : eventsDirect, hooks: test, bulk: bulkModule, ...(media ? { media: mediaModule } : {}) },
+    modules: { persistence: mortal(life, store), blobstore, content: contentModule, references: referencesModule, workflow: workflowModule, authz: authzModule, authn: authnModule, audit: auditModule, events: eventsInmemory, delivery: delivery === "queue" ? eventsQueue : eventsDirect, hooks: test, bulk: bulkModule, ...(media ? { media: mediaModule } : {}) },
     pipelines: [...known, ...CONTROL.filter(({ name }) => !name.startsWith("start") || started.has(name)), ...Object.entries(starts).map(([name, argument]) => definePipeline({ name, steps: [...SIGNED, `bulk.start:${argument}`] })), ...derived(composed.pipelines)],
     logger,
     localStart,
