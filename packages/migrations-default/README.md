@@ -11,7 +11,7 @@ rewrote as they are (no transactions across documents) and names the migration, 
 the locale in its error. The next run in the same process leaves the documents alone that it rewrote and nobody saved since.
 After a restart it applies that migration again to every document, and a field the locales share goes through `up` once per
 locale, so `up` must be idempotent: on a document it already rewrote it returns `null` or the same document
-(`renameBlock` and `renameProp` are). No per-document events; a successful non-dry `apply()` that ran at least
+(`renameBlock` and `renameProp` are). `up` is not asynchronous: one that returns a promise fails with `MIGRATION_FAILED`. No per-document events; a successful non-dry `apply()` that ran at least
 one migration emits exactly one `migrations.applied` with the applied ids and total changed
 document count.
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,

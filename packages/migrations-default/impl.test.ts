@@ -540,6 +540,20 @@ describe("migrations/default partial failure", () => {
   });
 });
 
+describe("migrations/default asynchronous up", () => {
+  it.each([
+    ["resolves", async () => ({ title: "X" })],
+    ["rejects", () => Promise.reject(new Error("offline"))],
+  ])("refuses an up whose promise %s, in the dry run as in the real one, and stays pending", async (_, up) => {
+    const migration: Migration = { id: "m1", collection: "pages", up: boundaryCast<Migration["up"]>(up, "host") };
+    const { migrations, content } = await createTestMigrations({ migrations: [migration] });
+    expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
+    for (const dry of [true, false])
+      expect(expectErr(await migrations.apply({ dry }), "MIGRATION_FAILED").message).toMatch(/up returned a promise/);
+    expect(expectOk(await migrations.list()).pending).toEqual([{ id: "m1", collection: "pages" }]);
+  });
+});
+
 describe("migrations/default runBoot", () => {
   it('mode "check" throws the exact spec message listing every pending migration', async () => {
     const migrations: Migration[] = [

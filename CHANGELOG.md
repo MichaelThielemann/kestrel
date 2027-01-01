@@ -2824,6 +2824,9 @@ section and later are checked against the rule reference.
   it is migrated fails the migration with `details.reason: "document-changing"`. A document deleted during the run no longer
   fails it, and one created during it is migrated. A run repeated in the same process after a failure leaves the documents
   alone that it had rewritten, and a start that fails on a migration names the fix where there is one. Affected: up to 6.1.0.
+- `migrations-default`: a migration whose `up` returns a promise fails with `MIGRATION_FAILED`. It was recorded as applied with
+  no document changed, and an error in it ended the process. `migrations@1` declares `up` without a promise, so only code that
+  is not type-checked could pass one. Affected: up to 6.1.0.
 - `transfer-default`: an export no longer lacks entries without a word when others are created, moved or deleted while it
   reads them, or a language of an entry created or deleted between the reads of two languages. The export reads a collection,
   the media or the users again until it has read every entry that was there from the start. After five rounds in which it could not it

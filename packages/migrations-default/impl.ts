@@ -11,6 +11,7 @@ import type {
   ApplyResult,
   LedgerEntry,
   Migration,
+  MigrationContext,
   Migrations,
   MigrationsError,
   PendingMigration,
@@ -108,6 +109,15 @@ function fromPersistence(error: PersistenceError | KestrelError<"VALIDATION">): 
   if (error.code === "NOT_FOUND" || error.code === "VALIDATION")
     throw new Error(`migrations: unexpected persistence@2 error ${error.code}: ${error.message}`);
   return boundaryCast<MigrationsError>(error, "host");
+}
+
+function upOf(migration: Migration, context: MigrationContext): ReturnType<Migration["up"]> {
+  const next = migration.up(context);
+  if (!(next instanceof Promise)) return next;
+  next.catch(() => undefined);
+  throw new Error(
+    "up returned a promise, which no run waits for; return the document itself from a function that is not async",
+  );
 }
 
 const META_KEYS = new Set(["id", "createdAt", "updatedAt", "_translations", "_locales", "_locale", "_links"]);
@@ -269,7 +279,7 @@ export async function createMigrations(
     const documentId = current.id;
     let next: ContentDocument | Record<string, unknown> | null;
     try {
-      next = migration.up(locale === undefined ? { document: current } : { document: current, locale });
+      next = upOf(migration, locale === undefined ? { document: current } : { document: current, locale });
     } catch (error) {
       return failedOn(migration, documentId, locale, causeOf(error));
     }
@@ -608,7 +618,7 @@ export async function createMigrations(
     for (const migration of due) {
       let next: ContentDocument | Record<string, unknown> | null;
       try {
-        next = migration.up(locale === undefined ? { document: current } : { document: current, locale });
+        next = upOf(migration, locale === undefined ? { document: current } : { document: current, locale });
       } catch (error) {
         return failedOn(migration, documentId, locale, causeOf(error));
       }
