@@ -3975,6 +3975,40 @@ describe("events/queue: a run of the worker that ends early", () => {
     expect(await rows()).toMatchObject([{ state: "pending", attempts: 0, lockedBy: null, coalesceKey: "p1:k" }]);
   });
 
+  it("leaves a row alone that a relay claimed at the same time and is running, after its own claim failed", async () => {
+    const db = createFakePersistence();
+    let at = 1_000_000;
+    const queue = await createEventsQueue(CONFIG, { db, logger: silentLogger, now: () => at });
+    let runs = 0;
+    let endRun = () => {};
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], () => {
+      runs++;
+      return new Promise((resolve) => {
+        endRun = () => resolve(OK);
+      });
+    });
+    await queue.enqueue("x", { runId: "run-1" });
+    at += 60_000;
+    const updateMany = db.updateMany.bind(db);
+    let relayed: Promise<unknown> | undefined;
+    vi.spyOn(db, "updateMany").mockImplementation(
+      async <T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>) => {
+        const fields: Record<string, unknown> = patch;
+        if (relayed !== undefined || fields.state !== "running") return updateMany<T>(collection, filter, patch);
+        relayed = queue.relay("run-1");
+        await vi.waitFor(() => expect(runs).toBe(1));
+        return err(failure("TRANSIENT", "connection lost"));
+      },
+    );
+    await queue.tick();
+    const second = queue.tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(runs).toBe(1);
+    endRun();
+    await Promise.all([relayed, second]);
+    expect(runs).toBe(1);
+  });
+
   it("logs one line for a batch whose claims the store neither answers nor takes back", async () => {
     const db = createFakePersistence();
     const lines: Array<Record<string, unknown>> = [];

@@ -86,7 +86,7 @@ export function createClaims(parts: ClaimsParts) {
   async function release(claimed: readonly Claimed[]): Promise<void> {
     const unanswered: unknown[] = [];
     for (const { row, heldKey, won, ran, startAt } of claimed) {
-      if (ran) continue;
+      if (ran || parts.running(row.id)) continue;
       const lockedAt = startAt === undefined ? row.lockedAt : { in: [row.lockedAt, startAt] };
       const scope: Filter = { id: row.id, state: "running", lockedBy: instanceId, lockedAt };
       const back = { state: "pending" as const, lockedAt: null, lockedBy: null, startedAt: null };
