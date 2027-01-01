@@ -303,7 +303,7 @@ function failureOf(core: ProjectCore, subcommand: string, err: unknown): Pick<Re
   if (err instanceof core.KestrelBootError) {
     if (err.code !== "instance-locked")
       return { refused: `boot failed in ${err.module}: ${err.reason}; the account is unchanged` };
-    return { refused: `${err.reason} This command never bypasses the lock; the account is unchanged.` };
+    return { refused: `${err.reason} The account is unchanged.` };
   }
   const { message, hint } = describeThrown(subcommand, err);
   return { refused: message, hint };

@@ -113,7 +113,7 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
         expect(result.code).toBe(1);
         expect(result.stderr).toContain("is in use by another process");
         expect(result.stderr).toContain("Stop that process");
-        expect(result.stderr).toContain("never bypasses the lock");
+        expect(result.stderr).toContain("The account is unchanged");
         expect(result.stdout + result.stderr).not.toContain("Held-Lock-Password-1");
       } finally {
         await server.stop();
@@ -133,7 +133,7 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
       const result = await runWithInput(["user", "set-password", "admin"], "Some-Lock-Password-1\n", dir);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("kestrel.db.instance-lock cannot be opened");
-      expect(result.stderr).toContain("the account is unchanged");
+      expect(result.stderr).toContain("The account is unchanged");
       expect(result.stderr).not.toContain("running server");
       expect(result.stderr).not.toContain("stop the server");
     } finally {

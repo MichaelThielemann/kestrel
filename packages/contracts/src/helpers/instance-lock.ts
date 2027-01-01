@@ -441,7 +441,7 @@ function remedy(path: string, code: unknown, access: "read" | "write"): string {
     case "ENOTDIR":
       return `Make every part of the path before ${basename(path)} a directory.`;
     case "ELOOP":
-      return `Remove the symbolic link at ${path} that leads back to itself.`;
+      return `Remove the symbolic link in the path ${path} that leads back to itself.`;
     case "ENOSPC":
     case "EDQUOT":
       return `Free disk space where ${path} lies.`;
