@@ -12,7 +12,8 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { err, ok } from "@michaelthielemann/kestrel/result";
+import { failure } from "@michaelthielemann/kestrel/errors";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createContentDefault, type ContentDefault } from "./impl.ts";
 import { anonymizeTrashActorStep } from "./trash.steps.ts";
@@ -578,6 +579,67 @@ describe("restoring an entry with the import steps", () => {
       200,
     );
     expect((await run(steps, { params: { entry: onDraft?.id } }, instance)).status).toBe(200);
+  });
+
+  function failingOnce(instance: ContentDefault, method: "get" | "list"): ContentDefault {
+    let failed = false;
+    const original = instance[method].bind(instance);
+    return boundaryCast<ContentDefault>(
+      {
+        ...instance,
+        [method]: async (...args: unknown[]) => {
+          if (failed) return Reflect.apply(original, instance, args) as unknown;
+          failed = true;
+          return err(failure("TRANSIENT", "database busy"));
+        },
+      },
+      "host",
+    );
+  }
+
+  it("ends with the failure, and restores no translation, when the entry it belongs to cannot be read", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "English");
+    await run(["content.trashTranslation:notes"], { params: { id, locale: "en" } }, instance);
+    expectOk(await instance.removeTranslation("notes", id, "en"));
+    const [entry] = (await items(instance)).filter((found) => found.kind === "translation");
+    const res = await run(
+      [
+        "content.loadTrash:notes?kind=translation",
+        "content.requireRestorable:notes?liveField=status&live=published",
+        "content.update:notes?origin=trash",
+        "content.dropTrash:notes",
+      ],
+      { params: { entry: entry?.id } },
+      failingOnce(instance, "get"),
+    );
+    expect(res).toMatchObject({ status: 503, error: "database busy" });
+    expect(expectOk(await instance.get("notes", id, { locale: "en" }))?.title ?? null).toBeNull();
+    expect(await items(instance)).toContainEqual(expect.objectContaining({ id: entry?.id }));
+  });
+
+  it("ends with the failure when the holder of a taken value cannot be read", async () => {
+    const slug = { type: "slug", unique: true, localized: true };
+    const notes = { kind: "multi", fields: { ...MODEL.types.notes.fields, slug } };
+    const { instance } = await boot({ trashRetentionDays: 30, types: { ...MODEL.types, notes } });
+    const id = await seed(instance);
+    expectOk(await instance.update("notes", id, { title: "English", slug: "second" }, { locale: "en" }));
+    await run(["content.trashTranslation:notes"], { params: { id, locale: "en" } }, instance);
+    const [entry] = (await items(instance)).filter((found) => found.kind === "translation");
+    const check = { status: "conflict", reason: "unique", existingId: id };
+    const res = await runPipeline(
+      definePipeline({ name: "test", steps: ["test.check", "content.requireRestorable:notes"] }),
+      { params: { entry: entry?.id ?? "" } },
+      {
+        modules: [{ module, instance: failingOnce(instance, "list") }],
+        steps: {
+          "test.check": async (ctx: Context) => ok({ ...ctx, importCheck: boundaryCast<ImportCheck>(check, "host") }),
+        },
+        writes: { "test.check": ["importCheck"] },
+      },
+    );
+    expect(res).toMatchObject({ status: 503, error: "database busy" });
   });
 
   it("refuses always together with liveField at boot", async () => {

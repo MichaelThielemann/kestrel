@@ -4,13 +4,12 @@ import {
 } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
-import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { GAP_LIMIT, incompleteCause, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { GAP_LIMIT, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { UNDECLARED_ANSWER, undeclaredRestored } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isKept, withheldNotice, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
@@ -19,27 +18,17 @@ import {
   LANGUAGE_REMOVED,
   languageRemovedFix,
   REPLACED_ANSWER,
-  withoutOmissions,
   type ReplacedChoice,
 } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
-import { LEFT_ANSWER, NOT_NAMED } from "./complete.step.ts";
-import {
-  addressOf,
-  createJudge,
-  judged,
-  restoredAs,
-  statusOf,
-  type JudgingInstance,
-  type Status,
-} from "./complete.judge.ts";
+import { LEFT_ANSWER } from "./complete.step.ts";
+import { addressOf, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { joinedOmissions, refusedOmissions } from "./trash.omit.ts";
-import type { PlacedEntry } from "./trash.places.ts";
-import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
+import { TRASH_MAX_IDS, type ContentTrash, type TrashActor } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 
-type Instance = JudgingInstance & { maxLimit: number; defaultLimit: number };
+export type Instance = JudgingInstance & { maxLimit: number; defaultLimit: number };
 
 const KINDS = ["document", "translation"] as const;
 export const IDS_REFUSAL = `body.ids must list 1 to ${String(TRASH_MAX_IDS)} entry ids`;
@@ -53,7 +42,7 @@ interface TrashArgument {
   always: boolean;
 }
 
-function argumentOf(content: Instance, verb: string, arg: string, keys: readonly string[]): TrashArgument {
+export function argumentOf(content: Instance, verb: string, arg: string, keys: readonly string[]): TrashArgument {
   const { target, raw } = parseStepArgument(arg);
   const step = `content.${verb}:${arg}`;
   const model = content.model();
@@ -118,7 +107,7 @@ function argumentOf(content: Instance, verb: string, arg: string, keys: readonly
   };
 }
 
-function trashOf(content: Instance): ContentTrash {
+export function trashOf(content: Instance): ContentTrash {
   if (content.trash === undefined)
     throw new Error("content/default: no trash; the step factory checks trashRetentionDays at boot");
   return content.trash;
@@ -147,10 +136,6 @@ function countOf(payload: Context["payload"], key: "limit" | "offset"): number |
   if (raw === undefined || raw === "") return undefined;
   const value = typeof raw === "number" ? raw : Number(first(raw) ?? Number.NaN);
   return Number.isInteger(value) ? value : Number.NaN;
-}
-
-function confirmed(raw: Context["query"][string]): boolean {
-  return first(raw) === "true";
 }
 
 function selectionOf(result: Context["result"]): { entries: unknown[]; skipped: unknown[] } | null {
@@ -245,151 +230,6 @@ export function loadTrashStep(content: Instance) {
         undeclaredRestore: {},
         restoreOmissions: places.value.omissions,
       });
-    };
-  });
-}
-
-async function holderOf(
-  content: Instance,
-  entry: TrashEntry,
-  { fields, locale }: PlacedEntry,
-): Promise<string | undefined> {
-  for (const [field, raw] of Object.entries(content.model().types[entry.type]?.fields ?? {})) {
-    const value = fields[field];
-    if (value === undefined || value === null || !contentFieldDefinition(raw).unique) continue;
-    const page = await content.list(
-      entry.type,
-      { [field]: value },
-      locale === null ? { limit: 2 } : { limit: 2, locale },
-    );
-    const other = isErr(page) ? undefined : page.value.items.find((doc) => doc.id !== entry.documentId);
-    if (other !== undefined) return other.id;
-  }
-  return undefined;
-}
-
-const withoutPath = (check: ImportCheck): ImportCheck =>
-  check.path === undefined ? check : { ...check, path: { ...check.path, path: null } };
-
-function conflictCause(check: ImportCheck, holder: string | undefined): string {
-  if (check.reason !== "path") return `${holder ?? "another entry"} holds a value that must be unique`;
-  const path = check.path?.path;
-  const named = typeof path === "string" ? `path ${path}` : "its public path";
-  const conflict = check.path?.conflict;
-  if (conflict?.reason === "taken") return `${named} is taken by ${conflict.id ?? "another entry"}; free the path`;
-  if (conflict?.reason === "reserved") return `${named} lies under a reserved path; only another slug helps`;
-  if (conflict?.reason === "locale") return `${named} starts with a locale code; only another slug helps`;
-  return `${named} cannot be used; only another slug helps`;
-}
-
-export function requireRestorableStep(content: Instance) {
-  return stepFactory((arg: string) => {
-    const { type, live, status, address, always } = argumentOf(content, "requireRestorable", arg, [
-      "liveField",
-      "live",
-      "initial",
-      "always",
-      "address",
-    ]);
-    const trash = trashOf(content);
-    const judge =
-      status === undefined && !always
-        ? undefined
-        : createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
-    return async (ctx: Context) => {
-      const entryId = ctx.params.entry;
-      if (!entryId) return ctx.fail("VALIDATION", "missing entry");
-      const read = await trash.read(entryId);
-      if (isErr(read)) return ctx.fail(read.error);
-      const entry: TrashEntry | null = read.value;
-      if (entry === null || entry.type !== type)
-        return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
-      const places = await trash.place(entry);
-      if (isErr(places)) return ctx.fail(places.error);
-      const { keptFields: kept, importCheck = { status: "new" } } = ctx;
-      const omissions = joinedOmissions(places.value.omissions, ctx.restoreOmissions);
-      const check: ImportCheck =
-        kept === undefined || (address !== undefined && !isKept(kept, address))
-          ? importCheck
-          : withoutPath(importCheck);
-      if (entry.kind === "document" && check.existingId === entry.documentId) {
-        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: it exists again`, {
-          reason: "exists" satisfies ContentReason,
-          existingId: entry.documentId,
-        });
-      }
-      if (check.status === "conflict") {
-        const holder =
-          check.reason !== "path" && check.existingId === entry.documentId
-            ? await holderOf(content, entry, places.value)
-            : check.existingId;
-        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check, holder)}`, {
-          reason: check.reason ?? "conflict",
-          ...(holder === undefined ? {} : { existingId: holder }),
-          ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}),
-          ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}),
-          ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }),
-        });
-      }
-      if (entry.kind === "document" && check.status !== "new") {
-        const same = check.existingId === undefined;
-        return ctx.fail(
-          "CONFLICT",
-          `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : `${String(check.existingId)} holds a value that must be unique`}`,
-          {
-            reason: (same ? "exists" : "unique") satisfies ContentReason,
-            existingId: check.existingId ?? entry.documentId,
-          },
-        );
-      }
-      const refusal = refusedOmissions(ctx, entry, omissions);
-      if (refusal !== undefined) return ctx.fail(refusal);
-      const fields = withoutOmissions(places.value.fields, omissions);
-      const holdsLive = (fields: Record<string, unknown>) =>
-        always || (live !== undefined && fields[live.field] === live.value);
-      if ((always || live !== undefined) && !confirmed(ctx.query.confirmed)) {
-        let comesBackLive = holdsLive(fields);
-        if (!comesBackLive && entry.kind === "translation") {
-          const stored = await content.get(type, entry.documentId);
-          comesBackLive = isErr(stored) ? false : stored.value !== null && holdsLive(stored.value);
-        }
-        if (comesBackLive) {
-          const stored = await content.stored(type, entry.documentId);
-          if (isErr(stored)) return ctx.fail(stored.error);
-          const judgement = judged(
-            () =>
-              judge?.judge({
-                saved: places.value.locale ?? content.model().defaultLocale,
-                stored: stored.value,
-                given: fields,
-                keptFields: kept,
-              }),
-            { keptFields: kept },
-          );
-          if (isErr(judgement)) return ctx.fail(judgement.error);
-          const { incomplete = null, shown = null } = judgement.value ?? {};
-          const written = incomplete === null ? undefined : restoredAs(status, stored.value);
-          const cause =
-            shown === null ? "a required field is empty that this account may not see" : incompleteCause(shown);
-          const state =
-            written === undefined || (status !== undefined && isKept(kept, status.field)) ? undefined : written;
-          const what =
-            written !== undefined
-              ? `was live and comes back ${state === undefined ? "offline" : `in the state ${state}`}: ${cause}`
-              : `is live and comes back live${incomplete === null ? "" : `, although ${cause}`}`;
-          return ctx.fail("CONFLICT", `${type}/${entry.documentId} ${what}; restore it with confirmed=true`, {
-            reason: "confirm" satisfies ContentReason,
-            ...(live === undefined || isKept(kept, live.field) ? {} : { field: live.field, value: live.value }),
-            ...(state === undefined ? {} : { written: state }),
-            ...(incomplete === null ? {} : (shown ?? NOT_NAMED)),
-          });
-        }
-      }
-      return ok(
-        omissions.length === 0
-          ? ctx
-          : { ...ctx, body: withoutOmissions(ctx.body, omissions), payload: withoutOmissions(ctx.payload, omissions) },
-      );
     };
   });
 }

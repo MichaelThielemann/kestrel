@@ -2175,7 +2175,8 @@ section and later are checked against the rule reference.
   `content.anonymizeTrashActor` clears the recorded deleter of a user who is deleted, and a start without the switch
   clears the deleters stored before, so `content.listTrash` never names one, `content.listTrash` answers
   `recordsActor`, and `content.requireRestorable` takes `liveField` and `live`, or `always`, to refuse a live
-  document, or a translation that comes back onto one, unless the request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`. A restored locale keeps the
+  document, or a translation that comes back onto one, unless the request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`. When the stored document it needs for one of these answers
+  cannot be read, the step ends with that failure and nothing is restored. A restored locale keeps the
   translation state it had when it was trashed (`TranslationStates.restore`): `content.dropTrash` puts the stamps back,
   so a restore does not confirm a translation as up to date. `content.loadTrash` also finds a deleted document by
   `<document id>@<updatedAt>`, the version it was deleted in, and `content.dropTrash` names the translations a restored

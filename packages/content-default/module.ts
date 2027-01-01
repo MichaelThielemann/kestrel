@@ -91,7 +91,6 @@ import {
   trashTranslationStep,
   listTrashStep,
   loadTrashStep,
-  requireRestorableStep,
   dropTrashStep,
   anonymizeTrashActorStep,
   selectTrashStep,
@@ -99,6 +98,7 @@ import {
   selectExpiredTrashStep,
   purgeTrashStep,
 } from "./trash.steps.ts";
+import { requireRestorableStep } from "./trash.restorable.steps.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
 export { CONTENT_INSTANCE_STATE } from "./instanceState.ts";
 

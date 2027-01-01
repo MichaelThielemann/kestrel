@@ -17,7 +17,6 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/bulk-default/runs.ts": 627,
   "packages/content-default/impl.ts": 1019,
   "packages/content-default/module.ts": 1061,
-  "packages/content-default/trash.steps.ts": 661,
   "packages/content-default/trash.ts": 672,
   "packages/contracts/src/helpers/schema-walk.ts": 735,
   "packages/contracts/src/helpers/shape-migrations.ts": 635,
