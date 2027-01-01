@@ -36,10 +36,11 @@ goes, and the survivors are re-parented onto their nearest surviving ancestor, s
 never breaks and the shape of the tree is preserved. `revisions.prune` is the cron step for the
 whole store; with `pruneOnWrite` every save prunes its own group as well.
 
-`prune` may run while the same or another process on the database saves, names or restores: a revision that is named, or
+`prune` may run while the same or another process of 7.0 or newer on the database saves, names or restores: a revision that is named, or
 that a new one descends from, before it is deleted stays, with its parent and its children. A run that is interrupted leaves
 no gap in a chain, and the next run removes what it had begun to. When a save or a restore ends before it stored its revision, the
-revision it would have descended from is kept for ten minutes longer.
+revision it would have descended from is kept for ten minutes longer. A process of 5.7.0 to 6.1.0 on the same database prunes
+without this check, see [upgrading.md](../../docs/upgrading.md#revisions-default-no-6x-process-prunes-beside-70).
 
 `keep` is therefore not an upper bound: ever-live, labelled and branch revisions accumulate without
 one, and a page that is published on every save keeps a snapshot of every save. Pruning a group

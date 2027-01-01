@@ -1744,6 +1744,12 @@ With several processes on one database, a process of 7.0 whose routes are not th
 with `TRANSIENT` (503, `details.reason` `site-routes-differ`). A 6.x process beside it does not: it stores addresses by its own
 routes, and no start notices. If one did save beside 7.0, run a pipeline with `site.planRebuild` and `site.applyRebuild` once after it ended.
 
+### revisions-default: no 6.x process prunes beside 7.0
+
+With several processes on one database, a 6.x process deletes the versions its retention rules dropped when it read them. A version
+that 7.0 names or restores in that moment can be gone, or its restored version be left without a parent. Two processes of 7.0 keep it. Stop every 6.x process before
+7.0 starts; a 6.x process that must go on for a while runs no `revisions.prune` and has `pruneOnWrite: false`.
+
 ### references-default: a migration that is not applied refuses deletes
 
 Only `mode: "off"` of `migrations-default` lets a start pass with a migration that is not applied. In 6.x such a site deleted

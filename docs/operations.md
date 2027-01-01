@@ -920,12 +920,19 @@ and `site/default: paths rebuilt` once the new paths are in use. The next run of
 schedules every minute, announces the moves, so the pages are rendered at their new paths and the old ones redirect. `kestrel status`
 names the state as `path index` with its percentage.
 
-Several processes on one database, with `allowConcurrentProcesses: true`, must run with the same routes. During an update without a stop
-that changes them, the new release stores its paths at its start. The earlier one goes on serving and refuses with 503 and the
-`details.reason` `site-routes-differ` what would store a path by its own routes, and its health note says so. Stop it once
+Several processes on one database, with `allowConcurrentProcesses: true`, must run with the same routes. A release
+has other routes when it changes `routes`, also only their order, `prefixPrimary`, `reservedPaths`, `mountTarget`, `maxDepth`, the
+languages, or anything in the definition of a slug or parent field, such as `required: true`; the README of `site-default` has the
+list. During an update without a stop that changes them, the new release stores its paths at its start. The earlier one goes on serving and refuses with 503 and the
+`details.reason` `site-routes-differ` (`Retry-After: 60`) what would store a path by its own routes, and its health note says so. Stop it once
 the new release is up. When it restarts by itself meanwhile, its start stores its own paths again and the new release refuses;
 restart the new release after the earlier one has stopped. A rollback needs a start of the earlier release, not just a process
 of it that still runs.
+
+A scheduled transition of `workflow-default` that such a process claims is refused like a save and stays claimed for `claimSeconds`
+(600 by default); the next run of `workflow.emitDue` after that, in any process, tries it again. So an entry can go live late while both releases run.
+When every attempt within `latenessSeconds` (86,400 by default) was refused, a transition into the live state is marked missed with `late`
+and does not run any more: plan it again. End the update well before that.
 
 The start itself waits, however long it takes, when no complete paths for the configuration are stored: the first start, a new
 language, a new routed type or another slug, parent or home field, or a process that ended while it was storing paths. With
