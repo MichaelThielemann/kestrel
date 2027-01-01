@@ -349,8 +349,10 @@ completes them, with every move of the first attempt. No running process does th
 the earlier paths and refuse saves, and `site.applyRebuild` refuses as well. So restart one of them. Only a `site.planRebuild`
 that finds more than 1,000 changed paths takes over too, since it stores them itself.
 
-A process that stood still meanwhile, such as a suspended one, notices that it
-lost the row, stores nothing more and reads the paths the other one stored.
+A process that stood still meanwhile, such as a suspended one, notices that it lost the row and stops there, but the part it was
+about to write, up to 500 rows, is written all the same. It then computes the paths again and stores what differs. It does not when
+it had been running before and the other one has different routes, or when it ends right after that part: then single addresses can be
+those of the stopped attempt. Run a pipeline with `site.planRebuild` and `site.applyRebuild` in a process with the stored routes.
 
 Run processes with the same routes only. Their routes are the same when all of this is:
 

@@ -345,3 +345,34 @@ describe("site/default: a process that computed the paths before another one beg
     await expectComplete(await up(planned));
   }, 20_000);
 });
+
+describe("site/default: a process that stood still right before it replaces a part of the rows, until another one took over and finished", () => {
+  const PARTS = ["the old claims go", "the new claims are stored", "the old rows go", "the new rows are stored"];
+  const CONFIGS: Array<[string, RoutesConfig]> = [
+    ["the same routes", MOUNTED],
+    ["other routes", { ...TOP_LEVEL, reservedPaths: ["/api"] }],
+  ];
+
+  it.each(CONFIGS.flatMap(([name, config]) => PARTS.map((part, at) => ({ name, config, part, at }))))(
+    "leaves none of its late rows when $part and the other has $name",
+    async ({ config, at }) => {
+      await seeded();
+      const held = gate();
+      let seen = 0;
+      const late = await starting(
+        MOUNTED,
+        standingBefore((collection) => (collection === DOCS || collection === PATHS) && seen++ === at, held),
+      );
+      await held.reached;
+      const taker = await up(await starting(config));
+      held.open();
+      const p = await up(late);
+      await expectComplete(p);
+      expectOk(await taker.paths.resume());
+      const routes = expectOk(await p.db.findOne<MetaRow>(META, { id: "routes" }));
+      expect(routes?.hash).toBe(routesHash(MOUNTED, MODEL));
+      await expectComplete(await up(await starting(MOUNTED)));
+    },
+    20_000,
+  );
+});

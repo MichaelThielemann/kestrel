@@ -391,6 +391,7 @@ export function createPathRebuild({
       await turn();
       await lock.beat();
     };
+    let hasLostWrites = false;
     for (;;) {
       current = await upToDate(current, pace);
       const takenAt = await lock.acquire(pause);
@@ -398,7 +399,7 @@ export function createPathRebuild({
       let isUntouched = true;
       try {
         const routes = await routesRow.read();
-        const isStored = isIncomplete && routes?.hash === wanted;
+        const isStored = isIncomplete && !hasLostWrites && routes?.hash === wanted;
         if (isStored || (!replacesOthers && isForeignTo(wanted, routes))) {
           await release();
           if (await stock.load(pace)) return null;
@@ -421,13 +422,23 @@ export function createPathRebuild({
         await release();
         return current;
       } catch (error) {
-        if (error instanceof LockLost) {
+        if (error instanceof LockLost || !(await holdsOn())) {
           isHolder = false;
+          hasLostWrites ||= !isUntouched;
           continue;
         }
         if (isUntouched) await giveBack();
         throw error;
       }
+    }
+  }
+
+  async function holdsOn(): Promise<boolean> {
+    try {
+      await lock.beat();
+      return true;
+    } catch (error) {
+      return !(error instanceof LockLost);
     }
   }
 
