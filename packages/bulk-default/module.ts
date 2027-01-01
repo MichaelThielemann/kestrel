@@ -528,7 +528,7 @@ export default defineModule({
     advance: {
       effect: "write",
       summary:
-        "Move every job under way on: start entries again whose run was lost or that failed for a passing reason, raise the next ones through events@1 and end the jobs that are through; remove the jobs that ended more than retentionDays ago",
+        "Move every job under way on: start entries again whose run was lost or that failed for a passing reason, raise the next ones through events@1 and end the jobs that are through; raise bulk.finished again for the ended jobs it was not raised for; remove the jobs that ended more than retentionDays ago",
       reads: [],
       writes: ["result"],
       output: {

@@ -1,9 +1,10 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
-import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { moveJob } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createAnnouncing } from "./announce.ts";
 import type { BulkConfig } from "./config.ts";
 import { ENTRIES, JOBS, type BulkStop, type EntryRow, type JobRow } from "./store.ts";
 
@@ -25,6 +26,8 @@ export interface Lifecycle {
   closeCancelled: (job: JobRow) => Promise<Result<boolean, KestrelError>>;
   /** Makes what is left of an ended job ready to run, then lets it run. */
   resume: (job: JobRow) => Promise<Result<boolean, KestrelError>>;
+  /** Raises `bulk.finished` for the ended jobs it was not raised for yet, as after the end of the process between the two. */
+  announceOwed: () => Promise<Result<void, KestrelError>>;
 }
 
 /** The ways a job ends and starts anew. A job that ends stopped or with failures raises `bulk.finished` for the user who started it. */
@@ -32,6 +35,8 @@ export function createLifecycle(
   config: Pick<BulkConfig, "retentionDays">,
   { db, events, logger, now }: LifecycleDeps,
 ): Lifecycle {
+  const announcing = createAnnouncing({ db, events, logger, now });
+
   const takeBack = (jobId: string) =>
     db.updateMany<EntryRow>(
       ENTRIES,
@@ -39,47 +44,29 @@ export function createLifecycle(
       { state: "pending", runId: null },
     );
 
-  const raiseFinished = async (job: JobRow, state: JobRow["phase"]): Promise<Result<void, KestrelError>> => {
-    const failed = await db.count(ENTRIES, { jobId: job.id, state: "failed" });
-    if (isErr(failed)) return failed;
-    if (failed.value === 0 && state !== "stopped") return ok(undefined);
-    try {
-      await events.emit("bulk.finished", {
-        jobId: job.id,
-        userId: job.userId,
-        action: job.action,
-        collection: job.collection,
-        state,
-        failed: failed.value,
-      });
-    } catch (error) {
-      logger?.error(
-        "bulk/default: bulk.finished could not be raised, so nobody is told by a message that the job ended with failures or was stopped; the job itself shows it",
-        { jobId: job.id, ...errorData(error) },
-      );
-    }
-    return ok(undefined);
-  };
-
   const end = async (
     job: JobRow,
     phase: "finished" | "cancelled" | "stopped",
     stop: BulkStop | null = null,
   ): Promise<Result<boolean, KestrelError>> => {
+    const settled = await announcing.settledBy(job.id, phase);
+    if (isErr(settled)) return settled;
     const at = now();
-    const moved = await moveJob(db, JOBS, job, {
+    const ended = {
       phase,
       stop,
       slot: null,
       endedAt: at,
       expiresAt: at + config.retentionDays * DAY_MS,
+      announced: settled.value,
       updatedAt: at,
-    });
+    };
+    const moved = await moveJob(db, JOBS, job, ended);
     if (isErr(moved) || !moved.value) return moved;
     const taken = await takeBack(job.id);
     if (isErr(taken)) return taken;
-    const raised = await raiseFinished(job, phase);
-    return isErr(raised) ? raised : ok(true);
+    const announced = settled.value ? ok(undefined) : await announcing.announce({ ...job, ...ended });
+    return isErr(announced) ? announced : ok(true);
   };
 
   return {
@@ -107,7 +94,8 @@ export function createLifecycle(
         { attempts: 0, deferredAt: null },
       );
       if (isErr(fresh)) return fresh;
-      return moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
+      return moveJob(db, JOBS, job, { phase: "running", announced: null, updatedAt: now() });
     },
+    announceOwed: announcing.announceOwed,
   };
 }

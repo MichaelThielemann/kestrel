@@ -2322,7 +2322,8 @@ section and later are checked against the rule reference.
   steps behind the write whose loss changes nothing, such as `events.relay` with `events-queue`. A failed entry names the `step` that
   refused it and says with `written` that its change is stored all the same, or, for a medium, with `writtenUnknown` that nobody
   knows whether it is. `bulk.finished` tells of a
-  job that ended with failures or stopped. A route of kind `restore` brings deleted documents back from the trash, each with its
+  job that ended with failures or stopped; `bulk.advance` raises it again, with the same `eventId`, when the process ended before it
+  was raised or `emit` threw. A route of kind `restore` brings deleted documents back from the trash, each with its
   translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. Content that
   somebody wrote in the language of a translation meanwhile is not overwritten: the translation stays in the trash. `bulk.job`
   answers in `corrected` the entries of which a restore removed U+0000 or a surrogate without its partner, or a change cleaned HTML of

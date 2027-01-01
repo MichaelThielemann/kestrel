@@ -53,6 +53,8 @@ export interface JobRow extends JobState {
   createdAt: number;
   endedAt: number | null;
   expiresAt: number | null;
+  /** Of an ended job: whether `bulk.finished` was raised or nobody has to be told. `null` or absent while the job is under way. */
+  announced?: boolean | null;
 }
 
 /** The schema of {@link JOBS} this release reads and writes. */
@@ -74,10 +76,16 @@ export const JOBS_SCHEMA: Schema = {
   updatedAt: "number",
   endedAt: "number",
   expiresAt: "number",
+  announced: "boolean",
 };
 
 /** The secondary indexes of {@link JOBS}. */
-export const JOBS_INDEXES: readonly (readonly string[])[] = [["userId", "createdAt"], ["phase"], ["expiresAt"]];
+export const JOBS_INDEXES: readonly (readonly string[])[] = [
+  ["userId", "createdAt"],
+  ["phase"],
+  ["expiresAt"],
+  ["announced"],
+];
 
 /** Why an entry failed, as the pipeline of the single entry would have answered it. */
 export interface EntryFailure {

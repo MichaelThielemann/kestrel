@@ -371,10 +371,12 @@ export function createRuns(
     /** Resolves once no end of a run is being recorded and no job is being advanced. */
     idle: advancing.idle,
 
-    /** Moves every job under way on, and starts the entries again that failed for a passing reason. */
+    /** Moves every job under way on, starts the entries again that failed for a passing reason and tells of the ended jobs nobody was told of. */
     async advance(): Promise<Result<{ jobs: number }, KestrelError>> {
       retriesDue = true;
-      return advancing.advance();
+      const announced = await lifecycle.announceOwed();
+      const advanced = await advancing.advance();
+      return isErr(announced) && !isErr(advanced) ? announced : advanced;
     },
 
     /** Records the end of a run of an entry: only the run that holds the entry counts. */
