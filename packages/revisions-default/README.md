@@ -160,6 +160,7 @@ copy, the page's), so a person who approves cannot publish something saved after
 of the last person who saved, for `mine` and so that `reassignAuthor` can move it when an account is deleted. Only
 where the apply step runs with `distinctEditor` does `saveCopy?distinctEditor=true` also keep the ids of everyone
 who saved, which is what the four-eyes rule reads.
+`reassignAuthor` replaces exactly the one id in that list, also while others save into the copy.
 
 `revisions.keepLive:<c>` goes before every `content.update` and `content.set` of a listed collection and refuses a
 write to a locale whose stored status is live (`409`, `details.reason: "workingCopy"`) unless it sets the status

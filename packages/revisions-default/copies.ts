@@ -168,6 +168,24 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
     return ok(row.value);
   };
 
+  const replaceEditor = async (
+    id: string,
+    fromId: string,
+    toId: string | null,
+  ): Promise<Result<boolean, RevisionsError>> => {
+    for (;;) {
+      const row = await db.findOne<CopyRow>(COPIES, { id });
+      if (isErr(row)) return err(storageError(row.error));
+      const editors = row.value?.editorIds ?? [];
+      if (!editors.includes(fromId)) return ok(false);
+      const rest = editors.filter((editor) => editor !== fromId);
+      const next = toId === null || rest.includes(toId) ? rest : [...rest, toId];
+      const replaced = await db.updateMany<CopyRow>(COPIES, { id, editorIds: editors }, { editorIds: next });
+      if (isErr(replaced)) return err(storageError(replaced.error));
+      if (replaced.value === 1) return ok(true);
+    }
+  };
+
   return {
     async save(request) {
       const bytes = Buffer.byteLength(JSON.stringify(request.fields));
@@ -185,24 +203,23 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
       const existing = await find(request.collection, request.documentId, request.locale);
       if (isErr(existing)) return existing;
       const id = copyKey(request.collection, request.documentId, request.locale);
-      if (existing.value !== null) {
-        if (existing.value.updatedAt !== request.expectedUpdatedAt)
-          return err(stale(existing.value.updatedAt, viewOf(existing.value, request.actorId)));
+      for (let row = existing.value; row !== null;) {
+        if (row.updatedAt !== request.expectedUpdatedAt) return err(stale(row.updatedAt, viewOf(row, request.actorId)));
         const editors =
           request.trackEditors && request.actorId !== null
-            ? [...new Set([...(existing.value.editorIds ?? []), request.actorId])]
+            ? [...new Set([...(row.editorIds ?? []), request.actorId])]
             : request.trackEditors
-              ? (existing.value.editorIds ?? [])
+              ? (row.editorIds ?? [])
               : null;
         if (request.rebaseOnto !== undefined && request.rebaseOnto !== request.documentUpdatedAt)
-          return err(stale(request.documentUpdatedAt, viewOf(existing.value, request.actorId)));
+          return err(stale(request.documentUpdatedAt, viewOf(row, request.actorId)));
         const rebase =
           request.rebaseOnto === undefined || request.documentUpdatedAt === null
             ? {}
             : { baseUpdatedAt: request.documentUpdatedAt, baseRevisionId: request.headRevisionId };
         const updated = await db.updateMany<CopyRow>(
           COPIES,
-          { id, updatedAt: existing.value.updatedAt },
+          { id, updatedAt: row.updatedAt, editorIds: row.editorIds },
           {
             snapshot: request.fields,
             bytes,
@@ -215,11 +232,9 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
         if (isErr(updated)) return err(storageError(updated.error));
         const fresh = await find(request.collection, request.documentId, request.locale);
         if (isErr(fresh)) return fresh;
-        if (updated.value !== 1 || fresh.value === null)
-          return err(
-            stale(fresh.value?.updatedAt ?? null, fresh.value === null ? null : viewOf(fresh.value, request.actorId)),
-          );
-        return ok(viewOf(fresh.value, request.actorId));
+        if (fresh.value === null) return err(stale(null, null));
+        if (updated.value === 1) return ok(viewOf(fresh.value, request.actorId));
+        row = fresh.value;
       }
       if (request.documentUpdatedAt === null)
         return err(
@@ -308,14 +323,10 @@ export async function createCopies(db: Persistence, maxSnapshotBytes: number, ne
       changed += own.value;
       const tracked = await db.findMany<CopyRow>(COPIES, { editorIds: { ne: null } });
       if (isErr(tracked)) return err(storageError(tracked.error));
-      for (const row of tracked.value.items) {
-        const editors = row.editorIds ?? [];
-        if (!editors.includes(fromId)) continue;
-        const rest = editors.filter((editor) => editor !== fromId);
-        const next = to === null || to.id === null || rest.includes(to.id) ? rest : [...rest, to.id];
-        const saved = await db.updateOne<CopyRow>(COPIES, row.id, { editorIds: next });
-        if (isErr(saved)) return err(storageError(saved.error));
-        changed += 1;
+      for (const { id } of tracked.value.items.filter(({ editorIds }) => editorIds?.includes(fromId))) {
+        const replaced = await replaceEditor(id, fromId, to?.id ?? null);
+        if (isErr(replaced)) return replaced;
+        if (replaced.value) changed += 1;
       }
       return ok(changed);
     },
