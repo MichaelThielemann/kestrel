@@ -1254,7 +1254,8 @@ What this does and does not change:
 - Delivery is at least once for the queue row, not for the render. A render that fails
   (`RENDER_FAILED`, a timeout, a reserved path, a failed blob write) is recorded on the status row
   as `state: "error"` and the step still succeeds, so the queue row is done and the queue does not
-  retry it. A renderer failure, a timeout or a reserved path keeps the previous output. A failed
+  retry it. A renderer failure, a timeout or a reserved path keeps the previous output, unless a late render of
+  another page had replaced its file: that file is removed, and the row has no `path`. A failed
   blob write does not: files written before the failure (the pages of earlier formats, or a page
   whose gzip copy could not be written, which is then live without its copy) can already hold the new render while
   the row reports `error`. Only a failing step, such

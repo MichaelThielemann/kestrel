@@ -1165,7 +1165,7 @@ retried and never fails a save; its outcome (`at`, `entries`, `error`, `skipped`
 answer with 503 if `redirects.json` could not be written.
 
 The source is every row of the publish traffic light that serves a file — `live`, or `error` with a
-path, since a failed render keeps its previous output online (except that a failed blob write can leave earlier formats of the page already replaced) — for every type configured under
+path, since a failed render keeps its previous output online (except that a failed blob write can leave earlier formats of the page already replaced, and that a file a late render of another page had replaced is removed, which leaves the row without a path) — for every type configured under
 `types`: drafts are absent, and a language only appears once it is itself published. For each row,
 the document is read with the values of its own language; with `fallback: true` an empty `seo`/title field is filled from
 the default language while that is itself published, as in the pages.

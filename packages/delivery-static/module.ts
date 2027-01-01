@@ -586,7 +586,10 @@ export default defineModule({
         properties: { _delivery: { type: "array", items: STATUS_SCHEMA } },
         required: ["_delivery"],
       },
-      errors: { 400: "no document id in the result or the event payload" },
+      errors: {
+        400: "no document id in the result or the event payload",
+        503: "a dependency failed, or other writes kept changing the status of an output (`details.reason` `output-contended`)",
+      },
     }),
     unpublish: (type: string) => ({
       effect: "write" as const,

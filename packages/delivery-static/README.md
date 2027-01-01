@@ -998,9 +998,10 @@ page lists the prefix once (`list(prefix)`) and reuses a page only while its HTM
 when it was read. `blobstore@1` exposes no other version of a file, so a write from outside the module of the same
 size to the same key is missed until the next render of that output or a restart.
 
-A render that fails keeps the previous output (`state: "error"`), except for a failed blob write: the pages of
+A render that fails keeps the previous output (`state: "error"`), with two exceptions. After a failed blob write the pages of
 formats written before it, and a page whose gzip copy could not be written, can already hold the new render while the
-row reports `error` with the previous path. The failed render records `staleError` and is tried again after
+row reports `error` with the previous path. And when a late render of another page had replaced the file, that file is
+removed and the row has no `path` (see "Concurrent renders, unpublish, crashes"). The failed render records `staleError` and is tried again after
 `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times; with `"events"`, set both to the event
 delivery's own values. A failed render of `delivery.publish` or `delivery.publishAll` marks its output the same
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
@@ -1360,7 +1361,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.markWithheld:<arg>` | Mark every output withheld as <arg> for a re-render, also one a render still under way stores, start it outside the request and log how many it marked | – | – | – | – | 503 the marks or their jobs could not be written | – | no |
 | `delivery.servedPaths` | The paths of every live, failed and withheld output of a delivered type and locale, as result.paths | – | `result` | – | { paths: string[], … } | – | – | no |
 | `delivery.deliveredPaths` | Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged | – | `deliveredPaths` | – | – | – | – | no |
-| `delivery.publish:<arg>` | Render and store published locales of a <arg> (adds `_delivery` to the result) | `result.id?`, `payload` | `result._delivery` | object | { _delivery: object[], … } | 400 no document id in the result or the event payload | – | no |
+| `delivery.publish:<arg>` | Render and store published locales of a <arg> (adds `_delivery` to the result) | `result.id?`, `payload` | `result._delivery` | object | { _delivery: object[], … } | 400 no document id in the result or the event payload; 503 a dependency failed, or other writes kept changing the status of an output (`details.reason` `output-contended`) | – | no |
 | `delivery.unpublish:<arg>` | Remove rendered output of a <arg> | `params.id`, `payload` | – | object | – | 400 no document id in params or the event payload | – | no |
 | `delivery.readStatus:<arg>` | Publish status per locale of a <arg> | `params.id` | `result` | – | object[] | 400 missing id | – | yes |
 | `delivery.publishAll:<arg>` | Re-render every <arg>, once the module behind site@1 has brought the addresses of the pages up to date | – | `result` | – | { documents: number, live: number, errors: number, withheld: number, … } | 503 a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`) | – | no |
