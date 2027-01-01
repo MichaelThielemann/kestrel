@@ -4,14 +4,12 @@ import type { Pace } from "@michaelthielemann/kestrel-contracts/helpers/backgrou
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { LOCK_ID, lockStateOf, type LockState } from "./buildLock.ts";
 import type { Mounts } from "./routes.ts";
+import { isForeignTo, ROUTES_ID } from "./routesRow.ts";
 import { all, byIds, CHUNK, createQueue, need } from "./store.ts";
 import { DOCS, META, PathTable, RUNS, type DocRow, type MetaRow, type PathRows, type RunRow } from "./table.ts";
 
 /** How long an announced run stays stored. */
 export const RUN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** The id of the row that names the configuration of the stored paths. */
-export const ROUTES_ID = "routes";
 
 const PATCHED_AT_ONCE = 2_000;
 
@@ -43,11 +41,6 @@ export interface PathStockDeps {
   /** The hash of the routes this process runs with. */
   wanted: string;
   now: () => number;
-}
-
-/** Whether `routes`, the row that names the configuration of the stored paths, names another one than `wanted`; an empty hash names none. */
-export function isForeignTo(wanted: string, routes: MetaRow | null | undefined): boolean {
-  return typeof routes?.hash === "string" && routes.hash !== wanted;
 }
 
 /**

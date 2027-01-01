@@ -51,11 +51,18 @@ export function createPathWriter({
   }
 
   async function takeSeq(): Promise<number> {
-    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@2");
-    const value = (row?.value ?? 0) + 1;
-    if (row) need(await db.updateOne<MetaRow>(META, "seq", { value }), "persistence@2");
-    else need(await db.createOne<MetaRow>(META, { id: "seq", hash: null, value, ref: null }), "persistence@2");
-    return value;
+    for (;;) {
+      const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@2");
+      const value = (row?.value ?? 0) + 1;
+      if (row !== null) {
+        const taken = await db.updateMany<MetaRow>(META, { id: "seq", value: row.value }, { value });
+        if (need(taken, "persistence@2") === 1) return value;
+      } else {
+        const created = await db.createOne<MetaRow>(META, { id: "seq", hash: null, value, ref: null });
+        if (created.ok) return value;
+        if (created.error.code !== "CONFLICT") need(created, "persistence@2");
+      }
+    }
   }
 
   async function writeRun(runId: string | null, { touched, moves }: RunContent, seq: number): Promise<void> {

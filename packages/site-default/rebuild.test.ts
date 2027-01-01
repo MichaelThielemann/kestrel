@@ -366,7 +366,7 @@ describe("site/default: several processes on one database", () => {
     [
       "before the configuration",
       true,
-      ["updateOne", META, (_nth, [, , patch]) => isRecord(patch) && typeof patch.hash === "string"],
+      ["updateMany", META, (_nth, [, , patch]) => isRecord(patch) && typeof patch.hash === "string"],
     ],
   ])(
     "a process that stops %s is stored leaves a state the next start completes, with every move",

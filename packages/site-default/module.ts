@@ -24,6 +24,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { pathHealth } from "./health.ts";
 import { createSiteDefault, type SiteDefault } from "./impl.ts";
 import type { AddressLoss } from "./blockers.ts";
 import { createSitePaths, type IndexOptions, type PathPreview, type RebuildPlan, type SitePaths } from "./paths.ts";
@@ -32,7 +33,6 @@ import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./route
 import { COLLECTIONS, reachablePath } from "./table.ts";
 import { checkPathWiring, checkRoutedModel, missingPathRefusals, restoresWithoutAddress } from "./wiring.ts";
 import type { TranslationBlockers } from "./translationRemoval.ts";
-import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { isKept, refusedKept, WITHHELD_NOTICE } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
@@ -529,8 +529,6 @@ function describeSite(site: Instance) {
   };
 }
 
-const REPLACED_EXPECTED_MS = 60_000;
-
 export default defineModule({
   name: "site/default",
   provides: [SITE],
@@ -582,42 +580,7 @@ export default defineModule({
     return createSiteDefault(content, paths);
   },
 
-  health(site) {
-    const building = site.paths?.building() ?? null;
-    const comparing = site.paths?.comparing() ?? null;
-    if (building === null && site.paths?.hasOtherRoutes() === true)
-      return {
-        ok: true,
-        note: "this process runs with other routes than the one that stored the paths, so it refuses every save that would store one: finish the update, so that only processes with those routes run, or restart this process when it is the one to stay",
-      };
-    if (building === null && comparing !== null)
-      return {
-        ok: true,
-        note: comparing.failed
-          ? "the stored paths could not be compared with the entries, and the next attempt follows"
-          : "the stored paths are being compared with the entries",
-        progress: {
-          what: "path index",
-          done: 0,
-          total: 0,
-          checking: true,
-          ...(comparing.failed ? { failed: true } : {}),
-        },
-      };
-    const replacedFor = site.paths?.replacedFor() ?? null;
-    if (building === null && replacedFor !== null && replacedFor >= REPLACED_EXPECTED_MS)
-      return {
-        ok: true,
-        note: `the stored paths have been replaced by another process for ${Math.round(replacedFor / 1000)} s, so re-renders wait: that process still computes them, or it stopped before it was done; let it finish, and if it no longer runs, start it again or restart this one`,
-      };
-    if (building === null) return { ok: true };
-    const { failed, ...progress } = building;
-    return {
-      ok: true,
-      note: progressText("the path index", building),
-      progress: { what: "path index", ...progress, ...(failed ? { failed } : {}) },
-    };
-  },
+  health: ({ paths }) => pathHealth(paths),
 
   teardown: (site) => site.paths?.end(),
 

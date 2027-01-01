@@ -22,6 +22,8 @@ import {
 import { untitledRefusal } from "./untitledRefusal.ts";
 import { createBuildLock } from "./buildLock.ts";
 import { createPathRebuild, type RebuildPlan, type RebuildReport } from "./rebuild.ts";
+import { previewPath, type PathPreview } from "./preview.ts";
+import { heldElsewhere, otherRoutes } from "./refusals.ts";
 import { diff, type Diff } from "./runs.ts";
 import { createPathSources } from "./sources.ts";
 import { createPathStock, RUN_RETENTION_MS } from "./stock.ts";
@@ -32,7 +34,6 @@ import {
   localeKeys,
   PATHS_MOVED,
   routesHash,
-  tailOf,
   type Mounts,
   type Move,
   type Route,
@@ -58,19 +59,18 @@ import {
   RUNS,
   RUN_SCHEMA,
   splitKey,
-  violation,
   type Base,
   type DocRow,
   type Formatter,
   type PathFieldError,
   type PathRefusal,
-  type PathReasonDetail,
   type PathRows,
   type RebuildConflict,
   type RunRow,
 } from "./table.ts";
 
 export type { RebuildPlan, RebuildReport } from "./rebuild.ts";
+export type { PathPreview } from "./preview.ts";
 export type { PathsError } from "./store.ts";
 
 /** One document a path conflict names: the occupant, and the document of the save that collides with it. */
@@ -81,19 +81,6 @@ export interface PathConflict {
   id: string;
   label: string;
   moving: { type: string; id: string };
-}
-
-export interface PathPreview {
-  path: string;
-  /** Whether the path is free and valid and the stored document passes its route's `liveWhen` in the locale; `false` for a document not saved yet. */
-  reachable: boolean;
-  /** Why the path itself cannot be served (invalid, taken, or a page above without a slug), `null` when it can; never names the document's own status. */
-  reason: string | null;
-  /** Why the path cannot be served, as a code with the values its text names; `null` when it can. */
-  reasonDetail?: PathReasonDetail | null;
-  conflict: Omit<PathConflict, "moving"> | null;
-  shadows: Array<{ type: string; id: string; label: string; path: string }>;
-  exposesParentSlug: { type: string; id: string; label: string } | null;
 }
 
 interface SavedPath {
@@ -253,7 +240,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function currentForSave(): Promise<{ rows: PathRows; isForeign: boolean }> {
     rebuild.refuseSave();
     const current = await stock.current();
-    if (current === null) throw rebuild.heldElsewhere();
+    if (current === null) throw heldElsewhere();
     return current;
   }
 
@@ -271,7 +258,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   ): Promise<Move[]> {
     const outdated = fresh.map((base) => ({ ...base, updatedAt: UPDATED_AT_TO_COMPUTE_AGAIN }));
     const { change } = recompute(stored, new Map([[key, outdated]]), mounts, new Set([key]));
-    if (change.createdClaims.length + change.removedClaims.length > 0) throw rebuild.otherRoutes();
+    if (change.createdClaims.length + change.removedClaims.length > 0) throw otherRoutes();
     return writer.apply(change, runId, true);
   }
 
@@ -601,7 +588,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const { rows: stored, isForeign } = await currentForSave();
     const key = docKey(type, id);
     if (isForeign && (fresh?.some(({ own }) => own !== null) === true || (await holdsPath(type, id))))
-      throw rebuild.otherRoutes();
+      throw otherRoutes();
     const mounts = await readMounts();
     const before = stored.row(type, id, defaultLocale);
 
@@ -658,7 +645,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const raw = await storedMounts();
     const { rows: stored, isForeign } = await currentForSave();
     if (isForeign) {
-      if (await sources.movesMounts(raw)) throw rebuild.otherRoutes();
+      if (await sources.movesMounts(raw)) throw otherRoutes();
       return { moves: [] };
     }
     const problems: PathRefusal[] = [];
@@ -892,90 +879,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       replaced === null || now() - replaced.seen >= REPLACED_FORGOTTEN_MS ? null : now() - replaced.since,
     end: () => rebuild.end(),
 
-    preview: (type, input) =>
-      guarded(async () => {
-        const route = routeOf(type);
-        const locale = input.locale ?? defaultLocale;
-        const known = input.id === undefined ? undefined : table.row(type, input.id, locale);
-        const parent = input.parent !== undefined ? input.parent : (known?.parent ?? null);
-        const sourceKey = prefixSource(format, { type, parent }, table.mounts);
-        const source = sourceKey === undefined ? undefined : table.byId(`${sourceKey}/${locale}`);
-        const prefix = sourceKey === undefined ? undefined : (source?.tail ?? null);
-        const tail =
-          prefix === undefined
-            ? tailOf(input.slug, route)
-            : prefix === null
-              ? null
-              : prefix === ""
-                ? input.slug
-                : `${prefix}/${input.slug}`;
-        if (tail === null) {
-          if (missingAbove(format, { type, parent }, table, table.mounts) !== undefined)
-            return {
-              path: "",
-              reachable: false,
-              reason: "the page above is not stored",
-              reasonDetail: { code: "parentMissing" },
-              conflict: null,
-              shadows: [],
-              exposesParentSlug: null,
-            };
-          return {
-            path: "",
-            reachable: false,
-            reason: "a page above has no slug in this locale",
-            reasonDetail: { code: "parentWithoutSlug" },
-            conflict: null,
-            shadows: [],
-            exposesParentSlug: null,
-          };
-        }
-        const path = pathOfTail(format, tail, locale);
-        const bad = violation(format, tail, locale);
-        const claim = table.claim(locale, tail);
-        const occupant = claim.strong && claim.strong.docId !== input.id ? claim.strong : undefined;
-        const conflict = occupant
-          ? {
-              path,
-              locale,
-              type: occupant.type,
-              id: occupant.docId,
-              label: await labelOf(occupant.type, occupant.docId, locale),
-            }
-          : null;
-        const shadows: PathPreview["shadows"] = [];
-        for (const weak of claim.weak) {
-          if (weak.docId === input.id || reachablePath(format, weak) === null) continue;
-          shadows.push({ type: weak.type, id: weak.docId, label: await labelOf(weak.type, weak.docId, locale), path });
-        }
-        let exposesParentSlug: PathPreview["exposesParentSlug"] = null;
-        for (let at = source, guard = 0; at && guard <= config.maxDepth; guard++) {
-          if (!at.live) {
-            exposesParentSlug = { type: at.type, id: at.docId, label: await labelOf(at.type, at.docId, locale) };
-            break;
-          }
-          const next = prefixSource(format, at, table.mounts);
-          at = next === undefined ? undefined : table.byId(`${next}/${locale}`);
-        }
-        const reason = bad ? bad.message : conflict ? "taken" : null;
-        const reasonDetail: PathReasonDetail | null =
-          bad?.reason === "locale"
-            ? { code: "locale", segment: bad.segment }
-            : bad?.reason === "reserved"
-              ? { code: "reserved", reservedPath: bad.reservedPath }
-              : conflict
-                ? { code: "taken" }
-                : null;
-        return {
-          path,
-          reachable: reason === null && (known?.live ?? false),
-          reason,
-          reasonDetail,
-          conflict,
-          shadows,
-          exposesParentSlug,
-        };
-      }),
+    preview: (type, input) => guarded(() => previewPath({ format, table, labelOf }, routeOf(type), type, input)),
 
     indexMounts: (runId) => guarded(() => indexMounts(runId)),
 
