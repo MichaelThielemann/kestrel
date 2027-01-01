@@ -12,7 +12,7 @@ import {
   eachEntryPage,
 } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { replaceRows, type EntryRows, type Store } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
-import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Document, PageWithoutTotal, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
 import { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
@@ -150,7 +150,7 @@ export async function createLinksDefault(
       error: "string",
       checkedAt: "number",
     },
-    { indexes: [["fromType", "fromId"]] },
+    { indexes: [["fromType", "fromId"], ["checkedAt"]] },
   );
   if (isErr(prepared))
     throw new Error(`links/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
@@ -327,14 +327,8 @@ export async function createLinksDefault(
       let checked = 0;
       let broken = 0;
       let skipped = 0;
-      let last: string | null = null;
-      for (;;) {
-        const filter: Filter = last === null ? {} : { id: { gt: last } };
-        const page = await db.findMany<LinkEntry>(INDEX, filter, { sort: { id: "asc" }, limit: PAGE });
-        if (isErr(page)) return page;
-        const rows = page.value.items.filter(
-          (row) => row.error !== LINK_LIMIT_ERROR && (row.checkedAt === null || row.checkedAt <= due),
-        );
+      const checkRows = async (items: LinkEntry[]): Promise<Result<void, LinksError>> => {
+        const rows = items.filter((row) => row.error !== LINK_LIMIT_ERROR);
         const queue = [...new Set(rows.map((row) => row.url))].filter((url) => !results.has(url));
         const worker = async (): Promise<void> => {
           for (let url = queue.shift(); url !== undefined; url = queue.shift()) {
@@ -356,14 +350,37 @@ export async function createLinksDefault(
         for (const row of rows) {
           const result = results.get(row.url);
           if (result === undefined) continue;
-          const updated = await db.updateOne<LinkEntry>(INDEX, row.id, { ...result, checkedAt: now() });
+          const checkedAt = Math.max(started, now());
+          const updated = await db.updateOne<LinkEntry>(INDEX, row.id, { ...result, checkedAt });
           if (isErr(updated) && updated.error.code !== "NOT_FOUND") return err(updated.error);
         }
-        const tail = page.value.items.at(-1);
-        if (tail === undefined || page.value.items.length < PAGE || now() >= deadline) break;
-        last = tail.id;
-        await new Promise<void>((resume) => setImmediate(resume));
-      }
+        return ok();
+      };
+      const eachDuePage = async (
+        read: (after: string | null) => Promise<Result<PageWithoutTotal<LinkEntry>, PersistenceError>>,
+      ): Promise<Result<void, LinksError>> => {
+        for (let after: string | null = null; ;) {
+          const page = await read(after);
+          if (isErr(page)) return page;
+          const done = await checkRows(page.value.items);
+          if (isErr(done)) return done;
+          after = page.value.items.at(-1)?.id ?? null;
+          if (page.value.items.length < PAGE || now() >= deadline) return ok();
+          await new Promise<void>((resume) => setImmediate(resume));
+        }
+      };
+      const unchecked = await eachDuePage((after) =>
+        db.findMany<LinkEntry>(INDEX, after === null ? { checkedAt: null } : { checkedAt: null, id: { gt: after } }, {
+          sort: { id: "asc" },
+          limit: PAGE,
+        }),
+      );
+      if (isErr(unchecked)) return unchecked;
+      const stale = { checkedAt: { lte: Math.min(due, started - 1) } };
+      const rechecked = await eachDuePage(() =>
+        db.findMany<LinkEntry>(INDEX, stale, { sort: { checkedAt: "asc", id: "asc" }, limit: PAGE }),
+      );
+      if (isErr(rechecked)) return rechecked;
       return ok({ urls: results.size, checked, broken, skipped });
     },
     async report(type) {

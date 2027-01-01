@@ -13,7 +13,8 @@ size of the text.
 
 `links.check` walks the index in batches of 100 rows and yields to the event loop between batches, so
 other requests are served while a run is in progress. Each URL is requested at most once per run, and
-the result is written to every due row with that URL. A run ends when `checkBudgetSeconds` (default
+the result is written to every due row with that URL. A run takes the links that were never checked
+first and then those whose last check is oldest. A run ends when `checkBudgetSeconds` (default
 3600) have passed; no new URL is requested after that, and the rows it did not reach stay due for the
 next run. `urls` in the summary counts the URLs requested or refused in this run.
 

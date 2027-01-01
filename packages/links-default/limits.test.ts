@@ -191,4 +191,34 @@ describe("link index limits", () => {
     for (let run = 0; run < 5 && total < 20; run++) total += expectOk(await links.check()).checked;
     expect(total).toBe(20);
   });
+
+  it("reaches every link although no run has the time for all that are due, never checked ones first", async () => {
+    const id = randomUUID();
+    const docs = { [id]: { body: [manyUrls(20)] } };
+    let t = 1_000_000;
+    const probed: string[] = [];
+    const slow: Fetcher = async (url) => {
+      probed.push(url);
+      t += 1000;
+      return { status: 200 };
+    };
+    const links = await createLinksDefault(
+      { ...base, concurrency: 1, checkBudgetSeconds: 5 },
+      contentOf(docs),
+      createFakePersistence(),
+      slow,
+      () => t,
+      publicResolver,
+    );
+    expectOk(await links.extract("pages", id));
+    const run = async (): Promise<string[]> => {
+      t += 86_400_000;
+      probed.length = 0;
+      expectOk(await links.check());
+      return [...probed];
+    };
+    const first = [await run(), await run(), await run(), await run()].flat();
+    expect(new Set(first).size).toBe(20);
+    expect((await run()).sort()).toEqual(first.slice(0, 5).sort());
+  });
 });
