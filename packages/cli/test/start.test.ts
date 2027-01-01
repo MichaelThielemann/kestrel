@@ -29,7 +29,7 @@ function errorLine(stderr: string, message: string): Record<string, unknown> | u
     .find((line) => line.message === message);
 }
 
-function slowTeardownCopy(during = ""): string {
+function slowTeardownCopy(during = "", options: { setup?: string; shutdownTimeoutMs?: number } = {}): string {
   const dir = minimalCopy();
   removeDir(join(dir, "pipelines"));
   writeFileSync(
@@ -42,6 +42,7 @@ export default defineModule({
   requires: [],
   configSchema: z.object({}).strict(),
   async setup() {
+    ${options.setup ?? ""}
     return {};
   },
   async teardown() {
@@ -55,10 +56,30 @@ export default defineModule({
   );
   writeFileSync(
     join(dir, "kestrel.config.ts"),
-    'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\nexport default defineConfig({ modules: [{ use: "./slow.ts", config: {} }], triggers: [], http: { port: 0 } });\n',
+    `import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";
+export default defineConfig({
+  modules: [{ use: "./slow.ts", config: {} }],
+  triggers: [],
+  http: { port: 0 },
+  shutdownTimeoutMs: ${options.shutdownTimeoutMs ?? 30_000},
+});
+`,
   );
   return dir;
 }
+
+function shortWaits(dir: string): string[] {
+  const hook = join(dir, "short-waits.mjs");
+  writeFileSync(
+    hook,
+    "const wait = globalThis.setTimeout;\nglobalThis.setTimeout = (run, ms, ...args) => wait(run, ms >= 60_000 ? 500 : ms, ...args);\n",
+  );
+  return ["--import", pathToFileURL(hook).href];
+}
+
+const NEVER = `setInterval(() => {}, 1_000);
+    await new Promise(() => {});`;
+const LATE_ERROR = 'setTimeout(() => { throw new Error("late failure"); }, 10);';
 
 describe("kestrel start and a second reason to end while it stops", { timeout: 180_000 }, () => {
   it("finishes the teardown before it exits when the other signal follows", async () => {
@@ -91,26 +112,48 @@ describe("kestrel start and a second reason to end while it stops", { timeout: 1
     expect(result.code).toBe(1);
   });
 
-  it("ends with exit 1 when a teardown never settles after an error nobody handled", async () => {
-    const dir = slowTeardownCopy(`setInterval(() => {}, 1_000);
-    setTimeout(() => { throw new Error("late failure"); }, 10);
-    await new Promise(() => {});`);
-    const shortened = join(dir, "short-waits.mjs");
-    writeFileSync(
-      shortened,
-      "const wait = globalThis.setTimeout;\nglobalThis.setTimeout = (run, ms, ...args) => wait(run, ms >= 60_000 ? 500 : ms, ...args);\n",
-    );
+  for (const [label, shutdownTimeoutMs, drainSeconds, seconds] of [
+    ["the configured drain deadline after a signal", 600_000, 600, 2_400],
+    ["no more than a timer can wait for", 2_147_000_000, 2_147_000, 2_147_483.647],
+  ] as const) {
+    it(`ends a teardown that never settles after an error nobody handled, giving it ${label}`, async () => {
+      const dir = slowTeardownCopy(`${LATE_ERROR}\n    ${NEVER}`, { shutdownTimeoutMs });
+      const result = await startAndStop([], { cwd: dir, nodeArgs: shortWaits(dir), timeoutMs: 20_000 });
+      expect(result.started, result.stderr).toBe(true);
+      expect(result.timedOut).toBe(false);
+      expect(result.code).toBe(1);
+      expect(
+        errorLine(result.stderr, "shutdown after an unhandled error did not end, ending the process"),
+      ).toMatchObject({ reason: "shutdown-hung", drainSeconds, seconds });
+    });
+  }
+
+  it("ends a teardown that never settles after an error without a signal, counting the short drain deadline", async () => {
+    const dir = slowTeardownCopy(NEVER, {
+      setup: 'setTimeout(() => { throw new Error("late failure"); }, 1_500);',
+      shutdownTimeoutMs: 600_000,
+    });
     const result = await startAndStop([], {
       cwd: dir,
-      nodeArgs: ["--import", pathToFileURL(shortened).href],
+      nodeArgs: shortWaits(dir),
+      marker: "no signal is sent",
       timeoutMs: 20_000,
     });
-    expect(result.started, result.stderr).toBe(true);
     expect(result.timedOut).toBe(false);
     expect(result.code).toBe(1);
     expect(errorLine(result.stderr, "shutdown after an unhandled error did not end, ending the process")).toMatchObject(
-      { reason: "shutdown-hung", seconds: 300 },
+      { reason: "shutdown-hung", drainSeconds: 5, seconds: 1_805 },
     );
+  });
+
+  it("says why and exits with 1 when the teardown after a signal waits for what never happens", async () => {
+    const result = await startAndStop([], { cwd: slowTeardownCopy("await new Promise(() => {});"), timeoutMs: 20_000 });
+    expect(result.started, result.stderr).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(1);
+    expect(
+      errorLine(result.stderr, "shutdown did not end and nothing is left that could end it, ending the process"),
+    ).toMatchObject({ reason: "shutdown-abandoned" });
   });
 });
 

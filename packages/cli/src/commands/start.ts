@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { importProjectCore, type ProjectCore } from "../projectCore.ts";
 
 const FATAL_TIMEOUT_MS = 5_000;
-const FATAL_EXIT_MS = 5 * 60_000;
+const TEARDOWN_LIMIT_MS = 30 * 60_000;
+const MAX_TIMER_MS = 2 ** 31 - 1;
 const FATAL_HANDLERS = Symbol.for("kestrel.fatalHandlers");
 
 type Kestrel = Awaited<ReturnType<ProjectCore["boot"]>>;
@@ -45,29 +46,51 @@ function thrownData(core: ProjectCore, thrown: unknown): Record<string, unknown>
   return core.errorData?.(thrown) ?? { error: String(thrown) };
 }
 
-function installFatalHandlers(core: ProjectCore, kestrel: Kestrel): void {
+function endWhenAbandoned(core: ProjectCore): () => void {
+  let watching = false;
+  return () => {
+    if (watching) return;
+    watching = true;
+    process.once("beforeExit", () => {
+      core.consoleLogger.error("shutdown did not end and nothing is left that could end it, ending the process", {
+        reason: "shutdown-abandoned",
+        hint: "a run or a module's teardown waits for a promise that never settles; make it settle, and check that the last changes reached the replica",
+      });
+      process.exit(1);
+    });
+  };
+}
+
+function installFatalHandlers(core: ProjectCore, kestrel: Kestrel, signalled: () => boolean, watch: () => void): void {
   if (Reflect.get(process, FATAL_HANDLERS) === true) return;
   Reflect.set(process, FATAL_HANDLERS, true);
   const fatal = (event: "unhandledRejection" | "uncaughtException") => (thrown: unknown) => {
     core.consoleLogger.error(event, thrownData(core, thrown));
     process.exitCode = 1;
+    watch();
     const exit = () => process.exit(1);
+    const drainMs = signalled() ? kestrel.config.shutdownTimeoutMs : FATAL_TIMEOUT_MS;
+    const limitMs = Math.min(drainMs + TEARDOWN_LIMIT_MS, MAX_TIMER_MS);
     setTimeout(() => {
       core.consoleLogger.error("shutdown after an unhandled error did not end, ending the process", {
         reason: "shutdown-hung",
-        seconds: FATAL_EXIT_MS / 1000,
-        hint: "a module's teardown does not settle, see the error logged before; fix it, and check that the last changes reached the replica",
+        seconds: limitMs / 1000,
+        drainSeconds: drainMs / 1000,
+        hint: "either the drain is not over (split the pipeline that runs longer than drainSeconds) or a module's teardown does not settle (fix that teardown); see the errors logged before, and check that the last changes reached the replica",
       });
       exit();
-    }, FATAL_EXIT_MS).unref();
+    }, limitMs).unref();
     void kestrel.stop({ timeoutMs: FATAL_TIMEOUT_MS }).then(exit, exit);
   };
   process.on("unhandledRejection", fatal("unhandledRejection"));
   process.on("uncaughtException", fatal("uncaughtException"));
 }
 
-function installShutdown(core: ProjectCore, kestrel: Kestrel): void {
+function installShutdown(core: ProjectCore, kestrel: Kestrel, watch: () => void): () => boolean {
+  let signalled = false;
   const shutdown = (signal: string) => () => {
+    signalled = true;
+    watch();
     core.consoleLogger.info("kestrel stopping", { signal });
     void kestrel.stop().then(
       ({ drained }) => {
@@ -86,6 +109,7 @@ function installShutdown(core: ProjectCore, kestrel: Kestrel): void {
   };
   process.once("SIGINT", shutdown("SIGINT"));
   process.once("SIGTERM", shutdown("SIGTERM"));
+  return () => signalled;
 }
 
 /** `kestrel start`: boots the project in the process cwd with its own core and starts the triggers. */
@@ -117,8 +141,9 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     });
     core.writeBootReport?.(kestrel);
     await kestrel.start();
-    installFatalHandlers(core, kestrel);
-    installShutdown(core, kestrel);
+    const watch = endWhenAbandoned(core);
+    const signalled = installShutdown(core, kestrel, watch);
+    installFatalHandlers(core, kestrel, signalled, watch);
     core.consoleLogger.info("kestrel started", {
       modules: config.modules.length,
       pipelines: kestrel.pipelines.size,

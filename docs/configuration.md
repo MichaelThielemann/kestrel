@@ -356,8 +356,14 @@ current directory, then boots and starts the triggers and logs `kestrel started`
 resolve their relative paths (a SQLite `file`, a blob store `root`) against the current directory
 too, so run it from the project root; a systemd unit sets `WorkingDirectory=`. `SIGINT`/`SIGTERM`
 run the shutdown; it exits 0 once drained and 1 when the deadline is hit or the shutdown fails, and
-logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. It keeps serving when its output cannot
-be written, and ends as described here also then (see [Logging](#logging)). A boot failure logs one
+logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. A shutdown that waits for something that
+never happens, with nothing left that could finish it, ends with exit 1 and `reason` `shutdown-abandoned`. After an
+unhandled error the shutdown is also limited in time: the drain deadline in force (5 seconds, or `shutdownTimeoutMs`
+when a signal had started the shutdown) plus 30 minutes for the teardown, then exit 1 with `shutdown-hung`. The teardown
+gets that long because `replication-sqlite` may upload a first snapshot of the whole database in it, which is lost when
+cut off on a disk that does not outlive the process; where the limit cuts one off and the disk is still there, start the
+app on it again and it takes a new snapshot. To end the process sooner, send it the same signal twice. It keeps serving
+when its output cannot be written, and ends as described here also then (see [Logging](#logging)). A boot failure logs one
 `boot failed` line and exits 1. It runs the project's own installed `@michaelthielemann/kestrel`
 and loads nothing else of the CLI: no inspection, OpenAPI or upgrade code. When that core is missing
 or its major differs from the CLI's, it exits 2 before loading anything.
@@ -495,7 +501,7 @@ declares one. [`upgrading.md`](upgrading.md) § Registering a plugin has the det
 
 | Command | 0 | 1 | 2 | 3 |
 |---|---|---|---|---|
-| `start` | clean shutdown | boot failure, shutdown deadline, fatal error | any argument; project core missing or another major | — |
+| `start` | clean shutdown | boot failure, shutdown deadline, fatal error, a shutdown that cannot end | any argument; project core missing or another major | — |
 | `check` | nothing at or above `--fail-on` | a problem at or above `--fail-on`, `deps/host-outdated` | could not run | — |
 | `explain` | graph printed | — | bad arguments, unknown pipeline or event, could not run | — |
 | `manifest` | printed | — | could not run | — |

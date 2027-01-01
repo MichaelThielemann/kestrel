@@ -144,6 +144,6 @@ with `start-after-stop`. A module must not await `stop()` from its own `quiesce`
 waits for. The `kestrel` binary wires SIGINT/SIGTERM to
 `stop()` (exit 1 when the deadline is hit) and logs `unhandledRejection`/`uncaughtException` before stopping and exiting
 1, also when the error is thrown while it already stops. The same signal sent twice ends the process at once, without
-waiting for the teardown; the other one of the two waits for it. After an unhandled error it waits five minutes at most
-for the teardown and then ends with exit 1. A log line that
+waiting for the teardown; the other one of the two waits for it. It exits 1 when a shutdown cannot end, and limits the
+shutdown after an unhandled error (see `start` in [configuration](../../docs/configuration.md#command-line)). A log line that
 cannot be written raises neither: `consoleLogger` gives stdout and stderr an `error` listener unless they have one.
