@@ -2886,10 +2886,12 @@ section and later are checked against the rule reference.
 - `cli`: a `SIGINT` or `SIGTERM` while `kestrel start` was still booting ended the process at once, without tearing any
   module down, so what the start had written, such as migrations, did not reach the replica and was lost on a disk that
   does not survive the process. The signal now takes effect once the step under way has returned: nothing further is
-  started, and the modules are torn down; a start that then waits for something that never happens, with nothing left
-  that could finish it, exits with 1 and says so (`startup-abandoned`). As process 1 of a container such a signal was
-  ignored until the process was killed, and so was a second signal of the same kind at any time, which now ends it with
-  exit code 128 plus the signal's number. Affected: up to 6.1.0.
+  started, and the modules are torn down. As process 1 of a container such a signal was ignored until the process was
+  killed, and so was a second signal of the same kind at any time, which now ends it with exit code 128 plus the signal's
+  number. Affected: up to 6.1.0.
+- `cli`: a `kestrel start` that waited for something that never happens, with nothing left that could finish it, such as
+  a module's `setup()` whose promise never settles, ended with exit code 13 and a warning of Node that named neither the
+  cause nor the fix. It now logs `startup-abandoned` and exits with 1. Affected: up to 6.1.0.
 - `core`: a `shutdownTimeoutMs`, or a `stop({ timeoutMs })`, above 2147483647 no longer gives the drain up at once: it
   counts as 2147483647, the longest a timer of Node can wait. Affected: up to 6.1.0.
 - `events-queue`: the teardown no longer waits without limit for a run of the worker that does not end. Waiting so, it

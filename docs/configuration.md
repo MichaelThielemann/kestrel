@@ -368,9 +368,8 @@ too, so run it from the project root; a systemd unit sets `WorkingDirectory=`. `
 run the shutdown; it exits 0 once drained and 1 when the deadline is hit or the shutdown fails, and
 logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. A signal that arrives before
 `kestrel started` takes effect once the step under way has returned: no module's setup is cut off, nothing further is
-started, and what was set up is torn down. A start that then waits for something that never happens, with nothing left
-that could finish it, ends with exit 1 and `reason` `startup-abandoned`. A shutdown that waits for something that
-never happens, with nothing left that could finish it, ends with exit 1 and `reason` `shutdown-abandoned`. After an
+started, and what was set up is torn down. A start or a shutdown that waits for something that never happens, with
+nothing left that could finish it, ends with exit 1 and `reason` `startup-abandoned` or `shutdown-abandoned`. After an
 unhandled error the shutdown is also limited in time: the drain deadline in force (5 seconds, or `shutdownTimeoutMs`
 when a signal had started the shutdown) plus 30 minutes for the teardown, then exit 1 with `shutdown-hung`. The teardown
 gets that long because `replication-sqlite` may upload a first snapshot of the whole database in it, which is lost when
@@ -516,7 +515,7 @@ declares one. [`upgrading.md`](upgrading.md) § Registering a plugin has the det
 
 | Command | 0 | 1 | 2 | 3 |
 |---|---|---|---|---|
-| `start` | clean shutdown | boot failure, shutdown deadline, fatal error, a shutdown that cannot end | any argument; project core missing or another major | — |
+| `start` | clean shutdown | boot failure, a start or a shutdown that cannot end, shutdown deadline, fatal error | any argument; project core missing or another major | — |
 | `check` | nothing at or above `--fail-on` | a problem at or above `--fail-on`, `deps/host-outdated` | could not run | — |
 | `explain` | graph printed | — | bad arguments, unknown pipeline or event, could not run | — |
 | `manifest` | printed | — | could not run | — |

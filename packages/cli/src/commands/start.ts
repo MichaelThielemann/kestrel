@@ -111,11 +111,11 @@ function installShutdown(core: ProjectCore, watch: () => void) {
   const startAbandoned = () => {
     core.consoleLogger.error("kestrel did not finish starting and nothing is left that could finish it", {
       reason: "startup-abandoned",
-      signal: received,
-      hint: "the config, a module file, a module's setup or a trigger waits for a promise that never settles; make it settle, or give its call a timeout",
+      hint: "the config, a module or pipeline file, a module's setup or a trigger waits for a promise that never settles; make it settle, or give its call a timeout",
     });
     process.exit(1);
   };
+  process.once("beforeExit", startAbandoned);
   const stop = (instance: Kestrel, signal: NodeJS.Signals) => {
     watch();
     core.consoleLogger.info("kestrel stopping", { signal });
@@ -131,15 +131,11 @@ function installShutdown(core: ProjectCore, watch: () => void) {
     );
   };
   const receive = (signal: NodeJS.Signals) => () => {
-    const first = received === undefined;
     received ??= signal;
     if (process.pid === 1) process.once(signal, () => process.exit(128 + constants.signals[signal]));
     if (kestrel !== undefined) stop(kestrel, signal);
     else if (failed) core.consoleLogger.info("kestrel stopping", { signal });
-    else {
-      core.consoleLogger.info("kestrel stops once the start-up has ended", { signal });
-      if (first) process.once("beforeExit", startAbandoned);
-    }
+    else core.consoleLogger.info("kestrel stops once the start-up has ended", { signal });
   };
   process.once("SIGINT", receive("SIGINT"));
   process.once("SIGTERM", receive("SIGTERM"));

@@ -531,18 +531,29 @@ describe("kestrel start when start() fails after the boot", { timeout: 180_000 }
   });
 });
 
-describe("kestrel start and a boot that never ends after a signal", { timeout: 180_000 }, () => {
-  it("names the cause and the fix and exits with 1 when nothing is left that could finish it", async () => {
+describe("kestrel start and a boot that never ends", { timeout: 180_000 }, () => {
+  const abandoned = (stderr: string) =>
+    errorLine(stderr, "kestrel did not finish starting and nothing is left that could finish it");
+  const named = { reason: "startup-abandoned", hint: expect.stringContaining("setup") as unknown };
+
+  for (const [waiting, options] of [
+    ["a module's setup", { setup: "await new Promise(() => {});" }],
+    ["a module file that is loaded", { load: "await new Promise(() => {});" }],
+  ] as const) {
+    it(`names the cause and the fix and exits with 1 when ${waiting} waits for what never happens`, async () => {
+      const dir = slowTeardownCopy("", options);
+      const result = await startAndStop([], { cwd: dir, marker: "no signal is sent", timeoutMs: 20_000 });
+      expect(result.timedOut).toBe(false);
+      expect(abandoned(result.stderr)).toMatchObject(named);
+      expect(result.code).toBe(1);
+    });
+  }
+
+  it("does the same after a signal", async () => {
     const dir = slowTeardownCopy("", { setup: `${pausing("setup")}\n    await new Promise(() => {});` });
     const result = await startAndStop([], { cwd: dir, marker: "setup began", timeoutMs: 20_000 });
     expect(result.timedOut).toBe(false);
-    expect(
-      errorLine(result.stderr, "kestrel did not finish starting and nothing is left that could finish it"),
-    ).toMatchObject({
-      reason: "startup-abandoned",
-      signal: "SIGTERM",
-      hint: expect.stringContaining("setup") as unknown,
-    });
+    expect(abandoned(result.stderr)).toMatchObject(named);
     expect(result.code).toBe(1);
   });
 });
