@@ -364,7 +364,9 @@ current directory, then boots and starts the triggers and logs `kestrel started`
 resolve their relative paths (a SQLite `file`, a blob store `root`) against the current directory
 too, so run it from the project root; a systemd unit sets `WorkingDirectory=`. `SIGINT`/`SIGTERM`
 run the shutdown; it exits 0 once drained and 1 when the deadline is hit or the shutdown fails, and
-logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. A shutdown that waits for something that
+logs `unhandledRejection`/`uncaughtException` before stopping with exit 1. A signal that arrives before
+`kestrel started` takes effect once the step under way has returned: no module's setup is cut off, nothing further is
+started, and what was set up is torn down. A shutdown that waits for something that
 never happens, with nothing left that could finish it, ends with exit 1 and `reason` `shutdown-abandoned`. After an
 unhandled error the shutdown is also limited in time: the drain deadline in force (5 seconds, or `shutdownTimeoutMs`
 when a signal had started the shutdown) plus 30 minutes for the teardown, then exit 1 with `shutdown-hung`. The teardown

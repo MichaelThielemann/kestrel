@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { findPackageJSON } from "node:module";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import { importProjectCore, type ProjectCore } from "../projectCore.ts";
 
@@ -86,13 +87,13 @@ function installFatalHandlers(core: ProjectCore, kestrel: Kestrel, signalled: ()
   process.on("uncaughtException", fatal("uncaughtException"));
 }
 
-function installShutdown(core: ProjectCore, kestrel: Kestrel, watch: () => void): () => boolean {
-  let signalled = false;
-  const shutdown = (signal: string) => () => {
-    signalled = true;
+function installShutdown(core: ProjectCore, watch: () => void) {
+  let kestrel: Kestrel | undefined;
+  let received: NodeJS.Signals | undefined;
+  const stop = (instance: Kestrel, signal: NodeJS.Signals) => {
     watch();
     core.consoleLogger.info("kestrel stopping", { signal });
-    void kestrel.stop().then(
+    void instance.stop().then(
       ({ drained }) => {
         if (!drained)
           core.consoleLogger.error("shutdown deadline hit with runs or connections still open, closing anyway", {
@@ -107,9 +108,21 @@ function installShutdown(core: ProjectCore, kestrel: Kestrel, watch: () => void)
       },
     );
   };
-  process.once("SIGINT", shutdown("SIGINT"));
-  process.once("SIGTERM", shutdown("SIGTERM"));
-  return () => signalled;
+  const receive = (signal: NodeJS.Signals) => () => {
+    received ??= signal;
+    if (process.pid === 1) process.once(signal, () => process.exit(128 + constants.signals[signal]));
+    if (kestrel !== undefined) stop(kestrel, signal);
+    else core.consoleLogger.info("kestrel stops once the start-up has ended", { signal });
+  };
+  process.once("SIGINT", receive("SIGINT"));
+  process.once("SIGTERM", receive("SIGTERM"));
+  return {
+    signalled: () => received !== undefined,
+    booted(instance: Kestrel): void {
+      kestrel = instance;
+      if (received !== undefined) stop(instance, received);
+    },
+  };
 }
 
 /** `kestrel start`: boots the project in the process cwd with its own core and starts the triggers. */
@@ -127,10 +140,16 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     return 2;
   }
   const core = resolved.core;
+  const watch = endWhenAbandoned(core);
+  const shutdown = installShutdown(core, watch);
   try {
     const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
     const modules = await core.loadModules(root, config);
     const pipelines = await core.loadPipelines(root, config.pipelinesDir ?? "./pipelines");
+    if (shutdown.signalled()) {
+      core.consoleLogger.info("kestrel stopped before the boot, nothing was set up");
+      process.exit(0);
+    }
     const kestrel = await core.boot({
       config,
       modules,
@@ -140,10 +159,11 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
       localStart: core.localStartRequested?.() === true,
     });
     core.writeBootReport?.(kestrel);
-    await kestrel.start();
-    const watch = endWhenAbandoned(core);
-    const signalled = installShutdown(core, kestrel, watch);
-    installFatalHandlers(core, kestrel, signalled, watch);
+    if (!shutdown.signalled()) await kestrel.start();
+    installFatalHandlers(core, kestrel, shutdown.signalled, watch);
+    const stopping = shutdown.signalled();
+    shutdown.booted(kestrel);
+    if (stopping) return undefined;
     core.consoleLogger.info("kestrel started", {
       modules: config.modules.length,
       pipelines: kestrel.pipelines.size,

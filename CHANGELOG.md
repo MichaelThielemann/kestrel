@@ -2882,6 +2882,12 @@ section and later are checked against the rule reference.
   atomic group, which keeps the earlier plan when anything fails and leaves one plan. The boot warns of a pipeline that
   runs it outside one (`schedule-outside-atomic-group`); write the step as
   `{ atomic: ["workflow.schedule:<collection>?transition=<name>"] }`.
+- `cli`: a `SIGINT` or `SIGTERM` while `kestrel start` was still booting ended the process at once, without tearing any
+  module down, so what the start had written, such as migrations, did not reach the replica and was lost on a disk that
+  does not survive the process. The signal now takes effect once the step under way has returned: nothing further is
+  started, and the modules are torn down. As process 1 of a container such a signal was ignored until the process was
+  killed, and so was a second signal of the same kind at any time, which now ends it with exit code 128 plus the signal's
+  number. Affected: up to 6.1.0.
 - `core`: a `shutdownTimeoutMs`, or a `stop({ timeoutMs })`, above 2147483647 no longer gives the drain up at once: it
   counts as 2147483647, the longest a timer of Node can wait. Affected: up to 6.1.0.
 - `events-queue`: a run of the worker that does not end no longer keeps the shutdown from finishing. The teardown waited

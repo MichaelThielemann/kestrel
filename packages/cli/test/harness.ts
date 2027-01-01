@@ -134,6 +134,7 @@ export function startAndStop(
     nodeArgs?: readonly string[];
     entry?: string;
     marker?: string;
+    signal?: NodeJS.Signals;
     timeoutMs?: number;
     then?: { marker: string; signal: NodeJS.Signals };
   },
@@ -157,7 +158,7 @@ export function startAndStop(
       stdout += chunk.toString();
       if (!started && stdout.includes(options.marker ?? "kestrel started")) {
         started = true;
-        child.kill("SIGTERM");
+        child.kill(options.signal ?? "SIGTERM");
       }
       if (!followedUp && options.then !== undefined && stdout.includes(options.then.marker)) {
         followedUp = true;

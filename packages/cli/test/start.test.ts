@@ -31,7 +31,7 @@ function errorLine(stderr: string, message: string): Record<string, unknown> | u
 
 function slowTeardownCopy(
   during = "",
-  options: { setup?: string; shutdownTimeoutMs?: number; hungRun?: boolean } = {},
+  options: { load?: string; setup?: string; shutdownTimeoutMs?: number; hungRun?: boolean } = {},
 ): string {
   const dir = minimalCopy();
   removeDir(join(dir, "pipelines"));
@@ -39,6 +39,7 @@ function slowTeardownCopy(
     join(dir, "slow.ts"),
     `import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { z } from ${JSON.stringify(import.meta.resolve("zod"))};
+${options.load ?? ""}
 export default defineModule({
   name: "slow/teardown",
   provides: [],
@@ -347,5 +348,103 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     const result = await runCli(["start", "--port", "1"], { cwd: dir });
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("start takes no options");
+  });
+});
+
+function slowListen(dir: string): string[] {
+  const hook = join(dir, "slow-listen.mjs");
+  writeFileSync(
+    hook,
+    `import net from "node:net";
+const listen = net.Server.prototype.listen;
+net.Server.prototype.listen = function (...args) {
+  process.stdout.write("listen requested\\n");
+  setTimeout(() => listen.apply(this, args), 500);
+  return this;
+};
+`,
+  );
+  return ["--import", pathToFileURL(hook).href];
+}
+
+const pausing = (what: string) => `process.stdout.write("${what} began\\n");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    process.stdout.write("${what} ended\\n");`;
+
+describe("kestrel start and a signal while it is starting", { timeout: 180_000 }, () => {
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    it(`lets a module's setup end after ${signal}, starts nothing and tears the modules down`, async () => {
+      const dir = slowTeardownCopy("", { setup: pausing("setup") });
+      const result = await startAndStop([], { cwd: dir, marker: "setup began", signal, timeoutMs: 20_000 });
+      expect(result.stdout).toContain("setup ended");
+      expect(result.stdout).toContain("teardown ended");
+      expect(result.stdout).not.toContain("http listening");
+      expect(result.stdout).not.toContain("kestrel started");
+      expect(result.code).toBe(0);
+    });
+  }
+
+  it("lets start() end after a signal, then closes the server and tears the modules down", async () => {
+    const dir = slowTeardownCopy();
+    const result = await startAndStop([], {
+      cwd: dir,
+      nodeArgs: slowListen(dir),
+      marker: "listen requested",
+      timeoutMs: 20_000,
+    });
+    expect(result.stdout).toContain("http listening");
+    expect(result.stdout).toContain("teardown ended");
+    expect(result.stdout).not.toContain("kestrel started");
+    expect(result.code).toBe(0);
+  });
+
+  it("boots nothing when the signal arrives while the project loads", async () => {
+    const dir = slowTeardownCopy("", { load: pausing("loading"), setup: 'process.stdout.write("setup began\\n");' });
+    const result = await startAndStop([], { cwd: dir, marker: "loading began", timeoutMs: 20_000 });
+    expect(result.stdout).toContain("loading ended");
+    expect(result.stdout).not.toContain("setup began");
+    expect(result.code).toBe(0);
+  });
+
+  it("reports a boot that fails after the signal as a failed boot", async () => {
+    const dir = slowTeardownCopy("", { setup: `${pausing("setup")}\n    throw new Error("no database");` });
+    const result = await startAndStop([], { cwd: dir, marker: "setup began", timeoutMs: 20_000 });
+    expect(errorLine(result.stderr, "boot failed")).toMatchObject({ module: "slow/teardown" });
+    expect(result.code).toBe(1);
+  });
+
+  it("ends itself on the same signal sent twice as process 1, which the system does not end for it", async () => {
+    const dir = slowTeardownCopy("", {
+      setup:
+        'setInterval(() => {}, 1_000);\n    process.stdout.write("setup began\\n");\n    await new Promise(() => {});',
+    });
+    const hook = join(dir, "process-one.mjs");
+    writeFileSync(hook, 'Object.defineProperty(process, "pid", { value: 1 });\n');
+    const result = await startAndStop([], {
+      cwd: dir,
+      nodeArgs: ["--import", pathToFileURL(hook).href],
+      marker: "setup began",
+      then: { marker: "kestrel stops once the start-up has ended", signal: "SIGTERM" },
+      timeoutMs: 20_000,
+    });
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(143);
+  });
+
+  it("ends at once on the same signal sent twice while a module is set up", async () => {
+    const dir = slowTeardownCopy("", {
+      setup:
+        'setInterval(() => {}, 1_000);\n    process.stdout.write("setup began\\n");\n    await new Promise(() => {});',
+    });
+    const result = await startAndStop([], {
+      cwd: dir,
+      marker: "setup began",
+      then: { marker: "kestrel stops once the start-up has ended", signal: "SIGTERM" },
+      timeoutMs: 20_000,
+    });
+    expect(result.stdout).toContain("kestrel stops once the start-up has ended");
+    expect(result.timedOut).toBe(false);
+    expect(result.stdout).not.toContain("teardown began");
+    expect(result.code).not.toBe(0);
   });
 });
