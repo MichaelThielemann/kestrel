@@ -1,6 +1,6 @@
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import type { Point, ReplicaListing } from "./impl.ts";
+import type { Point, ReplicaListing } from "./listing.ts";
 
 /** How long, in milliseconds, a listing of the replica answers `points()` while the instance writes no snapshot or segment. */
 export const LISTING_REUSE_MS = 5 * 60_000;

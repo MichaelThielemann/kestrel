@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isErr } from "@michaelthielemann/kestrel/result";
-import { listReplica } from "./impl.ts";
+import { listReplica } from "./listing.ts";
 import {
   FRAME_HEADER_SIZE,
   FrameScanner,

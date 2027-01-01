@@ -1,7 +1,7 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
-import { snapshotTime, type ReplicaListing } from "./impl.ts";
+import { snapshotTime, type ReplicaListing } from "./listing.ts";
 import { readMarker, timeOrNull } from "./markers.ts";
 import type { SupersededGenerationNote } from "./noteCodes.ts";
 

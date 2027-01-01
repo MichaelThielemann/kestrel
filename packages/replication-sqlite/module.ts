@@ -31,23 +31,20 @@ import {
   createReplicationSqlite,
   listReplica,
   listSealedReplica,
-  markerKey,
   namedByTimeAlone,
   readOrigin,
   restoreFromBlobs,
   signingOf,
   UNSIGNED_RESTORE,
-  unplacedNewerGenerations,
   REPLICATION_NOTE_SCHEMA,
   type Config,
-  type GenerationMarker,
   type ReplicationNote,
   type PlacedRestore,
   type Replication,
-  type ReplicaListing,
   type ReplicationOptions,
 } from "./impl.ts";
 import { bootError } from "./causes.ts";
+import { confirmedUnplaced } from "./unplaced.ts";
 import { NEWER_GENERATION_SCHEMA } from "./newerGeneration.ts";
 import { createLocalReplication } from "./localStart.ts";
 import { checkSkippedRestore, unacknowledgedRestore, unusedReplicaNote } from "./restoreFreshness.ts";
@@ -252,26 +249,6 @@ const emptyStartNote = (prefix: string): string =>
 function placedWithoutSnapshotError(file: string, prefix: string, generations: readonly string[]): string {
   const generation = generations.at(-1) ?? "";
   return `replication/sqlite: refusing to restore ${file} from the replica: repeated listings show origin.json in generation ${generation} under ${prefix}gen/, but no snapshot.db in it, and it sorts after the newest generation with a snapshot. The blobstore lists new keys late, or the placement wrote origin.json before its snapshot and did not finish. Start again once the listing shows ${prefix}gen/${generation}/snapshot.db; if the placement did not finish, move ${prefix}gen/${generation}/ out of ${prefix}gen/.`;
-}
-
-async function readsBack(blobs: Blobstore, key: string): Promise<boolean> {
-  const blob = await blobs.get(key);
-  if (isErr(blob)) throw bootError(blob.error);
-  return blob.value !== null;
-}
-
-async function confirmedUnplaced(
-  blobs: Blobstore,
-  prefix: string,
-  listing: ReplicaListing,
-): Promise<ReturnType<typeof unplacedNewerGenerations>> {
-  const unplaced = unplacedNewerGenerations(listing);
-  if (unplaced.generations.length === 0) return unplaced;
-  for (const generation of unplaced.generations) {
-    if (await readsBack(blobs, markerKey(prefix, generation, "origin")))
-      listing.markers.set(generation, (listing.markers.get(generation) ?? new Set<GenerationMarker>()).add("origin"));
-  }
-  return unplacedNewerGenerations(listing);
 }
 
 async function restoreMissingFile(

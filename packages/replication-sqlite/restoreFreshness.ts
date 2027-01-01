@@ -11,7 +11,8 @@ import { isKestrelError, type KestrelError } from "@michaelthielemann/kestrel/er
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { asFailure, bootError } from "./causes.ts";
-import { listReplica, type Config, type PlacedRestore } from "./impl.ts";
+import type { Config, PlacedRestore } from "./impl.ts";
+import { listReplica } from "./listing.ts";
 import { newestGeneration } from "./newerGeneration.ts";
 import type { ReplicaUncheckedNote, ReplicaUnusedNote } from "./noteCodes.ts";
 

@@ -1,5 +1,6 @@
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { namedByTimeAlone, snapshotTime, type GenerationMarker, type Point, type ReplicaListing } from "./impl.ts";
+import { namedByTimeAlone, snapshotTime, type Point, type ReplicaListing } from "./listing.ts";
+import type { GenerationMarker } from "./markers.ts";
 import type { PlainNote } from "./noteCodes.ts";
 import type { Superseded } from "./supersedes.ts";
 

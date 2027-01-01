@@ -2,7 +2,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { customFailure, failure, STATUS_OF, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
-import type { Point } from "./impl.ts";
+import type { Point } from "./listing.ts";
 
 /** The size a WAL segment is cut at, and the size a read reserves for a segment whose listing shows none. */
 export const SEGMENT_TARGET_BYTES = 4 * 1024 * 1024;

@@ -1,4 +1,4 @@
-import { snapshotTime, type Point } from "./impl.ts";
+import { snapshotTime, type Point } from "./listing.ts";
 
 const seqOf = (point: Point): number => Number(/\/wal\/\d+-(\d+)-[0-9TZ]+\.wal$/.exec(point.key)?.[1] ?? Number.NaN);
 

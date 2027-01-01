@@ -1,5 +1,5 @@
 import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/errors";
-import { namedByTimeAlone, snapshotTime, type Point, type ReplicaListing } from "./impl.ts";
+import { namedByTimeAlone, snapshotTime, type Point, type ReplicaListing } from "./listing.ts";
 import type { LatestListing } from "./listingCache.ts";
 import type { OtherWriters } from "./otherWriters.ts";
 
