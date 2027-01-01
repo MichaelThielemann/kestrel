@@ -354,6 +354,23 @@ describe("site/default: a process that computed the paths before another one beg
     30_000,
   );
 
+  it("lets a running process save again once the start of another one has finished the rebuild", async () => {
+    const post = await seeded();
+    const own = await up(await starting(MOUNTED));
+    const dead = gate();
+    await starting(TOP_LEVEL, standingBefore(COUNTED, dead));
+    await dead.reached;
+    expect(await saveIn(own, "posts", async () => post)).toMatchObject({
+      code: "TRANSIENT",
+      details: { reason: "site-paths-building" },
+    });
+    const started = await up(await starting(MOUNTED));
+    expect(await saveIn(own, "posts", async () => post)).toBeNull();
+    expect(own.paths.pathsOf("posts", post, "reachable").de).toBe("/blog/p");
+    await expectComplete(own);
+    await expectComplete(started);
+  }, 20_000);
+
   it("says at the next starts why they compare every path, and that they only compare", async () => {
     await seeded();
     const dead = gate();

@@ -360,6 +360,10 @@ beside the requests:
 - at every start in the 7 days after it. `site.resumePaths` removes the note after them, so without its cron every start compares all
   paths for good.
 
+Such a comparison refuses no requests for pages, but at its end it holds the row `build` for a moment, while it computes the paths of the entries
+saved since it began. Saves of routed entries can be refused with 503 and `site-paths-building` in any process then, longer the more
+entries there are and the more are saved meanwhile; the same save succeeds shortly after.
+
 The log says why all paths are compared, and names the paths that were corrected. One case remains: a process that stands still for longer than
 those 100 s, writes its part after that comparison and then ends, or had been running before with other routes. Its addresses stay until the next
 start; a pipeline with `site.planRebuild` and `site.applyRebuild` in a process with the stored routes corrects them at once.
