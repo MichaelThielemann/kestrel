@@ -8,8 +8,9 @@ its title, is as absent afterwards as before. With a provider of `content@1` alo
 `content.update`, so it counts as a save of each locale it changes. A migration is recorded in the ledger
 (`content_migrations`) only after it succeeds; a failing migration leaves the documents it already
 rewrote as they are (no transactions across documents) and names the migration, the document and
-the locale in its error. The next run applies that migration again to every document, so `up` must
-be idempotent: on a document it already rewrote it returns `null` or the same document
+the locale in its error. The next run in the same process leaves the documents alone that it rewrote and nobody saved since.
+After a restart it applies that migration again to every document, and a field the locales share goes through `up` once per
+locale, so `up` must be idempotent: on a document it already rewrote it returns `null` or the same document
 (`renameBlock` and `renameProp` are). No per-document events; a successful non-dry `apply()` that ran at least
 one migration emits exactly one `migrations.applied` with the applied ids and total changed
 document count.
@@ -33,10 +34,21 @@ with `false` is not judged, and neither is one without an entry: `false` says th
 `content-default` refuses by itself (`rejectNullRequired`) is refused either way. A `null` in a required text is an empty
 text, which it does not refuse, so without `liveWhen` a migration that empties one goes through.
 Boot fails for a collection, field or option the model does not have.
+
+**Saves during a run.** A document may be saved while a run is at it, by a request of the same process or by a second
+process with `allowConcurrentProcesses: true`. With a `content-locales@1` provider the run writes a document only in the version it
+read. When it was saved in between, the save stays, the run reads the document again and applies `up` to what is stored now. The
+fifth time this happens to one document the migration fails with `MIGRATION_FAILED` and `details.reason: "document-changing"`, and the last
+save stays: apply the migrations again while nothing else saves that document. A document that is deleted meanwhile is left
+out; a translation that is added before the run leaves its document, and a document that is created or brought back from
+the trash before the run ends, are migrated too. What is stored in the old shape after that stays in it, so stop a process that runs
+an earlier release before the migration starts. With a provider of `content@1` alone a save between the read and the
+write is lost, since `content.update` takes no version: let nobody save during a run.
+
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
 changes without writing), `migrations.upgrade:<collection>`. The first two write `result` and read nothing. `apply` answers `CONFLICT` (409)
 while another `apply()` is already running, `MIGRATION_FAILED` (500) with the failing migration's
-own message and `details: { migration, document, locale?, problems? }`, and `TRANSIENT` (503,
+own message and `details: { migration, document, locale?, reason?, problems? }`, and `TRANSIENT` (503,
 retryable) when the ledger or `content@1` fails transiently; `list` answers `TRANSIENT` only.
 A dry run checks every write with `content.validate(collection, patch, "update")` in the locale of its pass and
 fails as the real run would, but each migration sees the stored documents, not the result of an earlier pending one,

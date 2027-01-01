@@ -2818,6 +2818,12 @@ section and later are checked against the rule reference.
   when documents were deleted during the last run. When old audit entries were removed while a user was anonymised, call
   `POST /admin/users/:id/audit/anonymize` for that user again. The media list with a search or with subfolders orders
   items with the same value by their `id`.
+- `migrations-default`: a run keeps what is saved in a document between its read and its write, by a request of the same process
+  or by a second process with `allowConcurrentProcesses: true`, and migrates it. It wrote over the save although that was
+  answered with 200; where versions are recorded, the text is still in the history. A document that is saved five times while
+  it is migrated fails the migration with `details.reason: "document-changing"`. A document deleted during the run no longer
+  fails it, and one created during it is migrated. A run repeated in the same process after a failure leaves the documents
+  alone that it had rewritten, and a start that fails on a migration names the fix where there is one. Affected: up to 6.1.0.
 - `transfer-default`: an export no longer lacks entries without a word when others are created, moved or deleted while it
   reads them, or a language of an entry created or deleted between the reads of two languages. The export reads a collection,
   the media or the users again until it has read every entry that was there from the start. After five rounds in which it could not it

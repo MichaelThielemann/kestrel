@@ -47,6 +47,7 @@
     "@michaelthielemann/kestrel": "workspace:*",
     "@michaelthielemann/kestrel-contracts": "workspace:*",
     "@michaelthielemann/kestrel-content-default": "workspace:*",
+    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "vitest": "^5.1.2"
   },
   "repository": {
