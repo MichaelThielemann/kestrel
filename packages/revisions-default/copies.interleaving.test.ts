@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 import { createPersistenceSqlite } from "../persistence-sqlite/impl.ts";
@@ -28,6 +29,7 @@ describe("revisions/default: an account deleted while another process saves into
         actorId,
         expectedUpdatedAt,
         documentUpdatedAt: 50,
+        documentStillThere: async () => ok(true),
         headRevisionId: null,
         trackEditors: true,
       });
