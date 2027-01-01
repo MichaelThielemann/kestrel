@@ -22,7 +22,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/contracts/src/helpers/shape-migrations.ts": 635,
   "packages/contracts/src/testing/fakePersistence.ts": 663,
   "packages/contracts/src/testing/inputFields.ts": 644,
-  "packages/core/src/boot.ts": 1073,
+  "packages/core/src/boot.ts": 967,
   "packages/core/src/runner.ts": 710,
   "packages/core/src/schema.ts": 623,
   "packages/core/src/triggers/http.ts": 913,

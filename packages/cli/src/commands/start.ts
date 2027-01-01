@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { importProjectCore, type ProjectCore } from "../projectCore.ts";
 
 const FATAL_TIMEOUT_MS = 5_000;
+const FATAL_EXIT_MS = 5 * 60_000;
 const FATAL_HANDLERS = Symbol.for("kestrel.fatalHandlers");
 
 type Kestrel = Awaited<ReturnType<ProjectCore["boot"]>>;
@@ -51,6 +52,14 @@ function installFatalHandlers(core: ProjectCore, kestrel: Kestrel): void {
     core.consoleLogger.error(event, thrownData(core, thrown));
     process.exitCode = 1;
     const exit = () => process.exit(1);
+    setTimeout(() => {
+      core.consoleLogger.error("shutdown after an unhandled error did not end, ending the process", {
+        reason: "shutdown-hung",
+        seconds: FATAL_EXIT_MS / 1000,
+        hint: "a module's teardown does not settle, see the error logged before; fix it, and check that the last changes reached the replica",
+      });
+      exit();
+    }, FATAL_EXIT_MS).unref();
     void kestrel.stop({ timeoutMs: FATAL_TIMEOUT_MS }).then(exit, exit);
   };
   process.on("unhandledRejection", fatal("unhandledRejection"));

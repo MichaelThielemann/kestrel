@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { CLI_DIR, copyProject, loadTrace, MINIMAL, onPort, removeDir, runCli, startAndStop } from "./harness.ts";
@@ -88,6 +89,28 @@ describe("kestrel start and a second reason to end while it stops", { timeout: 1
     expect(errorLine(result.stderr, "uncaughtException")).toMatchObject({ error: "late failure" });
     expect(result.stdout).toContain("teardown ended");
     expect(result.code).toBe(1);
+  });
+
+  it("ends with exit 1 when a teardown never settles after an error nobody handled", async () => {
+    const dir = slowTeardownCopy(`setInterval(() => {}, 1_000);
+    setTimeout(() => { throw new Error("late failure"); }, 10);
+    await new Promise(() => {});`);
+    const shortened = join(dir, "short-waits.mjs");
+    writeFileSync(
+      shortened,
+      "const wait = globalThis.setTimeout;\nglobalThis.setTimeout = (run, ms, ...args) => wait(run, ms >= 60_000 ? 500 : ms, ...args);\n",
+    );
+    const result = await startAndStop([], {
+      cwd: dir,
+      nodeArgs: ["--import", pathToFileURL(shortened).href],
+      timeoutMs: 20_000,
+    });
+    expect(result.started, result.stderr).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(1);
+    expect(errorLine(result.stderr, "shutdown after an unhandled error did not end, ending the process")).toMatchObject(
+      { reason: "shutdown-hung", seconds: 300 },
+    );
   });
 });
 

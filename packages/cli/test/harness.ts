@@ -137,7 +137,7 @@ export function startAndStop(
     timeoutMs?: number;
     then?: { marker: string; signal: NodeJS.Signals };
   },
-): Promise<RunResult & { started: boolean }> {
+): Promise<RunResult & { started: boolean; timedOut: boolean }> {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
@@ -148,7 +148,11 @@ export function startAndStop(
     let stderr = "";
     let started = false;
     let followedUp = false;
-    const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 120_000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, options.timeoutMs ?? 120_000);
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
       if (!started && stdout.includes(options.marker ?? "kestrel started")) {
@@ -165,7 +169,7 @@ export function startAndStop(
     });
     child.on("exit", (code) => {
       clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr, started });
+      resolve({ code: code ?? 1, stdout, stderr, started, timedOut });
     });
   });
 }

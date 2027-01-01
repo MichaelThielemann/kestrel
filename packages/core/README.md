@@ -139,8 +139,11 @@ while `stop()` is draining are accepted as before. The deadline is `stop({ timeo
 or the top-level config `shutdownTimeoutMs` (default 30000); the returned `{ drained }` says whether
 everything finished inside it. The instance shuts down once: every further call, also one after a failed shutdown,
 waits for the same teardown and gets the same result or error, with the deadline of the first call. A call while
-`start()` is still opening the listener waits for it and then closes it. The `kestrel` binary wires SIGINT/SIGTERM to
+`start()` is still opening the listener waits for it and then closes it. Once `stop()` was called, `start()` rejects
+with `start-after-stop`. A module must not await `stop()` from its own `quiesce` or `teardown`, which the shutdown
+waits for. The `kestrel` binary wires SIGINT/SIGTERM to
 `stop()` (exit 1 when the deadline is hit) and logs `unhandledRejection`/`uncaughtException` before stopping and exiting
 1, also when the error is thrown while it already stops. The same signal sent twice ends the process at once, without
-waiting for the teardown; the other one of the two waits for it. A log line that
+waiting for the teardown; the other one of the two waits for it. After an unhandled error it waits five minutes at most
+for the teardown and then ends with exit 1. A log line that
 cannot be written raises neither: `consoleLogger` gives stdout and stderr an `error` listener unless they have one.

@@ -555,7 +555,7 @@ code it does not recognize rather than assume this list is complete.
 | Schema keywords | `unsupported-schema-keyword` |
 | Attach | `attach-failed` |
 | Local start (`boot({ localStart: true })`) | `settle-failed`: the work a module goes on with beside the running server failed on the copy of the data; the reason names the cause. `table-named-twice`: a module names a table as the result of that work that another one names as well, or that it names as instance state itself |
-| Start (`start()`, not `boot()`) | `listen-failed`: the HTTP server cannot open `http.host` and `http.port`; the reason names the address, the cause and the setting |
+| Start (`start()`, not `boot()`) | `listen-failed`: the HTTP server cannot open `http.host` and `http.port`; the reason names the address, the cause and the setting. `start-after-stop`: `stop()` was called on the instance before; `boot()` a new one |
 | Loading (`loadConfig`/`loadModule`/`loadPipelineFile`) | `load-failed`, `no-default-export`, `not-a-module`, `not-a-pipeline`, `module-unresolved`, `config-not-object`, `pipelines-not-directory` |
 
 `boot()` and `checkBoot()` take `modules` as a record keyed by the `use` of each `config.modules` entry, such as

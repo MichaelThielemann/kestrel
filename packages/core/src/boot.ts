@@ -1,4 +1,3 @@
-import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AtomicScope } from "./atomic.ts";
 import { boundaryCast } from "./cast.ts";
@@ -26,15 +25,16 @@ import {
 } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { detachAll, type Stopper } from "./detach.ts";
+import { createLifecycle, teardownAll } from "./lifecycle.ts";
 import { moduleStateReader } from "./moduleState.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
-import { errorData, thrownMessage } from "./errorData.ts";
+import { thrownMessage } from "./errorData.ts";
 import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { checkInstanceState, startFacts, type StartFacts } from "./localStart.ts";
-import { consoleLogger, logWarn, type Logger } from "./logger.ts";
+import { consoleLogger, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
 import { StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
 import { findMissingRequired, resolveOutputSchema } from "./schema.ts";
@@ -58,11 +58,10 @@ import {
   type ConfigDefaults,
 } from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
-import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
+import { createCronEntry, type CronEntry } from "./triggers/cron.ts";
 import { isTimeZone } from "./triggers/cronMatch.ts";
 import { createAllowlist } from "./triggers/allowlist.ts";
-import { createHttpServer, parseRoute, routePattern, type Route } from "./triggers/http.ts";
-import { listen } from "./triggers/listen.ts";
+import { parseRoute, routePattern, type Route } from "./triggers/http.ts";
 
 export type { BootProblem } from "./sink.ts";
 export type {
@@ -113,11 +112,13 @@ export interface Kestrel extends Introspection, StartFacts {
   /** What {@link Introspection.usage} answers; always present here. */
   usage: NonNullable<Introspection["usage"]>;
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
+  /** Starts the triggers. Rejects with the code `start-after-stop` once `stop()` was called. */
   start(): Promise<{ http?: AddressInfo }>;
   /**
    * Shuts the instance down, once: every call waits for the same shutdown and gets its outcome, so a caller may end
    * the process when its own call settles. The `timeoutMs` of the first call is the deadline; a later one has no
-   * effect. A call while `start()` is under way waits for it first.
+   * effect. A call while `start()` is under way waits for it first. A module must not await it from its own
+   * `quiesce` or `teardown`, since the shutdown waits for those.
    */
   stop(options?: StopOptions): Promise<StopResult>;
 }
@@ -301,60 +302,6 @@ function registerModuleSteps(
   }
   steps.register(mod.name, stepPrefix(mod.name), stepMap, descriptions, sink);
   return undefined;
-}
-
-function settledWithin(promise: Promise<void>, ms: number): Promise<boolean> {
-  if (ms <= 0) return Promise.resolve(false);
-  return new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => resolve(false), ms);
-    timer.unref();
-    void promise.then(() => {
-      clearTimeout(timer);
-      resolve(true);
-    });
-  });
-}
-
-async function drainConnections(server: Server, closing: Promise<void>, deadline: number): Promise<boolean> {
-  let closed = false;
-  void closing.then(() => {
-    closed = true;
-  });
-  while (!closed && Date.now() < deadline) {
-    server.closeIdleConnections();
-    await settledWithin(closing, Math.min(50, deadline - Date.now()));
-  }
-  return closed;
-}
-
-async function teardownAll(
-  ordered: readonly ModuleDefinition[],
-  instances: ReadonlyMap<ModuleDefinition, unknown>,
-  logger: Logger,
-): Promise<void> {
-  for (const mod of [...ordered].reverse()) {
-    if (!mod.teardown || !instances.has(mod)) continue;
-    try {
-      await mod.teardown(instances.get(mod));
-    } catch (err) {
-      logger.error(`teardown failed for module "${mod.name}"`, { module: mod.name, ...errorData(err) });
-    }
-  }
-}
-
-function quiesceAll(
-  ordered: readonly ModuleDefinition[],
-  instances: ReadonlyMap<ModuleDefinition, unknown>,
-  logger: Logger,
-): void {
-  for (const mod of [...ordered].reverse()) {
-    if (!mod.quiesce || !instances.has(mod)) continue;
-    try {
-      mod.quiesce(instances.get(mod));
-    } catch (err) {
-      logger.error(`quiesce failed for module "${mod.name}"`, { module: mod.name, ...errorData(err) });
-    }
-  }
 }
 
 type SetupSelector = "all" | "none" | ReadonlySet<string>;
@@ -935,7 +882,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
     if (!pipeline) throw new Error(`unknown pipeline "${name}"`);
-    if (torndown) return Promise.resolve(tornDownResult(name, ctxInput, logger));
+    if (lifecycle.tornDown()) return Promise.resolve(tornDownResult(name, ctxInput, logger));
     return runs.track(
       () =>
         runPipeline(pipeline, ctxInput, logger, hub.observer, {
@@ -948,81 +895,21 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   };
   const triggers: Triggers = { http: routes, events, crons };
 
-  let server: Server | undefined;
-  const cronStoppers: Array<() => void> = [];
-  let starting: Promise<unknown> | undefined;
-  let stopping: Promise<StopResult> | undefined;
-  let torndown = false;
-
-  const startTriggers = async (): Promise<{ http?: AddressInfo }> => {
-    const started: { http?: AddressInfo } = {};
-    const background = input.localStart !== true;
-    if (!background)
-      logWarn(
-        logger,
-        "local start: scheduled and event-triggered pipelines are off, and the modules leave stores shared with the deployed app alone, so the database is neither replicated nor backed up",
-        { hint: "unset KESTREL_LOCAL_START when this is the deployed app" },
-      );
-    if (background && events.length > 0 && eventHook?.triggers?.event)
-      stoppers.push({
-        module: eventHook.name,
-        stop: eventHook.triggers.event(instances.get(eventHook), events, run, logger),
-      });
-    if (background && crons.length > 0)
-      cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs, config.cron?.timezone));
-    const http = config.http;
-    if (http !== null) {
-      const listener = createHttpServer(routes, run, logger, {
-        maxBodyBytes: http.maxBodyBytes,
-        maxJsonBodyBytes: http.maxJsonBodyBytes,
-        maxBufferedBodyBytes: http.maxBufferedBodyBytes,
-        multipart: http.multipart,
-        trustProxy: http.trustProxy,
-        proxyHops: http.proxyHops,
-        ...(http.trustedHeader === undefined ? {} : { trustedHeader: http.trustedHeader }),
-        trustedProxies: http.trustedProxies,
-        allow: http.allow,
-        healthPath: http.healthPath,
-        health: introspection.health,
-        inlineTypes: http.inlineTypes,
-        timeouts: http.timeouts,
-        ...(http.corsOrigin === undefined ? {} : { corsOrigin: http.corsOrigin }),
-      });
-      started.http = await listen(listener, http.port, http.host);
-      server = listener;
-      logger.info(`http listening on ${started.http.address}:${started.http.port}`, { routes: routes.length });
-    }
-    return started;
-  };
-
-  const shutDown = async (options: StopOptions): Promise<StopResult> => {
-    quiesceAll(ordered, instances, logger);
-    for (const stop of cronStoppers.splice(0)) stop();
-    const deadline = Date.now() + (options.timeoutMs ?? config.shutdownTimeoutMs);
-    if (starting) await starting.catch(() => {});
-    let httpError: Error | undefined;
-    const s = server;
-    server = undefined;
-    let closing: Promise<void> | undefined;
-    if (s) {
-      closing = new Promise<void>((resolve, reject) => s.close((err) => (err ? reject(err) : resolve()))).catch(
-        (err: unknown) => {
-          httpError = err instanceof Error ? err : new Error(String(err));
-        },
-      );
-    }
-    let drained = await runs.drain(deadline - Date.now());
-    if (s && closing) {
-      drained = (await drainConnections(s, closing, deadline)) && drained;
-      s.closeAllConnections();
-      await closing;
-    }
-    detachAll(stoppers, logger);
-    torndown = true;
-    await teardownAll(ordered, instances, logger);
-    if (httpError) throw httpError;
-    return { drained };
-  };
+  const lifecycle = createLifecycle({
+    config,
+    logger,
+    localStart: input.localStart === true,
+    ordered,
+    instances,
+    stoppers,
+    routes,
+    crons,
+    events,
+    eventHook,
+    health: introspection.health,
+    runs,
+    run,
+  });
 
   const kestrel: Kestrel = {
     config,
@@ -1037,17 +924,8 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     health: introspection.health,
     usage: introspection.usage,
     run,
-    start() {
-      const attempt = startTriggers().finally(() => {
-        if (starting === attempt) starting = undefined;
-      });
-      starting = attempt;
-      return attempt;
-    },
-    stop(options: StopOptions = {}) {
-      stopping ??= shutDown(options);
-      return stopping;
-    },
+    start: lifecycle.start,
+    stop: lifecycle.stop,
   };
   return kestrel;
 }
