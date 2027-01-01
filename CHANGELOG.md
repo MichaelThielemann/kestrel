@@ -2971,6 +2971,12 @@ section and later are checked against the rule reference.
   could stay in the report, and new ones could be stored twice, until the entry was saved again or the index was rebuilt.
   The next call of `links.rebuild` removes what is left of that. Affected: 5.0.0 to 6.1.0 with several processes on one
   database.
+- `revisions-default`: pruning keeps a version that is named or restored while it runs. `revisions.prune` decided on what it
+  had read and deleted by id, so a version named in that moment was gone although a named one is never removed, and one
+  restored in that moment left the restored version without its parent. A run that ended between its writes left versions
+  outside the chain that no later run removed. Each removal now applies only to the state it was decided on, and the next run
+  removes what an interrupted one left; what an earlier release left stays. Affected: 5.7.0 to 6.1.0, mostly with
+  several processes on one database, as during an update without a stop.
 - `references-default`: the index notices what a process with another configuration or release has saved. After an update
   without a stop the earlier process went on storing references by its own rules, and neither the new one nor its next
   start noticed, so a file only a new rule finds counted as unused and could be deleted. Such a process now leaves a note

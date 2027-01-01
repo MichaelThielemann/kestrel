@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type {
@@ -19,12 +20,12 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { areBothEmptyText, deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { COPIES, createCopies, type Copies } from "./copies.ts";
+import { createPruning, type PrunedRow } from "./prune.ts";
+export { keptRevisions, survivingParent } from "./prune.ts";
 export { REVISIONS_REASONS, type RevisionsReason } from "./reasons.ts";
 
 export const ENTRIES = "revisions_entries";
 export const HEADS = "revisions_heads";
-
-const CHUNK = 100;
 
 export interface RevisionsConfig {
   keep: number;
@@ -37,18 +38,15 @@ export interface RevisionsConfig {
   workingCopies: string[];
 }
 
-interface EntryRow extends Document {
+interface EntryRow extends PrunedRow {
   collection: string;
   documentId: string;
   locale: string;
-  parentId: string | null;
   createdAt: number;
   authorId: string | null;
   authorName: string | null;
   kind: string;
-  label: string | null;
   status: string | null;
-  live: boolean;
   bytes: number;
   skipped: boolean;
   snapshot: Record<string, unknown> | null;
@@ -115,41 +113,6 @@ function revisionOf(row: EntryRow): Revision {
   return { ...summaryOf(row), snapshot: row.snapshot };
 }
 
-/**
- * The retention decision for one group, newest first: an index below `keep`, a live or labelled
- * revision, the head, and every revision whose child count is not exactly one — none means a
- * branch tip, several a branch point.
- */
-export function keptRevisions<T extends { id: string; parentId: string | null; live: boolean; label: string | null }>(
-  newestFirst: readonly T[],
-  keep: number,
-  head: string | null,
-): Set<string> {
-  const children = new Map<string, number>();
-  for (const row of newestFirst) {
-    if (row.parentId !== null) children.set(row.parentId, (children.get(row.parentId) ?? 0) + 1);
-  }
-  return new Set(
-    newestFirst
-      .filter(
-        (row, index) =>
-          index < keep || row.live || row.label !== null || row.id === head || (children.get(row.id) ?? 0) !== 1,
-      )
-      .map((row) => row.id),
-  );
-}
-
-/** The nearest ancestor that survives pruning, so a removed revision never orphans its children. */
-export function survivingParent(
-  parentId: string | null,
-  kept: ReadonlySet<string>,
-  parents: ReadonlyMap<string, string | null>,
-): string | null {
-  let current = parentId;
-  while (current !== null && !kept.has(current)) current = parents.get(current) ?? null;
-  return current;
-}
-
 export function withoutSize<T extends { bytes: number }>(sized: T): Omit<T, "bytes"> {
   const shown: Omit<T, "bytes"> & { bytes?: number } = { ...sized };
   delete shown.bytes;
@@ -189,6 +152,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       bytes: "number",
       skipped: "boolean",
       snapshot: "json",
+      hold: "string",
     },
     { indexes: [["collection", "documentId", "locale", "createdAt"]] },
   );
@@ -208,30 +172,19 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     return last;
   };
 
-  const groupRows = async (
+  const headRow = (
     collection: string,
     documentId: string,
     locale: string,
-  ): Promise<Result<EntryRow[], RevisionsError>> => {
-    const page = await db.findMany<EntryRow>(
-      ENTRIES,
-      { collection, documentId, locale },
-      { sort: { createdAt: "desc" } },
-    );
-    if (isErr(page)) return err(storageError(page.error));
-    return ok(page.value.items);
-  };
+  ): Promise<Result<{ items: HeadRow[] }, PersistenceError>> =>
+    db.findMany<HeadRow>(HEADS, { collection, documentId, locale }, { sort: { updatedAt: "desc" }, limit: 1 });
 
   const headOf = async (
     collection: string,
     documentId: string,
     locale: string,
   ): Promise<Result<string | null, RevisionsError>> => {
-    const rows = await db.findMany<HeadRow>(
-      HEADS,
-      { collection, documentId, locale },
-      { sort: { updatedAt: "desc" }, limit: 1 },
-    );
+    const rows = await headRow(collection, documentId, locale);
     if (isErr(rows)) return err(storageError(rows.error));
     return ok(rows.value.items[0]?.revisionId ?? null);
   };
@@ -261,38 +214,61 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     return ok();
   };
 
-  const deleteIds = async (ids: readonly string[]): Promise<Result<number, RevisionsError>> => {
-    let removed = 0;
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const gone = await db.deleteMany(ENTRIES, { id: { in: ids.slice(i, i + CHUNK) } });
-      if (isErr(gone)) return err(storageError(gone.error));
-      removed += gone.value;
-    }
-    return ok(removed);
-  };
+  const pruning = createPruning(db, ENTRIES, config.keep, clock);
 
   const pruneGroup = async (
     collection: string,
     documentId: string,
     locale: string,
   ): Promise<Result<PruneReport, RevisionsError>> => {
-    const rows = await groupRows(collection, documentId, locale);
-    if (isErr(rows)) return rows;
-    const head = await headOf(collection, documentId, locale);
-    if (isErr(head)) return head;
-    const kept = keptRevisions(rows.value, config.keep, head.value);
-    if (kept.size === rows.value.length) return ok({ inspected: rows.value.length, removed: 0 });
-    const parents = new Map(rows.value.map((row) => [row.id, row.parentId]));
-    for (const row of rows.value) {
-      if (!kept.has(row.id)) continue;
-      const parentId = survivingParent(row.parentId, kept, parents);
-      if (parentId === row.parentId) continue;
-      const moved = await db.updateOne<EntryRow>(ENTRIES, row.id, { parentId });
-      if (isErr(moved)) return err(storageError(moved.error));
+    const pruned = await pruning.prune(async () => {
+      const rows = await db.findMany<EntryRow>(
+        ENTRIES,
+        { collection, documentId, locale },
+        { sort: { createdAt: "desc" } },
+      );
+      if (isErr(rows)) return rows;
+      const head = await headRow(collection, documentId, locale);
+      if (isErr(head)) return head;
+      return ok({ rows: rows.value.items, head: head.value.items[0]?.revisionId ?? null });
+    });
+    return isErr(pruned) ? err(storageError(pruned.error)) : pruned;
+  };
+
+  const repeats = (entry: NewRevision, head: EntryRow): boolean =>
+    !head.skipped &&
+    (entry.status ?? null) === head.status &&
+    isSameSnapshot(entry.fields, head.snapshot, deps.keptEmptyTexts?.(entry.collection, entry.locale) ?? []);
+
+  const claimedParent = async (
+    entry: NewRevision,
+    child: string,
+    skipped: boolean,
+  ): Promise<Result<{ parentId: string | null; unchanged: EntryRow | null }, RevisionsError>> => {
+    const { collection, documentId, locale } = entry;
+    for (let missing: string | null = null; ;) {
+      const head = await headOf(collection, documentId, locale);
+      if (isErr(head)) return head;
+      const parentId = entry.parentId === undefined ? head.value : entry.parentId;
+      if (parentId === null) return ok({ parentId, unchanged: null });
+      const parent = await db.findOne<EntryRow>(ENTRIES, { id: parentId, collection, documentId, locale });
+      if (isErr(parent)) return err(storageError(parent.error));
+      if (parent.value !== null) {
+        if (entry.kind === "save" && parentId === head.value && !skipped && repeats(entry, parent.value))
+          return ok({ parentId, unchanged: parent.value });
+        const claimed = await pruning.claim(parentId, child, parent.value);
+        if (isErr(claimed)) return err(storageError(claimed.error));
+        if (claimed.value) return ok({ parentId, unchanged: null });
+      }
+      if (entry.parentId !== undefined || missing === parentId)
+        return err(
+          failure(
+            "NOT_FOUND",
+            `revisions/default: no revision "${parentId}" of ${collection}/${documentId} (${locale})`,
+          ),
+        );
+      missing = parentId;
     }
-    const removed = await deleteIds(rows.value.filter((row) => !kept.has(row.id)).map((row) => row.id));
-    if (isErr(removed)) return removed;
-    return ok({ inspected: rows.value.length, removed: removed.value });
   };
 
   const stored = await createCopies(db, config.maxSnapshotBytes, now);
@@ -320,27 +296,6 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
   return {
     copies,
     async record(entry: NewRevision): Promise<Result<RevisionSummary, RevisionsError>> {
-      const head = await headOf(entry.collection, entry.documentId, entry.locale);
-      if (isErr(head)) return head;
-      const parentId = entry.parentId === undefined ? head.value : entry.parentId;
-      let parentRow: EntryRow | null = null;
-      if (parentId !== null) {
-        const parent = await db.findOne<EntryRow>(ENTRIES, {
-          id: parentId,
-          collection: entry.collection,
-          documentId: entry.documentId,
-          locale: entry.locale,
-        });
-        if (isErr(parent)) return err(storageError(parent.error));
-        if (!parent.value)
-          return err(
-            failure(
-              "NOT_FOUND",
-              `revisions/default: no revision "${parentId}" of ${entry.collection}/${entry.documentId} (${entry.locale})`,
-            ),
-          );
-        parentRow = parent.value;
-      }
       const bytes = Buffer.byteLength(JSON.stringify(entry.fields));
       const skipped = bytes > config.maxSnapshotBytes;
       if (skipped) {
@@ -352,20 +307,16 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
           maxSnapshotBytes: config.maxSnapshotBytes,
         });
       }
-      if (entry.kind === "save" && parentId === head.value && parentRow && !parentRow.skipped && !skipped) {
-        const status = entry.status ?? null;
-        if (
-          status === parentRow.status &&
-          isSameSnapshot(entry.fields, parentRow.snapshot, deps.keptEmptyTexts?.(entry.collection, entry.locale) ?? [])
-        ) {
-          return ok(summaryOf(parentRow));
-        }
-      }
+      const id = randomUUID();
+      const parent = await claimedParent(entry, id, skipped);
+      if (isErr(parent)) return parent;
+      if (parent.value.unchanged !== null) return ok(summaryOf(parent.value.unchanged));
       const created = await db.createOne<EntryRow>(ENTRIES, {
+        id,
         collection: entry.collection,
         documentId: entry.documentId,
         locale: entry.locale,
-        parentId,
+        parentId: parent.value.parentId,
         createdAt: now(),
         authorId: entry.author.id,
         authorName: entry.author.name,
@@ -376,6 +327,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
         bytes,
         skipped,
         snapshot: skipped ? null : entry.fields,
+        hold: null,
       });
       if (isErr(created)) return err(storageError(created.error));
       const headSet = await setHead(entry.collection, entry.documentId, entry.locale, created.value.id);
