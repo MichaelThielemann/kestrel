@@ -80,6 +80,9 @@ import { kestrelHandler } from "../plugins/kestrel";
 export default kestrelHandler;
 ```
 
+A `boot()` that rejects leaves nothing to stop: it tears down the modules it had set up itself. `stop()` limits the
+drain and not the shutdown as a whole, so a host that has to end within a time sets a limit of its own around it.
+
 After this, `/api/login`, `/api/site/*path`, `/api/pages`, … exist exactly as in the table below,
 just with the `/api` prefix. In server code it also works without the handler, directly:
 

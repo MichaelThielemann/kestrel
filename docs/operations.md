@@ -69,6 +69,10 @@ modules down, which is when `replication-sqlite` uploads what is not in the repl
 process killed before the teardown ended has not sealed its replica. See
 [configuration](configuration.md#top-level) for what has to fit into the grace period.
 
+A start that fails after the boot, such as on a port in use, tears the modules down too. With `replication-sqlite`, one
+that had written something, such as a migration, uploads a full snapshot of the database then, so a platform that
+restarts the app in a loop uploads one per try until the cause is fixed.
+
 ## Work a storage failure interrupted
 
 A full disk, a folder without write permission or a refused S3 key ends a call with 503 `TRANSIENT`, `retryable: false`
