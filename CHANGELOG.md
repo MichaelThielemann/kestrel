@@ -2832,7 +2832,8 @@ section and later are checked against the rule reference.
   `lockTtlSeconds` (300 s by default); the entry itself could end as dead with `process ended while the handler ran`. It is
   now a failed attempt of that one event, with an error that names the pipeline and the fix, retried like any other, and the
   same holds for any run that throws. A worker that stops early for another reason hands the events it had not run back at
-  once. Affected: up to 6.1.0.
+  once, also one whose start the database stored without the answer arriving, which counted as an attempt that ended the
+  process. Affected: up to 6.1.0.
 - `validate-jsonschema`, `contracts`: a link or a picture in a text with HTML keeps an address with white space in front of its
   first colon, such as `Prices 2024: List.pdf`. A save removed it without naming it, although it has no scheme and leads
   to a file beside the page. The first white space is now stored as a percent code, `Prices%202024: List.pdf`, which leads

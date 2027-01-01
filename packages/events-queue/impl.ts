@@ -18,15 +18,8 @@ import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
 import { errorData, thrownName, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
-import {
-  ABANDONED,
-  deadEntryOf,
-  PROCESS_ENDED,
-  rowData,
-  storedFailure,
-  type DeadEntry,
-  type StoredFailure,
-} from "./deadLetter.ts";
+import { ABANDONED, deadEntryOf, rowData, storedFailure, type DeadEntry, type StoredFailure } from "./deadLetter.ts";
+import { createClaims, isCoalesceConflict, type Claimed } from "./claims.ts";
 import { requeueDeadExceptLive, runAliveFailure, type RunAliveError } from "./requeue.ts";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
 
@@ -54,7 +47,7 @@ export interface QueueRow extends Document {
   availableAt: number;
   lockedAt: number | null;
   lockedBy: string | null;
-  /** When this claim's run started; `null` while a claimed row has not started. A row whose lock expires with a start counts a failed attempt. */
+  /** When the claim marked its run as started; `null` while a claimed row has not started. A row whose lock expires with a start counts a failed attempt. */
   startedAt: number | null;
   finishedAt: number | null;
   error: string | null;
@@ -147,7 +140,7 @@ export interface EventsQueue {
   /** Moves the `pending` or `running` row `id` to `dead` with its own error; `abandoned: 0` when there is no such row. A run of it that is still going ends without changing the row. */
   abandon(id: string): Promise<Result<{ abandoned: number }, PersistenceError>>;
   purgeDone(): Promise<Result<{ removed: number }, PersistenceError>>;
-  /** Processes one batch of the main lane: fans out unfanned rows, reclaims expired locks of every lane, claims due main-lane rows, runs one pipeline per row, and periodically re-scans for a lane an earlier configuration left rows in. A row whose run throws counts a failed attempt; claimed rows that are not run, however the batch ends, go back to `pending`. Returns how many main-lane rows it handled. */
+  /** Processes one batch of the main lane: fans out unfanned rows, reclaims expired locks of every lane, claims due main-lane rows, runs one pipeline per row, and periodically re-scans for a lane an earlier configuration left rows in. A row whose run throws counts a failed attempt; claimed rows that are not run are handed back to `pending` however the batch ends, and one the store refuses to hand back waits for its lock to expire. Returns how many main-lane rows it handled. */
   tick(): Promise<number>;
   /** Claims and runs one due row of the named lane, first reclaiming that lane's own expired locks; single-flight per lane, the way `tick()` is single-flight for the main lane. */
   tickLane(name: string): Promise<number>;
@@ -186,20 +179,10 @@ export interface QueueDeps {
 
 type Failed = Partial<FailedRun> & Pick<FailedRun, "error">;
 
-interface Claimed {
-  row: QueueRow;
-  heldKey: string | null;
-  ran: boolean;
-}
-
 const DAY_MS = 24 * 3600 * 1000;
 const ACTIVE_STATES = ["pending", "running"] as const;
 const DISCOVERY_PAGE = 200;
 export const DISCOVERY_INTERVAL_MS = 30_000;
-
-function isCoalesceConflict(error: PersistenceError): boolean {
-  return error.code === "CONFLICT" && error.details?.field === "coalesceKey";
-}
 
 export async function createEventsQueue(config: Config, deps: QueueDeps): Promise<EventsQueue> {
   const { db, logger } = deps;
@@ -343,22 +326,19 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     }
   }
 
-  async function markStarted(row: QueueRow): Promise<QueueRow | undefined> {
-    const at = now();
-    const started = await db.updateMany<QueueRow>(
-      QUEUE,
-      { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt },
-      { startedAt: at, lockedAt: at },
-    );
-    if (isErr(started)) {
-      logger.error("events/queue: cannot mark a claimed row as started, it is not run and goes back to pending", {
-        ...rowData(row),
-        ...errorData(started.error),
-      });
-      return undefined;
-    }
-    return started.value === 1 ? { ...row, lockedAt: at, startedAt: at } : undefined;
-  }
+  const claims = createClaims({
+    db,
+    logger,
+    now,
+    instanceId,
+    config,
+    collection: QUEUE,
+    mainLane: MAIN_LANE,
+    claiming: () => delivery !== undefined && !quiesced,
+    running: (id) => inFlight.has(id),
+    contested: (lane) => laneContested.add(lane),
+  });
+  const { markStarted, claim, claimLane, claimForRelay, release } = claims;
 
   async function deliver(
     claimed: Claimed,
@@ -367,7 +347,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     const { row } = claimed;
     inFlight.set(row.id, (inFlight.get(row.id) ?? 0) + 1);
     try {
-      const started = await markStarted(row);
+      const started = await markStarted(claimed);
       if (!started) return { ran: false };
       claimed.ran = true;
       const unwatch = runWatch.watch(started, lane);
@@ -529,85 +509,6 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     return fanned;
   }
 
-  async function reclaimExpiredLocks(scope: Filter): Promise<void> {
-    const at = now();
-    const expired = await db.findMany<QueueRow>(
-      QUEUE,
-      { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } },
-      { sort: { lockedAt: "asc" }, limit: config.batch },
-    );
-    if (isErr(expired))
-      throw new Error("events/queue: cannot list the running rows whose lock has expired", { cause: expired.error });
-    let released = 0;
-    for (const row of expired.value.items) if ((await reclaimExpired(row, at)) === "released") released++;
-    if (released > 0) logger.info("events/queue: reclaimed expired locks", { count: released, ...scope });
-  }
-
-  async function reclaimExpired(row: QueueRow, at: number): Promise<"released" | "counted" | "kept"> {
-    if (typeof row.startedAt === "number" && !inFlight.has(row.id))
-      return (await countAbandonedRun(row, at)) ? "counted" : "kept";
-    return (await reclaimRow(row, {})) ? "released" : "kept";
-  }
-
-  async function reclaimOrphanedRuns(): Promise<void> {
-    let released = 0;
-    let counted = 0;
-    for (;;) {
-      const page = await db.findMany<QueueRow>(
-        QUEUE,
-        { state: "running" },
-        { sort: { lockedAt: "asc" }, limit: config.batch },
-      );
-      if (isErr(page))
-        throw new Error(
-          `events/queue: cannot reclaim the running rows left by an earlier process: ${page.error.message}`,
-          { cause: page.error },
-        );
-      let changed = 0;
-      for (const row of page.value.items) {
-        const outcome = await reclaimExpired(row, now());
-        if (outcome === "released") released++;
-        if (outcome === "counted") counted++;
-        if (outcome !== "kept") changed++;
-      }
-      if (changed === 0) break;
-    }
-    if (released + counted > 0)
-      logger.info("events/queue: reclaimed the running rows an earlier process left, the store being exclusive", {
-        released,
-        counted,
-      });
-  }
-
-  async function reclaimRow(row: QueueRow, patch: Partial<Omit<QueueRow, "id">>): Promise<boolean> {
-    const reclaimed = await db.updateMany<QueueRow>(
-      QUEUE,
-      { id: row.id, state: "running", lockedAt: row.lockedAt },
-      { state: "pending", lockedAt: null, lockedBy: null, startedAt: null, ...patch },
-    );
-    if (isErr(reclaimed))
-      throw new Error(`events/queue: cannot reclaim row ${row.id}, whose lock has expired`, { cause: reclaimed.error });
-    return reclaimed.value === 1;
-  }
-
-  async function countAbandonedRun(row: QueueRow, at: number): Promise<boolean> {
-    const attempts = row.attempts + 1;
-    const fields = { ...rowData(row), attempts, error: PROCESS_ENDED };
-    if (attempts >= config.maxAttempts) {
-      const moved = await reclaimRow(row, { state: "dead", attempts, finishedAt: at, error: PROCESS_ENDED });
-      if (moved) logger.error("events/queue: event moved to dead-letter", fields);
-      return moved;
-    }
-    const backoff = config.backoffSeconds[Math.min(attempts - 1, config.backoffSeconds.length - 1)] ?? 0;
-    const requeued = await reclaimRow(row, { attempts, availableAt: at + backoff * 1000, error: PROCESS_ENDED });
-    if (requeued)
-      logger.error("events/queue: the process ended while the handler ran, will retry", {
-        ...fields,
-        retryInSeconds: backoff,
-      });
-    return requeued;
-  }
-
   async function runDiscoveryIfDue(): Promise<void> {
     if (quiesced) return;
     const at = now();
@@ -625,88 +526,6 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       knownLaneNames.add(name);
       if (running && !laneTimers.has(name)) scheduleLane(generation, name, 0);
     }
-  }
-
-  async function claim(claimed: Claimed[]): Promise<void> {
-    if (!delivery || quiesced) return;
-    const at = now();
-    await reclaimExpiredLocks({});
-    const due = await db.findMany<QueueRow>(
-      QUEUE,
-      { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } },
-      { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch },
-    );
-    if (isErr(due)) throw new Error("events/queue: cannot list the due rows of the main lane", { cause: due.error });
-    for (const row of due.value.items) {
-      if (quiesced) break;
-      const won = await db.updateMany<QueueRow>(
-        QUEUE,
-        { id: row.id, state: "pending" },
-        { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
-      );
-      if (isErr(won) || won.value !== 1) continue;
-      claimed.push({
-        row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
-        heldKey: row.coalesceKey,
-        ran: false,
-      });
-    }
-  }
-
-  async function release(claimed: readonly Claimed[]): Promise<void> {
-    for (const { row, heldKey, ran } of claimed) {
-      if (ran) continue;
-      const scope: Filter = { id: row.id, state: "running", lockedBy: instanceId, lockedAt: row.lockedAt };
-      const back = { state: "pending" as const, lockedAt: null, lockedBy: null, startedAt: null };
-      const kept = (error: unknown) =>
-        logger.error(
-          "events/queue: cannot hand back a claimed row that was not run, it runs again once its lock expires",
-          {
-            ...rowData(row),
-            ...errorData(error),
-          },
-        );
-      try {
-        let released = await db.updateMany<QueueRow>(QUEUE, scope, { ...back, coalesceKey: heldKey });
-        if (isErr(released) && heldKey !== null && isCoalesceConflict(released.error))
-          released = await db.updateMany<QueueRow>(QUEUE, scope, back);
-        if (isErr(released)) kept(released.error);
-      } catch (error) {
-        kept(error);
-      }
-    }
-  }
-
-  async function claimLane(name: string): Promise<Claimed | undefined> {
-    if (!delivery || quiesced) return undefined;
-    const at = now();
-    await reclaimExpiredLocks({ lane: name });
-    const due = await db.findMany<QueueRow>(
-      QUEUE,
-      { state: "pending", lane: name, availableAt: { lte: at } },
-      { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1 },
-    );
-    if (isErr(due)) throw new Error(`events/queue: cannot list the due rows of lane "${name}"`, { cause: due.error });
-    const row = due.value.items[0];
-    if (!row || quiesced) return undefined;
-    const won = await db.updateMany<QueueRow>(
-      QUEUE,
-      { id: row.id, state: "pending" },
-      { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
-    );
-    if (isErr(won)) {
-      logger.error("events/queue: lane claim failed", { lane: name, ...rowData(row), ...errorData(won.error) });
-      return undefined;
-    }
-    if (won.value !== 1) {
-      laneContested.add(name);
-      return undefined;
-    }
-    return {
-      row: { ...row, state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
-      heldKey: row.coalesceKey,
-      ran: false,
-    };
   }
 
   async function clearStaleCoalesceKey(key: string): Promise<boolean> {
@@ -755,15 +574,6 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     } finally {
       await release([claimed]);
     }
-  }
-
-  async function claimForRelay(row: QueueRow, at: number): Promise<boolean> {
-    const won = await db.updateMany<QueueRow>(
-      QUEUE,
-      { id: row.id, state: "pending" },
-      { state: "running", lockedAt: at, lockedBy: instanceId, startedAt: null, coalesceKey: null },
-    );
-    return !isErr(won) && won.value === 1;
   }
 
   function relayEntryOf(row: QueueRow, error: string | undefined, superseded: boolean): RelayEntry {
@@ -939,7 +749,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     laneTimers.set(name, t);
   }
 
-  if (config.exclusiveStore === true) await reclaimOrphanedRuns();
+  if (config.exclusiveStore === true) await claims.reclaimOrphanedRuns();
 
   return {
     async enqueue(name, data) {

@@ -26,7 +26,8 @@ again. A row that was claimed but not started yet, such as the rest of a main-lo
 to `pending` without counting, and so does a row this process is still running when its lock
 expires; that row may then run a second time. A batch that ends early, through a shutdown, a store
 error or anything else thrown, hands the rows it claimed and did not run back to `pending` at once;
-only a row the store also refuses to hand back waits `lockTtlSeconds`. With `exclusiveStore: true` a
+only a row the store also refuses to hand back waits `lockTtlSeconds`, and counts as a failed attempt
+then if the start of its run had already been stored. With `exclusiveStore: true` a
 process starting up does not wait for `lockTtlSeconds`: before its worker starts, it treats every `running` row as a lock that
 expired, counting a started run as a failed attempt and handing a row that had not started back to
 `pending`. Set it only when no other process uses the store, also not for the overlap of a deploy

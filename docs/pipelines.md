@@ -1154,7 +1154,8 @@ programmatic bus subscriber therefore sees only events raised through `events@1`
 example `migrations.applied`), never an event a pipeline step emitted.
 
 A worker in the same process claims due rows every `pollMs` and runs the pipeline named on each
-row. If that run ends with a failure status, that row's attempt failed: it is requeued after
+row. If that run ends with a failure status or throws, or the process has no pipeline of that name (an update removed
+or renamed it, or processes of different releases share the store), that row's attempt failed: it is requeued after
 `backoffSeconds[attempt - 1]`, and after `maxAttempts` it moves to the dead-letter state (managed
 via the admin steps `events.readQueueStatus`, `events.listDead`, `events.retryDead:all|one`,
 `events.listRunning`, `events.abandon`, `events.purgeDone`; each dead-letter entry names its
@@ -1162,7 +1163,7 @@ via the admin steps `events.readQueueStatus`, `events.listDead`, `events.retryDe
 its process ended is picked up again after `lockTtlSeconds`; if its pipeline had started, that run
 counts as a failed attempt with the error `process ended while the handler ran`, so an event that
 ends the process on every run reaches the dead-letter state after `maxAttempts`. A claimed row that
-had not started yet goes back to `pending` without counting. With `exclusiveStore: true`, for a store
+had not started yet goes back to `pending` without counting, at once when the worker ends its batch early. With `exclusiveStore: true`, for a store
 no other process uses, a process reclaims those rows as it starts instead of after `lockTtlSeconds`; a store that
 reports other processes may open it, such as `persistence-sqlite` with `allowConcurrentProcesses: true`, fails the
 boot with it. `events.abandon` moves a `pending` or

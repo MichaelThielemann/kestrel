@@ -162,7 +162,7 @@ describe("events/queue: the request an event goes back to", () => {
     await queue.tick();
     expect(lines).toEqual([
       {
-        message: "events/queue: cannot mark a claimed row as started, it is not run and goes back to pending",
+        message: "events/queue: cannot mark a claimed row as started, it is not run",
         id,
         event: "x",
         pipeline: "p1",

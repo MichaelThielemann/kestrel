@@ -3883,6 +3883,32 @@ describe("events/queue: a run of the worker that ends early", () => {
     expect(delivered).toEqual(["pa", "pb"]);
   });
 
+  it.each([
+    ["rejects", () => Promise.reject(new Error("connection lost"))],
+    ["answers with an error", () => Promise.resolve(err(failure("TRANSIENT", "connection lost")))],
+  ])(
+    "releases a row without an attempt when the write that marked it as started was stored and then %s",
+    async (_how, answer) => {
+      const { db, clock, queue, delivered, states } = await two({ maxAttempts: 1 });
+      const updateMany = db.updateMany.bind(db);
+      let lost = false;
+      vi.spyOn(db, "updateMany").mockImplementation(
+        async <T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>) => {
+          const written = await updateMany<T>(collection, filter, patch);
+          const fields: Record<string, unknown> = patch;
+          if (fields.state === "running") clock.t += 5;
+          if (lost || typeof fields.startedAt !== "number") return written;
+          lost = true;
+          return answer();
+        },
+      );
+      await queue.tick();
+      expect((await states())[0]).toEqual(["pending", 0, null, null, null]);
+      await queue.tick();
+      expect(delivered).toContain("pa");
+    },
+  );
+
   it("releases the rows it has not run when recording an outcome rejects", async () => {
     const { db, queue, delivered, rows } = await two();
     rejectingWrite(db, (_filter, patch) => patch.state === "done");
