@@ -683,7 +683,7 @@ each original, and for one that carries metadata:
 An item that has no such metadata is left alone, so running the step again changes nothing; a cleaned
 item answers `unchanged` from then on. A file of another type, an item in the trash and an upload still
 under way are not looked at: a trashed item is cleaned by running the step again after it was restored.
-A file that cannot be read to its end, whose bytes are missing, or whose rewrite a store refused is named in
+A file that cannot be read to its end, whose bytes are missing or are not the ones the row records, or whose rewrite a store refused is named in
 `failed` with the reason and stays as it was; a failure for one item never stops the others. The answer is
 `{ ids, unchanged, failed, counts: { scanned, changed, unchanged, failed }, pending, next }`, `pending` being how many ready originals still wait for a run (see below), `ids` being the
 items it changed, which is what `events.emit` hands on, so a pipeline ends with `events.emit:media.updated`
@@ -700,7 +700,8 @@ migration runs and no blob is read. An item stored while `stripImageMetadata` wa
 with their number and this step, and it ends with the first boot after a pass that left none. `kestrel check`
 boots a scratch copy and does not read stored rows, so it does not show it. An original whose bytes are missing
 stays in the count, and `media.stripStored` names it under `failed` with `reason: "missing"` (`media.reconcile` lists its key under
-`rowsWithoutBlob`); put its bytes back from a backup or trash the item to end the count. Originals that cannot be cleaned do not count as pending; while
+`rowsWithoutBlob`); put its bytes back from a backup or trash the item to end the count. The same holds for an original that is
+not the one the row records (`reason: "not-as-recorded"`): put the recorded one back or send the right file with `media.replace`. Originals that cannot be cleaned do not count as pending; while
 `unstrippableImages` is `"reject"` the boot reports them apart as `metadata-uncleanable` with their ids and what to
 do: save or convert each file as JPEG or PNG and upload it, point the pages at the new item, then trash and purge
 the old one. With `"store"` no warning is raised for them. The report ends once no such original is stored.

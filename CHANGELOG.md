@@ -161,7 +161,8 @@ section and later are checked against the rule reference.
 - `media-default`: while a request deletes an item, others that touch it answer 503 `TRANSIENT` with `details.reason`
   `delete-in-progress`: a second delete of it, `media.uploadWithId` under its id, `media.update` of it, which answered 404, and
   `media.renameFolder` and `media.removeFolder` for a folder it lies in. They took part in the delete before, which could remove
-  the file of an item imported under the same id. A client repeats the request. A delete that a crash interrupted is
+  the file of an item imported under the same id. `media.purge` lists such an item
+  under `failed`, deletes the others, and answers 503 when it deleted none. A client repeats the request. A delete that a crash interrupted is
   finished at the next start, as before, or by the next such request once `uploadStaleAfterMs` has passed.
   Upgrade rule: none, by hand
 - `kestrel-upgrade` parses with `@babel/parser` 8. `kestrel-upgrade` and `kestrel-cli` run on Node 22.18 or newer in the
@@ -2145,7 +2146,7 @@ section and later are checked against the rule reference.
   original was replaced. A pipeline runs it on `media.replaced`, next to `delivery.markDependents:media`. Each size notes the
   checksum of its original, and where the originals come with `media-view@1`, `images.sync` and `images.resume` render the
   sizes again that show an earlier one, so a lost event is made up for, also for sizes stored by an earlier release. An
-  original that is not the recorded one is not rendered, and the log says so (`original-not-as-recorded`).
+  original that is not the recorded one is not rendered: the log says so (`original-not-as-recorded`), and the job of `images.sync` counts the picture as failed.
 - `content-default`: the step `content.expect:<type>` compares the stored `updatedAt` of the document of `params.id`
   with `?expectedUpdatedAt=`, declared in `requiredQuery`, and answers the stale `CONFLICT` or `NOT_FOUND`, without
   writing. `content.expect:<type>?optional` compares a value that is sent and lets a run without one pass. It is for the

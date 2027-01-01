@@ -298,7 +298,7 @@ function metadataWarnings(status: MetadataStatus, unstrippableImages: "reject" |
   if (status.pending > 0) {
     found.push({
       check: "metadata-pending",
-      message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; one whose stored bytes are missing stays counted until its bytes are put back or it is trashed`,
+      message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; one whose stored original is not the recorded one stays counted until that is put right, and one whose stored bytes are missing stays counted until its bytes are put back or it is trashed`,
       hint: `media.stripStored removes that metadata from the originals for good; back them up if no other copy exists, then run it behind authz.require:media.manage until its answer says pending: 0 ${GUIDE}`,
     });
   }

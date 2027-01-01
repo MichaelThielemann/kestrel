@@ -67,7 +67,7 @@ async function world(viewsOf: (media: MediaView) => MediaView | undefined = (med
   const clock = { at: 1_000_000 };
   const now = () => (clock.at += 1);
   const media = await createMediaDefault(MEDIA_CONFIG, blobs, db, silentLogger, now);
-  const seen = { renders: 0 };
+  const seen = { renders: 0, loads: 0 };
   const render: Renderer = async (data, _size, { width, height, format }) => {
     seen.renders += 1;
     return { data: data.slice(), width, height, format, ext: format, contentType: `image/${format}` };
@@ -85,8 +85,13 @@ async function world(viewsOf: (media: MediaView) => MediaView | undefined = (med
   const [before, after] = [await picture("#112233"), await picture("#ccbbaa", 24)];
   expectOk(await media.uploadWithId(ID, before, ""));
   expectOk(await images.generate(ID));
-  const resume = async () => {
-    clock.at += 10 * CONFIG.staleAfterMs;
+  const get = blobs.get.bind(blobs);
+  blobs.get = (key) => {
+    if (key === `media/${ID}/photo.jpg`) seen.loads += 1;
+    return get(key);
+  };
+  const resume = async (after = 10 * CONFIG.staleAfterMs) => {
+    clock.at += after;
     expectOk(await images.resume());
     await whenIdle(images);
   };
@@ -146,6 +151,18 @@ describe("images/default: the sizes of a picture whose original was replaced wit
       await w.sync();
       expect(w.seen.renders).toBe(renders);
     });
+
+  it("are rendered by the next images.resume when a size shows another original than it was planned from, however many pictures come before it", async () => {
+    const w = await world();
+    const [row] = await w.rows();
+    for (let i = 0; i < 600; i++) {
+      const mediaId = `00000000-0000-3000-8000-${String(i).padStart(12, "0")}`;
+      expectOk(await w.db.createOne(VARIANTS, { ...row!, id: mediaId, mediaId, slot: `${mediaId}/thumb` }));
+    }
+    expectOk(await w.db.updateMany(VARIANTS, { mediaId: ID, size: "wide" }, { originalHash: "" }));
+    await w.resume();
+    expect((await w.rows()).map(({ originalHash }) => originalHash)).toEqual([row?.originalHash, row?.originalHash]);
+  });
 
   it("are neither rendered nor written without a checksum while the file was never replaced", async () => {
     const w = await world();
@@ -227,16 +244,39 @@ describe("images/default: the sizes of a picture whose original was replaced wit
       expect(w.warnings[0]?.data?.hint).toContain("media.replace");
     });
 
-    it("are rendered again once the recorded original is back, and the next difference is logged again", async () => {
+    it("are loaded again by images.resume only after an hour, and count as failed in the job of images.sync", async () => {
       const w = await diverged();
       await w.resume();
-      expectOk(await w.blobs.put(KEY, w.after.data, { contentType: "image/jpeg" }));
+      const { loads } = w.seen;
+      for (let run = 0; run < 3; run++) await w.resume();
+      expect(w.seen.loads).toBe(loads);
+      await w.resume(3_600_000);
+      expect(w.seen.loads).toBe(loads + 1);
+      await w.sync();
+      expect(expectOk(await w.images.status()).job).toMatchObject({ state: "done", done: 0, failed: 1 });
+    });
+
+    for (const by of ["resume", "sync", "refresh"] as const)
+      it(`are rendered again by images.${by} once the recorded original is back, and the next difference is logged again`, async () => {
+        const w = await diverged();
+        await w.resume();
+        expectOk(await w.blobs.put(KEY, w.after.data, { contentType: "image/jpeg" }));
+        if (by === "resume") await w.resume(3_600_000);
+        else if (by === "sync") await w.sync();
+        else expectOk(await w.images.refresh(ID));
+        expect(await w.shows()).toEqual(["after", "after"]);
+        expectOk(await w.blobs.put(KEY, w.before.data, { contentType: "image/jpeg" }));
+        expectOk(await w.images.refresh(ID));
+        expect(await w.shows()).toEqual(["after", "after"]);
+        expect(w.warnings).toHaveLength(2);
+      });
+
+    it("are looked at again at once when the item records another original", async () => {
+      const w = await diverged();
       await w.resume();
-      expect(await w.shows()).toEqual(["after", "after"]);
-      expectOk(await w.blobs.put(KEY, w.before.data, { contentType: "image/jpeg" }));
-      expectOk(await w.images.refresh(ID));
-      expect(await w.shows()).toEqual(["after", "after"]);
-      expect(w.warnings).toHaveLength(2);
+      expectOk(await w.media.replace(ID, await picture("#336699", 32)));
+      await w.resume();
+      expect(await w.shows()).toEqual(["neither", "neither"]);
     });
 
     it("are rendered in full once the recorded original is back, when a late write asked for that meanwhile", async () => {
@@ -247,7 +287,7 @@ describe("images/default: the sizes of a picture whose original was replaced wit
       await w.resume();
       expect(w.seen.renders).toBe(renders);
       expectOk(await w.blobs.put(KEY, w.before.data, { contentType: "image/jpeg" }));
-      await w.resume();
+      await w.resume(3_600_000);
       expect(w.seen.renders).toBe(renders + 2);
     });
 

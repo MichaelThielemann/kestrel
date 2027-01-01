@@ -7,11 +7,14 @@ import type { Images, Original, Variant } from "./types.ts";
 import { PAGE, REPAIR_SAMPLE } from "./helpers.ts";
 import { VARIANTS } from "./collections.ts";
 
+/** How long `images.resume` leaves a picture alone whose stored original was not the one its item records, while the item records the same. */
+export const RECHECK_MS = 60 * 60 * 1000;
+
 /** The pictures whose original was replaced: bringing their sizes to the new bytes, and finding those whose sizes still show the earlier ones. A size without a noted checksum was made before checksums were noted, so it shows an earlier original exactly when the file was ever replaced; where that is not known, it is left alone. */
 export function createOriginals(rt: Runtime) {
-  const { db, logger, views } = rt.env;
+  const { db, logger, now, views } = rt.env;
   const { state } = rt;
-  const reported = new Map<string, string>();
+  const refused = new Map<string, { hash: string; recorded: string; at: number }>();
   let cursor = "";
 
   const refresh: Images["refresh"] = async (mediaId, options = {}) => {
@@ -34,7 +37,15 @@ export function createOriginals(rt: Runtime) {
     return rt.runs.refresh(mediaId, options);
   };
 
-  async function behind(mediaIds: string[]): Promise<Result<string[], KestrelError>> {
+  const waits = (mediaId: string, known: MediaChecksums | undefined): boolean => {
+    const last = refused.get(mediaId);
+    return last !== undefined && last.recorded === known?.checksums.join() && now() - last.at < RECHECK_MS;
+  };
+
+  async function behind(
+    mediaIds: string[],
+    { patient = false }: { patient?: boolean } = {},
+  ): Promise<Result<string[], KestrelError>> {
     const stored = await rt.store.variantsOf(mediaIds);
     if (isErr(stored)) return stored;
     const declared = new Set(state.effective.map((size) => size.name));
@@ -56,21 +67,29 @@ export function createOriginals(rt: Runtime) {
     };
     return ok(
       [...noted].flatMap(([mediaId, hashes]) =>
-        hashes.some((hash) => lags(hash, held.get(mediaId))) ? [mediaId] : [],
+        hashes.some((hash) => lags(hash, held.get(mediaId))) && !(patient && waits(mediaId, held.get(mediaId)))
+          ? [mediaId]
+          : [],
       ),
     );
   }
 
-  async function nextBehind(): Promise<Result<string[], KestrelError>> {
+  async function nextBehind(): Promise<Result<{ ids: string[]; mixed: Variant[] }, KestrelError>> {
     const declared = { in: state.effective.map((size) => size.name) };
-    if (views === undefined) {
-      const mixed = await db.findMany<Variant>(
-        VARIANTS,
-        { size: declared, originalHash: "" },
-        { limit: REPAIR_SAMPLE, sort: { updatedAt: "asc" } },
-      );
-      return isErr(mixed) ? mixed : ok([...new Set(mixed.value.items.map((row) => row.mediaId))]);
-    }
+    const mixed = await db.findMany<Variant>(
+      VARIANTS,
+      { size: declared, originalHash: "" },
+      { limit: REPAIR_SAMPLE, sort: { updatedAt: "asc" } },
+    );
+    if (isErr(mixed)) return mixed;
+    const rows = mixed.value.items;
+    const noted = views === undefined ? ok([]) : await nextNoted(declared);
+    if (isErr(noted)) return noted;
+    const found = await behind([...new Set([...rows.map((row) => row.mediaId), ...noted.value])], { patient: true });
+    return isErr(found) ? found : ok({ ids: found.value, mixed: rows });
+  }
+
+  async function nextNoted(declared: { in: string[] }): Promise<Result<string[], KestrelError>> {
     const page = await db.findMany<Variant>(
       VARIANTS,
       { size: declared, mediaId: { gt: cursor } },
@@ -80,10 +99,8 @@ export function createOriginals(rt: Runtime) {
     const ids = [...new Set(page.value.items.map((row) => row.mediaId))];
     const more = page.value.items.length === PAGE;
     if (more && ids.length > 1) ids.pop();
-    const found = await behind(ids);
-    if (isErr(found)) return found;
     cursor = more ? (ids.at(-1) ?? "") : "";
-    return found;
+    return ok(ids);
   }
 
   async function asRecorded(mediaId: string, { hash }: Original): Promise<Result<boolean, KestrelError>> {
@@ -93,13 +110,19 @@ export function createOriginals(rt: Runtime) {
     const [recorded] = known.value;
     if (recorded === undefined) return ok(true);
     if (recorded.checksums.includes(hash)) {
-      reported.delete(mediaId);
+      refused.delete(mediaId);
       return ok(true);
+    }
+    const last = refused.get(mediaId);
+    const current = { hash, recorded: recorded.checksums.join(), at: now() };
+    if (last?.hash === hash && last.recorded === current.recorded) {
+      refused.set(mediaId, current);
+      return ok(false);
     }
     const again = await rt.copies.loadOriginal(mediaId);
     if (isErr(again)) return again;
-    if (again.value?.hash !== hash || reported.get(mediaId) === hash) return ok(false);
-    reported.set(mediaId, hash);
+    if (again.value?.hash !== hash) return ok(false);
+    refused.set(mediaId, current);
     logWarn(
       logger,
       `images: the stored original of media/${mediaId} is not the one its item records, so its sizes are not rendered again`,
@@ -114,5 +137,5 @@ export function createOriginals(rt: Runtime) {
     return ok(false);
   }
 
-  return { refresh, behind, nextBehind, asRecorded };
+  return { refresh, behind, nextBehind, asRecorded, isRefused: (mediaId: string) => refused.has(mediaId) };
 }

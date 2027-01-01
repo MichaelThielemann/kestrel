@@ -107,7 +107,8 @@ export function createSync(rt: Runtime) {
     );
     if (isErr(variants)) return variants;
     if (state.quiesced) return ok(undefined);
-    if (variants.value.some((v) => v.state === "error" || v.state === "failed")) walk.failed += 1;
+    const unrendered = variants.value.some((v) => v.state === "error" || v.state === "failed");
+    if (unrendered || (replaced && rt.originals.isRefused(mediaId))) walk.failed += 1;
     else walk.done += 1;
     return ok(undefined);
   }
@@ -356,7 +357,7 @@ export function createSync(rt: Runtime) {
       if (isErr(behind)) return behind;
       respecced.push(...behind.value.items);
     }
-    const replaced = syncing.value === 0 ? await rt.originals.nextBehind() : ok([]);
+    const replaced = syncing.value === 0 ? await rt.originals.nextBehind() : ok({ ids: [], mixed: [] });
     if (isErr(replaced)) return replaced;
     const unstarted: string[] = [];
     const recent = await rt.store.eachMediaFile(
@@ -380,9 +381,10 @@ export function createSync(rt: Runtime) {
       mediaIdsOf(respecced),
       unstarted,
     ];
-    const list = takeTurns([...unfinished, replaced.value], REPAIR_SAMPLE);
+    const list = takeTurns([...unfinished, replaced.value.ids], REPAIR_SAMPLE);
     const toRepair = new Set(unfinished.flat());
-    const showEarlier = new Set(replaced.value);
+    const showEarlier = new Set(replaced.value.ids);
+    const passedOver = new Set(mediaIdsOf(replaced.value.mixed).filter((id) => !showEarlier.has(id)));
     const tried = new Set<string>();
     let refused: KestrelError | null = null;
     const loop = pictures((mediaId, error) =>
@@ -409,8 +411,9 @@ export function createSync(rt: Runtime) {
       ...stalePlanned.value.items,
       ...failedOnce.value.items,
       ...respecced,
+      ...replaced.value.mixed,
     ]) {
-      if (!tried.has(row.mediaId)) continue;
+      if (!tried.has(row.mediaId) && !passedOver.has(row.mediaId)) continue;
       const passed = await db.updateMany<Variant>(
         VARIANTS,
         { id: row.id, state: row.state, updatedAt: row.updatedAt },

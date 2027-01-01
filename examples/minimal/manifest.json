@@ -12917,7 +12917,7 @@
             },
             "pending": {
               "type": "integer",
-              "description": "originals in the library that media.stripStored has not looked at yet; run it again until this is 0"
+              "description": "originals in the library that media.stripStored has not settled yet; run it again until this is 0 or counts only the items whose reason in failed is missing or not-as-recorded, which stay in it until their original is put right"
             },
             "next": {
               "type": [
@@ -57303,7 +57303,7 @@
                 },
                 "pending": {
                   "type": "integer",
-                  "description": "originals in the library that media.stripStored has not looked at yet; run it again until this is 0"
+                  "description": "originals in the library that media.stripStored has not settled yet; run it again until this is 0 or counts only the items whose reason in failed is missing or not-as-recorded, which stay in it until their original is put right"
                 },
                 "next": {
                   "type": [

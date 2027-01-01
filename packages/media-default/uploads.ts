@@ -62,14 +62,15 @@ export function createUploads(rt: Runtime) {
     const current = sha256(blob.value);
     const stripped = stripImageMetadata(blob.value);
     const cleaned = stripped.kind === "unsupported" || stripped.kind === "malformed" ? null : sha256(stripped.data);
-    const onlyOriginal = (item.replaceClaim ?? null) === null && item.replaced !== true;
+    const pixels = imageSize(blob.value);
+    const cleanedBefore =
+      current === cleaned &&
+      (item.replaceClaim ?? null) === null &&
+      item.replaced !== true &&
+      pixels?.width === item.width &&
+      pixels?.height === item.height;
     const recorded = [item.checksum, item.sourceChecksum].filter((checksum) => typeof checksum === "string");
-    if (
-      recorded.length > 0 &&
-      !recorded.includes(current) &&
-      !writtenUnder(item, current) &&
-      !(onlyOriginal && current === cleaned)
-    )
+    if (recorded.length > 0 && !recorded.includes(current) && !writtenUnder(item, current) && !cleanedBefore)
       return err(
         failure(
           "CONFLICT",

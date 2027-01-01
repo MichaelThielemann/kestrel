@@ -459,8 +459,9 @@ paths do not change: a variant's `?v=` follows its render count as for any later
 is raised once the new renders are at their paths. While another process holds the item's lease, the step leaves
 the item to it and asks it to render again, which plans the rows again and renders all of them.
 
-To have a picture rendered in full, remove its files under `<prefix><id>/` from the blob store and run `images.refresh`
-for it. A changed size in `sizes` renders that size of every picture.
+To have a picture rendered in full, remove its files under `<prefix><id>/` from the blob store and run `images.syncPublic`,
+or `images.refresh` for it. A changed size in `sizes` renders that size of every picture. No step notices a rendered file that is
+damaged at the same length, or that a new version of the image library would render otherwise; both need this.
 
 Each row notes the SHA-256 of the original it was planned and rendered from (`originalHash`). Where the module that
 holds the originals also provides `media-view@1`, as `media-default` does, `images.sync` and each run of `images.resume`
@@ -473,7 +474,9 @@ row is left alone.
 
 When the stored original is not the one its item records, because a file was put into the blob store by hand or a
 process stopped while it replaced it, `images.refresh`, `images.sync` and `images.resume` do not render the sizes again. The
-log names the item once, with `reason: "original-not-as-recorded"` and both checksums. Send the right file with
+log names the item once, with `reason: "original-not-as-recorded"` and both checksums, and the job of `images.sync` counts it
+under `failed`. `images.sync` and `images.refresh` look at the stored file again each time, `images.resume` once an hour or as soon
+as the item records another original. Send the right file with
 `media.replace`, or put the recorded original back. A size that was never rendered still is.
 
 ## `images.variantsChanged`

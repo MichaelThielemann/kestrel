@@ -240,6 +240,22 @@ describe("media/default remove: a delete another call has under way", () => {
       expect(expectOk(await w.blobs.list(""))).toEqual([]);
     });
 
+  it("is listed under failed by media.purge, which deletes the other items", async () => {
+    const w = await world();
+    const other = "00000000-0000-4000-8000-000000000002";
+    expectOk(await w.media.uploadWithId(other, pdf("two"), "elsewhere"));
+    expectOk(await w.media.trash([ID, other]));
+    const remove = w.blobs.remove.bind(w.blobs);
+    let during: Awaited<ReturnType<typeof w.media.purge>> | undefined;
+    w.blobs.remove = async (key) => {
+      w.blobs.remove = remove;
+      during = await w.media.purge([ID, other]);
+      return remove(key);
+    };
+    expectOk(await w.media.purge([ID]));
+    expect(during).toMatchObject({ ok: true, value: { ids: [other], failed: [{ id: ID, reason: "delete-failed" }] } });
+  });
+
   it("refuses an import under the id meanwhile and takes it afterwards", async () => {
     const w = await world();
     const remove = w.blobs.remove.bind(w.blobs);

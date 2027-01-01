@@ -82,6 +82,12 @@ function jpeg(orientation = 1, pixels = 0x34): Uint8Array {
   );
 }
 
+function jpegWithoutMetadata(height: number): Uint8Array {
+  const sof = bytes([8, 0, height, 0, 64, 1, 1, 0x11, 0]);
+  const sos = bytes([1, 1, 0, 0, 63, 0]);
+  return bytes([0xff, 0xd8], segment(0xc0, sof), segment(0xda, sos), [0x12, 0x34], [0xff, 0xd9]);
+}
+
 const u32 = (n: number): number[] => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
 const pngChunk = (type: string, data: number[]): number[] => [...u32(data.length), ...bytes(type), ...data, 0, 0, 0, 0];
 
@@ -272,6 +278,16 @@ describe("media.stripStored on the stored originals", () => {
     const again = await env.media.replace(before.id, { filename: "photo.jpg", contentType: "image/jpeg", data: first });
     expect(expectOk(again)?.replaced).toBe(true);
     expect(containsGps(env.blobs.blobs.get(before.key)!)).toBe(false);
+  });
+
+  it("leaves a picture of other dimensions alone that was put in place of an original without metadata by hand", async () => {
+    const env = await setup();
+    const { id, key, checksum } = await legacyUpload(env, "photo.jpg", "image/jpeg", jpeg());
+    const taller = jpegWithoutMetadata(24);
+    expectOk(await env.blobs.put(key, taller, { contentType: "image/jpeg" }));
+    const outcome = expectOk(await env.media.stripStored());
+    expect(outcome).toMatchObject({ ids: [], failed: [{ id, reason: "not-as-recorded" }], pending: 1 });
+    expect(expectOk(await env.media.get(id))).toMatchObject({ checksum, sourceChecksum: null, height: 48 });
   });
 
   it("finishes a run that stopped after it wrote the original and before it recorded it", async () => {

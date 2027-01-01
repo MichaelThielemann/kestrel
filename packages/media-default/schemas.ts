@@ -176,7 +176,7 @@ export const STRIP_STORED_SCHEMA = {
     pending: {
       type: "integer",
       description:
-        "originals in the library that media.stripStored has not looked at yet; run it again until this is 0",
+        "originals in the library that media.stripStored has not settled yet; run it again until this is 0 or counts only the items whose reason in failed is missing or not-as-recorded, which stay in it until their original is put right",
     },
     next: {
       type: ["string", "null"],

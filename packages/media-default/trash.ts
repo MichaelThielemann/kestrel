@@ -229,7 +229,9 @@ export function createTrash(rt: Runtime) {
       const handled = await items.handle(current, async () => {
         const purged = await purgeOne(current, outcome);
         if (isErr(purged)) refusals.set(current, purged.error);
-        return purged;
+        return isErr(purged) && purged.error.details?.reason === ("delete-in-progress" satisfies MediaReason)
+          ? ok()
+          : purged;
       });
       if (!isErr(handled)) continue;
       stopped = handled.error;
